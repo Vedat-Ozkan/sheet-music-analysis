@@ -5143,7 +5143,7 @@ The speed tests now count work, so they cannot flake on a slow machine. A new te
 
 The engraver's error count is the same (498 and 498). `diff_check render`: 0 of 28 changed. Looked at full size: Watertribe (card 1), the band (bar 10), Ravel pages 1 and 2 against the printed edition, call 003959 page 2, and call 165543 page 2. In the test of call 165543, the label past the PDF page edge is gone. The page is still crushed (thirty bars in a line), so that is a side effect of a different layout, not a fix; the Mozart test still covers that check.
 
-**Seen and left.** The engraver draws key changes on drum staves. Before, those bars of Watertribe (5 and 8) were hidden; now they show, in the first system where nothing is condensed. The first system still shows every staff, as MuseScore does by default, so the reader's invented voice staves still show in the Ravel reading's first system.
+**Seen and left.** The engraver draws key changes on drum staves. A first version that only dropped the marks showed them in Watertribe bars 5 and 8; with condensing, those empty drum staves are hidden again, but a drum staff that plays across a key change will show one. The first system still shows every staff, as MuseScore does by default, so the reader's invented voice staves still show in the Ravel reading's first system.
 
 
 ## Reproducing
