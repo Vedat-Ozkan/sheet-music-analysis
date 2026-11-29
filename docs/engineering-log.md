@@ -3976,16 +3976,6 @@ No lone bar on a system, no marks of two systems meeting, on the four pages look
 
 **NOT RUN:** a review by another model.
 
-### 237. A free ChatGPT user was sent in a circle for a careful reading (2026-11-29, branch `not-in-this-chat`)
-
-**Found** by using the released app on a free ChatGPT account for the first time. A scanned PDF was read quickly (132 s), ChatGPT recommended the careful reading, and a yes was answered with how to start it: type @Sheet Music Analysis, choose the app, say yes again (entry 215). On the free account that was done, and the call still came by the ordinary route, so the same note came back, and ChatGPT asked the user to try once more. Entry 215 had only been tried on a paid account, where choosing the app does bring the agent. In production between 26 and 28 November the note on how to start was given 5 times, one careful reading was started and none was handed in; how many of those people were on a free plan is not known, because nothing in a call says which plan it comes from.
-
-**Fix.** The server remembers, per PDF, that the note on how to start was given. A second request for the same PDF that again comes by the ordinary route gets a different answer, with no steps and no second note on how to start: "The careful reading could not start in this chat a second time. If you chose the app with @ and it still did not start, your ChatGPT plan does not offer what it needs, and the quick reading is what I can give you here." A request that comes with the agent gets the steps as before, whatever was said earlier. The log line says `not_in_this_chat`, so the daily check can count these.
-
-**Checks.** A test through a running server: two ordinary turns and one agent turn for the same PDF give the note, the new answer and the steps; it fails with the change taken out. The careful-reading and route tests of `tests/test_server_process.py`: 12 passed.
-
-**Not run.** Real ChatGPT with this change, free or paid: the free account had used its two attachments for the day. Whether a free account can use the development app on staging is not known. Plans other than free and the owner's paid one were not tried.
-
 ## Checking against teachers' prose
 
 For each piece, a second Claude model reads the published analysis (a textbook chapter, teaching notes, an article or a dissertation), lists up to 25 checkable claims it makes (keys, modulations, cadences, phrase and form boundaries, notable chords, modes), and marks whether our reviewed analysis agrees. This is a model's judgement, not a measurement, and a single run of it varies by several points (challenge 8): every claim and verdict is kept with what our analysis says, for a person to audit (`out/eval/judged/opus-medium/`; the Sonnet run is in `out/eval/judged/sonnet/`).
@@ -5062,6 +5052,16 @@ All proof so far is piano, voice and piano, and four-part chorale.
 **Newly kept.** One copy of every PDF sent to be read, at `scores/pdf-<digest>.pdf`, written once. It falls under the bucket's 30-day deletion of `scores/`. For ChatGPT users with no person id this PDF was not kept before. A quick reading's record gains `pdf_digest`, so a careful reading started from its score_id finds the copy.
 
 **Not run:** Cloud Run timing; the image built and its cold start; a test of one page's comparison failing while the others are kept; the full suite.
+
+### 237. A free ChatGPT user was sent in a circle for a careful reading (2026-11-29, branch `not-in-this-chat`)
+
+**Found** by using the released app on a free ChatGPT account for the first time. A scanned PDF was read quickly (132 s), ChatGPT recommended the careful reading, and a yes was answered with how to start it: type @Sheet Music Analysis, choose the app, say yes again (entry 215). On the free account that was done, and the call still came by the ordinary route, so the same note came back, and ChatGPT asked the user to try once more. Entry 215 had only been tried on a paid account, where choosing the app does bring the agent. In production between 26 and 28 November the note on how to start was given 5 times, one careful reading was started and none was handed in; how many of those people were on a free plan is not known, because nothing in a call says which plan it comes from.
+
+**Fix.** The server remembers, per PDF, that the note on how to start was given. A second request for the same PDF that again comes by the ordinary route gets a different answer, with no steps and no second note on how to start: "The careful reading could not start in this chat a second time. If you chose the app with @ and it still did not start, your ChatGPT plan does not offer what it needs, and the quick reading is what I can give you here." A request that comes with the agent gets the steps as before, whatever was said earlier. The log line says `not_in_this_chat`, so the daily check can count these.
+
+**Checks.** A test through a running server: two ordinary turns and one agent turn for the same PDF give the note, the new answer and the steps; it fails with the change taken out. The careful-reading and route tests of `tests/test_server_process.py`: 12 passed.
+
+**Not run.** Real ChatGPT with this change, free or paid: the free account had used its two attachments for the day. Whether a free account can use the development app on staging is not known. Plans other than free and the owner's paid one were not tried.
 
 ## Reproducing
 
