@@ -1,5 +1,7 @@
 import hashlib
+import http.client
 import json
+import urllib.parse
 import urllib.request
 
 import pytest
@@ -52,6 +54,19 @@ def test_a_call_by_our_own_address_is_logged_as_ours_with_its_cards_on_that_addr
     upload = [line for line in logged(store, "upload") if line.get("kind")]
     assert logged(store, "choose_score")[-1].get("ours") is True
     assert (store / "scores" / code).is_file() and upload[-1].get("ours") is True
+
+
+def test_our_own_upload_refused_as_too_large_is_logged_as_ours(locked):
+    server, store = locked
+    code = claude(server, "tools/call", {"name": "choose_score", "arguments": {}}, **MARKED)["structuredContent"]["upload_id"]
+    connection = http.client.HTTPConnection(urllib.parse.urlsplit(server).netloc, timeout=30)
+    connection.putrequest("POST", f"/upload?id={code}")
+    for name, value in {"Origin": "https://abc.claudemcpcontent.com", "X-Proxy-Key": KEY,
+                        "Content-Length": str(app.MAX_SCORE_BYTES + 1)}.items():
+        connection.putheader(name, value)
+    connection.endheaders()
+    assert connection.getresponse().status == 413
+    assert [line.get("ours") for line in logged(store, "upload") if line.get("error") == "too large"][-1] is True
 
 
 @pytest.mark.parametrize("marks", [
