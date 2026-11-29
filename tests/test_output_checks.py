@@ -170,3 +170,9 @@ def test_each_reading_check_fails_on_the_users_reading_it_was_made_for(reading, 
     score = path.read_bytes()
     output_checks.check_reading(score, read, annotate.render(score, AnnotationList(annotations=[])).page_count)
     assert rule in {found for found, _ in failed_rules(caplog)}
+
+
+def test_a_check_that_cannot_read_its_input_is_logged_and_stops_nothing(caplog):
+    caplog.set_level("WARNING", logger="engine.output_checks")
+    output_checks.check_reading((Path(__file__).parent / "data" / "chopin_nocturne_op9_no2.mxl").read_bytes(), 1, 1)
+    assert caplog.messages == ["output check not run: check_reading (ParseError)"]

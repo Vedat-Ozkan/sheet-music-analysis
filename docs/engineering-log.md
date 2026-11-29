@@ -5123,7 +5123,7 @@ Two decisions:
 
 The speed tests now count work, so they cannot flake on a slow machine. A new test checks that the check of some bars equals the whole-piece check inside them.
 
-**Seen and left.** `replace_bars` still turns any `ValueError` raised while parsing the replacement into a user error. `kit/notetool.py` keeps its own copy of the pitch pattern (it runs in the chat's sandbox), and it matches. An unknown tempo word is still refused only at play.
+**Seen and left.** `replace_bars` still turns any `ValueError` raised while parsing the replacement into a user error. The kit keeps its own pitch pattern, because it runs in the chat's sandbox, and after the merge with the release line that pattern (`kit/note_rules.py`) is looser than the server's: it lets three or more signs through (`C###4`), which the server then refuses with the sentence above. One rule in two places, left for a later change to the kit. An unknown tempo word is still refused only at play.
 
 
 ## Reproducing

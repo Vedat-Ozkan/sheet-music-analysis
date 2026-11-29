@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import functools
 import logging
 import re
 import statistics
@@ -26,6 +27,17 @@ CRUSHED_GAP = 1.0
 COLUMNS_TO_JUDGE = 8
 CRUSHED_BARS = 2
 JUNK = re.compile(r"-?\d{7,}")
+
+
+def only_logs(check):
+    @functools.wraps(check)
+    def checked(*args) -> None:
+        try:
+            check(*args)
+        except Exception as error:
+            log.warning("output check not run: %s (%s)", check.__name__, type(error).__name__)
+
+    return checked
 
 
 def page_frame(layout: PageLayout) -> tuple[float, float, float]:
@@ -132,6 +144,7 @@ def _junk(layout: PageLayout) -> bool:
     return any(JUNK.search(element.text or "") for element in layout.canvas.iter() if element.tag in (f"{S}text", f"{S}tspan"))
 
 
+@only_logs
 def check_drawing(layouts: list[PageLayout], output: str, analysed: bool) -> None:
     for rule, broken in ((PAGE_WITHIN_PAPER, _too_tall(1.0 if output == "PDF" else CARD_SHEETS)), (LABEL_INSIDE_PAGE, _label_outside),
                          (TEXTS_APART, _texts_meet), (STAFF_LINES_IN_EVERY_BAR, _bar_without_lines), (NOTES_NOT_CRUSHED, _crushed),
@@ -156,10 +169,12 @@ def download_reads_back(kind: str, data: bytes) -> bool:
         return False
 
 
+@only_logs
 def check_download(kind: str, data: bytes) -> None:
     report(DOWNLOAD_READS_BACK.format(kind=kind), [] if download_reads_back(kind, data) else [1])
 
 
+@only_logs
 def check_reading(musicxml: bytes, pages_read: int, pages_engraved: int) -> None:
     pitched = sum(1 for note in ET.fromstring(musicxml).iter("note") if note.find("pitch") is not None)
     report(READING_HAS_NOTES, [] if pitched else [1])
