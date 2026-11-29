@@ -5132,23 +5132,25 @@ The speed tests now count work, so they cannot flake on a slow machine. A new te
 
 **Change.** The design is `/home/kema/sheet-music-gate/own-tests/STAGE1.md`; how to run it is in the runbook, "Our own Claude tests are logged as ours".
 - A path `/own/<OWN_TEST_PATH>/` on the Worker is removed before Cloud Run, and the request is marked with `x-own-test` and `x-own-ui-domain`. The Worker removes both headers from everything that arrives from outside.
-- The server believes the mark only behind the proxy key and only with a 32-hex domain. It writes `"ours": true` on the call line, the card's upload line (through the waiting marker) and the reading lines (through the read-work forward).
+- The server believes the mark only behind the proxy key and only with a 32-hex domain. It writes `"ours": true` on the call line, every upload line of the card, refused ones included (through the waiting marker), and the reading lines (through the read-work forward). An upload with no card cannot be told and stays a user's line.
 - The mark's cards declare the private address's `ui.domain`. Claude's docs: the domain is the SHA-256 of the full connector address, and a mismatch shows an error instead of the card. Without this the private connector would get no cards.
-- Two scripts for the owner, not run: `proxy/set-own-test-path.sh` and `proxy/add-own-claude-code.sh`. Neither prints the secret.
+- Two scripts for the owner, not run: `proxy/set-own-test-path.sh` and `proxy/add-own-claude-code.sh`. Neither prints the secret or puts it in a process's arguments (the Claude Code script hands it to `claude mcp add-json` on standard input).
+- The daily check (`/home/kema/sheet-music-gate/daily/daily_check.py`, outside the repo) leaves out lines with `"ours": true`.
 
 **Checks.**
 - `node --test proxy/worker.test.mjs`: 14 passed, 4 of them new (marked, forged headers removed, secret unset, the refusal line shows only `/mcp`).
-- New `tests/test_own_tests.py`, server process with a proxy key: 10 passed.
+- New `tests/test_own_tests.py`, server process with a proxy key: 11 passed.
   - A marked call has its cards on its own domain and `ours` on its call and upload lines.
   - Seven incomplete or malformed marks are users' calls, with the public domain on every listed and read resource and no `ours`.
   - No mark is believed without a proxy key.
   - A reading started by a marked call is `ours` on the machine that reads it.
-  - Against the server before the change, the two marked tests fail and the eight unmarked ones pass.
-- `test_server_process.py`, `test_read_in_own_request.py` and `test_call_log.py` with the new tests: 95 passed.
+  - A marked card's upload refused as too large is `ours`.
+  - Against the server before the change, the two marked tests fail and the eight unmarked ones pass; the too-large test fails with the upload lookup moved back after the size checks.
+- `test_server_process.py`, `test_read_in_own_request.py` and `test_call_log.py` with the new tests: 95 passed (before the review's fixes); `test_server_process.py`, `test_call_log.py` and the new file after them: 81 passed.
+- A fresh Sonnet review of the branch found no blocker in the Worker or the server. Its fixes: the daily check now leaves out `ours` lines; the Claude Code script no longer shows the address in the process list; refused uploads of a known card are marked; the secret script leaves no unused secret behind and says plainly when the Worker holds an address the file does not. Still open from it: Cloudflare's own dashboard may show full request paths (only the owner sees it; not checked).
 - NOT RUN:
   - the full suite;
   - any real chat: whether claude.ai accepts a secret path and sends it unchanged on every request, and whether a card opens on the private connector, is unmeasured until both deploys;
-  - a second model's review;
   - the owner's two scripts.
 
 ## Reproducing
