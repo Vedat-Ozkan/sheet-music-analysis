@@ -3,11 +3,12 @@ from __future__ import annotations
 import xml.etree.ElementTree as ET
 from itertools import groupby
 
-from engine.score import LETTERS, MEI, XML_ID, ScoreIndex, _pitch
+from engine.score import LETTERS, MEI, XML_ID, ScoreIndex, _pitch, plain_name, spelled
 
 LEDGER_LINES = 3
 MIN_BARS = 2
 KEYBOARDS = {"piano", "keyboard", "harpsichord", "organ"}
+KEYBOARD_SOUNDS = range(24)
 BOTTOM_LINE = {("G", "2"): 4 * 7 + 2, ("F", "4"): 2 * 7 + 4}
 SIDE_NAMES = {"above": ("high above the {clef} staff", {"bass": "switch to treble clef", "treble": "write them an octave lower under an 8va sign"}),
               "below": ("far below the {clef} staff", {"bass": "write them an octave higher under an 8vb sign", "treble": "switch to bass clef"})}
@@ -47,18 +48,47 @@ def _clefs(root: ET.Element) -> dict[str, tuple[int, str] | None]:
     return found
 
 
+def _label(element: ET.Element) -> str:
+    for label in element.findall(f"{MEI}label"):
+        for line_break in label.iter(f"{MEI}lb"):
+            line_break.text = " "
+        if name := plain_name("".join(label.itertext())):
+            return name
+    return ""
+
+
 def _part_names(root: ET.Element) -> dict[int, str]:
     names = {}
     for group in root.iter(f"{MEI}staffGrp"):
-        outer = next((label.text for label in group.findall(f"{MEI}label") if label.text), "")
+        outer = _label(group)
         for staff in group.findall(f"{MEI}staffDef"):
-            own = next((label.text for label in staff.findall(f"{MEI}label") if label.text), "")
-            names.setdefault(int(staff.get("n", "1")), own or outer)
+            names.setdefault(int(staff.get("n", "1")), _label(staff) or outer)
     return names
 
 
+def _two_staff_keyboards(root: ET.Element) -> dict[int, int]:
+    upper_staves = {}
+    for part in root.iter(f"{MEI}staffGrp"):
+        staves = [int(staff.get("n", "1")) for staff in part.findall(f"{MEI}staffDef")]
+        if len(staves) == 2 and any(int(sound.get("midi.instrnum", -1)) in KEYBOARD_SOUNDS for sound in part.findall(f"{MEI}instrDef")):
+            upper_staves.update(dict.fromkeys(staves, staves[0]))
+    return upper_staves
+
+
+def _keyboard_upper_staves(index: ScoreIndex, root: ET.Element, names: dict[int, str]) -> dict[int, int]:
+    two_staff = _two_staff_keyboards(root)
+    staves = {event.staff for measure in index.measures for event in measure.events}
+    found = {}
+    for staff in staves:
+        name = names.get(staff, "")
+        if staff in two_staff or name.lower() in KEYBOARDS or (not name and len(staves) == 2):
+            found[staff] = two_staff.get(staff) or (min(s for s, n in names.items() if n == name) if name else 1)
+    return found
+
+
 def _steps(pitch: str) -> int:
-    return 7 * int(pitch.lstrip("ABCDEFG").lstrip("#b")) + LETTERS.index(pitch[0])
+    letter, octave, _ = spelled(pitch)
+    return 7 * octave + LETTERS.index(letter)
 
 
 def passages(mei: str, index: ScoreIndex, first: int | None = None, last: int | None = None) -> list[tuple[int, int, int, str, str]]:
@@ -104,14 +134,21 @@ def as_text(mei: str, index: ScoreIndex, first: int | None = None, last: int | N
     found = passages(mei, index, first, last)
     if not found:
         return ""
-    names = _part_names(ET.fromstring(mei))
-    hands = len({event.staff for m in index.measures for event in m.events}) == 2
+    root = ET.fromstring(mei)
+    names = _part_names(root)
+    upper_staves = _keyboard_upper_staves(index, root, names)
+    keyboard_names = [names.get(upper, "") for upper in set(upper_staves.values())]
     lines = []
     for start, end, staff, side, clef in found:
         name = names.get(staff, "")
-        keyboard = name.lower() in KEYBOARDS or (not name and hands)
-        upper = min(s for s, n in names.items() if n == name) if name else 1
-        who = ("right hand" if staff == upper else "left hand") if keyboard else f"{name} (staff {staff})" if name else f"staff {staff}"
+        who = f"{name} (staff {staff})" if name else f"staff {staff}"
+        keyboard = staff in upper_staves
+        if keyboard:
+            upper = upper_staves[staff]
+            hand = "right hand" if staff == upper else "left hand"
+            part = names.get(upper, "")
+            told_apart_by_name = part and keyboard_names.count(part) == 1
+            who = hand if len(keyboard_names) == 1 else f"{part if told_apart_by_name else who}, {hand}"
         place, other = SIDE_NAMES[side]
         switch = "switch to tenor or treble clef" if clef == "bass" and not keyboard and side == "above" else other[clef]
         lines.append(f"Bars {index.name_of(start)}–{index.name_of(end)}, {who}: notes sit {place.format(clef=clef)}; "

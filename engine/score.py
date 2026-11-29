@@ -17,6 +17,7 @@ LETTERS = "CDEFGAB"
 SEMITONES = (0, 2, 4, 5, 7, 9, 11)
 STEPS = dict(zip(LETTERS, SEMITONES))
 SIGN_ALTERATION = {"#": 1, "♯": 1, "b": -1, "♭": -1, "-": -1}
+PITCH = re.compile(r"[A-G](?:##?|bb?)?[0-9]")
 TOLERANCE = Fraction(1, 96)
 CHORD_SYMBOL = re.compile(r"[A-G]|N\.?C\.?$")
 BEAT_DENOMINATOR = 96
@@ -42,6 +43,17 @@ class Event:
     segment: str = ""
     attack: str = ""
     slashed: bool = False
+
+SLOWEST_TEMPO, FASTEST_TEMPO = 10, 1000
+TEMPO_RANGE = f"from {SLOWEST_TEMPO} to {FASTEST_TEMPO}"
+
+
+def playable_tempo(text: str) -> bool:
+    try:
+        return SLOWEST_TEMPO <= float(text) <= FASTEST_TEMPO
+    except ValueError:
+        return False
+
 
 @dataclass
 class Mark:
@@ -146,6 +158,17 @@ def alteration(signs: str) -> int:
     return sum(SIGN_ALTERATION.get(sign, 0) for sign in signs)
 
 
+def spelled(pitch: str) -> tuple[str, int, int]:
+    if not PITCH.fullmatch(pitch):
+        raise ValueError(f"{pitch!r} is not a pitch")
+    return pitch[0], int(pitch[-1]), alteration(pitch[1:-1])
+
+
+def midi(pitch: str) -> int:
+    letter, octave, alter = spelled(pitch)
+    return STEPS[letter] + alter + 12 * (octave + 1)
+
+
 def pitch_class(name: str) -> int:
     return (STEPS[name[0].upper()] + alteration(name[1:])) % 12
 
@@ -156,6 +179,10 @@ def normalise_pitch(pitch: str) -> str:
 
 NOTE_TYPE_LENGTH = {"whole": 4, "half": 2, "quarter": 1, "eighth": Fraction(1, 2),
                     "16th": Fraction(1, 4), "32nd": Fraction(1, 8), "64th": Fraction(1, 16)}
+
+
+def plain_name(name: str) -> str:
+    return " ".join(name.split())
 
 
 def beat_length(count: int, unit: int) -> Fraction:
@@ -232,12 +259,13 @@ def _shifted(signature: str | None, fifths: int) -> str | None:
 
 def transpose(pitch: str, semitones: int) -> str:
     diatonic = round(semitones * 7 / 12)
-    accidental = pitch[1:].rstrip("0123456789")
-    octave = int(pitch[1 + len(accidental) :])
-    step = LETTERS.index(pitch[0])
-    sounding = SEMITONES[step] + alteration(accidental) + 12 * octave + semitones
-    new_octave, new_step = divmod(step + 7 * octave + diatonic, 7)
-    alter = sounding - (SEMITONES[new_step] + 12 * new_octave)
+    letter, octave, alter = spelled(pitch)
+    step = LETTERS.index(letter)
+    sounding = SEMITONES[step] + alter + 12 * octave + semitones
+    degree = step + 7 * octave + diatonic
+    while abs(alter := sounding - (SEMITONES[degree % 7] + 12 * (degree // 7))) > 2:
+        degree += 1 if alter > 0 else -1
+    new_octave, new_step = divmod(degree, 7)
     return f"{LETTERS[new_step]}{'#' * alter if alter > 0 else 'b' * -alter}{new_octave}"
 
 
@@ -568,10 +596,12 @@ class ScoreIndex:
             for event in here
             if (staff is None or event.staff == staff) and (pitch is None or event.pitch == normalise_pitch(pitch))
         ]
+        found = ", ".join(f"{event.pitch} (staff {event.staff})" for event in here)
+        if pitch is None and len({(event.pitch, event.staff) for event in matches}) > 1:
+            raise PositionError(f"Several notes start at measure {bar.name} beat {beat}; give the pitch of the one meant. Notes there: {found}")
         if matches:
             return matches[0]
         if here:
-            found = ", ".join(f"{event.pitch} (staff {event.staff})" for event in here)
             raise PositionError(f"No note matches staff={staff} pitch={pitch} at measure {bar.name} beat {beat}; notes there: {found}")
         beats = sorted({round(bar.beat_of(event.onset), 3) for event in notes})
         raise PositionError(f"No note starts at measure {bar.name} beat {beat}; notes start at beats {beats}")

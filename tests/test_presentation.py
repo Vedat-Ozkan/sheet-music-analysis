@@ -63,6 +63,11 @@ def test_short_names_reach_the_mei_only_for_known_parts():
     assert re.findall(r"<labelAbbr\b[^>]*>(?:<[^>]+>)*([^<]*)", mei) == ["Vln. I"]
 
 
+def test_a_part_name_broken_across_lines_still_gets_its_short_name():
+    mei = _mei(["Bass\nClarinet", "Cowbell"])
+    assert re.findall(r"<labelAbbr\b[^>]*>(?:<[^>]+>)*([^<]*)", mei) == ["B. Cl."]
+
+
 def test_quartet_gets_one_whole_ensemble_bracket():
     mei = _mei(["Violin 1", "Violin 2", "Viola", "Cello"])
     assert len(re.findall(r'<grpSym\b[^>]*symbol="bracket"', mei)) == 1

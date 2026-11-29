@@ -214,3 +214,37 @@ def test_server_correct_leaves_a_voice_longer_than_the_bar_alone(tmp_path, monke
     result = call(tmp_path, monkeypatch, score, replacement_bars=handed_out.replace('1.2: 4 r 3 D#4 1 E4', '1.2: 4 r 3 D#4 1 F4'), part='P2')
     assert not result.is_error, result.content[0].text
     assert result.structured_content['changed_bars'] == [6]
+
+
+def test_a_latin1_score_without_an_encoding_line_is_corrected_with_its_title_kept(tmp_path, monkeypatch):
+    latin = ROOT / 'tests/data/check_analysis/musescore-roman-latin1.musicxml'
+    monkeypatch.setattr(app, 'store', app.LocalStore(tmp_path))
+    app.store.put('scores/LATIN', latin.read_bytes())
+    bars = correct.bars_from_musicxml(latin.read_bytes(), 1, 1)
+    assert '1.1: 4 G4' in bars
+    result = asyncio.run(app.mcp.call_tool('correct_bars', {
+        'score_id': 'LATIN', 'replacement_bars': bars.replace('1.1: 4 G4', '1.1: 4 A4')}))
+    assert not result.is_error, result.content[0].text
+    assert result.structured_content['changed_bars'] == [1]
+    corrected = app.store.get(f"scores/{result.structured_content['score_id']}")
+    assert "Pièce à l'étude" in corrected.decode('utf-8')
+
+
+def test_a_transposing_part_is_refused_as_not_correctable_and_not_as_bars_that_do_not_fit(tmp_path, monkeypatch):
+    monkeypatch.setattr(app, 'store', app.LocalStore(tmp_path))
+    app.store.put('scores/SYMPHONY', (ROOT / 'tests/data/piano/mozart-41.mxl').read_bytes())
+    result = asyncio.run(app.mcp.call_tool('correct_bars', {
+        'score_id': 'SYMPHONY', 'part': 'P6', 'replacement_bars': 'N1 div=1 ts=4/4 ks=0\nm1 len=4\n1.1: 4 C5'}))
+    assert result.is_error
+    assert result.content[0].text == ('This score cannot be corrected here: corrections of parts written for a transposing '
+                                      'instrument are not supported yet. score_id SYMPHONY is unchanged.')
+
+
+def test_a_reading_whose_parts_have_different_bar_counts_is_refused_as_not_correctable(tmp_path, monkeypatch):
+    monkeypatch.setattr(app, 'store', app.LocalStore(tmp_path))
+    app.store.put('scores/STADT', (ROOT / 'tests/data/pdf_warnings/schubert_die_stadt_audiveris.musicxml').read_bytes())
+    result = asyncio.run(app.mcp.call_tool('correct_bars', {
+        'score_id': 'STADT', 'part': 'P1', 'replacement_bars': 'N1 div=1 ts=3/4 ks=0\nm2 len=3\n1.1: 3 r'}))
+    assert result.is_error
+    assert result.content[0].text == ('This score cannot be corrected here: its parts do not all have the same number of bars '
+                                      '(part P1 has 39, part P2 has 40). score_id STADT is unchanged.')

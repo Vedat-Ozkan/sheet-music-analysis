@@ -10,6 +10,7 @@ from engine import notation, slurs, tint
 from engine.errors import UserError
 from engine.annotations import Alternative, AnnotationList, Cadence, Callout, Harmony, NoteRef, NonChordTone, Phrase, Region, VoiceLeading
 from engine.overlay import PageLayout
+from engine import output_checks
 from engine.render import PAPER, VEROVIO_OPTIONS, Engraving, check_range, incoming_ties, load_toolkit, shorten_ties
 from engine.score import PositionError, ScoreIndex
 
@@ -164,6 +165,7 @@ def render(
     index = ScoreIndex(toolkit.getMEI())
     shaded_bars = [number for number in shaded_bars or [] if any(measure.number == number for measure in index.measures)]
     check(annotations, index)
+    analysed = bool(annotations.annotations) or student_labels is not None
     results = None
     if student_labels is not None:
         from engine import check_display
@@ -207,6 +209,7 @@ def render(
     else:
         drawn = _make_room_for_codes(toolkit, relayout, index, ties, annotations, view, role)
     drawn = drawn or draw_pages()
+    output_checks.check_drawing(drawn, "card", analysed)
     for layout in drawn:
         tint.flag_bars(layout, index, shaded_bars)
     pages = [layout.to_svg() for layout in drawn]
@@ -220,6 +223,17 @@ def render(
         toolkit.setOptions({**PRINT_OPTIONS, "pageMarginBottom": round(FOOT_MARGIN + guide / UNIT + KEY_GAP) if guide else PRINT_MARGIN})
         toolkit.redoLayout()
         printed = draw_pages()
+        shift, _, height = output_checks.page_frame(printed[0])
+        options = toolkit.getOptions()
+        larger = output_checks.tallest_system(printed) / (height - shift - options["pageMarginBottom"] * UNIT)
+        if larger > 1:
+            toolkit.setOptions({"pageWidth": round(options["pageWidth"] * larger), "pageHeight": round(options["pageHeight"] * larger),
+                                "scale": options["scale"] / larger})
+            toolkit.redoLayout()
+            printed = draw_pages()
+            toolkit.setOptions({key: options[key] for key in ("pageWidth", "pageHeight", "scale")})
+        output_checks.report(output_checks.SYSTEM_INSIDE_PAGE, output_checks.systems_off_the_page(printed), "PDF")
+        output_checks.check_drawing(printed, "PDF", analysed)
         for layout in printed:
             tint.flag_bars(layout, index, shaded_bars)
         if guide:
@@ -477,6 +491,8 @@ def _balance_systems(toolkit, index: ScoreIndex, measures: tuple[int, int] | Non
     for position in starts:
         start = mei.index(f'xml:id="{bars[position][0]}"')
         start = mei.rindex("<measure", 0, start)
+        if opening := re.search(r"<ending\b[^>]*>\s*\Z", mei[:start]):
+            start = opening.start()
         mei = mei[:start] + "<sb />" + mei[start:]
     toolkit.setOptions({"breaks": "smart" if measures else "line", "breaksSmartSb": 0.3, "minLastJustification": 0})
     toolkit.loadData(mei)

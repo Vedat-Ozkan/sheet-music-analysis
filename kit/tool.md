@@ -6,9 +6,10 @@ The tool measures; you look and write. Do not write your own image code. Follow 
 
     python3 kit/notetool.py layout IMAGE overview.png
 
-View `overview.png`. Staves are traced in blue and named SYSTEM.STAFF (`2.1` is the top staff of system 2). Bar lines are red, and each bar of a system has a red number.
+View `overview.png`. Staves are traced in blue and named SYSTEM.STAFF (`2.1` is the top staff of system 2). The bar lines the tool found are red, and each box between them has a red number.
 
-- Check that every staff is traced and that every printed bar line is red. A bar line can be missed where signs crowd it, and a stem can be taken for one. If the count is wrong, use your own count and remember which tool bar holds two real bars.
+- Check that every staff is traced and that every printed bar line is red. The tool misses bar lines and can take a stem for one, so a box is not always one bar: it can hold two or more. Count the bars of each system in the picture, by the printed bar lines, and write every one of them, each with its own notes. Remember which box holds more than one.
+- A box marked `wide?` (the printed list says so too) is much wider than most bars on the page. Look in the picture for bar lines inside it. A single bar can be long: count more than one only where you see a bar line.
 - The tool numbers bars from 1 in every system, and its bar 1 starts at the left edge (clef and key signature included). Your own bar numbers run on across systems and images; a pickup is m0.
 - Write down for each system: the clef of each staff, the key signature (count the sharps or flats), the time signature, and any clef that changes inside a staff, with the x where the new clef is printed.
 
@@ -16,7 +17,7 @@ View `overview.png`. Staves are traced in blue and named SYSTEM.STAFF (`2.1` is 
 
     python3 kit/notetool.py label IMAGE crops --clefs G,F --change 2.2@1450=G,3.2@900=F
 
-`--clefs` names the clef of each staff of a system from top to bottom: `G` treble, `F` bass, `C` alto, `T` tenor, `G8` treble sounding an octave lower. `--change SYSTEM.STAFF@X=CLEF` switches a staff to another clef from that x on. A change stays in force in the following systems until the next change, as in print. The first printed line of each system shows the clefs used: compare them with the clef printed at the start of that system.
+`--clefs` names the clef of each staff of a system from top to bottom: `G` treble, `F` bass, `C` alto, `T` tenor. For a clef with a small 8 or 15, give the plain clef: the labels name the printed line or space, and the 8 goes into the note list as its own sign (`clef=G_8`). `--change SYSTEM.STAFF@X=CLEF` switches a staff to another clef from that x on. A change stays in force in the following systems until the next change, as in print. The first printed line of each system shows the clefs used: compare them with the clef printed at the start of that system.
 
 The tool writes enlarged crops (`crops/s1_1.png`, …) and prints, for each bar and staff, the filled note heads from left to right, for example `x1242 D4+D5 | x1356 E4?(touching)+E5`. Heads joined by `+` are at the same x (a chord, or two voices). `x` is the position in the original image. On the crops, faint blue lines mark the ledger positions.
 
@@ -63,10 +64,10 @@ After every system:
 
     python3 kit/notetool.py check YOUR_FILE
 
-- `LENGTH`: the voice does not fill its bar. Read the rhythm again. Never change `len` to make it fit.
-- `NOTE len=…`: allowed only for a pickup bar and the bar that completes it.
-- `departs from the key signature`: point to the printed accidental for each one (on the note or earlier in the bar). If there is none, the pitch is wrong.
-- `BAD`: fix the syntax.
-- `WORDS`: the words line does not have one entry for each sung note of its voice. Count again.
-- `CHORDS`: an entry of a `c:` line has no position, or a position that is not below the bar's `len`.
-- `SLURS`: a slur was opened and not closed, or closed and not opened, in that voice.
+The check uses the same rules as the server that builds the score from your file. Each error says where it is and what to fix; fix every one.
+
+- `adds up to`: the voice does not fill its bar. Read the rhythm again. Never change `len` to make it fit.
+- `NOTE len=…`: allowed only for a pickup bar, the two parts of a bar that a repeat sign splits, and a bar that the page turn splits (at the end or the start of your page).
+- `departs from the key signature`: point to the printed accidental for each one (on the note or earlier in the bar). Each staff is compared with its own key signature, the one its latest `t:` line gives or else `ks=`. If there is no accidental, the pitch is wrong, or the staff prints another key signature and needs its `t:` line (reader.md).
+- `entries for … sung notes`: the words line does not have one entry for each sung note of its voice. Count again.
+- `cannot be written as one note`: no single printed note has that length. Read the note value again; a note held across a beat is written as tied notes.

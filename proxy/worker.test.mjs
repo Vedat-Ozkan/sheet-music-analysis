@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { afterEach, test } from "node:test";
 import worker from "./worker.js";
 
@@ -17,6 +18,7 @@ function origin(...answers) {
   const seen = [];
   globalThis.fetch = async (request) => {
     seen.push({ url: request.url, method: request.method, key: request.headers.get("x-proxy-key"),
+                ownTest: request.headers.get("x-own-test"), ownUiDomain: request.headers.get("x-own-ui-domain"),
                 body: request.method === "GET" ? null : await request.text() });
     return answers.shift()();
   };
@@ -114,4 +116,42 @@ test("a streamed answer is handed on as it comes", async () => {
   assert.equal(new TextDecoder().decode((await reader.read()).value), "data: first\n\n");
   push.close();
   assert.equal((await reader.read()).done, true);
+});
+
+const SECRET = "0123456789abcdef0123456789abcdef";
+const CLOUD_RUN = "https://sheet-music-analysis-cx6osvvmya-uc.a.run.app";
+const answered = () => new Response("answer", { status: 200, headers: OURS });
+const ownCall = (path, headers = {}) =>
+  new Request(`https://mcp.sheetmusicanalysis.com${path}`, { method: "POST", body: "{}", headers });
+
+test("a call by our private address reaches Cloud Run at the public path, marked, with the card domain of that address", async () => {
+  const seen = origin(answered);
+  await worker.fetch(ownCall(`/own/${SECRET}/mcp`), { ...env(), OWN_TEST_PATH: SECRET });
+  const digest = createHash("sha256").update(`https://mcp.sheetmusicanalysis.com/own/${SECRET}/mcp`).digest("hex");
+  assert.deepEqual(seen.map((s) => [s.url, s.ownTest, s.ownUiDomain]), [[`${CLOUD_RUN}/mcp`, "1", digest.slice(0, 32)]]);
+});
+
+test("marks sent from outside are removed, on the public address and on a wrong private one", async () => {
+  const seen = origin(answered, answered);
+  const forged = { "x-own-test": "1", "x-own-ui-domain": "f".repeat(32) };
+  const settings = { ...env(), OWN_TEST_PATH: SECRET };
+  await worker.fetch(ownCall("/mcp", forged), settings);
+  await worker.fetch(ownCall(`/own/${"0".repeat(32)}/mcp`, forged), settings);
+  assert.deepEqual(seen.map((s) => [s.url, s.ownTest, s.ownUiDomain]),
+                   [[`${CLOUD_RUN}/mcp`, null, null], [`${CLOUD_RUN}/own/${"0".repeat(32)}/mcp`, null, null]]);
+});
+
+test("with the secret unset no address is private", async () => {
+  const seen = origin(answered, answered);
+  await worker.fetch(ownCall("/own/undefined/mcp"), env());
+  await worker.fetch(ownCall("/own//mcp"), { ...env(), OWN_TEST_PATH: "" });
+  assert.ok(seen.every((s) => s.ownTest === null && s.ownUiDomain === null && s.url.includes("/own/")));
+});
+
+test("a refused call by our private address is logged with the public path only", async () => {
+  origin(CLOUD_RUN_REFUSAL, answered);
+  const lines = logged();
+  await worker.fetch(ownCall(`/own/${SECRET}/mcp`), { ...env(), OWN_TEST_PATH: SECRET });
+  assert.equal(lines[0].path, "/mcp");
+  assert.ok(!JSON.stringify(lines).includes(SECRET));
 });
