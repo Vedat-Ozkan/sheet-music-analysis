@@ -967,14 +967,15 @@ async def render_analysis(
             if musicxml is not None:
                 links["musicxml_url"] = publish(musicxml, "musicxml")
             links["worksheet_url"] = publish_worksheet(score, measures, piano)
-            for name, make in (("midi", lambda: export_midi(score, measures)),
-                               ("romantext", lambda: export_romantext(score, annotations.model_dump(), measures))):
+            for name, kind, make in (("midi", "MIDI", lambda: export_midi(score, measures)),
+                                     ("romantext", "RomanText", lambda: export_romantext(score, annotations.model_dump(), measures))):
                 try:
                     data = make()
                 except Exception as error:
                     log("render_analysis", platform=source, extra_error=f"{name}: {type(error).__name__}")
                     continue
                 if data:
+                    output_checks.check_download(kind, data)
                     links[f"{name}_url"] = publish(data, *EXTRA_FILES[name])
         return links
     links = await in_turn(publish_all)
@@ -1523,7 +1524,9 @@ async def read_pdf_card(data: bytes, digest: str, source: str, arrived: bool, pe
         spots = pdf_reader.problem_spots(score)
         index = ScoreIndex(load_toolkit(score).getMEI())
         named = ([index.measure(bar).printed for bar in spots[0]], spots[1])
-        return (pdf_reader.preview(score, spots=spots), render(score, AnnotationList(annotations=[])),
+        plain = render(score, AnnotationList(annotations=[]))
+        output_checks.check_reading(score, reading["pages"], plain.page_count)
+        return (pdf_reader.preview(score, spots=spots), plain,
                 pdf_reader.notice(score, reading["scan"], reading["skipped"], named, reading.get("low_resolution", False), opening=READING_SHOWN) + pdf_reader.unread_pages(reading["pages"], reading.get("of_pages", reading["pages"]), CAREFUL_PAGES),
                 index.name_span, len(index.measures), spots[0], named[0])
 

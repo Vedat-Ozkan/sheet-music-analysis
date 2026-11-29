@@ -165,6 +165,7 @@ def render(
     index = ScoreIndex(toolkit.getMEI())
     shaded_bars = [number for number in shaded_bars or [] if any(measure.number == number for measure in index.measures)]
     check(annotations, index)
+    analysed = bool(annotations.annotations) or student_labels is not None
     results = None
     if student_labels is not None:
         from engine import check_display
@@ -208,6 +209,7 @@ def render(
     else:
         drawn = _make_room_for_codes(toolkit, relayout, index, ties, annotations, view, role)
     drawn = drawn or draw_pages()
+    output_checks.check_drawing(drawn, "card", analysed)
     for layout in drawn:
         tint.flag_bars(layout, index, shaded_bars)
     pages = [layout.to_svg() for layout in drawn]
@@ -230,7 +232,8 @@ def render(
             toolkit.redoLayout()
             printed = draw_pages()
             toolkit.setOptions({key: options[key] for key in ("pageWidth", "pageHeight", "scale")})
-        output_checks.report(output_checks.SYSTEM_INSIDE_PAGE, output_checks.systems_off_the_page(printed))
+        output_checks.report(output_checks.SYSTEM_INSIDE_PAGE, output_checks.systems_off_the_page(printed), "PDF")
+        output_checks.check_drawing(printed, "PDF", analysed)
         for layout in printed:
             tint.flag_bars(layout, index, shaded_bars)
         if guide:
