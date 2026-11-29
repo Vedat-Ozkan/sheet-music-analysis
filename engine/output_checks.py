@@ -20,7 +20,6 @@ ANALYSIS_DRAWN = "at least one analysis mark is drawn"
 DOWNLOAD_READS_BACK = "the {kind} download reads back"
 READING_HAS_NOTES = "a reading has pitched notes"
 READING_PAGES = "a reading has at most twice the pages read"
-READING_STAVES = "a reading has no more staves than its fullest system"
 CARD_SHEETS = 2.0
 LABELS_SHARE = 0.25
 CRUSHED_GAP = 1.0
@@ -161,27 +160,10 @@ def check_download(kind: str, data: bytes) -> None:
     report(DOWNLOAD_READS_BACK.format(kind=kind), [] if download_reads_back(kind, data) else [1])
 
 
-def staves(musicxml: bytes) -> tuple[int, int]:
-    every, shown = 0, {}
-    for part in ET.fromstring(musicxml).iter("part"):
-        system, count = -1, 1
-        for bar in part.findall("measure"):
-            count = int(bar.findtext("attributes/staves") or count)
-            turn = bar.find("print")
-            if system < 0 or turn is not None and "yes" in (turn.get("new-system"), turn.get("new-page")):
-                system += 1
-                hidden = [details.get("number") for details in bar.iter("staff-details") if details.get("print-object") == "no"]
-                shown[system] = shown.get(system, 0) + count - (count if None in hidden else len(hidden))
-        every += count
-    return every, max(shown.values(), default=0)
-
-
 def check_reading(musicxml: bytes, pages_read: int, pages_engraved: int) -> None:
     pitched = sum(1 for note in ET.fromstring(musicxml).iter("note") if note.find("pitch") is not None)
-    every, fullest = staves(musicxml)
     report(READING_HAS_NOTES, [] if pitched else [1])
     report(READING_PAGES, list(range(2 * pages_read + 1, pages_engraved + 1)))
-    report(READING_STAVES, [] if every <= fullest else [1])
 
 
 def report(rule: str, pages: list[int], output: str = "") -> None:

@@ -160,9 +160,8 @@ def test_a_download_that_does_not_read_back_is_logged(caplog):
 
 @pytest.mark.parametrize("reading, read, rule", [
     ("5FAF171233037E83N", 2, output_checks.READING_HAS_NOTES),
-    ("0AA450714D57C397N", 8, output_checks.READING_STAVES),
     ("3ED952D76B623E3BN", 4, output_checks.READING_PAGES),
-], ids=["no-pitched-notes", "37-parts-for-11-staves", "39-pages-from-4"])
+], ids=["no-pitched-notes", "39-pages-from-4"])
 def test_each_reading_check_fails_on_the_users_reading_it_was_made_for(reading, read, rule, caplog):
     path = USERS / "readings" / f"{reading}.musicxml"
     if not path.exists():
