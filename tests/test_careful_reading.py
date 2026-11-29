@@ -830,7 +830,7 @@ def test_two_pages_that_disagree_are_sent_back_once_then_taken_with_the_doubtful
     assert "The careful reading is not stored yet" in text_of(first)
     assert "Page 2 has 1 staff in a system and page 1 has 2 staves: count the staves again" in text_of(first)
     assert "around" not in text_of(first)
-    assert [record.getMessage() for record in caplog.records] == ["output check failed: pages agree on their staves (pages 2)"]
+    assert [message for message in caplog.messages if " not run: " not in message] == ["output check failed: pages agree on their staves (pages 2)"]
     caplog.clear()
     second = hand_in(pages, reading)
     assert not second.is_error, text_of(second)
@@ -840,7 +840,7 @@ def test_two_pages_that_disagree_are_sent_back_once_then_taken_with_the_doubtful
     code = text_of(second).split()[1]
     assert asyncio.run(app.shaded_bars(code)) == list(range(17, 33))
     assert [event for event in events_of(app.store.get(f"scores/{code}")) if int(event[0]) >= 17] == []
-    assert [record.getMessage() for record in caplog.records] == [
+    assert [message for message in caplog.messages if " not run: " not in message] == [
         "output check on a second reading: pages agree on their staves (page 2) confirmed"]
 
 
@@ -979,7 +979,7 @@ def test_one_page_alone_keeps_its_page_number_and_logs_no_second_reading_of_a_pa
     caplog.clear()
     alone = text_of(hand_in(rules("octave-apart-page2"), reading))
     assert "It holds page 2 of the PDF's 3 pages; a page left out is taken to have no music." in alone
-    assert [record.getMessage() for record in caplog.records] == []
+    assert [message for message in caplog.messages if " not run: " not in message] == []
 
 
 def test_a_page_with_fewer_staves_is_matched_by_the_names_it_shares_with_the_page_with_most_staves(scan_of_three_pages):

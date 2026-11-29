@@ -14,7 +14,7 @@ from server import app
 from tests import test_chatgpt_flow
 from tests.test_chatgpt_flow import ATTACHED, PDF, call, charged, counted_for, logged, score_id_of, text_of
 
-PAGE = (Path(__file__).parent / "data/careful/dvorak-silhouette-1-page1.n1").read_text()
+PAGE = (Path(__file__).parent / "data/careful/picture/chopin-28-4.n1").read_text()
 server = test_chatgpt_flow.server
 
 

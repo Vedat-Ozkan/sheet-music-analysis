@@ -21,7 +21,6 @@ HEADS = 3
 NOT_FOUND_PER_BAR = 5
 MOST_STAVES = 4
 WORKERS = 2
-DEADLINE = 30.0
 CLEF_STEPS = {"G": 30, "F": 18}
 GAP, MERGE = -0.3, -0.5
 KIT = Path(__file__).parent.parent / "kit"
@@ -127,7 +126,7 @@ def _pool() -> ProcessPoolExecutor:
     return ProcessPoolExecutor(WORKERS, mp_context=multiprocessing.get_context("spawn"))
 
 
-def measure_pages(pdf: bytes, numbers: list[int], deadline: float = DEADLINE) -> dict[int, list[dict] | None]:
+def measure_pages(pdf: bytes, numbers: list[int], deadline: float) -> dict[int, list[dict] | None]:
     futures = {_pool().submit(measure_page, pdf, number): number for number in numbers}
     done, late = wait(futures, timeout=deadline)
     for future in late:

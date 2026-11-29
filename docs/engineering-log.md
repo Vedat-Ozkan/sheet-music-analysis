@@ -4961,6 +4961,47 @@ Three changes the owner decided on 28 November.
 - A chat that reads both copies pays for the text twice. Measured on real inputs, the longest were the drawn analysis (891 to 2,243 characters) and the quick reading on ChatGPT's ordinary route (1,308 to 1,605); the others were 1,017 at most. Copying them all whole was chosen over an exception for one tool.
 - Not checked: whether a chat now repeats a note or an offer because it sees it twice.
 
+### 236. Every careful hand-in is compared with the note heads on its page (2026-11-28, branch `picture-check`)
+
+Real ChatGPT handed in a page with three bars missing (27 Nov, Medium) and one with a bar missing (28 Nov, Instant). The server took both, shaded nothing and told the user nothing. A mark in the kit cannot guarantee a whole page; only a comparison with the page can.
+
+**What happens now.** On a hand-in the server renders each page of the PDF it kept, measures it with the kit's own code (`analyse`, `rectify`, `find_heads`, imported, not copied) and lines the page's bars up with the measured bar boxes by their content. A page is sent back once, as the existing page doubts are, when:
+- it writes more staves than the page has; or
+- a stretch has 3 or more sure measured heads that are not written; or
+- it has 5 or more written filled notes per written bar with no head on the page.
+
+Every stretch is judged, including one written bar against two boxes and a box with no written bar. The study did not judge those, and that is where the dropped bars hid. A second hand-in is taken as it is: what still disagrees is shaded bar by bar, not the whole page, and said to the user in one sentence.
+
+**Proof on stored readings** (/home/kema/sheet-music-gate/picture-check/STAGE1.md):
+
+| Readings | Sent back |
+|---|---|
+| 88 study readings, 98% or more right | 0 of 70 |
+| 90-98% right | 1 of 12 (the wrong-clef reading) |
+| under 90% right | 4 of 6 |
+
+- 27 Nov: printed bars 10, 14 and 16 named.
+- 28 Nov Instant: bar 31 named.
+- 28 Nov Medium (complete): only bars 10 and 22 named, both misread on the page.
+- Two good ChatGPT hand-ins (Chopin op. 28 no. 4; Bach chorale 269 on four staves): not sent back.
+
+The one rule tried and dropped: a flat 5 "not found" on a stretch of two written bars sent back all 7 good readings of a voice-and-piano scan, so the 5 counts per written bar.
+
+**Left unjudged and logged.** Octave lines, octave or C clefs, staves with their own key signature (transposing parts), a written staff with no pitched note (percussion, tablature), systems with different staff counts (hidden staves), more than four staves. All proof so far is piano, voice and piano, and four-part chorale.
+
+**Cost** (this PC, 4 cores):
+- 2.4-3.4 s a page.
+- 20 pages on 2 worker processes: 21.7 and 24.3 s.
+- Threads were tried: 38 s for 20 pages, because of Python's lock.
+- 3 workers beside a running quick reading peaked at 3.1 GB of the 4 GB, so 2 workers.
+- The whole hand-in has the drawing wait (60 s). Pages not measured by then are taken and logged.
+- Each measurement is kept in the store by PDF, page and kit version, so a second hand-in does not measure again.
+- The image gains opencv-python-headless, scipy (already locked) and pypdfium2: about 295 MB installed. The kit is imported only in the workers.
+
+**Newly kept.** One copy of each PDF that is asked the careful-reading question, at `scores/pdf-<digest>.pdf`. It falls under the bucket's 30-day deletion of `scores/` (checked on the production bucket). For ChatGPT users with no person id this PDF was not kept before. A careful reading started from a quick reading's score_id has no such copy, and its pages are logged as not checked.
+
+**Not run:** Cloud Run timing; the image built and its cold start; a test for the per-bar "not found" count (the song scan it was proven on is not in the test data); tests for the unjudged kinds; the full suite.
+
 ## Reproducing
 
 ```bash

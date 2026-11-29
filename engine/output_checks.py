@@ -36,3 +36,13 @@ def report(rule: str, pages: list[int]) -> None:
 
 def recheck(rule: str, page: int, confirmed: bool) -> None:
     log.warning("output check on a second reading: %s (page %s) %s", rule, page, "confirmed" if confirmed else "changed")
+
+
+def not_run(rule: str, pages: list[int], why: str = "") -> None:
+    if pages:
+        log.warning("output check not run: %s (pages %s)%s", rule, ", ".join(map(str, pages)), f": {why}" if why else "")
+
+
+def not_judged(page: int, why: str | None) -> None:
+    if why:
+        log.warning("output check left page %s unjudged: %s", page, why)

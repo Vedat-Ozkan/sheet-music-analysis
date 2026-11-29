@@ -51,7 +51,7 @@ from starlette.responses import JSONResponse, Response
 from engine import correct, draft, from_notes, read_ahead, verovio_workers
 from engine import notes as note_list
 from engine import read_pdf as pdf_reader
-from engine import check_analysis, ledger, output_checks, part_writing, reduce
+from engine import check_analysis, ledger, output_checks, part_writing, picture_check, reduce
 from engine.annotate import AnnotationError, by_number, leave_out_rejected, render
 from engine.performance import marked_index, performance_text, unclear_tempos
 from engine.annotations import AnnotationList, view_named
@@ -1635,6 +1635,47 @@ NEEDS_THE_AGENT = (
 )
 
 
+def printed_key(digest: str) -> str:
+    return f"scores/pdf-{digest}.pdf"
+
+
+def measured_key(digest: str, page: int) -> str:
+    return f"scores/pdf-{digest}-page{page}-{picture_check.kit_version()}.json"
+
+
+async def picture_doubts(pdf: dict, pages: list[str], built: from_notes.HandIn) -> list[from_notes.Doubt]:
+    numbers = [number for number in map(note_rules.page_number, pages) if number in built.bars]
+    if "digest" not in pdf:
+        output_checks.not_run(picture_check.MEASURED, numbers)
+        return []
+    measured, started = {}, time.monotonic()
+    for number in numbers:
+        if (known := await anyio.to_thread.run_sync(store.get, measured_key(pdf["digest"], number))) is not None:
+            measured[number] = json.loads(known)
+    unmeasured = [number for number in numbers if number not in measured]
+    if unmeasured and (data := await anyio.to_thread.run_sync(store.get, printed_key(pdf["digest"]))):
+        fresh = await anyio.to_thread.run_sync(picture_check.measure_pages, data, unmeasured, DRAWING_WAIT)
+        for number, systems in fresh.items():
+            if systems is not None:
+                measured[number] = systems
+                await anyio.to_thread.run_sync(store.put, measured_key(pdf["digest"], number), json.dumps(systems).encode())
+    output_checks.not_run(picture_check.MEASURED, [number for number in numbers if number not in measured])
+
+    def compared() -> tuple[list[from_notes.Doubt], int]:
+        found, judged = [], 0
+        for page in pages:
+            if (number := note_rules.page_number(page)) in measured:
+                doubts, unjudged = picture_check.doubts(page, measured[number], number, built.bars[number])
+                output_checks.not_judged(number, unjudged)
+                found, judged = found + doubts, judged + (unjudged is None)
+        return found, judged
+
+    found, judged = await anyio.to_thread.run_sync(compared)
+    log("use_careful_reading", pictures_judged=judged, pictures_unjudged=len(numbers) - judged,
+        measuring_seconds=round(time.monotonic() - started, 1))
+    return found
+
+
 def reading_key(score_id: str) -> str:
     return f"scores/{clean_id(score_id)}.reading"
 
@@ -1715,6 +1756,7 @@ async def question_first(data: bytes, digest: str, source: str, route: str | Non
         return None
     question = {"pages": pages, "again": CALL_AGAIN[tool], "digest": digest, "asked": time.time()}
     await anyio.to_thread.run_sync(store.put, reading_key(reading), json.dumps(question).encode())
+    await anyio.to_thread.run_sync(store.put, printed_key(digest), data)
     call.update(careful="asked", pages=pages, scan=scan)
     first_only = QUICK_FIRST_PAGES.format(count=pdf_reader.READ_PAGES) if pages > pdf_reader.READ_PAGES else ""
     text = CAREFUL_QUESTION.format(count=page_count(pages), kind="a scan" if scan else "typeset", reading=reading,
@@ -2350,7 +2392,7 @@ BEYOND_THE_LIMIT = (
 
 
 SENT_BACK = (
-    "The careful reading is not stored yet: these pages do not agree with the rest of the reading.\n{reasons}\n"
+    "The careful reading is not stored yet: these pages do not agree with the rest of the reading or with the printed page.\n{reasons}\n"
     "Each of these pages is read again by a new helper, whose brief adds the reason above, and then every page is handed "
     "in again with use_careful_reading and score_id {score_id}. A page handed in a second time is taken as it is."
 )
@@ -2397,6 +2439,10 @@ async def use_careful_reading(ctx: Context, score_id: str, pages: list[str]) -> 
     except UserError as error:
         log("use_careful_reading", platform=source, **logged(error), pages=len(pages), outcome="user_error")
         return error_result((CANNOT_BE_BUILT if isinstance(error, from_notes.WholePieceError) else BUILD_REFUSED) + str(error))
+    try:
+        built.doubts.extend(await picture_doubts(pdf, pages, built))
+    except Exception as error:
+        output_checks.not_run(picture_check.MEASURED, sorted(built.bars), type(error).__name__)
     sent_back, rechecked = record.get("sent_back", {}), set(record.get("rechecked", []))
     for page, rules in sent_back.items():
         if page not in rechecked and int(page) in built.bars:
@@ -2420,7 +2466,7 @@ async def use_careful_reading(ctx: Context, score_id: str, pages: list[str]) -> 
     if not await take("draft", source):
         log("limit", tool="use_careful_reading", platform=source)
         return error_result(LIMIT_MESSAGE)
-    shaded = sorted({bar for doubt in built.doubts for bar in built.bars[doubt.page]})
+    shaded = sorted({bar for doubt in built.doubts for bar in doubt.bars or built.bars[doubt.page]})
     code = secrets.token_hex(8).upper()
     await anyio.to_thread.run_sync(store.put, f"scores/{code}", built.score)
     await anyio.to_thread.run_sync(store.put, shaded_key(code), json.dumps(shaded).encode())
@@ -2439,7 +2485,8 @@ async def use_careful_reading(ctx: Context, score_id: str, pages: list[str]) -> 
                  + (BEYOND_THE_LIMIT.format(count=CAREFUL_PAGES, beyond=pages_named(beyond), given=given, of=of,
                                             verb="is" if len(beyond) == 1 else "are") if beyond else ""))
     parts = len(ET.fromstring(built.score).findall("part"))
-    in_doubt = "".join(STILL_IN_DOUBT.format(said=doubt.said, first=built.bars[doubt.page][0], last=built.bars[doubt.page][-1],
+    in_doubt = "".join(STILL_IN_DOUBT.format(said=doubt.said, first=(doubt.bars or built.bars[doubt.page])[0],
+                                             last=(doubt.bars or built.bars[doubt.page])[-1],
                                              checked=READ_AGAIN if read_again(doubt) else NOT_READ_AGAIN)
                        for doubt in sorted(built.doubts, key=lambda doubt: doubt.page) if built.bars[doubt.page])
     in_doubt += "".join(f"Note for the user: \"{said}\"\n" for said in built.notes)

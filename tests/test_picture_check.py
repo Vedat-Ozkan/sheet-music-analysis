@@ -1,0 +1,92 @@
+import asyncio
+import hashlib
+import io
+import json
+import re
+from pathlib import Path
+
+import pikepdf
+import pytest
+
+from server import app
+
+DATA = Path(__file__).parent / "data"
+LISTS = DATA / "careful/picture"
+FULL_SCAN, LOW_SCAN = DATA / "chopin-op67-joseffy-two-mazurkas-scan.pdf", DATA / "chopin-op67-joseffy-80dpi-scan.pdf"
+
+
+@pytest.fixture(autouse=True)
+def careful_reading_on(monkeypatch, tmp_path):
+    monkeypatch.setattr(app, "CAREFUL_PLATFORMS", {"other"})
+    monkeypatch.setattr(app, "store", app.LocalStore(tmp_path))
+
+
+def text_of(result):
+    return next(item.text for item in result.content if item.type == "text")
+
+
+def careful_id(pdf: bytes) -> str:
+    asked = text_of(asyncio.run(app.read_pdf_data(pdf, "other", None, "read_pdf")))
+    reading = re.search(r"reading id (\w+)", asked)[1]
+    steps = text_of(asyncio.run(app.mcp.call_tool("careful_reading", {"score_id": reading})))
+    return re.search(r"own score_id \((\w+)\)", steps)[1]
+
+
+def hand_in(reading: str, name: str):
+    return asyncio.run(app.mcp.call_tool("use_careful_reading", {"score_id": reading, "pages": [(LISTS / f"{name}.n1").read_text()]}))
+
+
+def reasons(result) -> list[str]:
+    return [line[2:] for line in text_of(result).splitlines() if line.startswith("- ")]
+
+
+@pytest.mark.parametrize("name, pdf, sent_back", [
+    ("27nov-medium", FULL_SCAN, [
+        "Page 1, system 2: next to your bar 9 the page has 5 note heads that are not in your list; a bar may be missing here. "
+        "Look at that stretch again.",
+        "Page 1, system 3, bar 12: the page has 4 note heads that are not in your list. Look at that bar again.",
+        "Page 1, system 3: next to your bar 14 the page has 7 note heads that are not in your list; a bar may be missing here. "
+        "Look at that stretch again."]),
+    ("28nov-instant", LOW_SCAN, [
+        "Page 1, system 6, bar 30: the page has 10 note heads that are not in your list. Look at that bar again."]),
+    ("28nov-medium", FULL_SCAN, [
+        "Page 1, system 2, bar 10: 6 of the notes you wrote have no note head on the page. Look at that bar again.",
+        "Page 1, system 5, bar 22: the page has 3 note heads that are not in your list. Look at that bar again."]),
+])
+def test_a_hand_in_that_disagrees_with_the_printed_page_is_sent_back_with_the_bars_named(name, pdf, sent_back):
+    result = hand_in(careful_id(pdf.read_bytes()), name)
+    assert "these pages do not agree with the rest of the reading or with the printed page" in text_of(result)
+    assert reasons(result) == sent_back
+
+
+@pytest.mark.parametrize("name, pdf", [("chopin-28-4", DATA / "chopin-28-4-mutopia.pdf"),
+                                       ("chorale-269", DATA / "bach-chorale-269-verovio-part-names.pdf")])
+def test_a_right_page_is_taken_without_a_doubt(name, pdf, caplog):
+    caplog.set_level("WARNING", logger="engine.output_checks")
+    result = hand_in(careful_id(pdf.read_bytes()), name)
+    assert "score_id: " in text_of(result) and "shaded" not in text_of(result)
+    assert caplog.messages == []
+
+
+def test_a_page_handed_in_again_keeps_its_measurement_and_shades_only_the_bar_still_in_doubt():
+    pdf = LOW_SCAN.read_bytes()
+    reading = careful_id(pdf)
+    hand_in(reading, "28nov-instant")
+    app.store.put(app.printed_key(hashlib.sha256(pdf).hexdigest()), b"")
+    result = hand_in(reading, "28nov-instant")
+    code = text_of(result).split("score_id: ")[1].split()[0]
+    assert ('Note for the user: "On page 1, bar 30 does not match the printed notes, and a second reading did not change that. '
+            'Its bars (30 to 30) are shaded because they may be misread."') in text_of(result)
+    assert json.loads(app.store.get(app.shaded_key(code))) == [30]
+
+
+def test_a_page_that_cannot_be_measured_is_taken_as_it_is_and_logged(caplog):
+    blank = pikepdf.new()
+    blank.add_blank_page()
+    out = io.BytesIO()
+    blank.save(out)
+    caplog.set_level("WARNING", logger="engine.output_checks")
+    result = asyncio.run(app.mcp.call_tool("use_careful_reading", {"score_id": careful_id(out.getvalue()),
+                                                                   "pages": ["N1 page=1 div=1 ts=4/4 ks=0\nm1 len=4\n1.1: 4 C4"]}))
+    assert "score_id: " in text_of(result) and "shaded" not in text_of(result)
+    assert caplog.messages == ["output check not run: a page handed in is measured against the PDF (pages 1)"]

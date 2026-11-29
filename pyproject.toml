@@ -40,6 +40,9 @@ server = [
     "pikepdf>=9",
     "opentelemetry-sdk>=1.45.1",
     "opentelemetry-exporter-gcp-trace>=1.15.0",
+    "opencv-python-headless>=4.10",
+    "scipy>=1.13",
+    "pypdfium2>=4.30",
 ]
 
 [build-system]
