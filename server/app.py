@@ -788,8 +788,8 @@ METHOD = "## Method" + SKILL_RULES
 SMALL_NOTES_GUIDE = (
     "HOW THE NOTES ARE USED\n"
     "The NOTES table has one row a bar. render_analysis draws the analysis from the score_id and an annotation list, "
-    "and the commentary goes with the drawn page. Positions: `measure` is the bar as the table names it; `beat` counts "
-    "the entries of its row from 1. The table does not show where inside a beat a note starts, the octave of an upper "
+    "and the commentary goes with the drawn page. Positions: `measure` is the bar as the table names it; `beat` is the "
+    "number after `b`. The table does not show where inside a beat a note starts, the octave of an upper "
     "note or the staff of any note, so marks that point at one note (nct, voice_leading) are left out, whatever the "
     "steps below say, apart from those a PART-WRITING CHECK lists; the commentary names such notes in words.\n"
 )

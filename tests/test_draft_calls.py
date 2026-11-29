@@ -155,7 +155,7 @@ def bar_rows_made_from_beat_rows(lines):
     for line in lines:
         if line.startswith("  b"):
             parts = line.strip().split(" | ")
-            entry = "rest" if parts[1] == "rest" else f"{parts[1].removeprefix('bass ')}: {parts[2]}"
+            entry = f"{parts[0]} " + ("rest" if parts[1] == "rest" else f"{parts[1].removeprefix('bass ')}: {parts[2]}")
             bars[-1][1].append(entry)
             bars[-1][2].extend(part.removeprefix("chord symbol ") for part in parts if part.startswith("chord symbol "))
         elif line.startswith("m"):
@@ -218,10 +218,10 @@ def test_a_small_table_row_holds_each_beats_lowest_note_pitch_classes_and_chord_
     assert [line for line in small if line.startswith("m")] == bar_rows_made_from_beat_rows(full)
 
 
-def test_a_small_table_row_reads_as_the_guide_says():
+def test_a_small_table_row_names_each_beat_as_the_guide_says():
     small = reduce.table(indexed(LEAD_SHEET))(by_bar=True)
-    assert reduce.CHORD_SYMBOLS in small
-    assert "\nm2 | B4: B | B4: B | A4: A | chord symbol G7@1\n" in small
+    assert reduce.CHORD_SYMBOLS in small and "`beat` is the number after `b`" in app.SMALL_NOTES_GUIDE
+    assert "\nm2 | b1 B4: B | b2 B4: B | b3 A4: A | chord symbol G7@1\n" in small
 
 
 @pytest.mark.parametrize("score_id, arguments, held", [

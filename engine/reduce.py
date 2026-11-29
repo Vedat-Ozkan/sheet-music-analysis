@@ -42,7 +42,8 @@ def _chord_symbols(printed: list[str]) -> str:
 
 
 def _bar_row(heading: str, beats: list[Beat]) -> str:
-    entries = [f"{sounding[0].pitch}: {_classes(sounding)}" if sounding else "rest" for _, _, sounding, _ in beats]
+    entries = [f"b{number} " + (f"{sounding[0].pitch}: {_classes(sounding)}" if sounding else "rest")
+               for number, (_, _, sounding, _) in enumerate(beats, 1)]
     return " | ".join([heading, *entries]) + _chord_symbols([symbol for *_, printed in beats for symbol in printed])
 
 
@@ -113,7 +114,8 @@ def _written(index: ScoreIndex, walked: list[tuple[Measure, list[Beat]]], *, by_
 
 
 BEAT_ROWS = "Each row: beat | lowest note | pitch classes sounding, low to high | notes per staff as pitch@beat-where-it-starts."
-BAR_ROWS = "Each row: a bar, then for each of its beats in order the lowest note: the pitch classes sounding, low to high."
+BAR_ROWS = ("Each row is one bar, with an entry for each beat: b and the beat's number, its lowest note, then after the colon "
+            "the pitch classes sounding, low to high.")
 CHORD_SYMBOLS = (
     "The user's copy prints chord symbols above the staff; a row ends with them as 'chord symbol NAME@beat'. Relate "
     "your own labels to them (for example A7 in E major is IV7), and tell the user where your reading of the notes "
