@@ -690,9 +690,6 @@ def test_every_route_that_can_read_carefully_asks_before_any_reading_and_a_yes_o
                         in steps), name
                 own = re.search(r"use_careful_reading takes this careful reading's own score_id \((\w+)\)", steps)[1]
                 page = [READ_PAGES[kind].read_text()]
-                if kind == "scan":
-                    sent_back = called(url, caller, "use_careful_reading", score_id=own, pages=page)["content"][0]["text"]
-                    assert "- Page 1, system 2, bar 10: 6 of the notes you wrote have no note head on the page." in sent_back, name
                 handed_in = called(url, caller, "use_careful_reading", score_id=own, pages=page)
                 stored = handed_in["content"][0]["text"]
                 assert not handed_in.get("isError") and "my careful reading of your PDF" in stored, (name, stored)

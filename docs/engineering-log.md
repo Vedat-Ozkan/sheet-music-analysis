@@ -4965,46 +4965,76 @@ Three changes the owner decided on 28 November.
 
 Real ChatGPT handed in a page with three bars missing (27 Nov, Medium) and one with a bar missing (28 Nov, Instant). The server took both, shaded nothing and told the user nothing. A mark in the kit cannot guarantee a whole page; only a comparison with the page can.
 
-**What happens now.** On a hand-in the server renders each page of the PDF it kept, measures it with the kit's own code (`analyse`, `rectify`, `find_heads`, imported, not copied) and lines the page's bars up with the measured bar boxes by their content. A page is sent back once, as the existing page doubts are, when:
-- it writes more staves than the page has; or
-- a stretch has 3 or more sure measured heads that are not written; or
-- it has 5 or more written filled notes per written bar with no head on the page.
+**What happens now.**
+- On a hand-in the server renders each page of the PDF it kept and measures it with the kit's own code (`analyse`, `rectify`, `find_heads`, imported, not copied).
+- It lines the page's bars up with the measured bar boxes by their content.
+- One rule: a stretch with 3 or more sure measured heads that are not written sends the page back once, as the existing page doubts do. Every stretch is judged:
+  - one written bar against two boxes;
+  - a box with no written bar, including before the first written bar of the page.
+- A second hand-in is taken as it is. What still disagrees is shaded bar by bar and said to the user in one sentence per page and kind. A bar flagged only on the second hand-in is not said to have been read again.
+- The check is for music that is on the page and not in the list. It cannot show that a careful reading has every bar, and nothing we say claims that.
 
-Every stretch is judged, including one written bar against two boxes and a box with no written bar. The study did not judge those, and that is where the dropped bars hid. A second hand-in is taken as it is: what still disagrees is shaded bar by bar, not the whole page, and said to the user in one sentence.
+**Two rules tried and dropped after the review** (/home/kema/sheet-music-gate/picture-check/REVIEW.md):
+- **"Every filled note written has a head on the page."** It flagged right pages of real users for four different reasons:
+  - repeated-chord slashes written out;
+  - open-headed beamed notes;
+  - small notes the kit does not find;
+  - one head shared by two voices.
 
-**Proof on stored readings** (/home/kema/sheet-music-gate/picture-check/STAGE1.md):
+  In the removals and the study it caught nothing the missing-heads rule did not. Without it, misread bar 10 of 28 Nov Medium is no longer caught.
+- **"A page writes no more staves than it has."** It trusted the kit's tracing, and the kit traced one staff of two on a real typeset page. A page whose written staff count differs from the traced one is now left unjudged and logged.
 
-| Readings | Sent back |
+**Proof** (/home/kema/sheet-music-gate/picture-check/REPORT.md, round 3):
+
+| Set | Result |
 |---|---|
-| 88 study readings, 98% or more right | 0 of 70 |
-| 90-98% right | 1 of 12 (the wrong-clef reading) |
-| under 90% right | 4 of 6 |
+| 88 study readings, 98% or more right | 0 of 70 sent back |
+| 90-98% | 1 of 12 sent back |
+| under 90% | 1 of 6 sent back; 3 now unjudged (they write a different staff count) |
+| One bar removed from a clean list | 359 of 428 sent back |
+| Two neighbouring bars removed | 378 of 408 sent back |
+| Real users' pages | 3 of 25 judged pages flagged |
 
-- 27 Nov: printed bars 10, 14 and 16 named.
-- 28 Nov Instant: bar 31 named.
-- 28 Nov Medium (complete): only bars 10 and 22 named, both misread on the page.
-- Two good ChatGPT hand-ins (Chopin op. 28 no. 4; Bach chorale 269 on four staves): not sent back.
+- Real hand-ins:
+  - 27 Nov: printed bars 10, 14 and 16 named.
+  - 28 Nov Instant: bar 31 named.
+  - 28 Nov Medium (complete): only bar 22 named, which is misread.
+  - Chopin op. 28 no. 4 and Bach chorale 269: not sent back.
+  - The chorale with its first two bars left out: sent back at the start of the page.
 
-The one rule tried and dropped: a flat 5 "not found" on a stretch of two written bars sent back all 7 good readings of a voice-and-piano scan, so the 5 counts per written bar.
+**What it cannot see.**
+- Of the 69 single-bar removals that pass:
+  - 40 have 3 or more filled notes but fewer than 3 of their heads measured sure (chord textures, where the kit marks most heads doubtful);
+  - 20 have fewer than 3 filled notes;
+  - 9 are pickups or other short bars.
+- Of the 3 real pages flagged:
+  - one is an old list that writes an octave line at sounding pitch;
+  - two (216e41 p2 bar 9, 831deb p4 bar 6) are read right. On both scans the lower staff is bent or tilted, and the kit reads heads there 1 or 2 steps low while marking them sure. Nothing in the measurement shows it. The owner decides whether that rate ships.
 
-**Left unjudged and logged.** Octave lines, octave or C clefs, staves with their own key signature (transposing parts), a written staff with no pitched note (percussion, tablature), systems with different staff counts (hidden staves), more than four staves. All proof so far is piano, voice and piano, and four-part chorale.
+**Left unjudged and logged.**
+- Octave lines.
+- Octave or C clefs.
+- Staves with their own key signature (transposing parts).
+- A written staff with no pitched note (percussion, tablature).
+- Systems with different staff counts (hidden staves).
+- More than four staves.
+- A written staff count other than the traced one.
+
+All proof so far is piano, voice and piano, and four-part chorale.
 
 **Cost** (this PC, 4 cores):
 - 2.4-3.4 s a page.
 - 20 pages on 2 worker processes: 21.7 and 24.3 s.
 - Threads were tried: 38 s for 20 pages, because of Python's lock.
 - 3 workers beside a running quick reading peaked at 3.1 GB of the 4 GB, so 2 workers.
-- The whole hand-in has the drawing wait (60 s). Pages not measured by then are taken and logged.
-- Each measurement is kept in the store by PDF, page and kit version, so a second hand-in does not measure again.
-- The image gains opencv-python-headless, scipy (already locked) and pypdfium2: about 295 MB installed. The kit is imported only in the workers.
+- The whole hand-in has the drawing wait (60 s). Pages not measured by then, or whose measuring failed, are taken and logged with the reason: deadline, the error's name, or no PDF copy.
+- Each measurement is kept by PDF, page and kit version.
+- A worker that dies is replaced on the next hand-in, also when two hand-ins are in flight.
+- The image gains opencv-python-headless, scipy (already locked) and pypdfium2: about 295 MB installed.
 
-**Newly kept.** One copy of every PDF sent to be read, at `scores/pdf-<digest>.pdf`. It falls under the bucket's 30-day deletion of `scores/` (checked on the production bucket). For ChatGPT users with no person id this PDF was not kept before. A quick reading's record gains `pdf_digest`, so a careful reading started from its score_id finds the copy. On 27 Nov, 21 of 22 production reads came by ChatGPT's ordinary route, which reads quickly first. The name is kept apart from the question record's `digest`, which still decides which quick reading and which facts a careful reading uses.
+**Newly kept.** One copy of every PDF sent to be read, at `scores/pdf-<digest>.pdf`, written once. It falls under the bucket's 30-day deletion of `scores/`. For ChatGPT users with no person id this PDF was not kept before. A quick reading's record gains `pdf_digest`, so a careful reading started from its score_id finds the copy.
 
-**The user's note.** One sentence per page and kind, naming the bars, singular or plural, for example: "On page 1, bars 10 and 22 do not match the printed notes, and a second reading did not change that. They are shaded because they may be misread." The older whole-page doubts now say "Its bar 2 is shaded because it may be misread." where they said "Its bars (2 to 2)", and they name bars by their printed names.
-
-**A worker that dies** (out of memory is the likely way) no longer leaves the pool broken for the life of the instance: the next hand-in replaces it. This is tested by killing the workers.
-
-**Not run:** Cloud Run timing; the image built and its cold start; a test for the per-bar "not found" count (the song scan it was proven on is not in the test data); tests for the unjudged kinds; the full suite.
+**Not run:** Cloud Run timing; the image built and its cold start; a test of one page's comparison failing while the others are kept; the full suite.
 
 ## Reproducing
 

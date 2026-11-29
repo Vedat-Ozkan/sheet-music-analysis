@@ -3,8 +3,8 @@ from __future__ import annotations
 import hashlib
 import multiprocessing
 import os
-import re
 import tempfile
+import threading
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor, wait
 from concurrent.futures.process import BrokenProcessPool
@@ -14,21 +14,17 @@ from pathlib import Path
 
 from kit import note_rules
 
-STAVES = "a page writes no more staves than it has"
 HEADS_NOT_WRITTEN = "every sure note head on the page is in the list"
-NOTES_NOT_FOUND = "every filled note written has a head on the page"
 MEASURED = "a page handed in is measured against the PDF"
 NOT_MATCHING = "On page {page}, {bars} {verb} not match the printed notes"
 BAR_MISSING = "On page {page}, a bar may be missing next to {bars}"
+BAR_MISSING_FIRST = "On page {page}, a bar may be missing at the start of the page"
 HEADS = 3
-NOT_FOUND_PER_BAR = 5
 MOST_STAVES = 4
 WORKERS = 2
 CLEF_STEPS = {"G": 30, "F": 18}
 GAP, MERGE = -0.3, -0.5
 KIT = Path(__file__).parent.parent / "kit"
-CLEF_TOKEN = re.compile(r"clef=(\S+)")
-PITCH = re.compile(r"\(*([gu])?([A-G])(?:##?|bb?)?(-?\d)")
 
 
 @dataclass
@@ -51,12 +47,10 @@ class Page:
 
 @dataclass
 class Disagreement:
-    rule: str
     system: int
     written: list[int]
-    boxes: int
     count: int
-    bar_missing: bool = False
+    bar_missing: bool
 
 
 @cache
@@ -78,26 +72,27 @@ def read_page(text: str) -> Page:
         label, _, body = line.partition(":")
         if label == "t":
             unjudged = unjudged or "a staff with its own key signature"
-        if not re.fullmatch(r"\d+\.\d+", label) or not bars:
+        if not note_rules.VOICE_LABEL.fullmatch(label) or not bars:
             continue
         staff, duration = int(label.split(".")[0]), 0
         staves.add(staff)
         opening[-1].setdefault(staff, CLEF_STEPS.get(clefs.get(staff, "G"), CLEF_STEPS["G"]))
         for token in body.split():
-            if clef := CLEF_TOKEN.fullmatch(token):
+            if clef := note_rules.CLEF.fullmatch(token):
                 clefs[staff] = clef[1]
-                if clef[1] not in CLEF_STEPS:
-                    unjudged = unjudged or f"a {clef[1]} clef"
+                if clef[1] not in CLEF_STEPS or clef[2]:
+                    unjudged = unjudged or f"a {token[5:]} clef"
             elif note_rules.OCTAVE_LINE.fullmatch(token):
                 unjudged = unjudged or "an octave line"
             elif token.isdigit():
                 duration = int(token)
-            else:
-                for part in token.split("+"):
-                    if pitch := PITCH.match(part):
-                        tone = 7 * int(pitch[3]) + "CDEFGAB".index(pitch[2])
-                        bars[-1].append(Note(staff, tone, tone - CLEF_STEPS.get(clefs.get(staff, "G"), 30), duration < 2 * div,
-                                             bool(pitch[1])))
+            elif marked := note_rules.MARKED.fullmatch(token):
+                sounding = marked[2]
+                grace = sounding.startswith(("g", "u"))
+                for pitch in note_rules.NAMED_PITCH.finditer(sounding[1:] if grace else sounding):
+                    tone = 7 * int(pitch[2]) + "CDEFGAB".index(pitch[1][0])
+                    bars[-1].append(Note(staff, tone, tone - CLEF_STEPS.get(clefs.get(staff, "G"), CLEF_STEPS["G"]),
+                                         duration < 2 * div, grace))
     pitched = {note.staff for bar in bars for note in bar}
     if staves - pitched:
         unjudged = unjudged or "a staff with no pitched notes"
@@ -125,30 +120,41 @@ def measure_page(pdf: bytes, number: int) -> list[dict]:
 
 
 POOLS: list[ProcessPoolExecutor] = []
+POOL_LOCK = threading.Lock()
 
 
 def _pool() -> ProcessPoolExecutor:
-    if not POOLS:
-        POOLS.append(ProcessPoolExecutor(WORKERS, mp_context=multiprocessing.get_context("spawn")))
-    return POOLS[0]
+    with POOL_LOCK:
+        if not POOLS:
+            POOLS.append(ProcessPoolExecutor(WORKERS, mp_context=multiprocessing.get_context("spawn")))
+        return POOLS[0]
 
 
-def _replace_broken_pool() -> None:
-    POOLS.pop().shutdown(wait=False, cancel_futures=True)
+def _replace(broken: ProcessPoolExecutor) -> None:
+    with POOL_LOCK:
+        if POOLS and POOLS[0] is broken:
+            POOLS.pop().shutdown(wait=False, cancel_futures=True)
 
 
-def measure_pages(pdf: bytes, numbers: list[int], deadline: float) -> dict[int, list[dict] | None]:
+def _submitted(pdf: bytes, numbers: list[int]) -> tuple[ProcessPoolExecutor, dict]:
+    pool = _pool()
     try:
-        futures = {_pool().submit(measure_page, pdf, number): number for number in numbers}
+        return pool, {pool.submit(measure_page, pdf, number): number for number in numbers}
     except BrokenProcessPool:
-        _replace_broken_pool()
-        futures = {_pool().submit(measure_page, pdf, number): number for number in numbers}
+        _replace(pool)
+        pool = _pool()
+        return pool, {pool.submit(measure_page, pdf, number): number for number in numbers}
+
+
+def measure_pages(pdf: bytes, numbers: list[int], deadline: float) -> dict[int, list[dict] | str]:
+    pool, futures = _submitted(pdf, numbers)
     done, late = wait(futures, timeout=deadline)
     for future in late:
         future.cancel()
     if any(isinstance(future.exception(), BrokenProcessPool) for future in done):
-        _replace_broken_pool()
-    return {futures[future]: None if future in late or future.exception() else future.result() for future in futures}
+        _replace(pool)
+    return {number: "deadline" if future in late else type(future.exception()).__name__ if future.exception() else future.result()
+            for future, number in futures.items()}
 
 
 def unjudged(page: Page, measured: list[dict]) -> str | None:
@@ -159,36 +165,33 @@ def unjudged(page: Page, measured: list[dict]) -> str | None:
         return "systems with different numbers of staves"
     if max(counts) > MOST_STAVES:
         return f"more than {MOST_STAVES} staves"
-    if page.staves < counts.pop():
-        return "fewer staves written than printed"
+    if page.staves != counts.pop():
+        return "a different number of staves written than traced"
     return None
 
 
-def doubts(text: str, measured: list[dict], number: int, score_bars: list[int]) -> tuple[list, str | None]:
+def doubts(text: str, measured: list[dict], number: int, numbers: list[int]) -> tuple[list, str | None]:
     from engine.from_notes import Doubt
 
     page = read_page(text)
     if why := unjudged(page, measured):
         return [], why
-    printed = max(system["staves"] for system in measured)
-    if page.staves > printed:
-        return [Doubt(STAVES, number, f"Page {number} has {printed} staves in a system; your list has {page.staves}.",
-                      f"Page {number} has {printed} staves in a system but the reading has {page.staves}")], None
     found = []
     for disagreement in disagreements(page, measured):
-        names = listed([page.names[k] for k in disagreement.written])
-        where = f"Page {number}, system {disagreement.system}"
-        if disagreement.bar_missing:
-            reason = (f"{where}: next to your {names} the page has {disagreement.count} note heads that are not in your "
-                      "list; a bar may be missing here. Look at that stretch again.")
-        elif disagreement.rule == HEADS_NOT_WRITTEN:
-            reason = f"{where}, {names}: the page has {disagreement.count} note heads that are not in your list. Look at that bar again."
+        where, heads = f"Page {number}, system {disagreement.system}", f"the page has {disagreement.count} note heads that are not in your list"
+        if not disagreement.written:
+            reason = f"{where}: before your first bar {heads}; a bar may be missing at the start of the page. Look at that stretch again."
+            said, bars = BAR_MISSING_FIRST, [numbers[0]] if numbers else []
         else:
-            reason = (f"{where}, {names}: {disagreement.count} of the notes you wrote have no note head on the page. "
-                      "Look at that bar again.")
-        mapped = len(score_bars) == len(page.names)
-        said = (BAR_MISSING if disagreement.bar_missing else NOT_MATCHING) if mapped else f"On page {number}, some bars do not match the printed notes"
-        found.append(Doubt(disagreement.rule, number, reason, said, tuple(score_bars[k] for k in disagreement.written) if mapped else ()))
+            names = listed([page.names[k] for k in disagreement.written])
+            bars = [numbers[k] for k in disagreement.written]
+            if disagreement.bar_missing:
+                reason = f"{where}: next to your {names} {heads}; a bar may be missing here. Look at that stretch again."
+                said = BAR_MISSING
+            else:
+                reason = f"{where}, {names}: {heads}. Look at that bar again."
+                said = NOT_MATCHING
+        found.append(Doubt(HEADS_NOT_WRITTEN, number, reason, said, tuple(sorted(set(bars)))))
     return found, None
 
 
@@ -201,14 +204,10 @@ def disagreements(page: Page, measured: list[dict]) -> list[Disagreement]:
              for number, system in enumerate(measured, 1) for a, b in system["bars"]]
     found, before = [], None
     for written, taken in _aligned(page, boxes):
-        heads = [head for _, box in taken for head in box]
-        missing, extra = _differences(page, written, heads)
-        system = taken[0][0] if taken else 0
+        _, extra = _differences(page, written, [head for _, box in taken for head in box])
         if extra >= HEADS:
-            found.append(Disagreement(HEADS_NOT_WRITTEN, system, written or ([before] if before is not None else []), len(taken), extra,
+            found.append(Disagreement(taken[0][0] if taken else 0, written or ([before] if before is not None else []), extra,
                                       len(taken) > len(written)))
-        elif missing >= NOT_FOUND_PER_BAR * max(1, len(written)):
-            found.append(Disagreement(NOTES_NOT_FOUND, system, written, len(taken), missing))
         before = written[-1] if written else before
     return found
 

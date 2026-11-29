@@ -1182,7 +1182,7 @@ async def read_pdf(ctx: Context, pdf_file: AttachedFile) -> CallToolResult:
 
 async def read_pdf_data(data: bytes, source: str, route: str | None, tool: str, chosen: str = "") -> CallToolResult:
     digest = hashlib.sha256(data).hexdigest()
-    await anyio.to_thread.run_sync(store.put, printed_key(digest), data)
+    await anyio.to_thread.run_sync(store.add, printed_key(digest), data)
     if question := await question_first(data, digest, source, route, tool, chosen):
         return question
     card_key = card_of(digest)
@@ -1644,34 +1644,41 @@ def measured_key(digest: str, page: int) -> str:
     return f"scores/pdf-{digest}-page{page}-{picture_check.kit_version()}.json"
 
 
-async def picture_doubts(pdf: dict, pages: list[str], built: from_notes.HandIn) -> list[from_notes.Doubt]:
+async def picture_doubts(pdf: dict, pages: list[str], built: from_notes.HandIn, named: dict[int, str]) -> list[from_notes.Doubt]:
     numbers = [number for number in map(note_rules.page_number, pages) if number in built.bars]
-    if not (digest := pdf.get("digest") or pdf.get("pdf_digest")):
-        output_checks.not_run(picture_check.MEASURED, numbers)
-        return []
-    measured, started = {}, time.monotonic()
-    for number in numbers:
+    digest = pdf.get("digest") or pdf.get("pdf_digest")
+    measured, not_measured, started = {}, {}, time.monotonic()
+    for number in numbers if digest else []:
         if (known := await anyio.to_thread.run_sync(store.get, measured_key(digest, number))) is not None:
             measured[number] = json.loads(known)
     unmeasured = [number for number in numbers if number not in measured]
-    if unmeasured and (data := await anyio.to_thread.run_sync(store.get, printed_key(digest))):
-        fresh = await anyio.to_thread.run_sync(picture_check.measure_pages, data, unmeasured, DRAWING_WAIT)
-        for number, systems in fresh.items():
-            if systems is not None:
+    data = unmeasured and digest and await anyio.to_thread.run_sync(store.get, printed_key(digest))
+    if unmeasured and data:
+        for number, systems in (await anyio.to_thread.run_sync(picture_check.measure_pages, data, unmeasured, DRAWING_WAIT)).items():
+            if isinstance(systems, str):
+                not_measured.setdefault(systems, []).append(number)
+            else:
                 measured[number] = systems
                 await anyio.to_thread.run_sync(store.put, measured_key(digest, number), json.dumps(systems).encode())
-    output_checks.not_run(picture_check.MEASURED, [number for number in numbers if number not in measured])
+    elif unmeasured:
+        not_measured["no PDF copy"] = unmeasured
 
     def compared() -> tuple[list[from_notes.Doubt], int]:
         found, judged = [], 0
         for page in pages:
             if (number := note_rules.page_number(page)) in measured:
-                doubts, unjudged = picture_check.doubts(page, measured[number], number, built.bars[number])
+                try:
+                    doubts, unjudged = picture_check.doubts(page, measured[number], number, built.written[number])
+                except Exception as error:
+                    not_measured.setdefault(type(error).__name__, []).append(number)
+                    continue
                 output_checks.not_judged(number, unjudged)
                 found, judged = found + doubts, judged + (unjudged is None)
         return found, judged
 
     found, judged = await anyio.to_thread.run_sync(compared)
+    for why, missed in not_measured.items():
+        output_checks.not_run(picture_check.MEASURED, sorted(missed), why)
     log("use_careful_reading", pictures_judged=judged, pictures_unjudged=len(numbers) - judged,
         measuring_seconds=round(time.monotonic() - started, 1))
     return found
@@ -2444,25 +2451,27 @@ async def use_careful_reading(ctx: Context, score_id: str, pages: list[str]) -> 
         log("use_careful_reading", platform=source, **logged(error), pages=len(pages), outcome="user_error")
         return error_result((CANNOT_BE_BUILT if isinstance(error, from_notes.WholePieceError) else BUILD_REFUSED) + str(error))
     try:
-        built.doubts.extend(await picture_doubts(pdf, pages, built))
+        built.doubts.extend(await picture_doubts(pdf, pages, built, named))
     except Exception as error:
         output_checks.not_run(picture_check.MEASURED, sorted(built.bars), type(error).__name__)
-    sent_back, rechecked = record.get("sent_back", {}), set(record.get("rechecked", []))
+    sent_back, rechecked, sent_bars = record.get("sent_back", {}), set(record.get("rechecked", [])), record.get("sent_bars", {})
     for page, rules in sent_back.items():
         if page not in rechecked and int(page) in built.bars:
             for rule in rules:
                 output_checks.recheck(rule, int(page), any(doubt.rule == rule and doubt.page == int(page) for doubt in built.doubts))
             rechecked.add(page)
     def read_again(doubt: from_notes.Doubt) -> bool:
-        return str(doubt.page) in rechecked and doubt.rule in sent_back[str(doubt.page)]
+        return (str(doubt.page) in rechecked and doubt.rule in sent_back[str(doubt.page)]
+                and {named[bar] for bar in doubt.bars} <= set(sent_bars.get(str(doubt.page), [])))
 
     new = [doubt for doubt in built.doubts if str(doubt.page) not in sent_back]
     for doubt in new:
         output_checks.report(doubt.rule, [doubt.page])
         sent_back.setdefault(str(doubt.page), []).append(doubt.rule)
+        sent_bars.setdefault(str(doubt.page), []).extend(named[bar] for bar in doubt.bars)
     if remembered:
         await anyio.to_thread.run_sync(store.put, careful_key(score_id), json.dumps(
-            {**record, "sent_back": sent_back, "rechecked": sorted(rechecked)}).encode())
+            {**record, "sent_back": sent_back, "rechecked": sorted(rechecked), "sent_bars": sent_bars}).encode())
     if new and remembered:
         log("use_careful_reading", platform=source, pages=len(pages), answer="sent_back", sent_back=sorted({doubt.page for doubt in new}))
         return CallToolResult(content=[TextContent(type="text", text=SENT_BACK.format(
@@ -2500,21 +2509,24 @@ async def use_careful_reading(ctx: Context, score_id: str, pages: list[str]) -> 
 
 
 def still_in_doubt(built: from_notes.HandIn, named: dict[int, str], read_again) -> str:
-    grouped: dict[tuple[int, str], list[from_notes.Doubt]] = {}
+    grouped: dict[tuple[int, str, bool], list[from_notes.Doubt]] = {}
     for doubt in sorted(built.doubts, key=lambda doubt: doubt.page):
         if built.bars[doubt.page]:
-            grouped.setdefault((doubt.page, doubt.said), []).append(doubt)
+            grouped.setdefault((doubt.page, doubt.said, read_again(doubt)), []).append(doubt)
     notes = []
-    for (page, said), doubts in grouped.items():
-        checked = READ_AGAIN if any(map(read_again, doubts)) else NOT_READ_AGAIN
+    for (page, said, again), doubts in grouped.items():
+        checked = READ_AGAIN if again else NOT_READ_AGAIN
         if all(doubt.bars for doubt in doubts):
             names = [named[bar] for bar in sorted({bar for doubt in doubts for bar in doubt.bars})]
             bars, one = picture_check.listed(names), len(names) == 1
-            shaded = (SHADED_NEXT_TO if said == picture_check.BAR_MISSING else SHADED_NAMED)[not one].format(bars=bars.capitalize())
+            next_to = said in (picture_check.BAR_MISSING, picture_check.BAR_MISSING_FIRST)
+            shaded = (SHADED_NEXT_TO if next_to else SHADED_NAMED)[not one].format(bars=bars.capitalize())
             said = said.format(page=page, bars=bars, verb="does" if one else "do")
         else:
             page_bars = built.bars[page]
             shaded = SHADED_PAGE[len(page_bars) > 1].format(first=named[page_bars[0]], last=named[page_bars[-1]])
+            if any(doubt.rule == picture_check.HEADS_NOT_WRITTEN for doubt in doubts):
+                said = said.format(page=page, bars="some bars", verb="do")
         notes.append(STILL_IN_DOUBT.format(said=said, checked=checked, shaded=shaded))
     return "".join(notes)
 

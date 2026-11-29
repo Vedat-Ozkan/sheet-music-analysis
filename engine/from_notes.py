@@ -44,6 +44,7 @@ class HandIn:
     doubts: list[Doubt]
     bars: dict[int, list[int]]
     notes: list[str]
+    written: dict[int, list[int]]
 
 
 def score_from_pages(pages: list[str]) -> bytes:
@@ -72,7 +73,7 @@ def hand_in(pages: list[str]) -> HandIn:
             raise notes.NotesError(f"Page {number}: {error}") from error
     joined = _join(pages)
     return HandIn(_named_bars(_with_instruments(joined.text, joined.instruments, joined.keys), joined.names),
-                  joined.doubts, joined.bars, joined.notes)
+                  joined.doubts, joined.bars, joined.notes, joined.written)
 
 
 def _named_bars(score: bytes, names: list[str]) -> bytes:
@@ -254,6 +255,7 @@ class _Joined:
     doubts: list[Doubt]
     bars: dict[int, list[int]]
     notes: list[str]
+    written: dict[int, list[int]]
 
 
 def join_pages(pages: list[str]) -> str:
@@ -287,7 +289,7 @@ def _join(pages: list[str]) -> _Joined:
         if unmatched:
             doubts.append(_staves_doubt(page, reference, instruments, unmatched))
         page.bars = [_placed(bar, page.places, set(unmatched)) for bar in page.bars]
-    bars = _joined(read, div, meter, key)
+    bars, places = _joined(read, div, meter, key)
     _sounding(bars, div)
     names = _bar_names(bars, div, meter)
     numbers = [int(name.rstrip("a")) for name in names]
@@ -298,7 +300,8 @@ def _join(pages: list[str]) -> _Joined:
     said = [] if concert or not apart else [_as_printed(instruments, sorted(apart))]
     return _Joined(_bars_as_text(bars, div, meter, key), names, instruments, keys, doubts,
                    {page.number: sorted({number for number, bar in zip(numbers, bars) if page.number in bar.pages}) for page in read},
-                   said + [DRAWN_WITH_THE_TOP_KEY.format(name=name) for name in split])
+                   said + [DRAWN_WITH_THE_TOP_KEY.format(name=name) for name in split],
+                   {page: [numbers[place] for place in kept] for page, kept in places.items()})
 
 
 def _disagreed(page: int, against: int, said: str) -> str:
@@ -419,8 +422,8 @@ def _page_bars(number: int, lines: list[str], scale: int, meter: str, key: str) 
     return bars
 
 
-def _joined(pages: list[_Page], div: int, meter: str, key: str) -> list[_Bar]:
-    bars = []
+def _joined(pages: list[_Page], div: int, meter: str, key: str) -> tuple[list[_Bar], dict[int, list[int]]]:
+    bars, places = [], {}
     for page in pages:
         for position, bar in enumerate(page.bars):
             turn = position == 0 and bool(bars)
@@ -429,13 +432,15 @@ def _joined(pages: list[_Page], div: int, meter: str, key: str) -> list[_Bar]:
                     bars.append(replace(bar, continues=True))
                 else:
                     bars[-1] = _one_bar(bars[-2] if len(bars) > 1 else None, bars[-1], bar, div)
+                places.setdefault(page.number, []).append(len(bars) - 1)
                 continue
             if turn:
                 bar = replace(bar, words={label: _words_after_the_turn(bars[-1].voices.get(label), bar.voices.get(label), words, div)
                                           for label, words in bar.words.items()})
             meter, key = bar.changes.get("ts", meter), bar.changes.get("ks", key)
             bars.append(bar)
-    return bars
+            places.setdefault(page.number, []).append(len(bars) - 1)
+    return bars, places
 
 
 def _repeat_between(before: _Bar, after: _Bar) -> bool:
