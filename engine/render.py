@@ -248,7 +248,7 @@ def require_notes(score: bytes) -> None:
 
 
 def load_toolkit(score: bytes, options: dict | None = None, *, keep_pedals: bool = False, labelled_bars: Collection[int] = (),
-                 bar_names: dict[int, str] | None = None) -> verovio.toolkit:
+                 bar_names: dict[int, str] | None = None, to_draw: bool = True) -> verovio.toolkit:
     toolkit = new_toolkit()
     toolkit.setOptions({**VEROVIO_OPTIONS, **(options or {})})
     text = xml_text(_musicxml(score))
@@ -258,7 +258,7 @@ def load_toolkit(score: bytes, options: dict | None = None, *, keep_pedals: bool
     if not loaded:
         raise ScoreError(UNREADABLE)
     _tidy(toolkit, text, _readable_names(score), keep_pedals, labelled_bars, bar_names)
-    if len(set(re.findall(r'<staffDef\b[^>]*\bn="(\d+)"', toolkit.getMEI()))) <= LARGE_SCORE_STAVES:
+    if to_draw and len(set(re.findall(r'<staffDef\b[^>]*\bn="(\d+)"', toolkit.getMEI()))) <= LARGE_SCORE_STAVES:
         toolkit.setOptions({"systemDivider": "none"})
         toolkit.redoLayout()
     return toolkit

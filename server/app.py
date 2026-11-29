@@ -779,7 +779,7 @@ METHOD = "## Method" + SKILL_RULES
 
 def make_draft(score: bytes, code: str, named: tuple[str, str] | None, student_analysis: str | None = None) -> str:
     with stage("parse"):
-        mei = load_toolkit(score).getMEI()
+        mei = load_toolkit(score, to_draw=False).getMEI()
         index = ScoreIndex(mei)
     with stage("build"):
         first, last = index.numbers(named) or (None, None)
