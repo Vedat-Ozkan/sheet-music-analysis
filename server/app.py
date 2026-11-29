@@ -773,10 +773,12 @@ STUDENT_RULES = (
     "they say it is coursework: their course's rules on AI help apply.\n"
 )
 GUIDE_RULES = POSITIONS + PART_WRITING_RULES + STUDENT_RULES
-DRAFT_IS_MATERIAL = (
-    "Material for the harmonic analysis of this score: its notes beat by beat (the NOTES table) and the method. The "
-    "server works out no Roman numerals itself; the analysis is written from this material.\n"
+MATERIAL = (
+    "Material for the harmonic analysis of this score: {} and the method. The server works out no Roman numerals "
+    "itself; the analysis is written from this material.\n"
 )
+DRAFT_IS_MATERIAL = MATERIAL.format("its notes beat by beat (the NOTES table)")
+SMALL_DRAFT_IS_MATERIAL = MATERIAL.format("the notes sounding on each beat, one row per bar (the NOTES table),")
 NOTES_GUIDE = (
     "HOW THE NOTES ARE USED\n"
     "Where the user asked for their own numerals to be checked and there is no STUDENT CHECK section, they are "
@@ -787,11 +789,11 @@ NOTES_GUIDE = (
 METHOD = "## Method" + SKILL_RULES
 SMALL_NOTES_GUIDE = (
     "HOW THE NOTES ARE USED\n"
-    "The NOTES table has one row a bar. render_analysis draws the analysis from the score_id and an annotation list, "
+    "The NOTES table has one row per bar. render_analysis draws the analysis from the score_id and an annotation list, "
     "and the commentary goes with the drawn page. Positions: `measure` is the bar as the table names it; `beat` is the "
     "number after `b`. The table does not show where inside a beat a note starts, the octave of an upper "
     "note or the staff of any note, so marks that point at one note (nct, voice_leading) are left out, whatever the "
-    "steps below say, apart from those a PART-WRITING CHECK lists; the commentary names such notes in words.\n"
+    "method below says, apart from those a PART-WRITING CHECK lists; the commentary names such notes in words.\n"
 )
 
 
@@ -838,9 +840,9 @@ def make_draft(score: bytes, code: str, named: tuple[str, str] | None, student_a
         checks = "".join("\n" + text + "\n" for text in found.values() if text)
         table = reduce.table(index, first, last)
 
-        def written(guide: str, rows: str, by_bar: bool) -> str:
+        def written(material: str, guide: str, rows: str, by_bar: bool) -> str:
             return (
-                f"score_id: {code}\n" + DRAFT_IS_MATERIAL + opening + guide + checks
+                f"score_id: {code}\n" + material + opening + guide + checks
                 + "\n\n" + METHOD
                 + f"\n\nNOTES ({rows})\n"
                 + table(by_bar=by_bar)
@@ -848,9 +850,11 @@ def make_draft(score: bytes, code: str, named: tuple[str, str] | None, student_a
                 "described above; the drawn page is the result the user sees."
             )
 
-        text = written(NOTES_GUIDE, "one row per beat: lowest note, pitch classes, every note as pitch@beat", False)
+        text = written(DRAFT_IS_MATERIAL, NOTES_GUIDE, "one row per beat: lowest note, pitch classes, every note as pitch@beat",
+                       False)
         if ordinary and len(text) > SMALL_DRAFT_OVER_CHARS:
-            return written(small_guide(found), "one row per bar: each beat's lowest note and pitch classes", True)
+            return written(SMALL_DRAFT_IS_MATERIAL, small_guide(found),
+                           "one row per bar: each beat's lowest note and pitch classes", True)
         return text
 
 

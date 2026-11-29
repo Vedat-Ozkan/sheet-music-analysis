@@ -172,10 +172,10 @@ def test_an_ordinary_turn_gets_the_small_draft_where_the_full_one_is_too_large(d
     full = drafted_for(AGENT_TURN, score_id, **arguments)
     assert len(full) > app.SMALL_DRAFT_OVER_CHARS
     small = drafted_for(ORDINARY_TURN, score_id, **arguments)
-    assert small.startswith(f"score_id: {score_id}\n" + app.DRAFT_IS_MATERIAL + "The score has measures ")
+    assert small.startswith(f"score_id: {score_id}\n" + app.SMALL_DRAFT_IS_MATERIAL + "The score has measures ")
     assert app.ANNOTATION_FORMAT in small and "render_analysis" in small.split("HOW THE NOTES", 1)[0]
     assert app.METHOD in small and app.SMALL_NOTES_GUIDE in small
-    assert app.NOTES_GUIDE not in small and "| staff 1:" not in small
+    assert app.NOTES_GUIDE not in small and "| staff 1:" not in small and "notes beat by beat" not in small
     assert small.endswith(f"score_id {score_id}, as described above; the drawn page is the result the user sees.")
     assert len(small) < len(full)
 
