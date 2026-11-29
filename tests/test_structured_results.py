@@ -2,7 +2,7 @@ import asyncio
 
 from server import app
 from tests import test_chatgpt_flow
-from tests.test_careful_question import as_person, read, reading_id
+from tests.test_careful_question import read, reading_id
 from tests.test_chatgpt_flow import ATTACHED, PDF, call
 from tests.test_correct_flow import READING, replacement
 
