@@ -43,6 +43,10 @@ MARGIN = 0.3
 STRONG = 0.25
 PASSING = 0.25
 PRINTED_SHARE = 0.5
+STEP = 2
+THIRDS = (3, 4)
+FEWEST_PITCHES = 3
+FEWEST_LEAPS = 2
 
 
 @dataclass(frozen=True)
@@ -127,7 +131,7 @@ def _passing(notes: list[Event]) -> set[int]:
                 continue
             previous, event, following = line[before][0], line[at][0], line[after][0]
             joined = previous.onset + previous.duration == event.onset and event.onset + event.duration == following.onset
-            if joined and abs(midi(event.pitch) - midi(previous.pitch)) <= 2 and abs(midi(following.pitch) - midi(event.pitch)) <= 2:
+            if joined and abs(midi(event.pitch) - midi(previous.pitch)) <= STEP and abs(midi(following.pitch) - midi(event.pitch)) <= STEP:
                 passing.add(id(event))
     return passing
 
@@ -229,8 +233,8 @@ def _named(measure: Measure, notes: list[Event], start: Fraction, end: Fraction,
     if fit is None or bass is None:
         return Stretch(measure.number, start, end, None)
     tones = {(fit.root + step) % 12 for step in QUALITIES[fit.quality]}
-    honest = (len(weights) >= 3 and fit.explained >= FIT and fit.margin >= MARGIN and _chordal(notes, start, end)
-              and all(pc in weights for pc in tones if (pc - fit.root) % 12 in (3, 4)) and _clear_suspension(fit, weights, notes, start, end, measure.beat_length))
+    honest = (len(weights) >= FEWEST_PITCHES and fit.explained >= FIT and fit.margin >= MARGIN and _chordal(notes, start, end)
+              and all(pc in weights for pc in tones if (pc - fit.root) % 12 in THIRDS) and _clear_suspension(fit, weights, notes, start, end, measure.beat_length))
     if not honest:
         passing = _passing(notes)
         heard = frozenset(midi(event.pitch) % 12 for event in notes
@@ -245,7 +249,7 @@ def _clear_suspension(fit: _Fit, weights: dict[int, float], notes: list[Event], 
     if "sus" not in fit.quality:
         return True
     suspended = (fit.root + QUALITIES[fit.quality][1]) % 12
-    thirds = {(fit.root + 3) % 12, (fit.root + 4) % 12}
+    thirds = {(fit.root + step) % 12 for step in THIRDS}
     basses = {_bass(notes, slot, min(slot + beat, end)) for slot in _slots(start, end, beat)} - {None}
     return (basses == {fit.root} and not thirds & weights.keys() and weights.get(suspended, 0) >= STRONG * max(weights.values())
             and _together(notes, start, end, fit.root, suspended))
@@ -267,7 +271,7 @@ def _chordal(notes: list[Event], start: Fraction, end: Fraction) -> bool:
                    for event in inside)
     line = [midi(event.pitch) for event in sorted(inside, key=lambda event: event.onset)]
     moves = [abs(after - before) for before, after in zip(line, line[1:]) if after != before]
-    return together or (len(moves) >= 2 and all(move > 2 for move in moves))
+    return together or (len(moves) >= FEWEST_LEAPS and all(move > STEP for move in moves))
 
 
 def _spelling(measure: Measure, start: Fraction, end: Fraction):
