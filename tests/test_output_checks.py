@@ -8,6 +8,7 @@ from engine import annotate, output_checks
 from engine.annotations import AnnotationList
 from engine.render import load_toolkit
 from engine.score import ScoreIndex
+from server.app import CARD_PAGES
 from tests.test_awkward import SCORES
 
 DATA = Path(__file__).parent / "data"
@@ -19,7 +20,7 @@ def printed_with_checks(path: Path, monkeypatch) -> tuple[list[list[int]], list[
     found, reported = [], []
     tallest = output_checks.tallest_system
     monkeypatch.setattr(output_checks, "tallest_system", lambda layouts: found.append(output_checks.systems_off_the_page(layouts)) or tallest(layouts))
-    monkeypatch.setattr(output_checks, "report", lambda rule, pages: reported.append((rule, pages)))
+    monkeypatch.setattr(output_checks, "report", lambda rule, pages, *_: rule == output_checks.SYSTEM_INSIDE_PAGE and reported.append((rule, pages)))
     annotate.render(path.read_bytes(), AnnotationList(annotations=[])).print_pages()
     return found, reported
 
@@ -71,3 +72,107 @@ def test_no_system_break_is_drawn_inside_an_ending(path, monkeypatch):
     monkeypatch.setattr(annotate, "_balance_systems", balance)
     annotate.render(path.read_bytes(), AnnotationList(annotations=[]))
     assert laid_out and not re.search(r"<ending\b[^>]*>\s*<sb\b", laid_out[0])
+
+
+USERS = DATA / "users" / "output-checks"
+
+
+def failed_rules(caplog) -> set[tuple[str, str]]:
+    return {(found[1], found[2]) for message in caplog.messages
+            if (found := re.match(r"output check failed: (.+) \((?:(\w+) )?pages", message))}
+
+
+def drawn_failures(score: bytes, marks: list[dict], caplog, measures=None, view: str = "all") -> set[tuple[str, str]]:
+    caplog.set_level("WARNING", logger="engine.output_checks")
+    index = ScoreIndex(load_toolkit(score).getMEI())
+    given = AnnotationList.model_validate({"annotations": marks})
+    engraving, _, _ = annotate.leave_out_rejected(lambda kept: annotate.render(score, kept, measures=measures, view=view, key=True,
+                                                                               preview_pages=CARD_PAGES),
+                                                  given, lambda marks: annotate.by_number(marks, index))
+    engraving.print_pages()
+    return failed_rules(caplog)
+
+
+def user_call(name: str) -> tuple[bytes, list[dict], tuple[int, int] | None]:
+    from engine.comparison import from_romantext
+    from engine.render import parse_measures
+
+    folder = USERS / name
+    if not folder.exists():
+        pytest.skip(f"{folder} is a user's call kept out of the repository")
+    exported = next(folder.glob("*.musicxml")).read_bytes()
+    score = re.sub(rb'<lyric\b[^>]*name="roman-analysis[^"]*"[^>]*>.*?</lyric>', b"", exported, flags=re.S)
+    score = re.sub(rb'<direction placement="below"><direction-type><words>[^<]*</words></direction-type><offset>[^<]*</offset>'
+                   rb'<staff>\d+</staff></direction>', b"", score)
+    marks, key = [], None
+    for label in from_romantext(next(folder.glob("*.rntxt")).read_text() if list(folder.glob("*.rntxt")) else ""):
+        mark = {"type": "harmony", "at": {"measure": label.measure, "beat": label.beat}, "label": label.figure}
+        if label.key != key:
+            mark["key"] = key = label.key
+        marks.append(mark)
+    if (folder / "extra.json").exists():
+        marks += json.loads((folder / "extra.json").read_text())
+    named = re.search(r"range=(\S+)", (folder / "call.txt").read_text())[1]
+    return score, marks, ScoreIndex(load_toolkit(score).getMEI()).numbers(parse_measures(named))
+
+
+def test_a_real_analysis_on_a_clean_score_fails_no_check(chopin, chopin_annotations, caplog):
+    assert drawn_failures(chopin, chopin_annotations.model_dump()["annotations"], caplog, (1, 8)) == set()
+
+
+def test_a_stored_analysis_whose_top_bracket_runs_off_the_printed_page_is_logged(caplog):
+    score = (DATA / "mozart-k545-1-simulated-scan-reading.musicxml").read_bytes()
+    marks = json.loads((DATA / "analyses" / "mozart-k545-1-sonnet.json").read_text())["annotations"]
+    assert {(output_checks.LABEL_INSIDE_PAGE, "PDF"), (output_checks.TEXTS_APART, "card")} <= drawn_failures(score, marks, caplog)
+
+
+def test_a_drawing_whose_view_hides_every_mark_says_no_analysis_was_drawn(caplog):
+    score = (DATA / "mozart-k545-1-simulated-scan-reading.musicxml").read_bytes()
+    harmonies = [mark for mark in json.loads((DATA / "analyses" / "mozart-k545-1-sonnet.json").read_text())["annotations"]
+                 if mark["type"] == "harmony"]
+    assert drawn_failures(score, harmonies, caplog, view="form") == {(output_checks.ANALYSIS_DRAWN, "card"),
+                                                                       (output_checks.ANALYSIS_DRAWN, "PDF")}
+
+
+@pytest.mark.parametrize("call, rules", [
+    ("2026-11-19-152824", {output_checks.NO_JUNK_TEXT}),
+    ("2026-11-26-004035", {output_checks.STAFF_LINES_IN_EVERY_BAR}),
+    ("2026-11-23-053445", {output_checks.TEXTS_APART}),
+    ("2026-11-23-071311", {output_checks.PAGE_WITHIN_PAPER, output_checks.STAFF_LINES_IN_EVERY_BAR}),
+    ("2026-11-22-165543", {output_checks.NOTES_NOT_CRUSHED, output_checks.STAFF_LINES_IN_EVERY_BAR, output_checks.LABEL_INSIDE_PAGE,
+                           output_checks.SYSTEM_INSIDE_PAGE}),
+], ids=["junk-frets", "missing-staff-lines", "numerals-on-lyrics", "seven-sheet-card", "thirty-bars-in-a-line"])
+def test_each_drawing_check_fails_on_the_users_page_it_was_made_for(call, rules, caplog):
+    score, marks, measures = user_call(call)
+    assert {rule for rule, _ in drawn_failures(score, marks, caplog, measures)} == rules
+
+
+def test_a_download_that_does_not_read_back_is_logged(caplog):
+    if not USERS.exists():
+        pytest.skip(f"{USERS} holds users' files kept out of the repository")
+    caplog.set_level("WARNING", logger="engine.output_checks")
+    output_checks.check_download("RomanText", (USERS / "downloads" / "valid.rntxt").read_bytes())
+    output_checks.check_download("MIDI", b"not a MIDI file")
+    output_checks.check_download("RomanText", (USERS / "downloads" / "invalid.rntxt").read_bytes())
+    assert caplog.messages == ["output check failed: the MIDI download reads back (pages 1)",
+                               "output check failed: the RomanText download reads back (pages 1)"]
+
+
+@pytest.mark.parametrize("reading, read, rule", [
+    ("5FAF171233037E83N", 2, output_checks.READING_HAS_NOTES),
+    ("3ED952D76B623E3BN", 4, output_checks.READING_PAGES),
+], ids=["no-pitched-notes", "39-pages-from-4"])
+def test_each_reading_check_fails_on_the_users_reading_it_was_made_for(reading, read, rule, caplog):
+    path = USERS / "readings" / f"{reading}.musicxml"
+    if not path.exists():
+        pytest.skip(f"{path} is a user's reading kept out of the repository")
+    caplog.set_level("WARNING", logger="engine.output_checks")
+    score = path.read_bytes()
+    output_checks.check_reading(score, read, annotate.render(score, AnnotationList(annotations=[])).page_count)
+    assert rule in {found for found, _ in failed_rules(caplog)}
+
+
+def test_a_check_that_cannot_read_its_input_is_logged_and_stops_nothing(caplog):
+    caplog.set_level("WARNING", logger="engine.output_checks")
+    output_checks.check_reading((Path(__file__).parent / "data" / "chopin_nocturne_op9_no2.mxl").read_bytes(), 1, 1)
+    assert caplog.messages == ["output check not run: check_reading (ParseError)"]

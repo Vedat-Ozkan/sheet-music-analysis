@@ -3,17 +3,11 @@ from __future__ import annotations
 from collections.abc import Iterator
 from fractions import Fraction
 
-from engine.score import STEPS, Event, Measure, ScoreIndex, alteration
+from engine.score import Event, Measure, ScoreIndex, midi
 
 SIGNATURES = {"f": "flat", "s": "sharp"}
 Beat = tuple[list[Event], list[Event], list[Event], list[str]]
 Walk = list[tuple[Measure, list[Beat]]]
-
-
-def midi(pitch: str) -> int:
-    accidental = pitch[1:].rstrip("0123456789-")
-    octave = int(pitch[1 + len(accidental) :])
-    return STEPS[pitch[0]] + alteration(accidental) + 12 * (octave + 1)
 
 
 def describe_key_signature(signature: str) -> str:

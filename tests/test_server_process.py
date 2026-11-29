@@ -589,6 +589,7 @@ ORDINARY_TURN = ("openai-mcp/1.0.0",
                  {"io.modelcontextprotocol/clientInfo": {"name": "openai-mcp", "version": "1.0.0"},
                   "openai/locale": "en-US", "openai/userAgent": "Mozilla/5.0", "timezone": "America/New_York",
                   "timezone_offset_minutes": -300, "openai/subject": "user-1"})
+SOMEONE_ELSE = (ORDINARY_TURN[0], {**ORDINARY_TURN[1], "openai/subject": "user-2"})
 UNKNOWN_CHATGPT = (CHATGPT, {})
 CLAUDE_CALL = (CLAUDE, {})
 
@@ -619,7 +620,7 @@ def test_an_ordinary_chatgpt_turn_is_told_how_to_start_the_careful_reading_and_t
         ("agent", "steps"), ("ordinary", "needs_the_agent"), ("unknown", "steps"), (None, "steps")]
     assert lines[0]["user"] == lines[1]["user"] and len(lines[0]["user"]) == 16
     with running_server(tmp_path, CAREFUL_READING="chatgpt", CHATGPT_APP_NAME="sheet-music-staging") as (url, _):
-        call = {"name": "careful_reading", "arguments": {"score_id": "QUICK1N"}, "_meta": ORDINARY_TURN[1]}
+        call = {"name": "careful_reading", "arguments": {"score_id": "QUICK1N"}, "_meta": SOMEONE_ELSE[1]}
         on_staging = json.loads(as_client(url, ORDINARY_TURN[0], "tools/call", call))["result"]["content"][0]["text"]
     assert "To start it, type @sheet-music-staging, choose the app from the list" in on_staging
 
@@ -627,6 +628,24 @@ def test_an_ordinary_chatgpt_turn_is_told_how_to_start_the_careful_reading_and_t
 def called(server, caller, name, **arguments):
     agent, meta = caller
     return json.loads(as_client(server, agent, "tools/call", {"name": name, "arguments": arguments, "_meta": meta}))["result"]
+
+
+def test_a_second_ordinary_turn_is_told_the_careful_reading_cannot_run_in_this_chat_and_the_agent_still_gets_the_steps(tmp_path):
+    store_a_read_scan(tmp_path)
+    with running_server(tmp_path, CAREFUL_READING="chatgpt,claude") as (url, _):
+        first, second, someone_else, with_the_agent = (
+            called(url, caller, "careful_reading", score_id="QUICK1N")["content"][0]["text"]
+            for caller in (ORDINARY_TURN, ORDINARY_TURN, SOMEONE_ELSE, AGENT_TURN))
+    for told_how in (first, someone_else):
+        assert "To start it, type @Sheet Music Analysis" in told_how
+    assert "@Sheet Music Analysis" not in second and "kit/" not in second
+    assert ('Note for the user: "The careful reading did not start again. It starts only when the app is chosen with '
+            '@ in your message. If you did that and it still did not start, it is not available in this chat, which '
+            'can depend on your ChatGPT plan, and the quick reading is what I can give you here."') in second
+    assert "Meanwhile the quick reading stays as it is." in second
+    assert "kit/reader.md" in with_the_agent
+    assert [line["answer"] for line in logged_lines(tmp_path, "careful_reading")] == [
+        "needs_the_agent", "not_in_this_chat", "needs_the_agent", "steps"]
 
 
 PDFS = {"scan": NOCTURNE.parent / "chopin-op67-small-page-scan.pdf", "typeset": NOCTURNE.parent / "chopin-28-4-mutopia.pdf"}

@@ -1025,14 +1025,15 @@ async def render_analysis(
             if musicxml is not None:
                 links["musicxml_url"] = publish(musicxml, "musicxml")
             links["worksheet_url"] = publish_worksheet(score, measures, piano)
-            for name, make in (("midi", lambda: export_midi(score, measures)),
-                               ("romantext", lambda: export_romantext(score, annotations.model_dump(), measures))):
+            for name, kind, make in (("midi", "MIDI", lambda: export_midi(score, measures)),
+                                     ("romantext", "RomanText", lambda: export_romantext(score, annotations.model_dump(), measures))):
                 try:
                     data = make()
                 except Exception as error:
                     log("render_analysis", platform=source, extra_error=f"{name}: {type(error).__name__}")
                     continue
                 if data:
+                    output_checks.check_download(kind, data)
                     links[f"{name}_url"] = publish(data, *EXTRA_FILES[name])
         return links
     links = await in_turn(publish_all)
@@ -1581,7 +1582,9 @@ async def read_pdf_card(data: bytes, digest: str, source: str, arrived: bool, pe
         spots = pdf_reader.problem_spots(score)
         index = ScoreIndex(load_toolkit(score).getMEI())
         named = ([index.measure(bar).printed for bar in spots[0]], spots[1])
-        return (pdf_reader.preview(score, spots=spots), render(score, AnnotationList(annotations=[])),
+        plain = render(score, AnnotationList(annotations=[]))
+        output_checks.check_reading(score, reading["pages"], plain.page_count)
+        return (pdf_reader.preview(score, spots=spots), plain,
                 pdf_reader.notice(score, reading["scan"], reading["skipped"], named, reading.get("low_resolution", False), opening=READING_SHOWN) + pdf_reader.unread_pages(reading["pages"], reading.get("of_pages", reading["pages"]), CAREFUL_PAGES),
                 index.name_span, len(index.measures), spots[0], named[0])
 
@@ -1698,6 +1701,15 @@ NEEDS_THE_AGENT = (
     "internet and can start helper agents, and this turn's sandbox can do neither. No steps are given.\n"
     "Note for the user: \"I can't start the careful reading from this message. To start it, type @{app}, choose the "
     "app from the list, and say yes again.\"\n"
+    "Meanwhile {meanwhile}."
+)
+TOLD_HOW_TO_START = "told"
+NOT_IN_THIS_CHAT = (
+    "This ChatGPT turn cannot run the careful reading either, and this person was already given the note on how to "
+    "start it. No steps are given.\n"
+    "Note for the user: \"The careful reading did not start again. It starts only when the app is chosen with @ in "
+    "your message. If you did that and it still did not start, it is not available in this chat, which can depend on "
+    "your ChatGPT plan, and the quick reading is what I can give you here.\"\n"
     "Meanwhile {meanwhile}."
 )
 
@@ -2382,6 +2394,9 @@ async def correct_bars(
                 await anyio.to_thread.run_sync(store.put, shaded_key(code), json.dumps(sorted({*uneven, *doubted})).encode())
                 if doubted:
                     await anyio.to_thread.run_sync(store.put, doubted_key(code), json.dumps(doubted).encode())
+    except correct.NotCorrectable as error:
+        log("correct_bars", platform=source, **logged(error))
+        return error_result(f"This score cannot be corrected here: {error}. score_id {score_id} is unchanged.")
     except (correct.CorrectionError, ScoreError, PositionError) as error:
         log("correct_bars", platform=source, **logged(error))
         return error_result("The replacement bars do not fit: " + str(error)
@@ -2430,9 +2445,13 @@ async def careful_reading(ctx: Context, score_id: str) -> CallToolResult:
     if not kept and await failed_for_good(card_of(pdf["digest"])):
         kept = NO_QUICK_AT_ALL
     if chatgpt_route(*request_parts(ctx)) == "ordinary":
-        log("careful_reading", platform=source, pages=pages, answer="needs_the_agent")
+        told = fact_key(clean_id(score_id), f"{TOLD_HOW_TO_START}-{caller() or ''}")
+        again = await anyio.to_thread.run_sync(store.get, told) is not None
+        log("careful_reading", platform=source, pages=pages, answer="not_in_this_chat" if again else "needs_the_agent")
+        await anyio.to_thread.run_sync(store.put, told, b"")
         meanwhile = kept or NO_QUICK_READING.format(again=pdf["again"]) if "digest" in pdf else QUICK_AS_IT_IS
-        return CallToolResult(content=[TextContent(type="text", text=NEEDS_THE_AGENT.format(app=CHATGPT_APP_NAME, meanwhile=meanwhile))])
+        answer = NOT_IN_THIS_CHAT if again else NEEDS_THE_AGENT
+        return CallToolResult(content=[TextContent(type="text", text=answer.format(app=CHATGPT_APP_NAME, meanwhile=meanwhile))])
     if not await room_left("draft"):
         log("limit", tool="careful_reading", platform=source)
         return error_result(LIMIT_MESSAGE)

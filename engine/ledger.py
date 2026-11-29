@@ -3,7 +3,7 @@ from __future__ import annotations
 import xml.etree.ElementTree as ET
 from itertools import groupby
 
-from engine.score import LETTERS, MEI, XML_ID, ScoreIndex, _pitch, plain_name
+from engine.score import LETTERS, MEI, XML_ID, ScoreIndex, _pitch, plain_name, spelled
 
 LEDGER_LINES = 3
 MIN_BARS = 2
@@ -76,7 +76,8 @@ def _two_staff_keyboards(root: ET.Element) -> dict[int, int]:
 
 
 def _steps(pitch: str) -> int:
-    return 7 * int(pitch.lstrip("ABCDEFG").lstrip("#b")) + LETTERS.index(pitch[0])
+    letter, octave, _ = spelled(pitch)
+    return 7 * octave + LETTERS.index(letter)
 
 
 def passages(mei: str, index: ScoreIndex, first: int | None = None, last: int | None = None) -> list[tuple[int, int, int, str, str]]:

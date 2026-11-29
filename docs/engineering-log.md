@@ -5053,6 +5053,79 @@ All proof so far is piano, voice and piano, and four-part chorale.
 
 **Not run:** Cloud Run timing; the image built and its cold start; a test of one page's comparison failing while the others are kept; the full suite.
 
+### 237. A free ChatGPT user was sent in a circle for a careful reading (2026-11-29, branch `not-in-this-chat`)
+
+**Found** by using the released app on a free ChatGPT account for the first time. A scanned PDF was read quickly (132 s by the server's log), ChatGPT recommended the careful reading, and a yes was answered with how to start it: type @Sheet Music Analysis, choose the app, say yes again (entry 215). On the free account that was done, and the call still came by the ordinary route, so the same note came back, and ChatGPT asked the user to try once more. Entry 215 had only been tried on a paid account, where choosing the app does bring the agent. The daily check of production's log for 26 to 28 November counts the note on how to start 5 times, one careful reading started and none handed in; how many of those people were on a free plan is not known, because nothing in a call says which plan it comes from.
+
+**Fix.** The server remembers, per PDF and person, that the note on how to start was given. A second request from that person for the same PDF that again comes by the ordinary route gets a different answer, with no steps: "The careful reading did not start again. It starts only when the app is chosen with @ in your message. If you did that and it still did not start, it is not available in this chat, which can depend on your ChatGPT plan, and the quick reading is what I can give you here." A request that comes with the agent gets the steps as before, whatever was said earlier. The log line's answer is `not_in_this_chat`; the daily check does not count it yet.
+
+**Review** (a fresh Sonnet agent) found that the first version kept the mark per PDF only. A quick reading's id is the same for everyone who sends the same PDF, so a second person would have got the second answer first. It also found the first wording claimed to know the user's plan, which the server cannot see. Both changed. Left as it is: the answer is the same when a chat sends the request twice in one turn or a user says yes twice without choosing the app, which is why the sentence still says how the careful reading starts; and the note under a quick reading says how to start each time that reading is shown.
+
+**Checks.** A test through a running server: two ordinary turns of one person, an ordinary turn of someone else and an agent turn, all for the same PDF, give the note, the new answer, the note and the steps. With the server change taken out the test fails (run). With the mark kept per PDF only, as in the first version, it fails too (run). `tests/test_server_process.py`, `tests/test_careful_reading.py` and `tests/test_careful_question.py`: 804 passed, 1 skipped.
+
+**Not run.** Real ChatGPT with this change, free or paid: the free account had used its two attachments for the day. Whether a free account can use the development app on staging is not known. Plans other than free and the owner's paid one were not tried.
+
+### 238. Three rounds in real ChatGPT on staging before the release of 30 November (2026-11-27 to 2026-11-29)
+
+Real chats on the staging server with a two-page scan (two Chopin mazurkas, Joseffy's edition; page 1 prints 32 bars) and a one-page typeset prelude. What each round found decided the next piece of work.
+
+| Round, bundle | ChatGPT setting | Careful reading of page 1 | Said to the user |
+|---|---|---|---|
+| 27 Nov, 235539a | Medium and Instant | 29 of 32 bars | nothing |
+| 28 Nov, 0f95ef8 (entries 233, 234) | Medium | 32 of 32 | - |
+| 28 Nov, 0f95ef8 | Instant | 31 of 32 | nothing |
+| 29 Nov, 80d1c2f (entries 235, 236) | Instant | first hand-in sent back for page 1, second 32 of 32 | "two specific omissions ... in bar 2 and ... bar 30" |
+| 29 Nov, 80d1c2f | Medium, two chats | 32 of 32 both times, taken first time | - |
+
+- Round one's "bars in place" was my own wrong reading by eye; a count against the scan found the three missing bars a day later. The kit had measured two boxes that each held two bars.
+- Round two showed that the kit's mark on a wide box did not stop the weaker setting from writing one bar for it. That is why the server now compares a hand-in with the page itself (entry 236).
+- Round three, whole careful reading on Instant by the route real users take: quick reading first (100 s, 22 of 54 bars shaded), the note on how to start, then 4 min 3 s. On Medium 2 min 10 s with a plain message. My own unusual first message ("tell me word for word what the app says") made one Medium chat stop twice to ask before going on.
+- The question arrived as written, with "The careful reading is recommended". Nothing was said twice although results now carry their text in the structured data as well (entry 235's open point). A client that reads only structured data got the question and the reading id.
+- On Cloud Run the picture check took 11.8 to 14 s to measure two pages on two workers, against 3 s on the development PC, and 0.7 s on a second hand-in. At that speed about ten pages fit inside one hand-in's 60 s; later pages of a longer PDF would be taken unchecked and logged. The server image is 403 MB compressed against 288 MB; a new instance answered 4 and 8 s after it was started.
+- On Instant, pressing ChatGPT's own "careful" button after the question arrived by the ordinary route once: a quick reading ran (99 s) and the user had to ask again with the app chosen. Not fixed.
+
+**Not measured:** how right the notes of these readings are (no answer key for this scan), beyond the bar counts and one comparison on the typeset prelude (588 of 604 notes agree with the stored quick reading; of the 4 bars that differ, the careful reading is right in 2, probably wrong in 1, and 1 is an ornament written out).
+
+**Not run:** a chat in Claude in round three; a real Claude Code session; a PDF longer than two pages through the picture check on Cloud Run, and its peak memory there; a page of a kind the check leaves alone; a free ChatGPT account on staging (entry 237 came from production).
+
+### 239. Engine fixes from the weekly cold review (2026-11-26, branch `cold-review-engine-fixes`)
+
+A fresh reviewer read the engine cold and found five faults. One commit each, on top of `plain-tool-texts`.
+
+**1. The part-writing check took 18 seconds to say "not a chorale".** The check built its table by testing every note of every voice at every onset, built that table before the cheap voice count, and built it four times per draft over the whole score, then threw away the findings outside the asked bars. Now the voice and staff count runs first, the table is one sweep built once, and an asked range does its music work only on its bars plus one bar either side.
+
+| | before | after |
+|---|---|---|
+| Mozart 41 (433 bars), bars 1-8 | 17.8 s | under 0.01 s |
+| BWV 245.40, whole / bars 1-8 | 0.62 / 0.32 s | 0.33 / 0.09 s |
+| BWV 418, whole / bars 1-8 | 0.18 / 0.17 s | 0.14 / 0.08 s |
+| BWV 245.40 repeated to 464 bars, bars 1-8 | 33.6 s | 0.28 s |
+
+The old and new text are identical on 263 whole-piece and 4-bar-range cases (36 chorales). `diff_check partwriting`: 0 of 80 changed.
+
+**2. Note lists had six pitch readers and three grammars.** Decode kept `Cx4`, `Ck4`, `C-4` and `D#b4`. `C-4` was MIDI -36 in the NOTES table and 59 in the player. Now one rule, `score.PITCH` (letter, `#`/`##`/`b`/`bb`, one octave digit, as `kit/reader.md` documents), is used by every reader. Decode, ornament marks and `correct_bars` refuse anything else with one sentence naming the bar and the token. I ran 692 distinct note lists through decode before and after: every list the tests decode, the `.n1` files, the kit's examples and an encoding of every test score. 662 of the 668 that were accepted are still accepted, with the same notes and MIDI numbers; the 6 now refused are the new test's junk tokens.
+
+**3. Tempos no player can use.** `q=0` crashed the player with an internal error. A tempo answer of -60 put notes at negative times. The rule is now 10 to 1000 quarter notes per minute. Note lists and tempo answers outside it are refused. A file's own tempo outside it is ignored, so its tempo word or the default plays.
+
+**4. A Latin-1 MusicXML file drew but could not be corrected.** Four places opened MusicXML files, and only the drawing kept the encoding fallback and the size guard. Now `render.musicxml_file` and `musicxml_text` serve all four. New test data: `tests/data/check_analysis/musescore-roman-latin1.musicxml`.
+
+**5. Our failures were shown as the user's.** `correct_bars` answered every check with "the replacement bars do not fit". Two checks are faults of ours and now get the "something went wrong on our side" answer with a reference. Four are limits of what corrections handle in the stored file (not laid out part by part, a transposing part, fractional durations, a correction that would retime an uncorrected bar). They now answer "This score cannot be corrected here". `comparison.sounding` now catches only music21's parse errors and keeps at most 4096 entries.
+
+**Checks.** New tests fail before and pass after, through the tools (`draft_analysis`, `draft_from_notes`, `play`, `correct_bars`). `diff_check` typed, partwriting, export and render: no changes. NOT RUN: a real chat in either product, and a second model's review.
+
+**After review** (Sonnet, then me). Two faults were mine:
+- `score.transpose` could spell a transposed double flat or double sharp with three signs (a B-flat clarinet's F double-flat came out as E triple-flat), and the strict pitch rule then refused the index's own pitch. Now `transpose` moves to the next letter, which gives the same sound (D-flat). I indexed 71 test scores and took the MIDI number of all 53,792 notes; none was refused.
+- The shared opener refused an .mxl whose rootfile is marked `application/xml` or `text/xml`. It now prefers the MusicXML type and otherwise takes the first rootfile.
+
+Two decisions:
+- A bad ornament pitch now gets the same sentence as a bad note.
+- A reading of ours whose voice part lacks bar 1 hit the "cannot be mapped" check. When the parts' bar counts differ, that check now answers "cannot be corrected here" and names the counts.
+
+The speed tests now count work, so they cannot flake on a slow machine. A new test checks that the check of some bars equals the whole-piece check inside them.
+
+**Seen and left.** `replace_bars` still turns any `ValueError` raised while parsing the replacement into a user error. The kit keeps its own pitch pattern, because it runs in the chat's sandbox, and after the merge with the release line that pattern (`kit/note_rules.py`) is looser than the server's: it lets three or more signs through (`C###4`), which the server then refuses with the sentence above. One rule in two places, left for a later change to the kit. An unknown tempo word is still refused only at play.
+
+
 ## Reproducing
 
 ```bash
