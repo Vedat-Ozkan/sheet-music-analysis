@@ -3091,21 +3091,21 @@ async def upload(request: Request) -> Response:
     if request.method == "OPTIONS":
         return Response(status_code=204, headers=UPLOAD_HEADERS)
     source = "claude" if (request.headers.get("origin") or "").endswith(".claudemcpcontent.com") else "other"
+    code = clean_id(request.query_params.get("id", ""))
+    waiting = await anyio.to_thread.run_sync(store.get, f"scores/{code}.waiting") if code else None
+    mark = {"ours": True} if waiting == OWN_TEST_CARD else {}
     try:
         with anyio.fail_after(DOWNLOAD_SECONDS):
             data = await body_within_limit(request)
     except TimeoutError:
-        log("upload", platform=source, error="too slow")
+        log("upload", platform=source, **mark, error="too slow")
         return upload_refused(f"The file took longer than {DOWNLOAD_SECONDS} seconds to arrive. Choose it again.", 408)
     if data is None:
-        log("upload", platform=source, error="too large")
+        log("upload", platform=source, **mark, error="too large")
         return upload_refused("This file is larger than 10 MB. Choose a smaller one.", 413)
-    code = clean_id(request.query_params.get("id", ""))
-    waiting = await anyio.to_thread.run_sync(store.get, f"scores/{code}.waiting") if code else None
     if waiting is None:
         log("upload", platform=source, error="no card")
         return upload_refused("This card has expired. Ask Claude for a new one.", 404)
-    mark = {"ours": True} if waiting == OWN_TEST_CARD else {}
     for key in (f"scores/{code}", f"scores/{code}.pdf"):
         if await anyio.to_thread.run_sync(store.get, key) is not None:
             log("upload", platform=source, **mark, error="already chosen")
