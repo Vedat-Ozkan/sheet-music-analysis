@@ -7,6 +7,23 @@ const UPLOAD_HEADERS = { "Access-Control-Allow-Origin": "*", "Access-Control-All
                          "Access-Control-Allow-Headers": "content-type, x-device", "Content-Type": "application/json" };
 const ANSWERED_HERE = "x-answered-by";
 const REFUSALS = [429, 500];
+const OWN_TEST = "x-own-test";
+const OWN_UI_DOMAIN = "x-own-ui-domain";
+
+async function claudeUiDomainName(connectorUrl) {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(connectorUrl)));
+  return Array.from(digest.slice(0, 16), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function ownTestMarks(url, env) {
+  const prefix = env.OWN_TEST_PATH ? `/own/${env.OWN_TEST_PATH}/` : null;
+  if (!prefix || !url.pathname.startsWith(prefix)) {
+    return null;
+  }
+  const domain = await claudeUiDomainName(`${url.origin}${prefix}mcp`);
+  url.pathname = url.pathname.slice(prefix.length - 1);
+  return { [OWN_TEST]: "1", [OWN_UI_DOMAIN]: domain };
+}
 
 async function addressKey(request, env) {
   const day = new Date().toISOString().slice(0, 10);
@@ -42,6 +59,7 @@ function refusedByCloudRun(response) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    const marks = await ownTestMarks(url, env);
     const path = route(url);
     if (path === null || path === SERVER_ONLY) {
       return new Response(null, { status: 404 });
@@ -63,6 +81,11 @@ export default {
     const forward = () => {
       const forwarded = new Request(url, { method: request.method, headers: request.headers, body, redirect: "manual" });
       forwarded.headers.set("x-proxy-key", env.PROXY_KEY);
+      forwarded.headers.delete(OWN_TEST);
+      forwarded.headers.delete(OWN_UI_DOMAIN);
+      for (const [name, value] of Object.entries(marks || {})) {
+        forwarded.headers.set(name, value);
+      }
       return fetch(forwarded, { cache: "no-store" });
     };
     const started = Date.now();
