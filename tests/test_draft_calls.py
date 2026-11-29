@@ -5,14 +5,19 @@ import anyio
 import pytest
 from mcp.client.client import Client
 
-from engine import render
+from engine import reduce, render
 from server import app
+from tests.test_server_process import AGENT_TURN, CLAUDE_CALL, ORDINARY_TURN, UNKNOWN_CHATGPT, called, running_server
 
 DATA = Path(__file__).parent / "data"
 LARGE = DATA / "piano/mozart-41.mxl"
 SMALL = DATA / "chopin_nocturne_op9_no2.mxl"
 CHORALE = DATA / "part_writing_motion.musicxml"
 LABELLED = DATA / "check_analysis/musescore-roman.musicxml"
+LEAD_SHEET = DATA / "chord_symbols/amazing-grace-lead-sheet.musicxml"
+EMPTY_BAR = DATA / "pdf_warnings/fractional_durations.musicxml"
+OTHER_CALLERS = (AGENT_TURN, UNKNOWN_CHATGPT, CLAUDE_CALL)
+CHECKS = {"PART-WRITING CHECK (": "A PART-WRITING CHECK section", "STUDENT CHECK (": "A STUDENT CHECK section"}
 
 
 @pytest.fixture
@@ -117,3 +122,92 @@ def test_a_kept_score_drafts_as_a_freshly_loaded_one(server, capsys, score, stud
     for arguments, (text, _) in zip(calls, kept):
         app.kept_scores.clear()
         assert draft(capsys, "KEPT", **arguments)[0] == text
+
+
+@pytest.fixture(scope="module")
+def drafted_for(tmp_path_factory):
+    store = tmp_path_factory.mktemp("routes")
+    (store / "scores").mkdir()
+    for code, path in (("PIANO", SMALL), ("FOUR", CHORALE), ("LEAD", LEAD_SHEET), ("EMPTY", EMPTY_BAR)):
+        (store / "scores" / code).write_bytes(path.read_bytes())
+    with running_server(store) as (url, _):
+        def ask(caller, score_id, **arguments):
+            result = called(url, caller, "draft_analysis", score_id=score_id, **arguments)
+            assert not result.get("isError"), result
+            return result["content"][0]["text"]
+
+        yield ask
+
+
+def method_steps(full):
+    return full[full.index("## Method"):full.index("\n\n## Music that is not")]
+
+
+def table(text):
+    return text.split("\nNOTES (", 1)[1].rsplit("\n\nThe analysis of the bars", 1)[0].splitlines()
+
+
+def bar_rows_made_from_beat_rows(lines):
+    bars = []
+    for line in lines:
+        if line.startswith("  b"):
+            parts = line.strip().split(" | ")
+            entry = "rest" if parts[1] == "rest" else f"{parts[1].removeprefix('bass ')}: {parts[2]}"
+            bars[-1][1].append(entry)
+            bars[-1][2].extend(part.removeprefix("chord symbol ") for part in parts if part.startswith("chord symbol "))
+        elif line.startswith("m"):
+            bars.append((line, [], []))
+    return [" | ".join([heading, *entries, *([f"chord symbol {' '.join(symbols)}"] if symbols else [])])
+            for heading, entries, symbols in bars]
+
+
+def test_an_ordinary_turn_gets_the_small_draft_every_time(drafted_for):
+    full = drafted_for(AGENT_TURN, "PIANO")
+    for arguments in ({}, {"measure_range": "3-6"}, {"measure_range": "4"}, {}):
+        small = drafted_for(ORDINARY_TURN, "PIANO", **arguments)
+        assert small.startswith("score_id: PIANO\n" + app.DRAFT_IS_MATERIAL + "The score has measures ")
+        assert app.ANNOTATION_FORMAT in small and "render_analysis" in small.split("HOW THE NOTES", 1)[0]
+        assert method_steps(full) in small and app.SMALL_NOTES_GUIDE in small
+        assert app.NOTES_GUIDE not in small
+        for left_out in ("## Music that is not", "## Annotations to include", "## Commentary", "## Limits", "| staff 1:"):
+            assert left_out not in small
+        assert small.endswith("score_id PIANO, as described above; the drawn page is the result the user sees.")
+    assert len(drafted_for(ORDINARY_TURN, "PIANO")) < len(full) / 2
+
+
+def test_every_other_caller_gets_the_full_draft(drafted_for):
+    texts = {drafted_for(caller, "PIANO") for caller in OTHER_CALLERS}
+    assert len(texts) == 1
+    full = texts.pop()
+    assert app.NOTES_GUIDE in full and app.METHOD in full and reduce.BEAT_ROWS in full and "| staff 1:" in full
+    assert app.SMALL_NOTES_GUIDE not in full and reduce.BAR_ROWS not in full
+
+
+@pytest.mark.parametrize("score_id", ["PIANO", "FOUR", "LEAD", "EMPTY"])
+def test_a_small_table_row_holds_each_beats_lowest_note_pitch_classes_and_chord_symbols(drafted_for, score_id):
+    full, small = (table(drafted_for(caller, score_id)) for caller in (AGENT_TURN, ORDINARY_TURN))
+    rows = [line for line in small if line.startswith("m")]
+    assert rows == bar_rows_made_from_beat_rows(full) and reduce.BAR_ROWS in small
+    assert not any(line.startswith("  b") for line in small)
+
+
+def test_a_small_table_row_reads_as_the_guide_says(drafted_for):
+    small = drafted_for(ORDINARY_TURN, "LEAD")
+    assert reduce.CHORD_SYMBOLS in small
+    assert "\nm2 | B4: B | B4: B | A4: A | chord symbol G7@1\n" in small
+
+
+@pytest.mark.parametrize("score_id, arguments, held", [
+    ("PIANO", {}, []),
+    ("FOUR", {}, ["PART-WRITING CHECK ("]),
+    ("PIANO", {"student_analysis": "m1 Eb: I"}, ["STUDENT CHECK ("]),
+    ("FOUR", {"student_analysis": "m1 C: I"}, ["PART-WRITING CHECK (", "STUDENT CHECK ("]),
+])
+def test_a_small_draft_holds_the_same_checks_and_explains_only_those(drafted_for, score_id, arguments, held):
+    full, small = (drafted_for(caller, score_id, **arguments) for caller in (AGENT_TURN, ORDINARY_TURN))
+    for heading, rules in CHECKS.items():
+        assert (heading in small) == (rules in small) == (heading in held)
+        if heading in held:
+            assert small[small.index(heading):].split("\n\n")[0] in full
+    ledger = [text[text.index("LEDGER LINES ("):].split("\n\n")[0] for text in (full, small) if "LEDGER LINES (" in text]
+    assert len(ledger) in (0, 2) and len(set(ledger)) <= 1

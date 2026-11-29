@@ -252,6 +252,10 @@ def chatgpt_route(headers, meta: dict) -> str | None:
     return "ordinary" if "openai/userAgent" in meta else "unknown"
 
 
+def ordinary_turn(ctx: Context | None) -> bool:
+    return chatgpt_route(*request_parts(ctx)) == "ordinary"
+
+
 def request_parts(ctx: Context | None) -> tuple[dict | None, dict]:
     try:
         headers = ctx.headers
@@ -750,20 +754,25 @@ def drawing_plan(mei: str, index: ScoreIndex) -> str:
 
 
 SKILL_RULES = re.sub(r"<!--.*?-->\n+", "", (HERE.parent / "skill" / "SKILL.md").read_text().split("## Method", 1)[1])
-GUIDE_RULES = (
+POSITIONS = (
     "Positions: `measure` is the bar as the NOTES table names it: its printed number, or a name like \"16a\" for a "
     "bar the printed copy does not number (a pickup is 0); `beat` is 1-based in the unit given above; "
     "`pitch` is like \"Eb4\" at sounding pitch; `staff` 1 is the top staff.\n\n"
+)
+PART_WRITING_RULES = (
     "A PART-WRITING CHECK section (chorale-style scores only) is an offer for the user: a check of the voice leading "
     "against strict classroom rules, not verdicts on a composer. Nothing from it is drawn unless the user asked for "
     "it or accepts. The check draws one callout per numbered spot and the voice_leading marks listed under it (kind, "
     "notes, NoteRefs and label as given), and each spot's numbered paragraph of the commentary explains its findings "
     "in terms of the notes.\n\n"
+)
+STUDENT_RULES = (
     "A STUDENT CHECK section means the user wants their own numerals checked: the page is drawn as usual from your "
     "own analysis (how their numerals are marked on it is not decided yet), and the commentary reads as a second "
     "reader's, not as an answer key, following that section's guidance. This is for learning. Note for the user, if "
     "they say it is coursework: their course's rules on AI help apply.\n"
 )
+GUIDE_RULES = POSITIONS + PART_WRITING_RULES + STUDENT_RULES
 DRAFT_IS_MATERIAL = (
     "Material for the harmonic analysis of this score: its notes beat by beat (the NOTES table) and the method. The "
     "server works out no Roman numerals itself; the analysis is written from this material.\n"
@@ -776,6 +785,20 @@ NOTES_GUIDE = (
     + GUIDE_RULES
 )
 METHOD = "## Method" + SKILL_RULES
+METHOD_STEPS = METHOD.split("\n\n## ", 1)[0]
+SMALL_NOTES_GUIDE = (
+    "HOW THE NOTES ARE USED\n"
+    "The NOTES table has one row a bar. render_analysis draws the analysis from the score_id and an annotation list, "
+    "and the commentary goes with the drawn page. Positions: `measure` is the bar as the table names it; `beat` counts "
+    "the entries of its row from 1. The table does not show where inside a beat a note starts, the octave of an upper "
+    "note or the staff of any note, so marks that point at one note (nct, voice_leading) are left out, whatever the "
+    "steps below say, apart from those a PART-WRITING CHECK lists; the commentary names such notes in words.\n"
+)
+
+
+def small_guide(found: dict[str, str]) -> str:
+    rules = {"part_writing": PART_WRITING_RULES, "student_check": STUDENT_RULES}
+    return SMALL_NOTES_GUIDE + "".join("\n" + rule for name, rule in rules.items() if found[name])
 
 
 KEPT_MEI_CHARS = 20_000_000
@@ -796,7 +819,8 @@ def parsed_score(score: bytes, code: str) -> tuple[str, ScoreIndex]:
     return parsed
 
 
-def make_draft(score: bytes, code: str, named: tuple[str, str] | None, student_analysis: str | None = None) -> str:
+def make_draft(score: bytes, code: str, named: tuple[str, str] | None, student_analysis: str | None = None,
+               ordinary: bool = False) -> str:
     mei, index = parsed_score(score, code)
     with stage("build"):
         first, last = index.numbers(named) or (None, None)
@@ -808,15 +832,19 @@ def make_draft(score: bytes, code: str, named: tuple[str, str] | None, student_a
             ("student_check", lambda: check_analysis.as_text(
                 check_analysis.student_labels(student_analysis, score, index), index) if student_analysis else ""),
         ]
+        found = {name: optional(name, make) for name, make in sections}
+        guide, method, rows = ((small_guide(found), METHOD_STEPS, "one row per bar: each beat's lowest note and pitch classes")
+                               if ordinary else
+                               (NOTES_GUIDE, METHOD, "one row per beat: lowest note, pitch classes, every note as pitch@beat"))
         return (
             f"score_id: {code}\n" + DRAFT_IS_MATERIAL
             + f"The score has measures {numbers}. One beat = {float(unit):g} quarter notes.\n"
             + ANNOTATION_FORMAT + drawing_plan(mei, index) + "\n"
-            + NOTES_GUIDE
-            + "".join("\n" + text + "\n" for text in (optional(name, make) for name, make in sections) if text)
-            + "\n\n" + METHOD
-            + "\n\nNOTES (one row per beat: lowest note, pitch classes, every note as pitch@beat)\n"
-            + reduce.as_text(index, first, last)
+            + guide
+            + "".join("\n" + text + "\n" for text in found.values() if text)
+            + "\n\n" + method
+            + f"\n\nNOTES ({rows})\n"
+            + reduce.as_text(index, first, last, by_bar=ordinary)
             + f"\n\nThe analysis of the bars the user asked for is drawn with render_analysis and score_id {code}, as "
             "described above; the drawn page is the result the user sees."
         )
@@ -2238,7 +2266,7 @@ async def draft_analysis(
                 code = secrets.token_hex(8).upper()
                 await remember_sent(person, score, code)
             await anyio.to_thread.run_sync(store.put, f"scores/{code}", score)
-        text = await in_turn(make_draft, score, code, named, student_analysis)
+        text = await in_turn(make_draft, score, code, named, student_analysis, ordinary_turn(ctx))
     except check_analysis.ClarificationNeeded as error:
         kept = f"\nThe score is saved as score_id: {code}, for a second call with the user's answer." if code else ""
         return error_result(QUESTION_FOR_USER + error.question + kept)
@@ -2388,7 +2416,7 @@ async def careful_reading(ctx: Context, score_id: str) -> CallToolResult:
             else CAREFUL_STAYS.format(score_id=pdf["careful"]) if "careful" in pdf else None)
     if not kept and await failed_for_good(card_of(pdf["digest"])):
         kept = NO_QUICK_AT_ALL
-    if chatgpt_route(*request_parts(ctx)) == "ordinary":
+    if ordinary_turn(ctx):
         log("careful_reading", platform=source, pages=pages, answer="needs_the_agent")
         meanwhile = kept or NO_QUICK_READING.format(again=pdf["again"]) if "digest" in pdf else QUICK_AS_IT_IS
         return CallToolResult(content=[TextContent(type="text", text=NEEDS_THE_AGENT.format(app=CHATGPT_APP_NAME, meanwhile=meanwhile))])

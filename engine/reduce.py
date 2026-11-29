@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Iterator
 from fractions import Fraction
 
 from engine.score import STEPS, Event, Measure, ScoreIndex, alteration
@@ -20,24 +21,38 @@ def describe_key_signature(signature: str) -> str:
     return f"{count} {kind}{'' if count == '1' else 's'}"
 
 
-def _beat_rows(measure: Measure) -> list[str]:
+def _beats(measure: Measure) -> Iterator[tuple[list[Event], list[Event], list[Event], list[str]]]:
     notes = [event for event in measure.events if event.pitch and not event.grace]
-    rows = []
     for number in range(measure.beat_count):
         start, end = number * measure.beat_length, (number + 1) * measure.beat_length
         starting = [event for event in notes if start <= event.onset < end]
         held = [event for event in notes if event.onset < start < event.onset + event.duration]
-        printed = " ".join(f"{symbol}@{round(measure.beat_of(at), 2):g}" for at, symbol in sorted(measure.chord_symbols) if start <= at < end)
-        chord_symbols = f" | chord symbol {printed}" if printed else ""
-        if not starting and not held:
+        printed = [f"{symbol}@{round(measure.beat_of(at), 2):g}" for at, symbol in sorted(measure.chord_symbols) if start <= at < end]
+        yield starting, held, sorted(starting + held, key=lambda event: midi(event.pitch)), printed
+
+
+def _classes(sounding: list[Event]) -> str:
+    return " ".join(dict.fromkeys(event.pitch.rstrip("0123456789") for event in sounding))
+
+
+def _chord_symbols(printed: list[str]) -> str:
+    return f" | chord symbol {' '.join(printed)}" if printed else ""
+
+
+def _bar_row(heading: str, measure: Measure) -> str:
+    beats = list(_beats(measure))
+    entries = [f"{sounding[0].pitch}: {_classes(sounding)}" if sounding else "rest" for _, _, sounding, _ in beats]
+    return " | ".join([heading, *entries]) + _chord_symbols([symbol for *_, printed in beats for symbol in printed])
+
+
+def _beat_rows(measure: Measure) -> list[str]:
+    rows = []
+    for number, (starting, held, sounding, printed) in enumerate(_beats(measure)):
+        chord_symbols = _chord_symbols(printed)
+        if not sounding:
             rows.append(f"  b{number + 1} | rest{chord_symbols}")
             continue
-        sounding = sorted(starting + held, key=lambda event: midi(event.pitch))
-        classes: list[str] = []
-        for event in sounding:
-            if event.pitch.rstrip("0123456789") not in classes:
-                classes.append(event.pitch.rstrip("0123456789"))
-        row = f"  b{number + 1} | bass {sounding[0].pitch} | {' '.join(classes)}"
+        row = f"  b{number + 1} | bass {sounding[0].pitch} | {_classes(sounding)}"
         staves = sorted({event.staff for event in starting})
         for staff in staves:
             row += f" | staff {staff}: " + _onsets(measure, [event for event in starting if event.staff == staff])
@@ -58,7 +73,7 @@ def _onsets(measure: Measure, events: list[Event]) -> str:
     return " ".join(parts)
 
 
-def as_text(index: ScoreIndex, first: int | None = None, last: int | None = None) -> str:
+def as_text(index: ScoreIndex, first: int | None = None, last: int | None = None, *, by_bar: bool = False) -> str:
     measures = index.select(first, last)
     shown = measures[0] if measures else index.measures[0]
     lines = [
@@ -71,7 +86,7 @@ def as_text(index: ScoreIndex, first: int | None = None, last: int | None = None
         + (" The file's bar numbers start again partway through, so bars are counted here in order from the start, and"
            " the drawn pages show the same numbers; after the restart they run ahead of the user's printed copy, so say"
            " so if the user gives printed bar numbers." if index.named_by_count else ""),
-        "Each row: beat | lowest note | pitch classes sounding, low to high | notes per staff as pitch@beat-where-it-starts.",
+        BAR_ROWS if by_bar else BEAT_ROWS,
         *([CHORD_SYMBOLS] if any(measure.chord_symbols for measure in measures) else []),
         "",
     ]
@@ -83,11 +98,13 @@ def as_text(index: ScoreIndex, first: int | None = None, last: int | None = None
         if measure.key_signature != key:
             changes.append(f"key signature: {describe_key_signature(measure.key_signature)}")
         meter, key = measure.meter, measure.key_signature
-        lines.append(f"m{measure.name}" + (f" ({'; '.join(changes)})" if changes else ""))
-        lines += _beat_rows(measure)
+        heading = f"m{measure.name}" + (f" ({'; '.join(changes)})" if changes else "")
+        lines += [_bar_row(heading, measure)] if by_bar else [heading, *_beat_rows(measure)]
     return "\n".join(lines)
 
 
+BEAT_ROWS = "Each row: beat | lowest note | pitch classes sounding, low to high | notes per staff as pitch@beat-where-it-starts."
+BAR_ROWS = "Each row: a bar, then for each of its beats in order the lowest note: the pitch classes sounding, low to high."
 CHORD_SYMBOLS = (
     "The user's copy prints chord symbols above the staff; a row ends with them as 'chord symbol NAME@beat'. Relate "
     "your own labels to them (for example A7 in E major is IV7), and tell the user where your reading of the notes "
