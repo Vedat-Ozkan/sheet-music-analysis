@@ -269,7 +269,8 @@ def _chordal(notes: list[Event], start: Fraction, end: Fraction) -> bool:
     inside = [event for event in notes if event.onset < end and event.onset + event.duration > start]
     together = any(len({midi(other.pitch) % 12 for other in inside if other.onset <= max(event.onset, start) < other.onset + other.duration}) > 1
                    for event in inside)
-    line = [midi(event.pitch) for event in sorted(inside, key=lambda event: event.onset)]
+    struck = [[midi(event.pitch) for event in inside if event.onset == onset] for onset in sorted({event.onset for event in inside})]
+    line = [min(pitches) for pitches in struck]
     moves = [abs(after - before) for before, after in zip(line, line[1:]) if after != before]
     return together or (len(moves) >= FEWEST_LEAPS and all(move > STEP for move in moves))
 

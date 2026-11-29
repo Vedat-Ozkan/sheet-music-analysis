@@ -146,3 +146,8 @@ def test_a_range_of_bars_reads_as_it_does_in_the_whole_score(piece):
     whole = set(chords.as_text(index).splitlines())
     for first in range(2, min(len(index.measures) - 3, 90), 5):
         assert set(chords.as_text(index, first, first + 2).splitlines()) <= whole
+
+
+def test_a_scale_in_octaves_is_one_line_not_a_broken_chord():
+    index = ScoreIndex(load_toolkit((DATA / "piano/mozart-41.mxl").read_bytes()).getMEI())
+    assert chords.as_text(index, 1, 1).splitlines()[-1] == "m1: —"
