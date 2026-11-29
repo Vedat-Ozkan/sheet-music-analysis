@@ -1,3 +1,4 @@
+import sys
 from pathlib import Path
 
 import pytest
@@ -15,6 +16,12 @@ def chopin() -> bytes:
 @pytest.fixture(scope="session")
 def chopin_annotations() -> AnnotationList:
     return AnnotationList.model_validate_json((ROOT / "examples/chopin_op9_no2_m1-8.json").read_text())
+
+
+@pytest.fixture(autouse=True)
+def no_score_kept_from_another_test():
+    if app := sys.modules.get("server.app"):
+        app.kept_scores.clear()
 
 
 import os  # noqa: E402

@@ -11,6 +11,8 @@ from server import app
 DATA = Path(__file__).parent / "data"
 LARGE = DATA / "piano/mozart-41.mxl"
 SMALL = DATA / "chopin_nocturne_op9_no2.mxl"
+CHORALE = DATA / "part_writing_motion.musicxml"
+LABELLED = DATA / "check_analysis/musescore-roman.musicxml"
 
 
 @pytest.fixture
@@ -54,3 +56,53 @@ def test_a_draft_asks_the_engraver_for_no_page_layout(server, capsys, monkeypatc
     server.put("scores/SMALL", SMALL.read_bytes())
     draft(capsys, "SMALL")
     assert "getMEI" in asked and "redoLayout" not in asked
+
+
+def parsed(line):
+    return "parse" in line["timings_ms"]
+
+
+def test_a_second_draft_of_a_score_does_not_load_it_again(server, capsys):
+    server.put("scores/ONE", SMALL.read_bytes())
+    server.put("scores/OTHER", SMALL.read_bytes())
+    assert parsed(draft(capsys, "ONE")[1])
+    assert not parsed(draft(capsys, "ONE", measure_range="1-4")[1])
+    assert parsed(draft(capsys, "OTHER")[1])
+    assert not parsed(draft(capsys, "one")[1])
+
+
+def test_the_score_unused_longest_makes_room(server, capsys, monkeypatch):
+    for code in ("A", "B", "C"):
+        server.put(f"scores/{code}", SMALL.read_bytes())
+    draft(capsys, "A")
+    size = len(app.kept_scores["A"][0])
+    monkeypatch.setattr(app, "KEPT_SCORE_CHARS", int(2.5 * size))
+    for code in ("B", "A", "C"):
+        draft(capsys, code)
+    assert not parsed(draft(capsys, "A")[1])
+    assert parsed(draft(capsys, "B")[1])
+
+
+def test_a_score_larger_than_the_budget_is_not_kept(server, capsys, monkeypatch):
+    server.put("scores/ONE", SMALL.read_bytes())
+    monkeypatch.setattr(app, "KEPT_SCORE_CHARS", 1000)
+    draft(capsys, "ONE")
+    assert parsed(draft(capsys, "ONE")[1])
+
+
+@pytest.mark.parametrize("score, student", [
+    (SMALL, "m1 Eb: I, m2 V7/ii, m3 V7"),
+    (CHORALE, "m1 C: I, m2 V"),
+    (LABELLED, "score"),
+])
+def test_a_kept_score_drafts_as_a_freshly_loaded_one(server, capsys, score, student):
+    server.put("scores/KEPT", score.read_bytes())
+    calls = [{}, {"measure_range": "2-3"}, {"student_analysis": student}, {"measure_range": "1-2"},
+             {"measure_range": "2-3", "student_analysis": student}, {}]
+    kept = [draft(capsys, "KEPT", **arguments) for arguments in calls]
+    assert [parsed(line) for _, line in kept] == [True] + [False] * (len(calls) - 1)
+    assert "STUDENT CHECK (" in kept[2][0] and "STUDENT CHECK (" in kept[4][0]
+    assert ("PART-WRITING CHECK (" in kept[0][0]) == (score == CHORALE)
+    for arguments, (text, _) in zip(calls, kept):
+        app.kept_scores.clear()
+        assert draft(capsys, "KEPT", **arguments)[0] == text

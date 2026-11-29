@@ -21,6 +21,7 @@ import traceback
 import uuid
 import xml.etree.ElementTree as ET
 import zipfile
+from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, contextmanager
 from datetime import datetime, timezone
@@ -777,10 +778,25 @@ NOTES_GUIDE = (
 METHOD = "## Method" + SKILL_RULES
 
 
-def make_draft(score: bytes, code: str, named: tuple[str, str] | None, student_analysis: str | None = None) -> str:
+KEPT_SCORE_CHARS = 20_000_000
+kept_scores: OrderedDict[str, tuple[str, ScoreIndex]] = OrderedDict()
+
+
+def parsed_score(score: bytes, code: str) -> tuple[str, ScoreIndex]:
+    if code in kept_scores:
+        kept_scores.move_to_end(code)
+        return kept_scores[code]
     with stage("parse"):
         mei = load_toolkit(score, to_draw=False).getMEI()
-        index = ScoreIndex(mei)
+        parsed = mei, ScoreIndex(mei)
+    kept_scores[code] = parsed
+    while sum(len(text) for text, _ in kept_scores.values()) > KEPT_SCORE_CHARS:
+        kept_scores.popitem(last=False)
+    return parsed
+
+
+def make_draft(score: bytes, code: str, named: tuple[str, str] | None, student_analysis: str | None = None) -> str:
+    mei, index = parsed_score(score, code)
     with stage("build"):
         first, last = index.numbers(named) or (None, None)
         unit = index.measure(first or index.measures[-1].number).beat_length
