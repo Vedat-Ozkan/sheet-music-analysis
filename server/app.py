@@ -711,10 +711,15 @@ def error_result(message: str) -> CallToolResult:
     return CallToolResult(content=[TextContent(type="text", text=message)], is_error=True)
 
 
+def structured_result(text: str, data: dict, images: tuple[ImageContent, ...] = (), **result) -> CallToolResult:
+    return CallToolResult(content=[*images, TextContent(type="text", text=text)],
+                          structured_content={**data, "message": text}, **result)
+
+
 def failure(message: str, report: dict | None) -> CallToolResult:
     if not report:
         return error_result(message)
-    return CallToolResult(content=[TextContent(type="text", text=message)], structured_content={}, meta={"report": report})
+    return structured_result(message, {}, meta={"report": report})
 
 
 def our_error(reference: str, tool: str, source: str) -> CallToolResult:
@@ -986,16 +991,13 @@ async def render_analysis(
         left_out.append(KEY_ON_PAGE)
     if shaded:
         left_out.append(SHADED_ON_PAGE.format(bars=", ".join(map(str, shaded))))
-    return CallToolResult(
-        meta={"ask_for_rating": True} if await rating_is_due(ctx) else None,
-        content=[
-            ImageContent(type="image", data=base64.b64encode(png).decode(), mime_type="image/png"),
-            TextContent(type="text", text="".join(f"{note}\n\n" for note in left_out)
-                        + f"{caption}, shown in a card. PDF: {pdf_url}\nPNG: {links['image_url']}{more_pages}\n"
-                        + (export_warning or musicxml_text(links["musicxml_url"], annotations)) + downloads_text(links)),
-        ],
-        structured_content=structured_content,
-    )
+    return structured_result(
+        "".join(f"{note}\n\n" for note in left_out)
+        + f"{caption}, shown in a card. PDF: {pdf_url}\nPNG: {links['image_url']}{more_pages}\n"
+        + (export_warning or musicxml_text(links["musicxml_url"], annotations)) + downloads_text(links),
+        structured_content,
+        images=(ImageContent(type="image", data=base64.b64encode(png).decode(), mime_type="image/png"),),
+        meta={"ask_for_rating": True} if await rating_is_due(ctx) else None)
 
 
 async def rating_is_due(ctx: Context) -> bool:
@@ -1125,8 +1127,7 @@ def elapsed(seconds: float) -> str:
 
 
 def reading_status(text: str, status: str, is_error: bool = False) -> CallToolResult:
-    return CallToolResult(content=[TextContent(type="text", text=text)], structured_content={"status": status},
-                          is_error=is_error)
+    return structured_result(text, {"status": status}, is_error=is_error)
 
 
 def still_reading(since: float, tool: str) -> CallToolResult:
@@ -1718,7 +1719,7 @@ async def question_first(data: bytes, digest: str, source: str, route: str | Non
     first_only = QUICK_FIRST_PAGES.format(count=pdf_reader.READ_PAGES) if pages > pdf_reader.READ_PAGES else ""
     text = CAREFUL_QUESTION.format(count=page_count(pages), kind="a scan" if scan else "typeset", reading=reading,
                                    warning=careful_warning(pages, source), first_only=first_only, again=CALL_AGAIN[tool])
-    return CallToolResult(content=[TextContent(type="text", text=text)], structured_content={"status": QUESTION_STATUS})
+    return structured_result(text, {"status": QUESTION_STATUS})
 
 
 def pages_named(numbers: list[int]) -> str:
@@ -1764,16 +1765,13 @@ def pdf_card_result(card: dict, tool: str, source: str, route: str | None) -> Ca
     )
     careful = how_to_start(card.get("of_pages", card["pages"]), source, route)
     go_on = f"score_id {card['score_id']} is ready for draft_analysis."
-    return CallToolResult(
-        meta={"offer_analysis": True} if source == "chatgpt" else None,
-        content=[
-            *(ImageContent(type="image", data=png, mime_type="image/png") for png in card["page_images"]),
-            TextContent(type="text", text=f"{text}{careful}PDF of the engraved score: {card['pdf_url']}\n{go_on}"),
-        ],
-        structured_content={"image_url": card["image_url"], "pdf_url": card["pdf_url"],
-                            "caption": f"What I read from your PDF, first {CARD_PAGES} pages" if more_pages else "What I read from your PDF, every bar",
-                            "title": "What I read from your PDF", "shaded_bars": card.get("shaded_bars", [])},
-    )
+    return structured_result(
+        f"{text}{careful}PDF of the engraved score: {card['pdf_url']}\n{go_on}",
+        {"image_url": card["image_url"], "pdf_url": card["pdf_url"],
+         "caption": f"What I read from your PDF, first {CARD_PAGES} pages" if more_pages else "What I read from your PDF, every bar",
+         "title": "What I read from your PDF", "shaded_bars": card.get("shaded_bars", [])},
+        images=tuple(ImageContent(type="image", data=png, mime_type="image/png") for png in card["page_images"]),
+        meta={"offer_analysis": True} if source == "chatgpt" else None)
 
 
 
@@ -1959,10 +1957,8 @@ async def play(ctx: Context, score_id: str | None = None, measure_range: str = "
         log("play", platform=source, legacy=not score_id, **logged(error), outcome="user_error")
         return error_result(str(error))
     log("play", platform=source, measure_range=measure_range, legacy=not score_id)
-    return CallToolResult(
-        content=[TextContent(type="text", text="The user now has a player for this passage in the chat.")],
-        structured_content={"performance": performance, "measures": played_bars(index, measures)},
-    )
+    return structured_result("The user now has a player for this passage in the chat.",
+                             {"performance": performance, "measures": played_bars(index, measures)})
 
 
 def played_bars(index, measures: tuple[int, int] | None) -> list[int | str]:
@@ -2016,13 +2012,13 @@ async def choose_score(ctx: Context) -> CallToolResult:
     log("choose_score", platform=platform(ctx))
     code = secrets.token_hex(8).upper()
     await anyio.to_thread.run_sync(store.put, f"scores/{code}.waiting", b"")
-    return CallToolResult(content=[TextContent(type="text", text=(
+    return structured_result(
         f"The user now sees a card in which to choose their score file, which will be kept under the id {code}. "
         "The file arrives when the user chooses it in the card, so the next step comes with their message that "
         f"they have chosen it. For a file name ending in .pdf, {code} is the pdf_id for read_fetched_pdf ({PDF_NEXT}); "
         f"otherwise it is MusicXML, and {code} is the score_id for draft_analysis.\n"
-        f"Note for the user, if they attached their score to the chat: \"{ATTACHED_FILE_SENTENCE}\""
-    ))], structuredContent={"upload_id": code})
+        f"Note for the user, if they attached their score to the chat: \"{ATTACHED_FILE_SENTENCE}\"",
+        {"upload_id": code})
 
 
 apps.add_html_resource(
@@ -2244,11 +2240,9 @@ async def correct_bars(
             review = await in_turn(lambda: correct.review_correction(before, after, part=part))
         if not review.changed_bars:
             log("correct_bars", platform=source, changed=0)
-            return CallToolResult(
-                content=[TextContent(type="text", text=f"No bars changed: the replacement matches the score, so "
-                                     f"score_id {score_id} stays the one to use.")],
-                structured_content={"score_id": score_id, "changed_bars": [], "image_urls": [], "notes": {}},
-            )
+            return structured_result(
+                f"No bars changed: the replacement matches the score, so score_id {score_id} stays the one to use.",
+                {"score_id": score_id, "changed_bars": [], "image_urls": [], "notes": {}})
         with stage("render"):
             pages = await in_turn(
                 lambda: [engraving.png(page) for engraving in review.engravings
@@ -2284,12 +2278,12 @@ async def correct_bars(
         + "\nQuestion for the user: do the redrawn bars match their copy?"
         + ("\nPNGs: " + " ".join(urls) if urls else "")
     )
-    return CallToolResult(
-        content=[*(ImageContent(type="image", data=base64.b64encode(png).decode(), mime_type="image/png")
-                   for png in pages), TextContent(type="text", text=text)],
-        structured_content={"score_id": code, "changed_bars": review.changed_bars,
-                            "image_urls": urls, "notes": {str(n): note for n, note in review.notes.items()}},
-    )
+    return structured_result(
+        text,
+        {"score_id": code, "changed_bars": review.changed_bars, "image_urls": urls,
+         "notes": {str(n): note for n, note in review.notes.items()}},
+        images=tuple(ImageContent(type="image", data=base64.b64encode(png).decode(), mime_type="image/png")
+                     for png in pages))
 
 
 @mcp.tool(

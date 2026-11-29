@@ -220,7 +220,7 @@ def waiter_outcome(monkeypatch, tmp_path, capsys, failure_error, text):
 def test_a_busy_reading_on_the_other_machine_is_logged_as_busy(monkeypatch, tmp_path, capsys):
     result, line = waiter_outcome(monkeypatch, tmp_path, capsys, "busy", app.BUSY_MESSAGE)
     assert text_of(result) == app.BUSY_MESSAGE
-    assert result.is_error and result.structured_content == {"status": app.BUSY_STATUS}
+    assert result.is_error and result.structured_content["status"] == app.BUSY_STATUS
     assert line["outcome"] == "busy"
 
 

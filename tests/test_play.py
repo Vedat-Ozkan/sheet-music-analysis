@@ -34,7 +34,7 @@ def test_a_score_id_plays_the_bars_asked_for(local_store):
     result = call(app.play, score_id="CHOPIN", measure_range="1-8")
     assert not result.is_error
     assert result.structured_content == {"performance": performance_text(marked_index(CHOPIN.read_bytes()), (1, 8)),
-                                         "measures": [1, 8]}
+                                         "measures": [1, 8], "message": result.content[0].text}
     whole = call(app.play, score_id="CHOPIN", measure_range="all")
     index = marked_index(CHOPIN.read_bytes())
     assert whole.structured_content["measures"] == [index.measures[0].number, index.measures[-1].number]
@@ -58,7 +58,7 @@ def test_an_old_plugins_note_list_gets_no_draft_and_a_play_id_for_the_same_passa
     assert "| Eb: I |" in text and "| Eb: V7/ii |" in text
     played = call(app.play, play_id=text.split("play_id ")[1].split()[0])
     decoded = note_list.decode(sent)
-    assert played.structured_content == {"performance": performance_text(decoded),
+    assert played.structured_content == {"performance": performance_text(decoded), "message": played.content[0].text,
                                          "measures": [decoded.measures[0].number, decoded.measures[-1].number]}
 
 
