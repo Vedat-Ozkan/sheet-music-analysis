@@ -70,25 +70,23 @@ def pytest_runtest_makereport(item, call):
             report.longrepr = (str(item.path), item.location[1], f"Skipped: ignored fixture missing everywhere: {name}")
 
 
-SESSION_STARTED = time.time()
+SESSION = "SHEET_MUSIC_TEST_SESSION"
+os.environ.setdefault(SESSION, f"{os.getpid()}-{time.time()}")
 XDIST_WORKER = "import sys;exec(eval(sys.stdin.readline()))"
-
-
-def _started(entry: Path) -> float:
-    boot = next(float(line.split()[1]) for line in Path("/proc/stat").read_text().splitlines() if line.startswith("btime"))
-    return boot + int((entry / "stat").read_text().rsplit(")", 1)[1].split()[19]) / os.sysconf("SC_CLK_TCK")
+LEAVING_SECONDS = 5
 
 
 def left_behind() -> list[str]:
+    mark = f"{SESSION}={os.environ[SESSION]}".encode()
     found = []
     for entry in Path("/proc").iterdir():
         if not entry.name.isdigit() or int(entry.name) == os.getpid():
             continue
         try:
+            if mark not in (entry / "environ").read_bytes().split(b"\0"):
+                continue
             command = (entry / "cmdline").read_bytes().replace(b"\0", b" ").decode().strip()
             parent = int((entry / "stat").read_text().rsplit(")", 1)[1].split()[1])
-            if (entry / "cwd").resolve() != ROOT.resolve() or _started(entry) < SESSION_STARTED:
-                continue
         except OSError:
             continue
         if not (parent == os.getpid() and XDIST_WORKER in command):
@@ -99,6 +97,9 @@ def left_behind() -> list[str]:
 def pytest_sessionfinish(session):
     if os.environ.get("PYTEST_XDIST_WORKER") or not Path("/proc").exists():
         return
-    if left := left_behind():
+    ends = time.monotonic() + LEAVING_SECONDS
+    while (left := left_behind()) and time.monotonic() < ends:
+        time.sleep(0.5)
+    if left:
         session.exitstatus = pytest.ExitCode.TESTS_FAILED
         print(f"\n{len(left)} processes started by the tests are still running:\n" + "\n".join(left))
