@@ -7,6 +7,7 @@ import re
 import tempfile
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor, wait
+from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
@@ -17,6 +18,8 @@ STAVES = "a page writes no more staves than it has"
 HEADS_NOT_WRITTEN = "every sure note head on the page is in the list"
 NOTES_NOT_FOUND = "every filled note written has a head on the page"
 MEASURED = "a page handed in is measured against the PDF"
+NOT_MATCHING = "On page {page}, {bars} {verb} not match the printed notes"
+BAR_MISSING = "On page {page}, a bar may be missing next to {bars}"
 HEADS = 3
 NOT_FOUND_PER_BAR = 5
 MOST_STAVES = 4
@@ -121,16 +124,30 @@ def measure_page(pdf: bytes, number: int) -> list[dict]:
     return measured
 
 
-@cache
+POOLS: list[ProcessPoolExecutor] = []
+
+
 def _pool() -> ProcessPoolExecutor:
-    return ProcessPoolExecutor(WORKERS, mp_context=multiprocessing.get_context("spawn"))
+    if not POOLS:
+        POOLS.append(ProcessPoolExecutor(WORKERS, mp_context=multiprocessing.get_context("spawn")))
+    return POOLS[0]
+
+
+def _replace_broken_pool() -> None:
+    POOLS.pop().shutdown(wait=False, cancel_futures=True)
 
 
 def measure_pages(pdf: bytes, numbers: list[int], deadline: float) -> dict[int, list[dict] | None]:
-    futures = {_pool().submit(measure_page, pdf, number): number for number in numbers}
+    try:
+        futures = {_pool().submit(measure_page, pdf, number): number for number in numbers}
+    except BrokenProcessPool:
+        _replace_broken_pool()
+        futures = {_pool().submit(measure_page, pdf, number): number for number in numbers}
     done, late = wait(futures, timeout=deadline)
     for future in late:
         future.cancel()
+    if any(isinstance(future.exception(), BrokenProcessPool) for future in done):
+        _replace_broken_pool()
     return {futures[future]: None if future in late or future.exception() else future.result() for future in futures}
 
 
@@ -159,22 +176,24 @@ def doubts(text: str, measured: list[dict], number: int, score_bars: list[int]) 
                       f"Page {number} has {printed} staves in a system but the reading has {page.staves}")], None
     found = []
     for disagreement in disagreements(page, measured):
-        names = " and ".join(page.names[k] for k in disagreement.written)
+        names = listed([page.names[k] for k in disagreement.written])
         where = f"Page {number}, system {disagreement.system}"
         if disagreement.bar_missing:
-            reason = (f"{where}: next to your bar {names} the page has {disagreement.count} note heads that are not in your "
+            reason = (f"{where}: next to your {names} the page has {disagreement.count} note heads that are not in your "
                       "list; a bar may be missing here. Look at that stretch again.")
-            said = f"On page {number}, a bar may be missing next to bar {names}"
         elif disagreement.rule == HEADS_NOT_WRITTEN:
-            reason = f"{where}, bar {names}: the page has {disagreement.count} note heads that are not in your list. Look at that bar again."
-            said = f"On page {number}, bar {names} does not match the printed notes"
+            reason = f"{where}, {names}: the page has {disagreement.count} note heads that are not in your list. Look at that bar again."
         else:
-            reason = (f"{where}, bar {names}: {disagreement.count} of the notes you wrote have no note head on the page. "
+            reason = (f"{where}, {names}: {disagreement.count} of the notes you wrote have no note head on the page. "
                       "Look at that bar again.")
-            said = f"On page {number}, bar {names} does not match the printed notes"
-        bars = tuple(score_bars[k] for k in disagreement.written) if len(score_bars) == len(page.names) else ()
-        found.append(Doubt(disagreement.rule, number, reason, said, bars))
+        mapped = len(score_bars) == len(page.names)
+        said = (BAR_MISSING if disagreement.bar_missing else NOT_MATCHING) if mapped else f"On page {number}, some bars do not match the printed notes"
+        found.append(Doubt(disagreement.rule, number, reason, said, tuple(score_bars[k] for k in disagreement.written) if mapped else ()))
     return found, None
+
+
+def listed(names: list[str]) -> str:
+    return f"bar {names[0]}" if len(names) == 1 else f"bars {', '.join(names[:-1])} and {names[-1]}"
 
 
 def disagreements(page: Page, measured: list[dict]) -> list[Disagreement]:

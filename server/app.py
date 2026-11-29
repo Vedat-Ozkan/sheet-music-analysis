@@ -1182,6 +1182,7 @@ async def read_pdf(ctx: Context, pdf_file: AttachedFile) -> CallToolResult:
 
 async def read_pdf_data(data: bytes, source: str, route: str | None, tool: str, chosen: str = "") -> CallToolResult:
     digest = hashlib.sha256(data).hexdigest()
+    await anyio.to_thread.run_sync(store.put, printed_key(digest), data)
     if question := await question_first(data, digest, source, route, tool, chosen):
         return question
     card_key = card_of(digest)
@@ -1189,7 +1190,7 @@ async def read_pdf_data(data: bytes, source: str, route: str | None, tool: str, 
         card = json.loads(card)
         log(tool, platform=source, pages=card["pages"], cached="card")
         card.setdefault("of_pages", len((await anyio.to_thread.run_sync(pdf_reader.open_pdf, data)).pages))
-        await anyio.to_thread.run_sync(store.put, reading_key(card["score_id"]), json.dumps({"pages": card["of_pages"]}).encode())
+        await anyio.to_thread.run_sync(store.put, reading_key(card["score_id"]), json.dumps({"pages": card["of_pages"], "pdf_digest": digest}).encode())
         return pdf_card_result(card, tool, source, route)
     if failed := await failed_for_good(card_key):
         unread = failed["unread"]
@@ -1537,7 +1538,7 @@ async def read_pdf_card(data: bytes, digest: str, source: str, arrived: bool, pe
         image_url, pdf_url = await in_turn(lambda: (publish(image, "png"), publish(pdf, "pdf")))
     log("read_pdf_work", pages=reading["pages"], scan=reading["scan"], skipped=reading["skipped"], cached=bool(cached),
         passes=passes, bars=bars, bars_shaded=len(uneven))
-    await anyio.to_thread.run_sync(store.put, reading_key(score_id), json.dumps({"pages": reading.get("of_pages", reading["pages"])}).encode())
+    await anyio.to_thread.run_sync(store.put, reading_key(score_id), json.dumps({"pages": reading.get("of_pages", reading["pages"]), "pdf_digest": digest}).encode())
     return {"score_id": score_id, "pages": reading["pages"], "of_pages": reading.get("of_pages", reading["pages"]), "scan": reading["scan"], "measures": measures, "bars": bars, "notice": notice, "image_url": image_url,
             "pdf_url": pdf_url, "more_pages": more_pages, "shaded_bars": uneven_named, "page_images": [base64.b64encode(png).decode() for png in pages]}
 
@@ -1645,20 +1646,20 @@ def measured_key(digest: str, page: int) -> str:
 
 async def picture_doubts(pdf: dict, pages: list[str], built: from_notes.HandIn) -> list[from_notes.Doubt]:
     numbers = [number for number in map(note_rules.page_number, pages) if number in built.bars]
-    if "digest" not in pdf:
+    if not (digest := pdf.get("digest") or pdf.get("pdf_digest")):
         output_checks.not_run(picture_check.MEASURED, numbers)
         return []
     measured, started = {}, time.monotonic()
     for number in numbers:
-        if (known := await anyio.to_thread.run_sync(store.get, measured_key(pdf["digest"], number))) is not None:
+        if (known := await anyio.to_thread.run_sync(store.get, measured_key(digest, number))) is not None:
             measured[number] = json.loads(known)
     unmeasured = [number for number in numbers if number not in measured]
-    if unmeasured and (data := await anyio.to_thread.run_sync(store.get, printed_key(pdf["digest"]))):
+    if unmeasured and (data := await anyio.to_thread.run_sync(store.get, printed_key(digest))):
         fresh = await anyio.to_thread.run_sync(picture_check.measure_pages, data, unmeasured, DRAWING_WAIT)
         for number, systems in fresh.items():
             if systems is not None:
                 measured[number] = systems
-                await anyio.to_thread.run_sync(store.put, measured_key(pdf["digest"], number), json.dumps(systems).encode())
+                await anyio.to_thread.run_sync(store.put, measured_key(digest, number), json.dumps(systems).encode())
     output_checks.not_run(picture_check.MEASURED, [number for number in numbers if number not in measured])
 
     def compared() -> tuple[list[from_notes.Doubt], int]:
@@ -1756,7 +1757,6 @@ async def question_first(data: bytes, digest: str, source: str, route: str | Non
         return None
     question = {"pages": pages, "again": CALL_AGAIN[tool], "digest": digest, "asked": time.time()}
     await anyio.to_thread.run_sync(store.put, reading_key(reading), json.dumps(question).encode())
-    await anyio.to_thread.run_sync(store.put, printed_key(digest), data)
     call.update(careful="asked", pages=pages, scan=scan)
     first_only = QUICK_FIRST_PAGES.format(count=pdf_reader.READ_PAGES) if pages > pdf_reader.READ_PAGES else ""
     text = CAREFUL_QUESTION.format(count=page_count(pages), kind="a scan" if scan else "typeset", reading=reading,
@@ -2300,7 +2300,7 @@ async def correct_bars(
             if (reading := await anyio.to_thread.run_sync(store.get, reading_key(score_id))) is not None:
                 reading = json.loads(reading)
                 await anyio.to_thread.run_sync(store.put, reading_key(code), json.dumps(
-                    {"pages": reading["pages"]}).encode())
+                    {key: reading[key] for key in ("pages", "pdf_digest") if key in reading}).encode())
             if (shaded := await anyio.to_thread.run_sync(store.get, shaded_key(score_id))) is not None:
                 uneven, _ = await in_turn(pdf_reader.problem_spots, after)
                 flagged, _ = await in_turn(pdf_reader.problem_spots, before)
@@ -2396,7 +2396,10 @@ SENT_BACK = (
     "Each of these pages is read again by a new helper, whose brief adds the reason above, and then every page is handed "
     "in again with use_careful_reading and score_id {score_id}. A page handed in a second time is taken as it is."
 )
-STILL_IN_DOUBT = "Note for the user: \"{said}, and {checked}. Its bars ({first} to {last}) are shaded because they may be misread.\"\n"
+STILL_IN_DOUBT = "Note for the user: \"{said}, and {checked}. {shaded}\"\n"
+SHADED_PAGE = ("Its bar {first} is shaded because it may be misread.", "Its bars ({first} to {last}) are shaded because they may be misread.")
+SHADED_NAMED = ("It is shaded because it may be misread.", "They are shaded because they may be misread.")
+SHADED_NEXT_TO = ("{bars} is shaded.", "{bars} are shaded.")
 READ_AGAIN, NOT_READ_AGAIN = "a second reading did not change that", "I could not check it again"
 SEVERAL_PARTS = "It has {parts} parts, so a correction with correct_bars names the part it is for (part=).\n"
 BUILD_REFUSED, CANNOT_BE_BUILT = "A page does not fit; a corrected hand-in takes every page again: ", "The careful reading cannot be built: "
@@ -2435,7 +2438,8 @@ async def use_careful_reading(ctx: Context, score_id: str, pages: list[str]) -> 
     try:
         with stage("parse"):
             built = await in_turn(lambda: from_notes.hand_in(pages))
-            bars = await in_turn(lambda: [measure.name for measure in ScoreIndex(load_toolkit(built.score).getMEI()).measures])
+            named = await in_turn(lambda: {measure.number: measure.name for measure in ScoreIndex(load_toolkit(built.score).getMEI()).measures})
+            bars = list(named.values())
     except UserError as error:
         log("use_careful_reading", platform=source, **logged(error), pages=len(pages), outcome="user_error")
         return error_result((CANNOT_BE_BUILT if isinstance(error, from_notes.WholePieceError) else BUILD_REFUSED) + str(error))
@@ -2485,10 +2489,7 @@ async def use_careful_reading(ctx: Context, score_id: str, pages: list[str]) -> 
                  + (BEYOND_THE_LIMIT.format(count=CAREFUL_PAGES, beyond=pages_named(beyond), given=given, of=of,
                                             verb="is" if len(beyond) == 1 else "are") if beyond else ""))
     parts = len(ET.fromstring(built.score).findall("part"))
-    in_doubt = "".join(STILL_IN_DOUBT.format(said=doubt.said, first=(doubt.bars or built.bars[doubt.page])[0],
-                                             last=(doubt.bars or built.bars[doubt.page])[-1],
-                                             checked=READ_AGAIN if read_again(doubt) else NOT_READ_AGAIN)
-                       for doubt in sorted(built.doubts, key=lambda doubt: doubt.page) if built.bars[doubt.page])
+    in_doubt = still_in_doubt(built, named, read_again)
     in_doubt += "".join(f"Note for the user: \"{said}\"\n" for said in built.notes)
     return CallToolResult(content=[TextContent(type="text", text=(
         f"score_id: {code}\nThe careful reading is stored: measures {bars[0]} to {bars[-1]}.{part_only}\nIt is "
@@ -2496,6 +2497,26 @@ async def use_careful_reading(ctx: Context, score_id: str, pages: list[str]) -> 
         "Note for the user: \"The page shows my careful reading of your PDF. It can still contain mistakes, so check "
         f"it against your copy.\"\n{in_doubt}"
         f"score_id {code} is ready for draft_analysis."))])
+
+
+def still_in_doubt(built: from_notes.HandIn, named: dict[int, str], read_again) -> str:
+    grouped: dict[tuple[int, str], list[from_notes.Doubt]] = {}
+    for doubt in sorted(built.doubts, key=lambda doubt: doubt.page):
+        if built.bars[doubt.page]:
+            grouped.setdefault((doubt.page, doubt.said), []).append(doubt)
+    notes = []
+    for (page, said), doubts in grouped.items():
+        checked = READ_AGAIN if any(map(read_again, doubts)) else NOT_READ_AGAIN
+        if all(doubt.bars for doubt in doubts):
+            names = [named[bar] for bar in sorted({bar for doubt in doubts for bar in doubt.bars})]
+            bars, one = picture_check.listed(names), len(names) == 1
+            shaded = (SHADED_NEXT_TO if said == picture_check.BAR_MISSING else SHADED_NAMED)[not one].format(bars=bars.capitalize())
+            said = said.format(page=page, bars=bars, verb="does" if one else "do")
+        else:
+            page_bars = built.bars[page]
+            shaded = SHADED_PAGE[len(page_bars) > 1].format(first=named[page_bars[0]], last=named[page_bars[-1]])
+        notes.append(STILL_IN_DOUBT.format(said=said, checked=checked, shaded=shaded))
+    return "".join(notes)
 
 
 def doubted_key(score_id: str) -> str:

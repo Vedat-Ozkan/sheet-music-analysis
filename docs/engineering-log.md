@@ -4998,7 +4998,11 @@ The one rule tried and dropped: a flat 5 "not found" on a stretch of two written
 - Each measurement is kept in the store by PDF, page and kit version, so a second hand-in does not measure again.
 - The image gains opencv-python-headless, scipy (already locked) and pypdfium2: about 295 MB installed. The kit is imported only in the workers.
 
-**Newly kept.** One copy of each PDF that is asked the careful-reading question, at `scores/pdf-<digest>.pdf`. It falls under the bucket's 30-day deletion of `scores/` (checked on the production bucket). For ChatGPT users with no person id this PDF was not kept before. A careful reading started from a quick reading's score_id has no such copy, and its pages are logged as not checked.
+**Newly kept.** One copy of every PDF sent to be read, at `scores/pdf-<digest>.pdf`. It falls under the bucket's 30-day deletion of `scores/` (checked on the production bucket). For ChatGPT users with no person id this PDF was not kept before. A quick reading's record gains `pdf_digest`, so a careful reading started from its score_id finds the copy. On 27 Nov, 21 of 22 production reads came by ChatGPT's ordinary route, which reads quickly first. The name is kept apart from the question record's `digest`, which still decides which quick reading and which facts a careful reading uses.
+
+**The user's note.** One sentence per page and kind, naming the bars, singular or plural, for example: "On page 1, bars 10 and 22 do not match the printed notes, and a second reading did not change that. They are shaded because they may be misread." The older whole-page doubts now say "Its bar 2 is shaded because it may be misread." where they said "Its bars (2 to 2)", and they name bars by their printed names.
+
+**A worker that dies** (out of memory is the likely way) no longer leaves the pool broken for the life of the instance: the next hand-in replaces it. This is tested by killing the workers.
 
 **Not run:** Cloud Run timing; the image built and its cold start; a test for the per-bar "not found" count (the song scan it was proven on is not in the test data); tests for the unjudged kinds; the full suite.
 

@@ -1,6 +1,9 @@
 import asyncio
 import hashlib
 import io
+import multiprocessing
+import os
+import signal
 import json
 import re
 from pathlib import Path
@@ -68,16 +71,44 @@ def test_a_right_page_is_taken_without_a_doubt(name, pdf, caplog):
     assert caplog.messages == []
 
 
-def test_a_page_handed_in_again_keeps_its_measurement_and_shades_only_the_bar_still_in_doubt():
-    pdf = LOW_SCAN.read_bytes()
-    reading = careful_id(pdf)
-    hand_in(reading, "28nov-instant")
-    app.store.put(app.printed_key(hashlib.sha256(pdf).hexdigest()), b"")
-    result = hand_in(reading, "28nov-instant")
+@pytest.mark.parametrize("name, pdf, said, shaded", [
+    ("28nov-instant", LOW_SCAN, ['On page 1, bar 30 does not match the printed notes, and a second reading did not change that. '
+                                 'It is shaded because it may be misread.'], [30]),
+    ("28nov-medium", FULL_SCAN, ['On page 1, bars 10 and 22 do not match the printed notes, and a second reading did not change '
+                                 'that. They are shaded because they may be misread.'], [10, 22]),
+    ("27nov-medium", FULL_SCAN, ['On page 1, a bar may be missing next to bars 9 and 14, and a second reading did not change that. '
+                                 'Bars 9 and 14 are shaded.',
+                                 'On page 1, bar 12 does not match the printed notes, and a second reading did not change that. '
+                                 'It is shaded because it may be misread.'], [9, 12, 14]),
+])
+def test_a_page_handed_in_again_keeps_its_measurement_and_shades_only_the_bars_still_in_doubt(name, pdf, said, shaded):
+    data = pdf.read_bytes()
+    reading = careful_id(data)
+    hand_in(reading, name)
+    app.store.put(app.printed_key(hashlib.sha256(data).hexdigest()), b"")
+    result = hand_in(reading, name)
     code = text_of(result).split("score_id: ")[1].split()[0]
-    assert ('Note for the user: "On page 1, bar 30 does not match the printed notes, and a second reading did not change that. '
-            'Its bars (30 to 30) are shaded because they may be misread."') in text_of(result)
-    assert json.loads(app.store.get(app.shaded_key(code))) == [30]
+    assert sorted(re.findall(r'Note for the user: "(On page[^"]*)"', text_of(result))) == sorted(said)
+    assert json.loads(app.store.get(app.shaded_key(code))) == shaded
+
+
+def test_a_careful_reading_started_from_an_ordinary_routes_quick_reading_is_checked_against_the_same_pdf(monkeypatch):
+    data = LOW_SCAN.read_bytes()
+    monkeypatch.setattr(app.pdf_reader, "read_pdf", lambda pdf: app.pdf_reader.PdfReading(
+        (DATA / "chopin_prelude_op28_no4_reading.musicxml").read_bytes(), 2, True))
+    quick = text_of(asyncio.run(app.read_pdf_data(data, "other", "ordinary", "read_pdf")))
+    score_id = quick.split("score_id ")[-1].split()[0]
+    steps = text_of(asyncio.run(app.mcp.call_tool("careful_reading", {"score_id": score_id})))
+    result = hand_in(re.search(r"own score_id \((\w+)\)", steps)[1], "28nov-instant")
+    assert reasons(result) == ["Page 1, system 6, bar 30: the page has 10 note heads that are not in your list. Look at that bar again."]
+
+
+def test_a_worker_that_dies_is_replaced_on_the_next_hand_in():
+    hand_in(careful_id((DATA / "chopin-28-4-mutopia.pdf").read_bytes()), "chopin-28-4")
+    for worker in multiprocessing.active_children():
+        os.kill(worker.pid, signal.SIGKILL)
+    result = hand_in(careful_id(LOW_SCAN.read_bytes()), "28nov-instant")
+    assert reasons(result) == ["Page 1, system 6, bar 30: the page has 10 note heads that are not in your list. Look at that bar again."]
 
 
 def test_a_page_that_cannot_be_measured_is_taken_as_it_is_and_logged(caplog):

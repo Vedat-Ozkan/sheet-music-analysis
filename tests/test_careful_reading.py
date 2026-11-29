@@ -548,7 +548,7 @@ def test_a_careful_reading_covers_every_page_of_a_scan_longer_than_the_quick_rea
     app.store.put(app.reading_key(score_id), json.dumps({"pages": pdf_reader.READ_PAGES}).encode())
     again = asyncio.run(app.read_pdf_data(out.getvalue(), "other", None, "read_pdf"))
     assert pages_read == [pdf_reader.READ_PAGES] and f"read from their {total}-page PDF" in text_of(again)
-    assert json.loads(app.store.get(app.reading_key(score_id))) == {"pages": total}
+    assert json.loads(app.store.get(app.reading_key(score_id))) == {"pages": total, "pdf_digest": hashlib.sha256(out.getvalue()).hexdigest()}
 
 
 def test_a_pdf_longer_than_the_careful_page_limit_is_read_up_to_its_first_pages_with_music_and_says_what_is_left(tmp_path, monkeypatch):
@@ -1002,7 +1002,7 @@ def test_a_page_with_fewer_unnamed_staves_is_sent_back_with_the_names_then_shade
     second = hand_in(rules("three-staves-page1", "two-staves-unnamed-page2"), reading)
     assert ("Page 2 of my careful reading did not agree with page 1: it has 2 staves where page 1 has 3 staves, and its "
             "staves 1 and 2 could not be matched to one of page 1's, so their music is left out, and a second reading did not "
-            "change that. Its bars (2 to 2)") in text_of(second)
+            "change that. Its bar 2 is shaded because it may be misread.") in text_of(second)
     assert [name for name, *_ in parts_of(stored(second))] == ["Flute", "Violin", "Cello"]
     assert [event for event in events_of(stored(second)) if event[0] == "2"] == []
 
