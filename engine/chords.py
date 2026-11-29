@@ -39,6 +39,7 @@ CHANGE = 0.3
 FIT = 0.8
 MARGIN = 0.3
 STRONG = 0.25
+PASSING = 0.25
 
 
 @dataclass(frozen=True)
@@ -77,10 +78,11 @@ def _profile(notes: list[Event], start: Fraction, end: Fraction, beat: Fraction)
     weights: dict[int, float] = defaultdict(float)
     present = [event for event in notes if event.onset < end and event.onset + event.duration > start]
     tops = _melody(present)
+    passing = _passing(notes)
     strengths: dict[int, list[tuple[Fraction, Fraction, float]]] = defaultdict(list)
     for event in present:
         accent = 1.0 if (event.onset % beat == 0 or event.onset < start) else OFF_BEAT
-        voice = MELODY if id(event) in tops else 1.0
+        voice = (MELODY if id(event) in tops else 1.0) * (PASSING if id(event) in passing else 1.0)
         strengths[midi(event.pitch) % 12].append((max(start, event.onset), min(end, event.onset + event.duration), accent * voice))
     for pc, spans in strengths.items():
         cuts = sorted({at for span in spans for at in span[:2]})
@@ -112,6 +114,23 @@ def _bass(notes: list[Event], start: Fraction, end: Fraction) -> int | None:
     return midi(min(opening, key=lambda event: midi(event.pitch)).pitch) % 12
 
 
+def _passing(notes: list[Event]) -> set[int]:
+    lines: dict[tuple[int, int], dict[Fraction, list[Event]]] = defaultdict(lambda: defaultdict(list))
+    for event in notes:
+        lines[(event.staff, event.layer)][event.onset].append(event)
+    passing = set()
+    for line in lines.values():
+        onsets = sorted(line)
+        for before, at, after in zip(onsets, onsets[1:], onsets[2:]):
+            if not all(len(line[onset]) == 1 for onset in (before, at, after)):
+                continue
+            previous, event, following = line[before][0], line[at][0], line[after][0]
+            joined = previous.onset + previous.duration == event.onset and event.onset + event.duration == following.onset
+            if joined and abs(midi(event.pitch) - midi(previous.pitch)) <= 2 and abs(midi(following.pitch) - midi(event.pitch)) <= 2:
+                passing.add(id(event))
+    return passing
+
+
 def _melody(notes: list[Event]) -> set[int]:
     tops = set()
     for onset in {event.onset for event in notes}:
@@ -134,6 +153,8 @@ def _fit(weights: dict[int, float], beats: list[dict[int, float]], bass: int) ->
             cost = missing + COMPLEXITY[quality] + (ROOTLESS if root != bass else 0)
             score = sum(_agreement(tones, beat) - cost for beat in beats if beat)
             candidates.append((score, root, quality, inside / total, frozenset(tones)))
+    if not candidates:
+        return None
     candidates.sort(key=lambda c: (-c[0], PREFERENCE.index(c[2])))
     best = candidates[0]
     rival = next((c for c in candidates[1:] if c[4] != best[4] and not (c[4] <= best[4] or best[4] <= c[4])), None)
@@ -181,20 +202,31 @@ def _named(measure: Measure, notes: list[Event], start: Fraction, end: Fraction,
         return Stretch(measure.number, start, end, None)
     tones = {(fit.root + step) % 12 for step in QUALITIES[fit.quality]}
     honest = (len(weights) >= 3 and fit.explained >= FIT and fit.margin >= MARGIN and _chordal(notes, start, end)
-              and all(pc in weights for pc in tones if (pc - fit.root) % 12 in (3, 4)) and _clear_suspension(fit, weights))
+              and all(pc in weights for pc in tones if (pc - fit.root) % 12 in (3, 4)) and _clear_suspension(fit, weights, notes, start, end))
     if not honest:
         return Stretch(measure.number, start, end, None, bass=bass, profile=tuple(weights.items()))
     spelling = _spelling(measure, start, end)
     name = spelling(fit.root) + fit.quality + (f"/{spelling(bass)}" if bass != fit.root else "")
-    return Stretch(measure.number, start, end, name, fit.root, fit.quality, bass)
+    return Stretch(measure.number, start, end, name, fit.root, fit.quality, bass, tuple(weights.items()))
 
 
-def _clear_suspension(fit: _Fit, weights: dict[int, float]) -> bool:
+def _clear_suspension(fit: _Fit, weights: dict[int, float], notes: list[Event], start: Fraction, end: Fraction) -> bool:
     if "sus" not in fit.quality:
         return True
     suspended = (fit.root + QUALITIES[fit.quality][1]) % 12
     thirds = {(fit.root + 3) % 12, (fit.root + 4) % 12}
-    return not thirds & weights.keys() and weights.get(suspended, 0) >= STRONG * max(weights.values())
+    return (not thirds & weights.keys() and weights.get(suspended, 0) >= STRONG * max(weights.values())
+            and _together(notes, start, end, fit.root, suspended))
+
+
+def _together(notes: list[Event], start: Fraction, end: Fraction, first: int, second: int) -> bool:
+    inside = [event for event in notes if event.onset < end and event.onset + event.duration > start]
+    for event in inside:
+        moment = max(event.onset, start)
+        heard = {midi(other.pitch) % 12 for other in inside if other.onset <= moment < other.onset + other.duration}
+        if first in heard and second in heard:
+            return True
+    return False
 
 
 def _chordal(notes: list[Event], start: Fraction, end: Fraction) -> bool:
@@ -217,12 +249,18 @@ def _carry_over(stretches: list[Stretch]) -> list[Stretch]:
     carried: list[Stretch] = []
     for stretch in stretches:
         previous = carried[-1] if carried else None
-        if stretch.name is None and previous and previous.name and stretch.bass is not None:
+        if previous and previous.name and stretch.bass is not None and (stretch.name is None or stretch.measure == previous.measure):
             tones = {(previous.root + step) % 12 for step in QUALITIES[previous.quality]}
+            own = {(stretch.root + step) % 12 for step in QUALITIES[stretch.quality]} if stretch.name else set()
             weights = dict(stretch.profile)
             strong = {pc for pc, weight in weights.items() if weight >= STRONG * max(weights.values())}
-            if stretch.bass in tones and strong <= tones:
-                carried.append(Stretch(stretch.measure, stretch.start, stretch.end, previous.name, previous.root, previous.quality, previous.bass))
+            if stretch.bass in tones and strong <= tones and own <= tones:
+                if stretch.measure == previous.measure:
+                    carried[-1] = Stretch(previous.measure, previous.start, stretch.end, previous.name, previous.root, previous.quality,
+                                          previous.bass, previous.profile)
+                else:
+                    carried.append(Stretch(stretch.measure, stretch.start, stretch.end, previous.name, previous.root, previous.quality,
+                                           previous.bass, previous.profile))
                 continue
         carried.append(stretch)
     return carried
