@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from engine import chords
+from engine import chords, from_notes
 from tests.test_chord_symbols import LEAD_SHEET
 from tests.test_server_process import AGENT_TURN, CLAUDE_CALL, ORDINARY_TURN, UNKNOWN_CHATGPT, as_client, running_server
 
@@ -15,6 +15,8 @@ SCORES = {
     "BALLADE": DATA / "chopin_ballade_op23_pdmx.mxl",
     "BRAHMS": DATA / "triplet_brahms_fruhlingstrost.musicxml",
 }
+A_MINOR_BAR_WITH_ITS_THIRD_LOW = from_notes.score_from_pages([
+    "N1 page=1 div=4 ts=4/4 ks=0\nm1 len=16\n1.1: clef=F 3 A2 1 E3 4 E3 2 r 1 D3 E3 D3 C3 2 A2\n2.1: clef=F 3 A1 1 A1 2 A1 A1 4 r 2 r D2"])
 
 
 def drafted(url, code, turn=ORDINARY_TURN, bars="all"):
@@ -35,6 +37,7 @@ def server(tmp_path_factory):
     for code, path in SCORES.items():
         (store / "scores" / code).write_bytes(path.read_bytes())
     (store / "scores" / "LEADSHEET").write_bytes(LEAD_SHEET)
+    (store / "scores" / "AMINOR").write_bytes(A_MINOR_BAR_WITH_ITS_THIRD_LOW)
     with running_server(store) as (url, _):
         yield url
 
@@ -98,6 +101,10 @@ def test_a_chord_whose_third_is_not_heard_gets_no_name(names):
 def test_a_sus_chord_needs_its_note_against_the_root_and_the_root_in_the_bass(names):
     assert "m15: —  D7/A@2" in names["K545"]
     assert "m131: —" in names["HAYDN"]
+
+
+def test_a_sus_chord_is_not_named_where_its_third_sounds(server):
+    assert section(drafted(server, "AMINOR")) == ["m1: —"]
 
 
 def test_one_chord_keeps_one_name_in_a_bar_while_the_bass_walks(names):
