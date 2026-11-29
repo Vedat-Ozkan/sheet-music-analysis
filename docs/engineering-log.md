@@ -5126,6 +5126,31 @@ The speed tests now count work, so they cannot flake on a slow machine. A new te
 **Seen and left.** `replace_bars` still turns any `ValueError` raised while parsing the replacement into a user error. The kit keeps its own pitch pattern, because it runs in the chat's sandbox, and after the merge with the release line that pattern (`kit/note_rules.py`) is looser than the server's: it lets three or more signs through (`C###4`), which the server then refuses with the sentence above. One rule in two places, left for a later change to the kit. An unknown tempo word is still refused only at play.
 
 
+### 240. Our own Claude tests are logged as ours (2026-11-29, branch `own-test-calls`)
+
+**Problem.** Claude sends nothing that tells one person from another, so every test we run in production through Claude is counted with users' calls. On 28 November there were 31 Claude calls from three kinds of client, and no way to say which were ours. The owner agreed to a private address for our own connector.
+
+**Change.** The design is `/home/kema/sheet-music-gate/own-tests/STAGE1.md`; how to run it is in the runbook, "Our own Claude tests are logged as ours".
+- A path `/own/<OWN_TEST_PATH>/` on the Worker is removed before Cloud Run, and the request is marked with `x-own-test` and `x-own-ui-domain`. The Worker removes both headers from everything that arrives from outside.
+- The server believes the mark only behind the proxy key and only with a 32-hex domain. It writes `"ours": true` on the call line, the card's upload line (through the waiting marker) and the reading lines (through the read-work forward).
+- The mark's cards declare the private address's `ui.domain`. Claude's docs: the domain is the SHA-256 of the full connector address, and a mismatch shows an error instead of the card. Without this the private connector would get no cards.
+- Two scripts for the owner, not run: `proxy/set-own-test-path.sh` and `proxy/add-own-claude-code.sh`. Neither prints the secret.
+
+**Checks.**
+- `node --test proxy/worker.test.mjs`: 14 passed, 4 of them new (marked, forged headers removed, secret unset, the refusal line shows only `/mcp`).
+- New `tests/test_own_tests.py`, server process with a proxy key: 10 passed.
+  - A marked call has its cards on its own domain and `ours` on its call and upload lines.
+  - Seven incomplete or malformed marks are users' calls, with the public domain on every listed and read resource and no `ours`.
+  - No mark is believed without a proxy key.
+  - A reading started by a marked call is `ours` on the machine that reads it.
+  - Against the server before the change, the two marked tests fail and the eight unmarked ones pass.
+- `test_server_process.py`, `test_read_in_own_request.py` and `test_call_log.py` with the new tests: 95 passed.
+- NOT RUN:
+  - the full suite;
+  - any real chat: whether claude.ai accepts a secret path and sends it unchanged on every request, and whether a card opens on the private connector, is unmeasured until both deploys;
+  - a second model's review;
+  - the owner's two scripts.
+
 ## Reproducing
 
 ```bash
