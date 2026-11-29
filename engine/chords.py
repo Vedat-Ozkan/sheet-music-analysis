@@ -28,7 +28,6 @@ COMPLEXITY = {"": 0, "m": 0, "dim": 0.25, "aug": 0.3, "sus4": 0.25, "sus2": 0.3,
               "m7b5": 0.3, "dim7": 0.3, "6": 0.35, "m6": 0.35, "7sus4": 0.35}
 SHARP_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 FLAT_NAMES = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"]
-OFF_BEAT = 0.5
 MELODY = 0.5
 ROOTLESS = 0.15
 BASS = 0.5
@@ -82,9 +81,8 @@ def _profile(notes: list[Event], start: Fraction, end: Fraction, beat: Fraction)
     passing = _passing(notes)
     strengths: dict[int, list[tuple[Fraction, Fraction, float]]] = defaultdict(list)
     for event in present:
-        accent = 1.0 if (event.onset % beat == 0 or event.onset < start) else OFF_BEAT
         voice = (MELODY if id(event) in tops else 1.0) * (PASSING if id(event) in passing else 1.0)
-        strengths[midi(event.pitch) % 12].append((max(start, event.onset), min(end, event.onset + event.duration), accent * voice))
+        strengths[midi(event.pitch) % 12].append((max(start, event.onset), min(end, event.onset + event.duration), voice))
     for pc, spans in strengths.items():
         cuts = sorted({at for span in spans for at in span[:2]})
         for left, right in zip(cuts, cuts[1:]):
