@@ -5063,6 +5063,29 @@ All proof so far is piano, voice and piano, and four-part chorale.
 
 **Not run.** Real ChatGPT with this change, free or paid: the free account had used its two attachments for the day. Whether a free account can use the development app on staging is not known. Plans other than free and the owner's paid one were not tried.
 
+### 238. Three rounds in real ChatGPT on staging before the release of 30 November (2026-11-27 to 2026-11-29)
+
+Real chats on the staging server with a two-page scan (two Chopin mazurkas, Joseffy's edition; page 1 prints 32 bars) and a one-page typeset prelude. What each round found decided the next piece of work.
+
+| Round, bundle | ChatGPT setting | Careful reading of page 1 | Said to the user |
+|---|---|---|---|
+| 27 Nov, 235539a | Medium and Instant | 29 of 32 bars | nothing |
+| 28 Nov, 0f95ef8 (entries 233, 234) | Medium | 32 of 32 | - |
+| 28 Nov, 0f95ef8 | Instant | 31 of 32 | nothing |
+| 29 Nov, 80d1c2f (entries 235, 236) | Instant | first hand-in sent back for page 1, second 32 of 32 | "two specific omissions ... in bar 2 and ... bar 30" |
+| 29 Nov, 80d1c2f | Medium, two chats | 32 of 32 both times, taken first time | - |
+
+- Round one's "bars in place" was my own wrong reading by eye; a count against the scan found the three missing bars a day later. The kit had measured two boxes that each held two bars.
+- Round two showed that the kit's mark on a wide box did not stop the weaker setting from writing one bar for it. That is why the server now compares a hand-in with the page itself (entry 236).
+- Round three, whole careful reading on Instant by the route real users take: quick reading first (100 s, 22 of 54 bars shaded), the note on how to start, then 4 min 3 s. On Medium 2 min 10 s with a plain message. My own unusual first message ("tell me word for word what the app says") made one Medium chat stop twice to ask before going on.
+- The question arrived as written, with "The careful reading is recommended". Nothing was said twice although results now carry their text in the structured data as well (entry 235's open point). A client that reads only structured data got the question and the reading id.
+- On Cloud Run the picture check took 11.8 to 14 s to measure two pages on two workers, against 3 s on the development PC, and 0.7 s on a second hand-in. At that speed about ten pages fit inside one hand-in's 60 s; later pages of a longer PDF would be taken unchecked and logged. The server image is 403 MB compressed against 288 MB; a new instance answered 4 and 8 s after it was started.
+- On Instant, pressing ChatGPT's own "careful" button after the question arrived by the ordinary route once: a quick reading ran (99 s) and the user had to ask again with the app chosen. Not fixed.
+
+**Not measured:** how right the notes of these readings are (no answer key for this scan), beyond the bar counts and one comparison on the typeset prelude (588 of 604 notes agree with the stored quick reading; of the 4 bars that differ, the careful reading is right in 2, probably wrong in 1, and 1 is an ornament written out).
+
+**Not run:** a chat in Claude in round three; a real Claude Code session; a PDF longer than two pages through the picture check on Cloud Run, and its peak memory there; a page of a kind the check leaves alone; a free ChatGPT account on staging (entry 237 came from production).
+
 ## Reproducing
 
 ```bash
