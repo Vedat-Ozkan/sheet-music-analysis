@@ -58,12 +58,6 @@ def blank_pdf(pages, **saving):
     return out.getvalue()
 
 
-def person_code(server):
-    [name] = server.folder.glob("limits/*.json")
-    [person] = json.loads(name.read_text())
-    return person
-
-
 def test_the_question_is_remembered_for_an_hour_for_one_person_and_one_chosen_file(server, monkeypatch):
     server.put("scores/AAA.pdf", PDF)
     server.put("scores/BBB.pdf", PDF)
@@ -81,20 +75,23 @@ def test_the_question_is_remembered_for_an_hour_for_one_person_and_one_chosen_fi
     assert not asked(later) and score_id_of(later)
 
 
-def test_a_careful_reading_takes_the_score_unit_once_and_its_reading_id_then_says_which_score_id_to_use(server):
+def test_a_careful_reading_takes_no_score_unit_and_its_reading_id_then_says_which_score_id_to_use(server):
     reading = reading_id(read())
     assert charged(server, "score") == 0
     first = read_carefully("ann", reading)
     assert not first.is_error, text_of(first)
-    person, stored = person_code(server), text_of(first).split()[1]
-    assert (charged(server, "score"), counted_for(server, person), charged(server, "pdf_page"), charged(server, "draft")) == (1, 1, 0, 1)
+    stored = text_of(first).split()[1]
+    assert (charged(server, "score"), charged(server, "pdf_page"), charged(server, "draft")) == (0, 0, 1)
+    assert not list(server.folder.glob("limits/*.json"))
     second = text_of(read_carefully("ann", reading)).split()[1]
-    assert (charged(server, "score"), counted_for(server, person), charged(server, "draft")) == (1, 1, 2)
+    assert (charged(server, "score"), charged(server, "draft")) == (0, 2)
     assert f"this PDF has been read carefully already: score_id {second} is that reading".lower() in text_of(read()).lower()
     refused = text_of(call("draft_analysis", {"score_id": reading}))
     assert f"its careful reading is score_id {second}" in refused and "not read yet" not in refused and stored != second
     steps = text_of(as_person("ann", "careful_reading", score_id=reading))
     assert f"If they say no, the earlier careful reading stays: score_id {second} is ready for draft_analysis." in steps
+    person = app.user_code("ann")
+    assert (charged(server, "score"), counted_for(server, person)) == (0, 0)
     anyio.run(app.read_pdf_card, PDF, hashlib.sha256(PDF).hexdigest(), "other", True, person)
     assert (charged(server, "score"), counted_for(server, person)) == (1, 1) and charged(server, "pdf_page") > 0
 
@@ -158,15 +155,22 @@ def test_the_question_for_a_pdf_longer_than_the_quick_reading_names_its_page_lim
     assert (f"The quick reading takes only the first {pdf_reader.READ_PAGES} pages." in text_of(result)) == named
 
 
-@pytest.mark.parametrize("full, message", [("person", "PERSON_LIMIT_MESSAGE"), ("score", "LIMIT_MESSAGE"), ("draft", "LIMIT_MESSAGE")])
-def test_a_careful_reading_gives_no_steps_when_a_limit_it_needs_is_used_up(server, monkeypatch, full, message):
-    reading = reading_id(read())
+@pytest.mark.parametrize("full", ["person", "score"])
+def test_a_careful_reading_is_handed_in_when_no_new_score_is_left(server, monkeypatch, full):
     if full == "person":
         monkeypatch.setattr(app, "PERSON_SCORE_LIMIT", 0)
     else:
         monkeypatch.setitem(app.DAILY_LIMITS, full, 0)
+    result = read_carefully("ann", reading_id(read()))
+    assert not result.is_error, text_of(result)
+    assert charged(server, "score") == 0
+
+
+def test_a_careful_reading_gives_no_steps_when_no_draft_is_left(server, monkeypatch):
+    reading = reading_id(read())
+    monkeypatch.setitem(app.DAILY_LIMITS, "draft", 0)
     refused = as_person("ann", "careful_reading", score_id=reading)
-    assert refused.is_error and text_of(refused) == getattr(app, message)
+    assert refused.is_error and text_of(refused) == app.LIMIT_MESSAGE
     assert not list(server.folder.glob("scores/careful-*")) and not list(server.folder.glob("usage/*.json"))
 
 
