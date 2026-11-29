@@ -5088,6 +5088,44 @@ Real chats on the staging server with a two-page scan (two Chopin mazurkas, Jose
 
 **Not run:** a chat in Claude in round three; a real Claude Code session; a PDF longer than two pages through the picture check on Cloud Run, and its peak memory there; a page of a kind the check leaves alone; a free ChatGPT account on staging (entry 237 came from production).
 
+### 239. Engine fixes from the weekly cold review (2026-11-26, branch `cold-review-engine-fixes`)
+
+A fresh reviewer read the engine cold and found five faults. One commit each, on top of `plain-tool-texts`.
+
+**1. The part-writing check took 18 seconds to say "not a chorale".** The check built its table by testing every note of every voice at every onset, built that table before the cheap voice count, and built it four times per draft over the whole score, then threw away the findings outside the asked bars. Now the voice and staff count runs first, the table is one sweep built once, and an asked range does its music work only on its bars plus one bar either side.
+
+| | before | after |
+|---|---|---|
+| Mozart 41 (433 bars), bars 1-8 | 17.8 s | under 0.01 s |
+| BWV 245.40, whole / bars 1-8 | 0.62 / 0.32 s | 0.33 / 0.09 s |
+| BWV 418, whole / bars 1-8 | 0.18 / 0.17 s | 0.14 / 0.08 s |
+| BWV 245.40 repeated to 464 bars, bars 1-8 | 33.6 s | 0.28 s |
+
+The old and new text are identical on 263 whole-piece and 4-bar-range cases (36 chorales). `diff_check partwriting`: 0 of 80 changed.
+
+**2. Note lists had six pitch readers and three grammars.** Decode kept `Cx4`, `Ck4`, `C-4` and `D#b4`. `C-4` was MIDI -36 in the NOTES table and 59 in the player. Now one rule, `score.PITCH` (letter, `#`/`##`/`b`/`bb`, one octave digit, as `kit/reader.md` documents), is used by every reader. Decode, ornament marks and `correct_bars` refuse anything else with one sentence naming the bar and the token. I ran 692 distinct note lists through decode before and after: every list the tests decode, the `.n1` files, the kit's examples and an encoding of every test score. 662 of the 668 that were accepted are still accepted, with the same notes and MIDI numbers; the 6 now refused are the new test's junk tokens.
+
+**3. Tempos no player can use.** `q=0` crashed the player with an internal error. A tempo answer of -60 put notes at negative times. The rule is now 10 to 1000 quarter notes per minute. Note lists and tempo answers outside it are refused. A file's own tempo outside it is ignored, so its tempo word or the default plays.
+
+**4. A Latin-1 MusicXML file drew but could not be corrected.** Four places opened MusicXML files, and only the drawing kept the encoding fallback and the size guard. Now `render.musicxml_file` and `musicxml_text` serve all four. New test data: `tests/data/check_analysis/musescore-roman-latin1.musicxml`.
+
+**5. Our failures were shown as the user's.** `correct_bars` answered every check with "the replacement bars do not fit". Two checks are faults of ours and now get the "something went wrong on our side" answer with a reference. Four are limits of what corrections handle in the stored file (not laid out part by part, a transposing part, fractional durations, a correction that would retime an uncorrected bar). They now answer "This score cannot be corrected here". `comparison.sounding` now catches only music21's parse errors and keeps at most 4096 entries.
+
+**Checks.** New tests fail before and pass after, through the tools (`draft_analysis`, `draft_from_notes`, `play`, `correct_bars`). `diff_check` typed, partwriting, export and render: no changes. NOT RUN: a real chat in either product, and a second model's review.
+
+**After review** (Sonnet, then me). Two faults were mine:
+- `score.transpose` could spell a transposed double flat or double sharp with three signs (a B-flat clarinet's F double-flat came out as E triple-flat), and the strict pitch rule then refused the index's own pitch. Now `transpose` moves to the next letter, which gives the same sound (D-flat). I indexed 71 test scores and took the MIDI number of all 53,792 notes; none was refused.
+- The shared opener refused an .mxl whose rootfile is marked `application/xml` or `text/xml`. It now prefers the MusicXML type and otherwise takes the first rootfile.
+
+Two decisions:
+- A bad ornament pitch now gets the same sentence as a bad note.
+- A reading of ours whose voice part lacks bar 1 hit the "cannot be mapped" check. When the parts' bar counts differ, that check now answers "cannot be corrected here" and names the counts.
+
+The speed tests now count work, so they cannot flake on a slow machine. A new test checks that the check of some bars equals the whole-piece check inside them.
+
+**Seen and left.** `replace_bars` still turns any `ValueError` raised while parsing the replacement into a user error. `kit/notetool.py` keeps its own copy of the pitch pattern (it runs in the chat's sandbox), and it matches. An unknown tempo word is still refused only at play.
+
+
 ## Reproducing
 
 ```bash

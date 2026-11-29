@@ -1,11 +1,8 @@
 from __future__ import annotations
 
 import copy
-import io
 import math
-import re
 import xml.etree.ElementTree as ET
-import zipfile
 from collections import Counter
 from dataclasses import dataclass, replace
 from fractions import Fraction
@@ -16,11 +13,19 @@ from music21.duration import Duration
 from engine import notes, tint
 from engine.errors import UserError
 from engine.overlay import Box, PageLayout
-from engine.render import Engraving, incoming_ties, load_toolkit, shorten_ties
-from engine.score import ScoreIndex, alteration
+from engine.render import Engraving, incoming_ties, load_toolkit, musicxml_text, shorten_ties
+from engine.score import PITCH, ScoreIndex, spelled
 
 
 class CorrectionError(UserError):
+    pass
+
+
+class NotCorrectable(CorrectionError):
+    pass
+
+
+class CorrectionFault(Exception):
     pass
 
 
@@ -47,14 +52,9 @@ class Group:
 
 
 def _read(score: bytes, part: str | None):
-    if score[:2] == b"PK":
-        with zipfile.ZipFile(io.BytesIO(score)) as archive:
-            container = ET.fromstring(archive.read("META-INF/container.xml"))
-            name = next(e.get("full-path") for e in container.iter() if e.tag.endswith("rootfile"))
-            score = archive.read(name)
-    root = ET.fromstring(score)
+    root = ET.fromstring(musicxml_text(score))
     if root.tag != "score-partwise":
-        raise CorrectionError("Corrections require unnamespaced partwise MusicXML")
+        raise NotCorrectable("its file is not laid out part by part, which corrections cannot handle yet")
     parts = root.findall("part")
     names = {sp.get("id"): sp.findtext("part-name", "").strip() for sp in root.iter("score-part")}
     choices = ", ".join(f"{p.get('id')} {names.get(p.get('id'), '')}".strip() for p in parts)
@@ -72,9 +72,13 @@ def _read(score: bytes, part: str | None):
     index = ScoreIndex(load_toolkit(ET.tostring(isolated)).getMEI())
     bars = selected.findall("measure")
     if [s.index for m in index.measures for s in m.segments] != list(range(1, len(bars) + 1)):
-        raise CorrectionError("XML measures cannot be mapped to indexed segments")
+        lengths = {p.get("id"): len(p.findall("measure")) for p in parts}
+        if len(set(lengths.values())) > 1:
+            raise NotCorrectable("its parts do not all have the same number of bars ("
+                                 + ", ".join(f"part {name} has {count}" for name, count in lengths.items()) + ")")
+        raise CorrectionFault("XML measures cannot be mapped to indexed segments")
     if selected.find(".//transpose") is not None:
-        raise CorrectionError("Corrections of transposed parts are not supported")
+        raise NotCorrectable("corrections of parts written for a transposing instrument are not supported yet")
     return root, selected, index
 
 
@@ -158,8 +162,8 @@ def _read_voice(body: str, div: int, name: str, label: str) -> tuple[Fraction, l
         names = token.sounding[1:] if grace else token.sounding
         if not grace and duration <= 0:
             raise CorrectionError(f"Bar {name}: note/rest has no duration")
-        if names != "r" and any(not re.fullmatch(r"[A-G](?:#+|b+)?[0-9]~?", n) for n in names.split("+")):
-            raise CorrectionError(f"Bar {name}: invalid pitch {names!r}")
+        if names != "r" and any(not PITCH.fullmatch(n.removesuffix("~")) for n in names.split("+")):
+            raise CorrectionError(notes.not_a_pitch(name, written))
         if grace and names == "r":
             raise CorrectionError("Grace rests are not supported")
         groups.append(Group(names, Fraction(0) if grace else duration, grace, token.slurs_opened, token.slurs_closed,
@@ -309,7 +313,7 @@ def replace_bars(score: bytes, corrected: str, *, part: str | None = None) -> by
             for duration in element.findall("duration") + list(element.iter("offset")):
                 value = Fraction(duration.text) * divisions / old
                 if value.denominator != 1:
-                    raise CorrectionError("Existing durations are not on an integer divisions grid")
+                    raise NotCorrectable("some of its note lengths are written as fractions of its timing unit, which corrections cannot handle yet")
                 duration.text = str(int(value))
         number = position_in_file
         if number not in replacements:
@@ -377,11 +381,11 @@ def replace_bars(score: bytes, corrected: str, *, part: str | None = None) -> by
                     if name == "r":
                         ET.SubElement(note, "rest")
                     else:
-                        match = re.fullmatch(r"([A-G])([#b]*)([0-9])", pitch)
+                        letter, octave, alter = spelled(pitch)
                         p = ET.SubElement(note, "pitch")
-                        ET.SubElement(p, "step").text = match[1]
-                        ET.SubElement(p, "alter").text = str(alteration(match[2]))
-                        ET.SubElement(p, "octave").text = match[3]
+                        ET.SubElement(p, "step").text = letter
+                        ET.SubElement(p, "alter").text = str(alter)
+                        ET.SubElement(p, "octave").text = str(octave)
                     if not grace:
                         ET.SubElement(note, "duration").text = str(int(duration * divisions))
                     ties = (["stop"] if pitch in pending else []) + (["start"] if name.endswith("~") else [])
@@ -449,7 +453,7 @@ def replace_bars(score: bytes, corrected: str, *, part: str | None = None) -> by
         if original.number in changed_numbers:
             continue
         if timing(original) != timing(after.measure(original.number)):
-            raise CorrectionError("Divisions normalization would change untouched bars' imported timing")
+            raise NotCorrectable(f"applying the correction would change the timing of bar {original.name}, which was not corrected")
         if (following is None or following.number not in changed_numbers) and ties(original) != ties(after.measure(original.number)):
             raise CorrectionError(f"Bar {original.name}: the correction would change ties in this untouched bar")
     return result
@@ -626,7 +630,7 @@ def review_correction(before: bytes, after: bytes, *, part: str | None = None) -
     _, _, old = _read(before, part)
     root, selected, new = _read(after, part)
     if [m.number for m in old.measures] != [m.number for m in new.measures]:
-        raise CorrectionError("A correction review requires the same bars before and after")
+        raise CorrectionFault("A correction review requires the same bars before and after")
 
     def events(bar):
         return (Counter((e.staff, e.onset, e.duration, e.pitch, e.tied)
