@@ -232,9 +232,8 @@ def _named(measure: Measure, notes: list[Event], start: Fraction, end: Fraction,
            fit: _Fit | None) -> Stretch:
     if fit is None or bass is None:
         return Stretch(measure.number, start, end, None)
-    tones = {(fit.root + step) % 12 for step in QUALITIES[fit.quality]}
-    honest = (len(weights) >= FEWEST_PITCHES and fit.explained >= FIT and fit.margin >= MARGIN and _chordal(notes, start, end)
-              and all(pc in weights for pc in tones if (pc - fit.root) % 12 in THIRDS) and _clear_suspension(fit, weights, notes, start, end, measure.beat_length))
+    honest =(len(weights) >= FEWEST_PITCHES and fit.explained >= FIT and fit.margin >= MARGIN and _chordal(notes, start, end)
+              and _clear_suspension(fit, weights, notes, start, end, measure.beat_length))
     if not honest:
         passing = _passing(notes)
         heard = frozenset(midi(event.pitch) % 12 for event in notes

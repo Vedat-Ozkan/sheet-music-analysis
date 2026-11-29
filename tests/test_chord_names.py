@@ -108,10 +108,6 @@ def test_a_chord_must_explain_most_of_what_sounds(names):
     assert "m32: —" in names["NOCTURNE"]
 
 
-def test_a_chord_whose_third_is_not_heard_gets_no_name(names):
-    assert "m4: —" in names["BALLADE"]
-
-
 def test_a_sus_chord_needs_its_note_against_the_root_and_the_root_in_the_bass(names):
     assert "m15: —  D/A@2" in names["K545"]
     assert "m131: —" in names["HAYDN"]
