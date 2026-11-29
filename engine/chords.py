@@ -24,6 +24,8 @@ QUALITIES = {
     "7sus4": (0, 5, 7, 10),
 }
 PREFERENCE = list(QUALITIES)
+ADDED_TONE = {"7": (10, ""), "maj7": (11, ""), "m7": (10, "m"), "m7b5": (10, "dim"), "dim7": (9, "dim"), "6": (9, ""), "m6": (9, "m"),
+              "7sus4": (10, "sus4")}
 COMPLEXITY = {"": 0, "m": 0, "dim": 0.25, "aug": 0.3, "sus4": 0.25, "sus2": 0.3, "7": 0.2, "maj7": 0.25, "m7": 0.2,
               "m7b5": 0.3, "dim7": 0.3, "6": 0.35, "m6": 0.35, "7sus4": 0.35}
 SHARP_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
@@ -139,7 +141,7 @@ def _melody(notes: list[Event]) -> set[int]:
     return tops
 
 
-def _fit(weights: dict[int, float], beats: list[dict[int, float]], bass: int) -> _Fit | None:
+def _fit(weights: dict[int, float], beats: list[dict[int, float]], bass: int, moments: list[tuple[set[int], set[int]]]) -> _Fit | None:
     total = sum(weights.values())
     if total <= 0:
         return None
@@ -151,7 +153,8 @@ def _fit(weights: dict[int, float], beats: list[dict[int, float]], bass: int) ->
             missing = sum(MISSING_FIFTH if step == 7 else MISSING for step in steps if (root + step) % 12 not in weights)
             cost = missing + COMPLEXITY[quality] + (ROOTLESS if root != bass else 0)
             score = sum(_agreement(tones, beat) - cost for beat in beats if beat)
-            candidates.append((score, root, quality, inside / total, frozenset(tones)))
+            named = ADDED_TONE[quality][1] if quality in ADDED_TONE and not _added_tone_heard(root, steps[1], ADDED_TONE[quality][0], moments) else quality
+            candidates.append((score, root, named, inside / total, frozenset(tones)))
     if not candidates:
         return None
     candidates.sort(key=lambda c: (-c[0], PREFERENCE.index(c[2])))
@@ -159,6 +162,16 @@ def _fit(weights: dict[int, float], beats: list[dict[int, float]], bass: int) ->
     rival = next((c for c in candidates[1:] if c[4] != best[4] and not (c[4] <= best[4] or best[4] <= c[4])), None)
     margin = (best[0] - rival[0]) / max(sum(1 for beat in beats if beat), 1) if rival else 1.0
     return _Fit(best[0], best[1], best[2], best[3], margin)
+
+
+def _added_tone_heard(root: int, second: int, added: int, moments: list[tuple[set[int], set[int]]]) -> bool:
+    core = {root, (root + second) % 12}
+    return any((root + added) % 12 in attacked and core <= sounding for attacked, sounding in moments)
+
+
+def _moment(notes: list[Event], at: Fraction) -> tuple[set[int], set[int]]:
+    sounding = [event for event in notes if event.onset <= at < event.onset + event.duration]
+    return {midi(event.pitch) % 12 for event in sounding if event.onset == at}, {midi(event.pitch) % 12 for event in sounding}
 
 
 def _agreement(tones: set[int], weights: dict[int, float]) -> float:
@@ -177,12 +190,13 @@ def _measure_stretches(measure: Measure) -> list[Stretch]:
         return []
     edges = [beat * number for number in range(count)] + [max(measure.length, beat * count)]
     beats = [_profile(notes, edges[number], edges[number + 1], beat)[0] for number in range(count)]
+    moments = [_moment(notes, edges[number]) for number in range(count)]
     best: list[tuple[float, list[tuple[int, int]]]] = [(0.0, [])] + [(float("-inf"), [])] * count
     fits: dict[tuple[int, int], _Fit | None] = {}
     for stop in range(1, count + 1):
         for begin in range(stop):
             weights, bass = _profile(notes, edges[begin], edges[stop], beat)
-            fit = _fit(weights, beats[begin:stop], bass) if bass is not None else None
+            fit = _fit(weights, beats[begin:stop], bass, moments[begin:stop]) if bass is not None else None
             fits[(begin, stop)] = fit
             value = best[begin][0] + (fit.score if fit else 0.0) - CHANGE
             if value > best[stop][0]:
