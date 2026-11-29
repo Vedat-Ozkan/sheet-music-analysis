@@ -24,7 +24,6 @@ import zipfile
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, contextmanager
-from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlparse
@@ -777,46 +776,27 @@ NOTES_GUIDE = (
     + GUIDE_RULES
 )
 METHOD = "## Method" + SKILL_RULES
-PART_ONLY = (
-    "The notes of {bars} only, for the harmonic analysis; the server works out no Roman numerals. The method in "
-    "short: keys rest on the bass and the cadences; one numeral stands for each real change of harmony, not each "
-    "beat; non-chord tones are no part of the chord; inversions follow the true bass; each numeral fits the notes at "
-    "its beat; modal or post-tonal music is not forced into Roman numerals. The commentary is plain words for a player "
-    "unless the user says otherwise, one numbered paragraph for each callout drawn. A draft_analysis call with "
-    "measure_range \"all\" returns the full method.\n"
-)
 
 
 KEPT_SCORE_CHARS = 20_000_000
+kept_scores: OrderedDict[str, tuple[str, ScoreIndex]] = OrderedDict()
 
 
-@dataclass
-class KeptScore:
-    mei: str
-    index: ScoreIndex
-    chats_with_method: set[str] = field(default_factory=set)
-
-
-kept_scores: OrderedDict[str, KeptScore] = OrderedDict()
-
-
-def parsed_score(score: bytes, code: str) -> KeptScore:
+def parsed_score(score: bytes, code: str) -> tuple[str, ScoreIndex]:
     if code in kept_scores:
         kept_scores.move_to_end(code)
         return kept_scores[code]
     with stage("parse"):
         mei = load_toolkit(score, to_draw=False).getMEI()
-        parsed = KeptScore(mei, ScoreIndex(mei))
+        parsed = mei, ScoreIndex(mei)
     kept_scores[code] = parsed
-    while sum(len(kept.mei) for kept in kept_scores.values()) > KEPT_SCORE_CHARS:
+    while sum(len(text) for text, _ in kept_scores.values()) > KEPT_SCORE_CHARS:
         kept_scores.popitem(last=False)
     return parsed
 
 
-def make_draft(score: bytes, code: str, named: tuple[str, str] | None, student_analysis: str | None = None,
-               chat: str | None = None) -> str:
-    kept = parsed_score(score, code)
-    mei, index = kept.mei, kept.index
+def make_draft(score: bytes, code: str, named: tuple[str, str] | None, student_analysis: str | None = None) -> str:
+    mei, index = parsed_score(score, code)
     with stage("build"):
         first, last = index.numbers(named) or (None, None)
         unit = index.measure(first or index.measures[-1].number).beat_length
@@ -827,29 +807,18 @@ def make_draft(score: bytes, code: str, named: tuple[str, str] | None, student_a
             ("student_check", lambda: check_analysis.as_text(
                 check_analysis.student_labels(student_analysis, score, index), index) if student_analysis else ""),
         ]
-        found = {name: optional(name, make) for name, make in sections}
-        part_only = named and chat in kept.chats_with_method and not student_analysis and not found["part_writing"]
-        if part_only:
-            chosen = index.select(first, last)
-            bars = f"bar {chosen[0].name}" if len(chosen) == 1 else f"bars {chosen[0].name}-{chosen[-1].name}"
-            opening, guide, method, described = PART_ONLY.format(bars=bars), "", "", ""
-        else:
-            opening, guide, method, described = DRAFT_IS_MATERIAL, NOTES_GUIDE, "\n\n" + METHOD, ", as described above"
-        text = (
-            f"score_id: {code}\n" + opening
+        return (
+            f"score_id: {code}\n" + DRAFT_IS_MATERIAL
             + f"The score has measures {numbers}. One beat = {float(unit):g} quarter notes.\n"
             + ANNOTATION_FORMAT + drawing_plan(mei, index) + "\n"
-            + guide
-            + "".join("\n" + section + "\n" for section in found.values() if section)
-            + method
+            + NOTES_GUIDE
+            + "".join("\n" + text + "\n" for text in (optional(name, make) for name, make in sections) if text)
+            + "\n\n" + METHOD
             + "\n\nNOTES (one row per beat: lowest note, pitch classes, every note as pitch@beat)\n"
             + reduce.as_text(index, first, last)
-            + f"\n\nThe analysis of the bars the user asked for is drawn with render_analysis and score_id {code}"
-            f"{described}; the drawn page is the result the user sees."
+            + f"\n\nThe analysis of the bars the user asked for is drawn with render_analysis and score_id {code}, as "
+            "described above; the drawn page is the result the user sees."
         )
-    if chat:
-        kept.chats_with_method.add(chat)
-    return text
 
 
 def optional(name: str, make) -> str:
@@ -2268,9 +2237,7 @@ async def draft_analysis(
                 code = secrets.token_hex(8).upper()
                 await remember_sent(person, score, code)
             await anyio.to_thread.run_sync(store.put, f"scores/{code}", score)
-        if chat := request_parts(ctx)[1].get("openai/session"):
-            chat = await anyio.to_thread.run_sync(pseudonym, str(chat))
-        text = await in_turn(make_draft, score, code, named, student_analysis, chat)
+        text = await in_turn(make_draft, score, code, named, student_analysis)
     except check_analysis.ClarificationNeeded as error:
         kept = f"\nThe score is saved as score_id: {code}, for a second call with the user's answer." if code else ""
         return error_result(QUESTION_FOR_USER + error.question + kept)

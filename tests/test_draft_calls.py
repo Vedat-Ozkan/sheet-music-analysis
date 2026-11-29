@@ -22,11 +22,10 @@ def server(monkeypatch, tmp_path):
     return app.store
 
 
-def draft(capsys, score_id, chat=None, **arguments):
+def draft(capsys, score_id, **arguments):
     async def go():
         async with Client(app.mcp) as client:
-            return await client.call_tool("draft_analysis", {"score_id": score_id, **arguments},
-                                          meta={"openai/session": chat} if chat else None)
+            return await client.call_tool("draft_analysis", {"score_id": score_id, **arguments})
 
     result = anyio.run(go)
     lines = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.startswith("{")]
@@ -76,7 +75,7 @@ def test_the_score_unused_longest_makes_room(server, capsys, monkeypatch):
     for code in ("A", "B", "C"):
         server.put(f"scores/{code}", SMALL.read_bytes())
     draft(capsys, "A")
-    size = len(app.kept_scores["A"].mei)
+    size = len(app.kept_scores["A"][0])
     monkeypatch.setattr(app, "KEPT_SCORE_CHARS", int(2.5 * size))
     for code in ("B", "A", "C"):
         draft(capsys, code)
@@ -107,74 +106,3 @@ def test_a_kept_score_drafts_as_a_freshly_loaded_one(server, capsys, score, stud
     for arguments, (text, _) in zip(calls, kept):
         app.kept_scores.clear()
         assert draft(capsys, "KEPT", **arguments)[0] == text
-
-
-def whole(text):
-    held = ["## Method" in text, "HOW THE NOTES ARE USED" in text, "as described above" in text]
-    assert len(set(held)) == 1 and ("The method in short" in text) != held[0]
-    return held[0]
-
-
-def test_a_later_part_of_a_score_comes_without_the_method(server, capsys):
-    server.put("scores/ONE", SMALL.read_bytes())
-    first = draft(capsys, "ONE", chat="chat-1")[0]
-    part = draft(capsys, "ONE", chat="chat-1", measure_range="3-6")[0]
-    assert whole(first) and not whole(part)
-    assert part.startswith("score_id: ONE\nThe notes of bars 3-6 only,")
-    assert 'A draft_analysis call with measure_range "all" returns the full method.' in part
-    assert app.ANNOTATION_FORMAT in part and "\nm3\n" in part and "\nm6\n" in part and "\nm7\n" not in part
-    assert part.endswith("drawn with render_analysis and score_id ONE; the drawn page is the result the user sees.")
-    assert len(part) < len(first) / 3
-    assert "bar 4 only" in draft(capsys, "ONE", chat="chat-1", measure_range="4")[0]
-
-
-def test_the_whole_piece_always_comes_with_the_method(server, capsys):
-    server.put("scores/ONE", SMALL.read_bytes())
-    for _ in range(2):
-        assert whole(draft(capsys, "ONE", chat="chat-1")[0])
-
-
-def test_a_chat_gets_the_method_with_the_first_part_it_asks_for(server, capsys):
-    server.put("scores/ONE", SMALL.read_bytes())
-    assert whole(draft(capsys, "ONE", chat="chat-1", measure_range="1-4")[0])
-    assert not whole(draft(capsys, "ONE", chat="chat-1", measure_range="5-8")[0])
-    assert whole(draft(capsys, "ONE", chat="chat-2", measure_range="5-8")[0])
-
-
-def test_another_score_comes_with_the_method(server, capsys):
-    server.put("scores/ONE", SMALL.read_bytes())
-    server.put("scores/OTHER", SMALL.read_bytes())
-    draft(capsys, "ONE", chat="chat-1")
-    assert whole(draft(capsys, "OTHER", chat="chat-1", measure_range="1-4")[0])
-
-
-def test_a_caller_without_a_conversation_id_always_gets_the_method(server, capsys):
-    server.put("scores/ONE", SMALL.read_bytes())
-    draft(capsys, "ONE")
-    assert whole(draft(capsys, "ONE", measure_range="1-4")[0])
-
-
-def test_a_score_no_longer_kept_comes_with_the_method(server, capsys):
-    server.put("scores/ONE", SMALL.read_bytes())
-    draft(capsys, "ONE", chat="chat-1")
-    app.kept_scores.clear()
-    assert whole(draft(capsys, "ONE", chat="chat-1", measure_range="1-4")[0])
-
-
-def test_a_part_with_a_student_check_comes_with_the_rules_for_it(server, capsys):
-    server.put("scores/ONE", SMALL.read_bytes())
-    draft(capsys, "ONE", chat="chat-1")
-    assert whole(draft(capsys, "ONE", chat="chat-1", measure_range="1-4", student_analysis="m1 Eb: I")[0])
-
-
-def test_a_part_with_a_part_writing_check_comes_with_the_rules_for_it(server, capsys):
-    server.put("scores/FOUR", CHORALE.read_bytes())
-    draft(capsys, "FOUR", chat="chat-1")
-    assert whole(draft(capsys, "FOUR", chat="chat-1", measure_range="1-4")[0])
-
-
-def test_the_conversation_id_is_neither_kept_nor_logged_as_sent(server, capsys):
-    server.put("scores/ONE", SMALL.read_bytes())
-    line = draft(capsys, "ONE", chat="conversation-as-sent")[1]
-    assert "conversation-as-sent" not in json.dumps(line)
-    assert app.kept_scores["ONE"].chats_with_method == {app.pseudonym("conversation-as-sent")}
