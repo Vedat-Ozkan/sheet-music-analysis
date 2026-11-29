@@ -304,7 +304,8 @@ def _tidy(toolkit: verovio.toolkit, musicxml: str, names: dict[str, str], keep_p
         patched,
     )
     patched = _short_names_and_bracket(patched)
-    if len(re.findall(r"<staffDef\b", patched)) > BRACKET_MAX_STAVES:
+    patched, source_hides_staves = re.subn(r'(<staff\b[^>]*?)\s+visible="false"', r"\1", patched)
+    if len(re.findall(r"<staffDef\b", patched)) > BRACKET_MAX_STAVES or source_hides_staves:
         patched = re.sub(r"<scoreDef\b(?![^>]*\boptimize=)", '<scoreDef optimize="true"', patched, count=1)
     patched = _drop_title_text(patched)
     if not keep_pedals:

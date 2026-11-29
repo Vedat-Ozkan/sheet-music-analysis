@@ -5153,6 +5153,25 @@ The speed tests now count work, so they cannot flake on a slow machine. A new te
   - any real chat: whether claude.ai accepts a secret path and sends it unchanged on every request, and whether a card opens on the private connector, is unmeasured until both deploys;
   - the owner's two scripts.
 
+### 241. Staff lines that vanished bar by bar: the source's staff hiding becomes ours (2026-11-29, branch `source-staff-hiding`)
+
+**Problem.** In 11 of the 109 drawings of the output-checks corpus, some staves lost their lines in single bars. Eight of them were MuseScore 4.7 exports, three were our own PDF readings, and one was Ravel's Oiseaux tristes. The file marks a staff as hidden at the start of each printed system where it is hidden (`<staff-details print-object="no">`). The engraver applies each mark to that one bar only, and we break systems in other places, so staves came and went bar by bar.
+
+**What the marks mean, counted.** There are 372 distinct real scores in tests/data, the git-ignored users' files, the 2026-11-26 audit and the output-checks corpus. 39 of them carry such marks; the 574 PDMX files carry none. Of the 4,943 staff-systems the sources hide, 4,877 (98.7%) are empty in that system. So the mark means "this staff is empty here", which is MuseScore's "hide empty staves" and the reader's staves that are absent from a system. All 66 hidden staff-systems that hold notes are in the only two scores that hide a staff in every system. One has a second copy of the cello and bass parts, always hidden; it was already drawn in most bars before and still is. The other has a near-empty organ and percussion; our condensing still hides them after the first system.
+
+**Fix.** `render._tidy` drops the engraver's per-bar hiding and, when the source hid any staff, switches on our own per-system hiding of empty staves. That is the condensing we already use above five staves. Every drawing, card, preview, correction and piano reduction loads through `load_toolkit`, so they all agree. Dropping the marks alone is not enough: it left the reader's two invented empty voice staves in every system of the Ravel reading.
+
+| Output-checks corpus, 109 drawings | before | after |
+|---|---|---|
+| drawings failing any check | 24 | 16 |
+| drawings with a bar missing its staff lines | 11 | 0 |
+| other drawings whose failed checks or page counts changed | | 0 |
+| changed drawings that got shorter (empty staves hidden) | | 5: 11→6 pages (2), 4→3 (2), 6→4 (Ravel) |
+
+The engraver's error count is the same (498 and 498). `diff_check render`: 0 of 28 changed. Looked at full size: Watertribe (card 1), the band (bar 10), Ravel pages 1 and 2 against the printed edition, call 003959 page 2, and call 165543 page 2. In the test of call 165543, the label past the PDF page edge is gone. The page is still crushed (thirty bars in a line), so that is a side effect of a different layout, not a fix; the Mozart test still covers that check.
+
+**Seen and left.** The engraver draws key changes on drum staves. A first version that only dropped the marks showed them in Watertribe bars 5 and 8; with condensing, those empty drum staves are hidden again, but a drum staff that plays across a key change will show one. The first system still shows every staff, as MuseScore does by default, so the reader's invented voice staves still show in the Ravel reading's first system.
+
 ## Reproducing
 
 ```bash
