@@ -4,6 +4,7 @@ What changed for users, newest first. Numbers in brackets are entries in `docs/e
 
 ## Unreleased
 
+- Not released yet: a PDF's first result is a question, read it carefully (recommended) or quickly, instead of an offer after the analysis. The How to use page and ChatGPT package 1.6.0 say so.
 - Not released yet: what the server's tools say to a chat is written as statements instead of orders, after ChatGPT stopped some calls with a "Suspicious Instruction" warning that quoted our texts. The order of calls is in the server's instructions, results carry labelled lines for the user, and the next-step sentences of [208] are gone. In real ChatGPT chats on staging the warning did not come back [217].
 - Not released yet: ChatGPT calls the server in two ways and only one of them can run a careful reading. A yes that arrives the other way is answered with how to start it (type @Sheet Music Analysis, choose the app, say yes again) instead of steps the chat cannot follow [215].
 - Not released yet: the reading of a scanned PDF no longer mentions the careful reading; the offer comes once, with the first drawn page [217].
