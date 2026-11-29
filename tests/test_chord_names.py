@@ -15,6 +15,9 @@ SCORES = {
     "BALLADE": DATA / "chopin_ballade_op23_pdmx.mxl",
     "BRAHMS": DATA / "triplet_brahms_fruhlingstrost.musicxml",
 }
+BB_MINOR_THEN_DB_OVER_A_BASS_STEPPING_TO_GB = from_notes.score_from_pages([
+    "N1 page=1 div=2 ts=4/4 ks=5f\nm1 len=8\n1.1: clef=G 2 r 1 r Ab4 Db5 C5 Bb4 Ab4\n1.2: 2 Db4 Db4 gC4 1 Db4 C4 gAb3 Bb3 Ab3\n"
+    "2.1: clef=F 2 F3 F3 Db3+Ab3 Gb2+Db3\n2.2: 4 Bb2 r"])
 A_MINOR_BAR_WITH_ITS_THIRD_LOW = from_notes.score_from_pages([
     "N1 page=1 div=4 ts=4/4 ks=0\nm1 len=16\n1.1: clef=F 3 A2 1 E3 4 E3 2 r 1 D3 E3 D3 C3 2 A2\n2.1: clef=F 3 A1 1 A1 2 A1 A1 4 r 2 r D2"])
 
@@ -38,6 +41,7 @@ def server(tmp_path_factory):
         (store / "scores" / code).write_bytes(path.read_bytes())
     (store / "scores" / "LEADSHEET").write_bytes(LEAD_SHEET)
     (store / "scores" / "AMINOR").write_bytes(A_MINOR_BAR_WITH_ITS_THIRD_LOW)
+    (store / "scores" / "BASSSTEP").write_bytes(BB_MINOR_THEN_DB_OVER_A_BASS_STEPPING_TO_GB)
     with running_server(store) as (url, _):
         yield url
 
@@ -105,6 +109,10 @@ def test_a_sus_chord_needs_its_note_against_the_root_and_the_root_in_the_bass(na
 
 def test_a_sus_chord_is_not_named_where_its_third_sounds(server):
     assert section(drafted(server, "AMINOR")) == ["m1: —"]
+
+
+def test_a_sus_chord_needs_its_root_in_the_bass_on_every_beat(server):
+    assert section(drafted(server, "BASSSTEP")) == ["m1: Bbm  —@3"]
 
 
 def test_one_chord_keeps_one_name_in_a_bar_while_the_bass_walks(names):

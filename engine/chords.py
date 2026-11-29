@@ -201,7 +201,7 @@ def _named(measure: Measure, notes: list[Event], start: Fraction, end: Fraction,
         return Stretch(measure.number, start, end, None)
     tones = {(fit.root + step) % 12 for step in QUALITIES[fit.quality]}
     honest = (len(weights) >= 3 and fit.explained >= FIT and fit.margin >= MARGIN and _chordal(notes, start, end)
-              and all(pc in weights for pc in tones if (pc - fit.root) % 12 in (3, 4)) and _clear_suspension(fit, weights, notes, start, end, bass))
+              and all(pc in weights for pc in tones if (pc - fit.root) % 12 in (3, 4)) and _clear_suspension(fit, weights, notes, start, end, measure.beat_length))
     if not honest:
         passing = _passing(notes)
         heard = frozenset(midi(event.pitch) % 12 for event in notes
@@ -212,12 +212,13 @@ def _named(measure: Measure, notes: list[Event], start: Fraction, end: Fraction,
     return Stretch(measure.number, start, end, name, fit.root, fit.quality, bass, tuple(weights.items()))
 
 
-def _clear_suspension(fit: _Fit, weights: dict[int, float], notes: list[Event], start: Fraction, end: Fraction, bass: int) -> bool:
+def _clear_suspension(fit: _Fit, weights: dict[int, float], notes: list[Event], start: Fraction, end: Fraction, beat: Fraction) -> bool:
     if "sus" not in fit.quality:
         return True
     suspended = (fit.root + QUALITIES[fit.quality][1]) % 12
     thirds = {(fit.root + 3) % 12, (fit.root + 4) % 12}
-    return (bass == fit.root and not thirds & weights.keys() and weights.get(suspended, 0) >= STRONG * max(weights.values())
+    basses = {_bass(notes, slot, min(slot + beat, end)) for slot in _slots(start, end, beat)} - {None}
+    return (basses == {fit.root} and not thirds & weights.keys() and weights.get(suspended, 0) >= STRONG * max(weights.values())
             and _together(notes, start, end, fit.root, suspended))
 
 
