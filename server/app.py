@@ -2416,7 +2416,7 @@ async def careful_reading(ctx: Context, score_id: str) -> CallToolResult:
             else CAREFUL_STAYS.format(score_id=pdf["careful"]) if "careful" in pdf else None)
     if not kept and await failed_for_good(card_of(pdf["digest"])):
         kept = NO_QUICK_AT_ALL
-    if ordinary_turn(ctx):
+    if chatgpt_route(*request_parts(ctx)) == "ordinary":
         log("careful_reading", platform=source, pages=pages, answer="needs_the_agent")
         meanwhile = kept or NO_QUICK_READING.format(again=pdf["again"]) if "digest" in pdf else QUICK_AS_IT_IS
         return CallToolResult(content=[TextContent(type="text", text=NEEDS_THE_AGENT.format(app=CHATGPT_APP_NAME, meanwhile=meanwhile))])
