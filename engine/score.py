@@ -18,7 +18,9 @@ SEMITONES = (0, 2, 4, 5, 7, 9, 11)
 STEPS = dict(zip(LETTERS, SEMITONES))
 SIGN_ALTERATION = {"#": 1, "♯": 1, "b": -1, "♭": -1, "-": -1}
 TOLERANCE = Fraction(1, 96)
-CHORD_SYMBOL = re.compile(r"[A-G]|N\.?C\.?$")
+CHORD_SYMBOL = re.compile(r"(?:[A-G](?:##|bb|[#b])?(?:Maj|maj|Ma|ma|min|mi|m|M|dim|aug|sus|add|alt|omit|no|ø|°|º|o|\+|-|Δ|△|j|/?[0-9]+|[#b]|\(|\)|,)*"
+                          r"(?:/[A-G](?:##|bb|[#b])?)?|N\.?C\.?)$")
+SYMBOL_GLYPHS = str.maketrans({"♭": "b", "♯": "#", "\ue260": "b", "\ue262": "#", "𝄪": "##", "𝄫": "bb"})
 BEAT_DENOMINATOR = 96
 POSITION_DENOMINATOR = 960
 
@@ -411,7 +413,7 @@ class ScoreIndex:
         for tie in element.findall(f"{MEI}tie"):
             self._tie_starts.add((tie.get("startid") or "").lstrip("#"))
         for harm in (harm for harm in element.findall(f"{MEI}harm") if harm.get("type") != "analysis-room"):
-            symbol = "".join(harm.itertext()).strip().replace("♭", "b").replace("♯", "#")
+            symbol = "".join(harm.itertext()).strip().translate(SYMBOL_GLYPHS)
             at = measure.offset_at_tstamp(measure.segments[0], harm.get("tstamp", "1"))
             if CHORD_SYMBOL.match(symbol) and (at, symbol) not in measure.chord_symbols:
                 measure.chord_symbols.append((at, symbol))

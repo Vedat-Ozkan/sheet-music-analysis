@@ -14,6 +14,7 @@ from server import app
 DATA = Path(__file__).parent / "data"
 LEAD_SHEET = (DATA / "chord_symbols/amazing-grace-lead-sheet.musicxml").read_bytes()
 NOCTURNE = (DATA / "chopin_nocturne_op9_no2.mxl").read_bytes()
+REHARMONIZED = (DATA / "chord_symbols/amazing-grace-reharmonized-pdmx.mxl").read_bytes()
 PRINTED = ["G", "G7", "C", "G", "G", "Em", "D", "D7", "G", "G7", "C", "G", "G", "Em", "D7", "G"]
 
 
@@ -98,3 +99,11 @@ def test_our_numeral_spacers_are_not_read_as_chord_symbols():
         {"type": "harmony", "at": {"measure": 3, "beat": 3}, "label": "Cad64"}]}))
     assert 'type="analysis-room"' in toolkit.getMEI()
     assert [measure.chord_symbols for measure in ScoreIndex(toolkit.getMEI()).measures] == printed
+
+
+def test_words_the_file_stores_as_chord_symbols_are_left_out_and_every_real_symbol_stays(store):
+    notes = draft(REHARMONIZED, "REHARM1").split("\nNOTES (", 1)[1]
+    assert "m7\n  b1 | bass G#2 | G# Bb D G | staff 1: G5@1 | staff 2: G#2+Bb3+D4@1 | chord symbol Gm(addb9)@1\n" in notes
+    assert "  b3 | bass B2 | B D F A | staff 1: A4@3 | staff 2: B2+D3+F3@3 | chord symbol Bm7b5@3\n" in notes
+    assert len([symbol for row in re.findall(r"\| chord symbol (.*)", notes) for symbol in row.split()]) == 24
+    assert not any(word in notes for word in ("Anxiously", "Brilliantly", "Grievingly"))
