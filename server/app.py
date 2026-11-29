@@ -1550,9 +1550,10 @@ CAREFUL_MINUTES = ((3, 10), (10, 20), (CAREFUL_PAGES, 35))
 CAREFUL_WARNING = "A careful reading of {pages} {cost} and runs a small measuring script from Sheet Music Analysis in this chat."
 CAREFUL_QUESTION = (
     "This PDF is not read yet: it has {count}, {kind}. No score_id exists for it yet.\n"
-    "Question for the user, before any reading: \"Your PDF can be read in two ways. The careful reading is more "
-    "accurate: the chat reads each page itself. {warning} The quick reading takes about a minute a page or less, but it "
-    "makes more mistakes, and not all of them are shaded.{first_only} Shall I read it carefully, or quickly?\"\n"
+    "Question for the user, before any reading: \"Your PDF can be read in two ways. The careful reading is "
+    "recommended: it is more accurate, because the chat reads each page itself. {warning} The quick reading takes about "
+    "a minute a page or less, but it makes more mistakes, and not all of them are shaded.{first_only} Shall I read it "
+    "carefully, or quickly?\"\n"
     "A yes to the careful reading is the user's request for careful_reading with the reading id {reading}. Any other "
     "answer is a request for the quick reading: {again} reads the PDF. In a chat without a code sandbox the quick "
     "reading follows at once."

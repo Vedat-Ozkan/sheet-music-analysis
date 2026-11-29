@@ -152,6 +152,7 @@ def test_the_question_for_a_pdf_longer_than_the_quick_reading_names_its_page_lim
     monkeypatch.setattr(app, "download", download)
     result = read()
     assert asked(result)
+    assert "The careful reading is recommended: it is more accurate, because the chat reads each page itself." in text_of(result)
     assert (f"The quick reading takes only the first {pdf_reader.READ_PAGES} pages." in text_of(result)) == named
 
 
