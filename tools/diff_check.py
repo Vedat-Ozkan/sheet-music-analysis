@@ -8,6 +8,7 @@ Areas (each maps an input name to a JSON-able output):
   partwriting  engine.part_writing findings (rule, bars, beats, voices) over tests/data/part_writing_*.musicxml + --limit Bach chorales
   pdfwarn      engine.read_pdf.problem_spots over the cached final Audiveris readings in the main checkout (read-only)
   export       engine.export.export_musicxml label placement (bar, beat, text) for scores + analyses already in tests/
+  draft        server.app.make_draft text as the ChatGPT agent route, Claude and other clients get it, over the scores in tests/data
   render       SHA-256 of the PNG of the 9 engraving pieces (tools/engraving_check.py) in 3 numeral styles, plus the mozart-41 piano reduction
 
 The base ref is exported with `git archive` into a temp dir; each side runs in its own subprocess with PYTHONPATH set to
@@ -28,7 +29,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[1]
-AREAS = ("typed", "partwriting", "pdfwarn", "export", "render")
+AREAS = ("typed", "partwriting", "pdfwarn", "export", "draft", "render")
 
 
 def main_checkout() -> Path:
@@ -141,6 +142,14 @@ def area_export(args):
         cases["bach-269"] = (bach, json.loads((HERE / "examples/engraving/bach-269.json").read_text()))
     return {name: _safe(lambda s=score, a=analysis: _placements(export_musicxml(s.read_bytes(), a)))
             for name, (score, analysis) in cases.items()}
+
+
+def area_draft(args):
+    from server.app import make_draft
+    data = HERE / "tests/data"
+    paths = sorted([*data.glob("*.musicxml"), *data.glob("*.mxl"), *data.glob("piano/*.mxl"), *data.glob("chord_symbols/*.musicxml"), *data.glob("chord_symbols/*.mxl")])
+    return {str(path.relative_to(data)): _safe(lambda: [[line] for line in make_draft(path.read_bytes(), "DIFF", None).splitlines()])
+            for path in paths}
 
 
 def area_render(args):

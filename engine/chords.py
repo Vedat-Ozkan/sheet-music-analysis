@@ -63,9 +63,9 @@ class _Fit:
     margin: float
 
 
-def name_chords(index: ScoreIndex) -> list[Stretch]:
+def name_chords(measures: list[Measure]) -> list[Stretch]:
     stretches: list[Stretch] = []
-    for measure in index.measures:
+    for measure in measures:
         stretches += _measure_stretches(measure)
     return _carry_over(stretches)
 
@@ -282,11 +282,13 @@ CHORD_NAMES = (
 def as_text(index: ScoreIndex, first: int | None = None, last: int | None = None) -> str:
     if any(measure.chord_symbols for measure in index.measures):
         return ""
+    shown = index.select(first, last)
+    start = index.measures.index(shown[0])
     by_bar: dict[int, list[Stretch]] = defaultdict(list)
-    for stretch in name_chords(index):
+    for stretch in name_chords(index.measures[max(start - 1, 0):start + len(shown)]):
         by_bar[stretch.measure].append(stretch)
     lines = []
-    for measure in index.select(first, last):
+    for measure in shown:
         names = []
         for stretch in by_bar[measure.number]:
             if stretch.name or not names or not names[-1].startswith("—"):

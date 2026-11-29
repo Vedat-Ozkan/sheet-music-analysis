@@ -1,0 +1,110 @@
+import json
+from pathlib import Path
+
+import pytest
+
+from engine import chords
+from tests.test_chord_symbols import LEAD_SHEET
+from tests.test_server_process import AGENT_TURN, CLAUDE_CALL, ORDINARY_TURN, UNKNOWN_CHATGPT, as_client, running_server
+
+DATA = Path(__file__).parent / "data"
+SCORES = {
+    "K545": DATA / "mozart-k545-1-simulated-scan-reading.musicxml",
+    "NOCTURNE": DATA / "chopin_nocturne_op9_no2.mxl",
+    "HAYDN": DATA / "piano/haydn-104.mxl",
+    "BALLADE": DATA / "chopin_ballade_op23_pdmx.mxl",
+    "BRAHMS": DATA / "triplet_brahms_fruhlingstrost.musicxml",
+}
+
+
+def drafted(url, code, turn=ORDINARY_TURN, bars="all"):
+    agent, meta = turn
+    call = {"name": "draft_analysis", "arguments": {"score_id": code, "measure_range": bars}, "_meta": meta}
+    return json.loads(as_client(url, agent, "tools/call", call))["result"]["content"][0]["text"]
+
+
+def section(text):
+    assert chords.CHORD_NAMES in text
+    return text.split(chords.CHORD_NAMES, 1)[1].split("\n\nNOTES (", 1)[0].splitlines()
+
+
+@pytest.fixture(scope="module")
+def server(tmp_path_factory):
+    store = tmp_path_factory.mktemp("chord-names")
+    (store / "scores").mkdir()
+    for code, path in SCORES.items():
+        (store / "scores" / code).write_bytes(path.read_bytes())
+    (store / "scores" / "LEADSHEET").write_bytes(LEAD_SHEET)
+    with running_server(store) as (url, _):
+        yield url
+
+
+@pytest.fixture(scope="module")
+def names(server):
+    return {code: section(drafted(server, code)) for code in SCORES}
+
+
+def test_only_chatgpts_ordinary_route_gets_the_chord_names_before_the_notes_table(server):
+    ordinary = drafted(server, "K545", bars="1-8")
+    assert ordinary.index(chords.CHORD_NAMES) < ordinary.index("\n\nNOTES (")
+    assert section(ordinary) == ["m1: C", "m2: G7/D  C@3", "m3: F/C  C@3", "m4: G/B  C@3", "m5: F  —@2  F@4", "m6: —  C@2",
+                                 "m7: —  Bdim@2", "m8: C  Am@2"]
+    for turn in (AGENT_TURN, UNKNOWN_CHATGPT, CLAUDE_CALL):
+        assert "CHORD NAMES" not in drafted(server, "K545", turn, "1-8")
+
+
+def test_a_score_that_prints_its_own_chord_symbols_gets_no_chord_names(server):
+    text = drafted(server, "LEADSHEET")
+    assert "CHORD NAMES" not in text and "| chord symbol G7@1" in text
+
+
+def test_the_lowest_note_of_each_beat_counts_for_the_whole_beat(names):
+    assert "m2: G7/D  C@3" in names["K545"]
+
+
+def test_the_top_note_counts_less_than_the_notes_under_it(names):
+    assert "m12: Cm  F7@2  —@3" in names["NOCTURNE"]
+
+
+def test_notes_reached_and_left_by_step_count_little(names):
+    assert "m28: Bb7sus4  Bb7@2  Eb@3" in names["NOCTURNE"]
+
+
+def test_a_note_doubled_in_octaves_counts_once(names):
+    assert "m61: E  A/C#@2" in names["HAYDN"]
+
+
+def test_a_missing_fifth_costs_little_and_a_close_rival_leaves_no_name(names):
+    assert "m19: —  Bm/D@3" in names["K545"]
+
+
+def test_each_beat_of_a_stretch_must_fit_its_chord(names):
+    assert "m15: —  D7/A@2" in names["K545"]
+
+
+def test_a_melody_alone_gets_no_name_and_a_broken_chord_in_one_line_does(names):
+    assert "m9: —" in names["K545"]
+    assert "m25: D7" in names["K545"] and "m29: Gm  D7@4" in names["K545"]
+
+
+def test_a_chord_must_explain_most_of_what_sounds(names):
+    assert "m32: —" in names["NOCTURNE"]
+
+
+def test_a_chord_whose_third_is_not_heard_gets_no_name(names):
+    assert "m4: —" in names["BALLADE"]
+
+
+def test_a_sus_chord_needs_its_note_against_the_root_and_the_root_in_the_bass(names):
+    assert "m15: —  D7/A@2" in names["K545"]
+    assert "m131: —" in names["HAYDN"]
+
+
+def test_one_chord_keeps_one_name_in_a_bar_while_the_bass_walks(names):
+    assert "m119: F#7/E" in names["BALLADE"]
+    assert "m4: C#m/G#  E7/G#@2" in names["BRAHMS"]
+
+
+def test_an_unnamed_stretch_takes_the_chord_before_only_when_all_its_notes_belong(names):
+    assert "m174: Bb7/D  Bb7@2" in names["BALLADE"]
+    assert "m118: —" in names["HAYDN"]

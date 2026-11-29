@@ -51,7 +51,7 @@ from starlette.responses import JSONResponse, Response
 from engine import correct, draft, from_notes, read_ahead, verovio_workers
 from engine import notes as note_list
 from engine import read_pdf as pdf_reader
-from engine import check_analysis, ledger, output_checks, part_writing, picture_check, reduce
+from engine import check_analysis, chords, ledger, output_checks, part_writing, picture_check, reduce
 from engine.annotate import AnnotationError, by_number, leave_out_rejected, render
 from engine.performance import marked_index, performance_text, unclear_tempos
 from engine.annotations import AnnotationList, view_named
@@ -777,7 +777,8 @@ NOTES_GUIDE = (
 METHOD = "## Method" + SKILL_RULES
 
 
-def make_draft(score: bytes, code: str, named: tuple[str, str] | None, student_analysis: str | None = None) -> str:
+def make_draft(score: bytes, code: str, named: tuple[str, str] | None, student_analysis: str | None = None,
+               chord_names: bool = False) -> str:
     with stage("parse"):
         mei = load_toolkit(score).getMEI()
         index = ScoreIndex(mei)
@@ -798,6 +799,7 @@ def make_draft(score: bytes, code: str, named: tuple[str, str] | None, student_a
             + NOTES_GUIDE
             + "".join("\n" + text + "\n" for text in (optional(name, make) for name, make in sections) if text)
             + "\n\n" + METHOD
+            + ("\n\n" + optional("chords", lambda: chords.as_text(index, first, last)) if chord_names else "")
             + "\n\nNOTES (one row per beat: lowest note, pitch classes, every note as pitch@beat)\n"
             + reduce.as_text(index, first, last)
             + f"\n\nThe analysis of the bars the user asked for is drawn with render_analysis and score_id {code}, as "
@@ -2221,7 +2223,7 @@ async def draft_analysis(
                 code = secrets.token_hex(8).upper()
                 await remember_sent(person, score, code)
             await anyio.to_thread.run_sync(store.put, f"scores/{code}", score)
-        text = await in_turn(make_draft, score, code, named, student_analysis)
+        text = await in_turn(make_draft, score, code, named, student_analysis, chatgpt_route(*request_parts(ctx)) == "ordinary")
     except check_analysis.ClarificationNeeded as error:
         kept = f"\nThe score is saved as score_id: {code}, for a second call with the user's answer." if code else ""
         return error_result(QUESTION_FOR_USER + error.question + kept)
