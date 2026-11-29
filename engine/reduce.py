@@ -1,11 +1,13 @@
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from fractions import Fraction
+from functools import partial
 
 from engine.score import STEPS, Event, Measure, ScoreIndex, alteration
 
 SIGNATURES = {"f": "flat", "s": "sharp"}
+Beat = tuple[list[Event], list[Event], list[Event], list[str]]
 
 
 def midi(pitch: str) -> int:
@@ -21,7 +23,7 @@ def describe_key_signature(signature: str) -> str:
     return f"{count} {kind}{'' if count == '1' else 's'}"
 
 
-def _beats(measure: Measure) -> Iterator[tuple[list[Event], list[Event], list[Event], list[str]]]:
+def _beats(measure: Measure) -> Iterator[Beat]:
     notes = [event for event in measure.events if event.pitch and not event.grace]
     for number in range(measure.beat_count):
         start, end = number * measure.beat_length, (number + 1) * measure.beat_length
@@ -39,15 +41,14 @@ def _chord_symbols(printed: list[str]) -> str:
     return f" | chord symbol {' '.join(printed)}" if printed else ""
 
 
-def _bar_row(heading: str, measure: Measure) -> str:
-    beats = list(_beats(measure))
+def _bar_row(heading: str, beats: list[Beat]) -> str:
     entries = [f"{sounding[0].pitch}: {_classes(sounding)}" if sounding else "rest" for _, _, sounding, _ in beats]
     return " | ".join([heading, *entries]) + _chord_symbols([symbol for *_, printed in beats for symbol in printed])
 
 
-def _beat_rows(measure: Measure) -> list[str]:
+def _beat_rows(measure: Measure, beats: list[Beat]) -> list[str]:
     rows = []
-    for number, (starting, held, sounding, printed) in enumerate(_beats(measure)):
+    for number, (starting, held, sounding, printed) in enumerate(beats):
         chord_symbols = _chord_symbols(printed)
         if not sounding:
             rows.append(f"  b{number + 1} | rest{chord_symbols}")
@@ -73,8 +74,16 @@ def _onsets(measure: Measure, events: list[Event]) -> str:
     return " ".join(parts)
 
 
-def as_text(index: ScoreIndex, first: int | None = None, last: int | None = None, *, by_bar: bool = False) -> str:
-    measures = index.select(first, last)
+def as_text(index: ScoreIndex, first: int | None = None, last: int | None = None) -> str:
+    return table(index, first, last)(by_bar=False)
+
+
+def table(index: ScoreIndex, first: int | None = None, last: int | None = None) -> Callable[..., str]:
+    return partial(_written, index, [(measure, list(_beats(measure))) for measure in index.select(first, last)])
+
+
+def _written(index: ScoreIndex, walked: list[tuple[Measure, list[Beat]]], *, by_bar: bool) -> str:
+    measures = [measure for measure, _ in walked]
     shown = measures[0] if measures else index.measures[0]
     lines = [
         f"Key signature: {describe_key_signature(shown.key_signature or index.key_signature)}. Meter: {shown.meter or index.meter or 'unknown'}; "
@@ -91,7 +100,7 @@ def as_text(index: ScoreIndex, first: int | None = None, last: int | None = None
         "",
     ]
     meter, key = shown.meter, shown.key_signature
-    for measure in measures:
+    for measure, beats in walked:
         changes = []
         if measure.meter != meter:
             changes.append(f"{measure.meter}; one beat = {_beat(measure)}")
@@ -99,7 +108,7 @@ def as_text(index: ScoreIndex, first: int | None = None, last: int | None = None
             changes.append(f"key signature: {describe_key_signature(measure.key_signature)}")
         meter, key = measure.meter, measure.key_signature
         heading = f"m{measure.name}" + (f" ({'; '.join(changes)})" if changes else "")
-        lines += [_bar_row(heading, measure)] if by_bar else [heading, *_beat_rows(measure)]
+        lines += [_bar_row(heading, beats)] if by_bar else [heading, *_beat_rows(measure, beats)]
     return "\n".join(lines)
 
 

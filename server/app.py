@@ -800,6 +800,7 @@ def small_guide(found: dict[str, str]) -> str:
     return SMALL_NOTES_GUIDE + "".join("\n" + rule for name, rule in rules.items() if found[name])
 
 
+SMALL_DRAFT_OVER_CHARS = 25_000
 KEPT_MEI_CHARS = 20_000_000
 kept_scores: OrderedDict[str, tuple[str, ScoreIndex]] = OrderedDict()
 
@@ -832,21 +833,25 @@ def make_draft(score: bytes, code: str, named: tuple[str, str] | None, student_a
                 check_analysis.student_labels(student_analysis, score, index), index) if student_analysis else ""),
         ]
         found = {name: optional(name, make) for name, make in sections}
-        guide, rows = ((small_guide(found), "one row per bar: each beat's lowest note and pitch classes")
-                       if ordinary else
-                       (NOTES_GUIDE, "one row per beat: lowest note, pitch classes, every note as pitch@beat"))
-        return (
-            f"score_id: {code}\n" + DRAFT_IS_MATERIAL
-            + f"The score has measures {numbers}. One beat = {float(unit):g} quarter notes.\n"
-            + ANNOTATION_FORMAT + drawing_plan(mei, index) + "\n"
-            + guide
-            + "".join("\n" + text + "\n" for text in found.values() if text)
-            + "\n\n" + METHOD
-            + f"\n\nNOTES ({rows})\n"
-            + reduce.as_text(index, first, last, by_bar=ordinary)
-            + f"\n\nThe analysis of the bars the user asked for is drawn with render_analysis and score_id {code}, as "
-            "described above; the drawn page is the result the user sees."
-        )
+        opening = (f"The score has measures {numbers}. One beat = {float(unit):g} quarter notes.\n"
+                   + ANNOTATION_FORMAT + drawing_plan(mei, index) + "\n")
+        checks = "".join("\n" + text + "\n" for text in found.values() if text)
+        table = reduce.table(index, first, last)
+
+        def written(guide: str, rows: str, by_bar: bool) -> str:
+            return (
+                f"score_id: {code}\n" + DRAFT_IS_MATERIAL + opening + guide + checks
+                + "\n\n" + METHOD
+                + f"\n\nNOTES ({rows})\n"
+                + table(by_bar=by_bar)
+                + f"\n\nThe analysis of the bars the user asked for is drawn with render_analysis and score_id {code}, as "
+                "described above; the drawn page is the result the user sees."
+            )
+
+        text = written(NOTES_GUIDE, "one row per beat: lowest note, pitch classes, every note as pitch@beat", False)
+        if ordinary and len(text) > SMALL_DRAFT_OVER_CHARS:
+            return written(small_guide(found), "one row per bar: each beat's lowest note and pitch classes", True)
+        return text
 
 
 def optional(name: str, make) -> str:

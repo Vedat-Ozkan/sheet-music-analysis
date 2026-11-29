@@ -6,6 +6,7 @@ import pytest
 from mcp.client.client import Client
 
 from engine import reduce, render
+from engine.score import ScoreIndex
 from server import app
 from tests.test_server_process import AGENT_TURN, CLAUDE_CALL, ORDINARY_TURN, UNKNOWN_CHATGPT, called, running_server
 
@@ -16,6 +17,12 @@ CHORALE = DATA / "part_writing_motion.musicxml"
 LABELLED = DATA / "check_analysis/musescore-roman.musicxml"
 LEAD_SHEET = DATA / "chord_symbols/amazing-grace-lead-sheet.musicxml"
 EMPTY_BAR = DATA / "pdf_warnings/fractional_durations.musicxml"
+JUST_UNDER = DATA / "pdf_warnings/schubert_die_stadt_audiveris.musicxml"
+JUST_OVER = DATA / "pdf_warnings/schubert_die_stadt.mxl"
+LONG_CHORALE = DATA / "part_writing_bwv245.40.musicxml"
+LONG_SONG = DATA / "piano/haydn-104.mxl"
+SCORES = {"PIANO": SMALL, "FOUR": CHORALE, "LONGFOUR": LONG_CHORALE, "LEAD": LEAD_SHEET, "UNDER": JUST_UNDER,
+          "OVER": JUST_OVER, "LONG": LONG_SONG}
 OTHER_CALLERS = (AGENT_TURN, UNKNOWN_CHATGPT, CLAUDE_CALL)
 CHECKS = {"PART-WRITING CHECK (": "A PART-WRITING CHECK section", "STUDENT CHECK (": "A STUDENT CHECK section"}
 
@@ -128,7 +135,7 @@ def test_a_kept_score_drafts_as_a_freshly_loaded_one(server, capsys, score, stud
 def drafted_for(tmp_path_factory):
     store = tmp_path_factory.mktemp("routes")
     (store / "scores").mkdir()
-    for code, path in (("PIANO", SMALL), ("FOUR", CHORALE), ("LEAD", LEAD_SHEET), ("EMPTY", EMPTY_BAR)):
+    for code, path in SCORES.items():
         (store / "scores" / code).write_bytes(path.read_bytes())
     with running_server(store) as (url, _):
         def ask(caller, score_id, **arguments):
@@ -157,48 +164,75 @@ def bar_rows_made_from_beat_rows(lines):
             for heading, entries, symbols in bars]
 
 
-def test_an_ordinary_turn_gets_the_small_draft_every_time(drafted_for):
-    full = drafted_for(AGENT_TURN, "PIANO")
-    for arguments in ({}, {"measure_range": "3-6"}, {"measure_range": "4"}, {}):
-        small = drafted_for(ORDINARY_TURN, "PIANO", **arguments)
-        assert small.startswith("score_id: PIANO\n" + app.DRAFT_IS_MATERIAL + "The score has measures ")
-        assert app.ANNOTATION_FORMAT in small and "render_analysis" in small.split("HOW THE NOTES", 1)[0]
-        assert app.METHOD in small and app.SMALL_NOTES_GUIDE in small
-        assert app.NOTES_GUIDE not in small and "| staff 1:" not in small
-        assert small.endswith("score_id PIANO, as described above; the drawn page is the result the user sees.")
-    assert len(drafted_for(ORDINARY_TURN, "PIANO")) < len(full) * 2 / 3
+@pytest.mark.parametrize("score_id, arguments", [
+    ("PIANO", {}), ("OVER", {}), ("LONG", {}), ("LONG", {"measure_range": "1-150"}), ("LONGFOUR", {}),
+    ("PIANO", {"student_analysis": "m1 Eb: I"}),
+])
+def test_an_ordinary_turn_gets_the_small_draft_where_the_full_one_is_too_large(drafted_for, score_id, arguments):
+    full = drafted_for(AGENT_TURN, score_id, **arguments)
+    assert len(full) > app.SMALL_DRAFT_OVER_CHARS
+    small = drafted_for(ORDINARY_TURN, score_id, **arguments)
+    assert small.startswith(f"score_id: {score_id}\n" + app.DRAFT_IS_MATERIAL + "The score has measures ")
+    assert app.ANNOTATION_FORMAT in small and "render_analysis" in small.split("HOW THE NOTES", 1)[0]
+    assert app.METHOD in small and app.SMALL_NOTES_GUIDE in small
+    assert app.NOTES_GUIDE not in small and "| staff 1:" not in small
+    assert small.endswith(f"score_id {score_id}, as described above; the drawn page is the result the user sees.")
+    assert len(small) < len(full)
 
 
-def test_every_other_caller_gets_the_full_draft(drafted_for):
-    texts = {drafted_for(caller, "PIANO") for caller in OTHER_CALLERS}
+@pytest.mark.parametrize("score_id, arguments", [
+    ("UNDER", {}), ("LEAD", {}), ("FOUR", {}), ("PIANO", {"measure_range": "3-6"}), ("PIANO", {"measure_range": "4"}),
+    ("LONG", {"measure_range": "1-8"}),
+])
+def test_an_ordinary_turn_gets_the_full_draft_where_it_is_not_too_large(drafted_for, score_id, arguments):
+    full = drafted_for(AGENT_TURN, score_id, **arguments)
+    assert len(full) <= app.SMALL_DRAFT_OVER_CHARS
+    assert drafted_for(ORDINARY_TURN, score_id, **arguments) == full
+
+
+@pytest.mark.parametrize("score_id", ["PIANO", "LONG"])
+def test_every_other_caller_gets_the_full_draft(drafted_for, score_id):
+    texts = {drafted_for(caller, score_id) for caller in OTHER_CALLERS}
     assert len(texts) == 1
     full = texts.pop()
     assert app.NOTES_GUIDE in full and app.METHOD in full and reduce.BEAT_ROWS in full and "| staff 1:" in full
     assert app.SMALL_NOTES_GUIDE not in full and reduce.BAR_ROWS not in full
 
 
-@pytest.mark.parametrize("score_id", ["PIANO", "FOUR", "LEAD", "EMPTY"])
-def test_a_small_table_row_holds_each_beats_lowest_note_pitch_classes_and_chord_symbols(drafted_for, score_id):
+@pytest.mark.parametrize("score_id", ["PIANO", "OVER", "LONG", "LONGFOUR"])
+def test_a_small_draft_holds_the_small_table_of_the_full_ones_notes(drafted_for, score_id):
     full, small = (table(drafted_for(caller, score_id)) for caller in (AGENT_TURN, ORDINARY_TURN))
     rows = [line for line in small if line.startswith("m")]
     assert rows == bar_rows_made_from_beat_rows(full) and reduce.BAR_ROWS in small
     assert not any(line.startswith("  b") for line in small)
 
 
-def test_a_small_table_row_reads_as_the_guide_says(drafted_for):
-    small = drafted_for(ORDINARY_TURN, "LEAD")
+def indexed(path):
+    return ScoreIndex(render.load_toolkit(path.read_bytes(), to_draw=False).getMEI())
+
+
+@pytest.mark.parametrize("score", [LEAD_SHEET, EMPTY_BAR])
+def test_a_small_table_row_holds_each_beats_lowest_note_pitch_classes_and_chord_symbols(score):
+    forms = reduce.table(indexed(score))
+    full, small = (forms(by_bar=by_bar).splitlines() for by_bar in (False, True))
+    assert [line for line in small if line.startswith("m")] == bar_rows_made_from_beat_rows(full)
+
+
+def test_a_small_table_row_reads_as_the_guide_says():
+    small = reduce.table(indexed(LEAD_SHEET))(by_bar=True)
     assert reduce.CHORD_SYMBOLS in small
     assert "\nm2 | B4: B | B4: B | A4: A | chord symbol G7@1\n" in small
 
 
 @pytest.mark.parametrize("score_id, arguments, held", [
     ("PIANO", {}, []),
-    ("FOUR", {}, ["PART-WRITING CHECK ("]),
+    ("LONGFOUR", {}, ["PART-WRITING CHECK ("]),
     ("PIANO", {"student_analysis": "m1 Eb: I"}, ["STUDENT CHECK ("]),
-    ("FOUR", {"student_analysis": "m1 C: I"}, ["PART-WRITING CHECK (", "STUDENT CHECK ("]),
+    ("LONGFOUR", {"student_analysis": "m1 A: I"}, ["PART-WRITING CHECK (", "STUDENT CHECK ("]),
 ])
 def test_a_small_draft_holds_the_same_checks_and_explains_only_those(drafted_for, score_id, arguments, held):
     full, small = (drafted_for(caller, score_id, **arguments) for caller in (AGENT_TURN, ORDINARY_TURN))
+    assert small != full
     for heading, rules in CHECKS.items():
         assert (heading in small) == (rules in small) == (heading in held)
         if heading in held:
