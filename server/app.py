@@ -1644,11 +1644,11 @@ NEEDS_THE_AGENT = (
 )
 TOLD_HOW_TO_START = "told"
 NOT_IN_THIS_CHAT = (
-    "This ChatGPT turn cannot run the careful reading either, after the note on how to start it was given: this chat "
-    "does not get ChatGPT's agent. No steps are given, and the note on how to start it is not given again.\n"
-    "Note for the user: \"The careful reading could not start in this chat a second time. If you chose the app with "
-    "@ and it still did not start, your ChatGPT plan does not offer what it needs, and the quick reading is what I "
-    "can give you here.\"\n"
+    "This ChatGPT turn cannot run the careful reading either, and this person was already given the note on how to "
+    "start it. No steps are given.\n"
+    "Note for the user: \"The careful reading did not start again. It starts only when the app is chosen with @ in "
+    "your message. If you did that and it still did not start, it is not available in this chat, which can depend on "
+    "your ChatGPT plan, and the quick reading is what I can give you here.\"\n"
     "Meanwhile {meanwhile}."
 )
 
@@ -2381,7 +2381,7 @@ async def careful_reading(ctx: Context, score_id: str) -> CallToolResult:
     if not kept and await failed_for_good(card_of(pdf["digest"])):
         kept = NO_QUICK_AT_ALL
     if chatgpt_route(*request_parts(ctx)) == "ordinary":
-        told = fact_key(clean_id(score_id), TOLD_HOW_TO_START)
+        told = fact_key(clean_id(score_id), f"{TOLD_HOW_TO_START}-{caller() or ''}")
         again = await anyio.to_thread.run_sync(store.get, told) is not None
         log("careful_reading", platform=source, pages=pages, answer="not_in_this_chat" if again else "needs_the_agent")
         await anyio.to_thread.run_sync(store.put, told, b"")
