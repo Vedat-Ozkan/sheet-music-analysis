@@ -75,6 +75,17 @@ def _two_staff_keyboards(root: ET.Element) -> dict[int, int]:
     return upper_staves
 
 
+def _keyboard_upper_staves(index: ScoreIndex, root: ET.Element, names: dict[int, str]) -> dict[int, int]:
+    two_staff = _two_staff_keyboards(root)
+    staves = {event.staff for measure in index.measures for event in measure.events}
+    found = {}
+    for staff in staves:
+        name = names.get(staff, "")
+        if staff in two_staff or name.lower() in KEYBOARDS or (not name and len(staves) == 2):
+            found[staff] = two_staff.get(staff) or (min(s for s, n in names.items() if n == name) if name else 1)
+    return found
+
+
 def _steps(pitch: str) -> int:
     letter, octave, _ = spelled(pitch)
     return 7 * octave + LETTERS.index(letter)
@@ -124,14 +135,20 @@ def as_text(mei: str, index: ScoreIndex, first: int | None = None, last: int | N
     if not found:
         return ""
     root = ET.fromstring(mei)
-    names, upper_staves = _part_names(root), _two_staff_keyboards(root)
-    hands = len({event.staff for m in index.measures for event in m.events}) == 2
+    names = _part_names(root)
+    upper_staves = _keyboard_upper_staves(index, root, names)
+    keyboard_names = [names.get(upper, "") for upper in set(upper_staves.values())]
     lines = []
     for start, end, staff, side, clef in found:
         name = names.get(staff, "")
-        keyboard = staff in upper_staves or name.lower() in KEYBOARDS or (not name and hands)
-        upper = upper_staves.get(staff) or (min(s for s, n in names.items() if n == name) if name else 1)
-        who = ("right hand" if staff == upper else "left hand") if keyboard else f"{name} (staff {staff})" if name else f"staff {staff}"
+        who = f"{name} (staff {staff})" if name else f"staff {staff}"
+        keyboard = staff in upper_staves
+        if keyboard:
+            upper = upper_staves[staff]
+            hand = "right hand" if staff == upper else "left hand"
+            part = names.get(upper, "")
+            told_apart_by_name = part and keyboard_names.count(part) == 1
+            who = hand if len(keyboard_names) == 1 else f"{part if told_apart_by_name else who}, {hand}"
         place, other = SIDE_NAMES[side]
         switch = "switch to tenor or treble clef" if clef == "bass" and not keyboard and side == "above" else other[clef]
         lines.append(f"Bars {index.name_of(start)}–{index.name_of(end)}, {who}: notes sit {place.format(clef=clef)}; "

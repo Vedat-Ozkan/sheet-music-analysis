@@ -110,3 +110,19 @@ def test_only_a_keyboard_sound_makes_two_staves_hands(midi_program, names):
     mei = load_toolkit(two_staff_part(midi_program)).getMEI()
     written = ledger.as_text(mei, ScoreIndex(mei)).splitlines()[1:]
     assert [line.split(", ", 1)[1][:len(name)] for line, name in zip(written, names, strict=True)] == names
+
+
+def keyboard_parts(*names):
+    part_list = "".join(f'<score-part id="P{number}"><part-name>{name}</part-name></score-part>' for number, name in enumerate(names, 1))
+    return musescore_export(part_list, *[("G", 2, 7)] * len(names))
+
+
+@pytest.mark.parametrize("names, who", [
+    (("Piano",), ["right hand"]),
+    (("Piano", "Organ"), ["Piano, right hand", "Organ, right hand"]),
+    (("Piano", "Piano", "Organ"), ["Piano, right hand", "Piano, left hand", "Organ, right hand"]),
+])
+def test_the_part_is_named_only_where_more_than_one_part_is_a_keyboard(names, who):
+    mei = load_toolkit(keyboard_parts(*names)).getMEI()
+    written = ledger.as_text(mei, ScoreIndex(mei)).splitlines()[1:]
+    assert [line.split(", ", 1)[1].split(":")[0] for line in written] == who
