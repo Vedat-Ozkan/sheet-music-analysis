@@ -139,10 +139,6 @@ def drafted_for(tmp_path_factory):
         yield ask
 
 
-def method_steps(full):
-    return full[full.index("## Method"):full.index("\n\n## Music that is not")]
-
-
 def table(text):
     return text.split("\nNOTES (", 1)[1].rsplit("\n\nThe analysis of the bars", 1)[0].splitlines()
 
@@ -167,12 +163,10 @@ def test_an_ordinary_turn_gets_the_small_draft_every_time(drafted_for):
         small = drafted_for(ORDINARY_TURN, "PIANO", **arguments)
         assert small.startswith("score_id: PIANO\n" + app.DRAFT_IS_MATERIAL + "The score has measures ")
         assert app.ANNOTATION_FORMAT in small and "render_analysis" in small.split("HOW THE NOTES", 1)[0]
-        assert method_steps(full) in small and app.SMALL_NOTES_GUIDE in small
-        assert app.NOTES_GUIDE not in small
-        for left_out in ("## Music that is not", "## Annotations to include", "## Commentary", "## Limits", "| staff 1:"):
-            assert left_out not in small
+        assert app.METHOD in small and app.SMALL_NOTES_GUIDE in small
+        assert app.NOTES_GUIDE not in small and "| staff 1:" not in small
         assert small.endswith("score_id PIANO, as described above; the drawn page is the result the user sees.")
-    assert len(drafted_for(ORDINARY_TURN, "PIANO")) < len(full) / 2
+    assert len(drafted_for(ORDINARY_TURN, "PIANO")) < len(full) * 2 / 3
 
 
 def test_every_other_caller_gets_the_full_draft(drafted_for):

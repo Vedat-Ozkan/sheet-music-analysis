@@ -785,7 +785,6 @@ NOTES_GUIDE = (
     + GUIDE_RULES
 )
 METHOD = "## Method" + SKILL_RULES
-METHOD_STEPS = METHOD.split("\n\n## ", 1)[0]
 SMALL_NOTES_GUIDE = (
     "HOW THE NOTES ARE USED\n"
     "The NOTES table has one row a bar. render_analysis draws the analysis from the score_id and an annotation list, "
@@ -833,16 +832,16 @@ def make_draft(score: bytes, code: str, named: tuple[str, str] | None, student_a
                 check_analysis.student_labels(student_analysis, score, index), index) if student_analysis else ""),
         ]
         found = {name: optional(name, make) for name, make in sections}
-        guide, method, rows = ((small_guide(found), METHOD_STEPS, "one row per bar: each beat's lowest note and pitch classes")
-                               if ordinary else
-                               (NOTES_GUIDE, METHOD, "one row per beat: lowest note, pitch classes, every note as pitch@beat"))
+        guide, rows = ((small_guide(found), "one row per bar: each beat's lowest note and pitch classes")
+                       if ordinary else
+                       (NOTES_GUIDE, "one row per beat: lowest note, pitch classes, every note as pitch@beat"))
         return (
             f"score_id: {code}\n" + DRAFT_IS_MATERIAL
             + f"The score has measures {numbers}. One beat = {float(unit):g} quarter notes.\n"
             + ANNOTATION_FORMAT + drawing_plan(mei, index) + "\n"
             + guide
             + "".join("\n" + text + "\n" for text in found.values() if text)
-            + "\n\n" + method
+            + "\n\n" + METHOD
             + f"\n\nNOTES ({rows})\n"
             + reduce.as_text(index, first, last, by_bar=ordinary)
             + f"\n\nThe analysis of the bars the user asked for is drawn with render_analysis and score_id {code}, as "
