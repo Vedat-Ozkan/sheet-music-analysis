@@ -78,6 +78,7 @@ HELD_CARD_URIS = {"ui://sheet-music-analysis/card-v2.html": ("Analysis card", "c
                   "ui://sheet-music-analysis/pdf-card-v3.html": ("PDF reading card", "pdf-card-v3.html")}
 PLAYER_URI = "ui://sheet-music-analysis/player-v3.html"
 UPLOAD_CARD_URI = "ui://sheet-music-analysis/upload-card-v1.html"
+OWN_TEST_CARD = b"ours"
 CONNECTOR_URL = os.environ.get("CONNECTOR_URL", "https://mcp.sheetmusicanalysis.com/mcp")
 PROXY_KEYS = [key.encode() for key in (os.environ.get("PROXY_KEY"), os.environ.get("PROXY_KEY_PREVIOUS")) if key]
 REFUSED_BODY_SECONDS = 3
@@ -267,6 +268,7 @@ PROJECT = os.environ.get("GOOGLE_CLOUD_PROJECT", "sheet-music-analysis")
 STARTED = time.monotonic()
 SEVERITY = {"ok": "INFO", "degraded": "ERROR", "user_error": "WARNING", "limit": "WARNING", "busy": "WARNING", "server_error": "ERROR", "cancelled": "WARNING"}
 current_call: contextvars.ContextVar[dict | None] = contextvars.ContextVar("current_call", default=None)
+own_ui_domain_name: contextvars.ContextVar[str | None] = contextvars.ContextVar("own_ui_domain_name", default=None)
 calls_served = 0
 
 
@@ -350,6 +352,26 @@ def only_through_the_proxy(app):
     return checking_the_key
 
 
+def own_tests_known(app):
+    async def knowing(scope, receive, send):
+        if scope["type"] != "http":
+            return await app(scope, receive, send)
+        sent = dict(scope["headers"])
+        name = sent.get(b"x-own-ui-domain", b"").decode("latin-1")
+        ours = bool(PROXY_KEYS) and sent.get(b"x-own-test") == b"1" and re.fullmatch(r"[0-9a-f]{32}", name) is not None
+        token = own_ui_domain_name.set(name if ours else None)
+        try:
+            await app(scope, receive, send)
+        finally:
+            own_ui_domain_name.reset(token)
+
+    return knowing
+
+
+def ours() -> dict:
+    return {"ours": True} if own_ui_domain_name.get() else {}
+
+
 def without_event_stream(app):
     refusal = Response("This server sends no event stream; use POST.", status_code=405, headers={"Allow": "POST"})
 
@@ -393,6 +415,7 @@ def observed(fn):
                 "meta_keys": sorted(meta), "header_names": sorted(dict(headers or {})), "reference": secrets.token_hex(4)}
         if route := chatgpt_route(headers, meta):
             call["route"] = route
+        call.update(ours())
         if subject := meta.get("openai/subject"):
             try:
                 call["user"] = await anyio.to_thread.run_sync(user_code, str(subject))
@@ -1384,7 +1407,7 @@ async def started_read(data: bytes, digest: str, source: str, card_key: str,
             write_line({"severity": "WARNING", "message": "read_pdf_work was not taken as a request of its own; reading here",
                         "reason": str(refused)})
         except Exception:
-            details = {"event": "read_pdf_work", "platform": source, "stack_trace": traceback.format_exc(),
+            details = {"event": "read_pdf_work", "platform": source, **ours(), "stack_trace": traceback.format_exc(),
                        "reference": secrets.token_hex(4)}
             return await recorded(data, digest, card_key, our_error(details["reference"], "read_pdf", source),
                                   "server_error", details, {}, time.perf_counter(), None)
@@ -1394,7 +1417,8 @@ async def started_read(data: bytes, digest: str, source: str, card_key: str,
 async def read_in_its_own_request(data: bytes, source: str, token: str, arrived: bool,
                                   person: str | None) -> tuple[dict | CallToolResult, dict]:
     asked = {"x-read-source": source, "x-read-token": token, "x-read-arrived": str(int(arrived)),
-             **({"x-read-person": person} if person else {}), **({"x-proxy-key": PROXY_KEYS[0].decode()} if PROXY_KEYS else {})}
+             **({"x-read-person": person} if person else {}), **({"x-proxy-key": PROXY_KEYS[0].decode()} if PROXY_KEYS else {}),
+             **({"x-own-test": "1", "x-own-ui-domain": name} if (name := own_ui_domain_name.get()) else {})}
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(REQUEST_SECONDS, connect=10)) as client:
             for _ in range(OWN_MACHINE_TRIES):
@@ -1414,7 +1438,7 @@ async def read_in_its_own_request(data: bytes, source: str, token: str, arrived:
 
 async def pdf_work(data: bytes, digest: str, source: str, card_key: str,
                    token: str, arrived: bool, person: str | None) -> tuple[dict | CallToolResult, dict]:
-    details = {"event": "read_pdf_work", "platform": source}
+    details = {"event": "read_pdf_work", "platform": source, **ours()}
     timings = {}
     current_call.set(details)
     draft.timings.set(timings)
@@ -1924,7 +1948,7 @@ def without_arguments(schema: dict, hidden: set[str]) -> dict:
 def with_claude_domain(meta: dict | None) -> dict | None:
     if not meta or "domain" not in meta.get("ui", {}):
         return meta
-    return {**meta, "ui": {**meta["ui"], "domain": CLAUDE_UI_DOMAIN}}
+    return {**meta, "ui": {**meta["ui"], "domain": f"{name}.claudemcpcontent.com" if (name := own_ui_domain_name.get()) else CLAUDE_UI_DOMAIN}}
 
 
 def within_claude_limit(result):
@@ -2080,7 +2104,7 @@ ATTACHED_FILE_SENTENCE = (
 async def choose_score(ctx: Context) -> CallToolResult:
     log("choose_score", platform=platform(ctx))
     code = secrets.token_hex(8).upper()
-    await anyio.to_thread.run_sync(store.put, f"scores/{code}.waiting", b"")
+    await anyio.to_thread.run_sync(store.put, f"scores/{code}.waiting", OWN_TEST_CARD if ours() else b"")
     return structured_result(
         f"The user now sees a card in which to choose their score file, which will be kept under the id {code}. "
         "The file arrives when the user chooses it in the card, so the next step comes with their message that "
@@ -2730,26 +2754,28 @@ async def upload(request: Request) -> Response:
         log("upload", platform=source, error="too slow", score_bytes=len(data))
         return upload_refused(f"The file took longer than {DOWNLOAD_SECONDS} seconds to arrive. Choose it again.", 408)
     code = clean_id(request.query_params.get("id", ""))
-    if not code or await anyio.to_thread.run_sync(store.get, f"scores/{code}.waiting") is None:
+    waiting = await anyio.to_thread.run_sync(store.get, f"scores/{code}.waiting") if code else None
+    if waiting is None:
         log("upload", platform=source, error="no card")
         return upload_refused("This card has expired. Ask Claude for a new one.", 404)
+    mark = {"ours": True} if waiting == OWN_TEST_CARD else {}
     for key in (f"scores/{code}", f"scores/{code}.pdf"):
         if await anyio.to_thread.run_sync(store.get, key) is not None:
-            log("upload", platform=source, error="already chosen")
+            log("upload", platform=source, **mark, error="already chosen")
             return upload_refused("A file was already chosen in this card. To choose another, ask Claude for a new card.", 409)
     kind = score_kind(bytes(data))
     if kind is None:
-        log("upload", platform=source, error="not a score", score_bytes=len(data))
+        log("upload", platform=source, **mark, error="not a score", score_bytes=len(data))
         return upload_refused("This is not a MusicXML file or a PDF. Choose a .mxl, .musicxml or .pdf file.", 415)
     device = request.headers.get("x-device") or request.query_params.get("device", "")
     person = f"device:{device}" if re.fullmatch(r"[0-9a-f]{32}", device) else None
     if not await sent_before(person, bytes(data)):
         if refused := await take_score(person, source):
-            log("upload", platform=source, error=f"{refused} limit")
+            log("upload", platform=source, **mark, error=f"{refused} limit")
             return upload_refused(UPLOAD_PERSON_MESSAGE if refused == "person" else UPLOAD_LIMIT_MESSAGE, 429)
         await remember_sent(person, bytes(data), code)
     await keep_score(bytes(data), kind, code)
-    log("upload", platform=source, kind=kind, score_bytes=len(data))
+    log("upload", platform=source, **mark, kind=kind, score_bytes=len(data))
     return JSONResponse({"kind": kind}, headers=UPLOAD_HEADERS)
 
 
@@ -2809,7 +2835,7 @@ def main() -> None:
     tool_calls = logging.getLogger("mcp.server.mcpserver.server")
     tool_calls.setLevel(logging.INFO)
     tool_calls.addFilter(lambda record: record.levelno > logging.INFO or record.msg.startswith("Tool %r rejected arguments"))
-    server = HttpServer(uvicorn.Config(marked_as_ours(traced(only_through_the_proxy(without_event_stream(app)))), host="0.0.0.0", port=PORT, log_level="warning",
+    server = HttpServer(uvicorn.Config(marked_as_ours(traced(only_through_the_proxy(own_tests_known(without_event_stream(app))))), host="0.0.0.0", port=PORT, log_level="warning",
                                        log_config=None))
     server.run()
     if not server.started:
