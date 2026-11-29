@@ -52,6 +52,7 @@ class Stretch:
     quality: str | None = None
     bass: int | None = None
     profile: tuple[tuple[int, float], ...] = ()
+    heard: frozenset[int] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -204,7 +205,10 @@ def _named(measure: Measure, notes: list[Event], start: Fraction, end: Fraction,
     honest = (len(weights) >= 3 and fit.explained >= FIT and fit.margin >= MARGIN and _chordal(notes, start, end)
               and all(pc in weights for pc in tones if (pc - fit.root) % 12 in (3, 4)) and _clear_suspension(fit, weights, notes, start, end, bass))
     if not honest:
-        return Stretch(measure.number, start, end, None, bass=bass, profile=tuple(weights.items()))
+        passing = _passing(notes)
+        heard = frozenset(midi(event.pitch) % 12 for event in notes
+                          if event.onset < end and event.onset + event.duration > start and id(event) not in passing)
+        return Stretch(measure.number, start, end, None, bass=bass, profile=tuple(weights.items()), heard=heard)
     spelling = _spelling(measure, start, end)
     name = spelling(fit.root) + fit.quality + (f"/{spelling(bass)}" if bass != fit.root else "")
     return Stretch(measure.number, start, end, name, fit.root, fit.quality, bass, tuple(weights.items()))
@@ -231,8 +235,11 @@ def _together(notes: list[Event], start: Fraction, end: Fraction, first: int, se
 
 def _chordal(notes: list[Event], start: Fraction, end: Fraction) -> bool:
     inside = [event for event in notes if event.onset < end and event.onset + event.duration > start]
-    return any(len({midi(other.pitch) % 12 for other in inside if other.onset <= max(event.onset, start) < other.onset + other.duration}) > 1
-               for event in inside)
+    together = any(len({midi(other.pitch) % 12 for other in inside if other.onset <= max(event.onset, start) < other.onset + other.duration}) > 1
+                   for event in inside)
+    line = [midi(event.pitch) for event in sorted(inside, key=lambda event: event.onset)]
+    moves = [abs(after - before) for before, after in zip(line, line[1:]) if after != before]
+    return together or (len(moves) >= 2 and all(move > 2 for move in moves))
 
 
 def _spelling(measure: Measure, start: Fraction, end: Fraction):
@@ -251,7 +258,7 @@ def _carry_over(stretches: list[Stretch]) -> list[Stretch]:
         previous = carried[-1] if carried else None
         if previous and previous.name and stretch.bass is not None and (stretch.name is None or stretch.measure == previous.measure):
             tones = {(previous.root + step) % 12 for step in QUALITIES[previous.quality]}
-            own = {(stretch.root + step) % 12 for step in QUALITIES[stretch.quality]} if stretch.name else set()
+            own = {(stretch.root + step) % 12 for step in QUALITIES[stretch.quality]} if stretch.name else stretch.heard
             weights = dict(stretch.profile)
             strong = {pc for pc, weight in weights.items() if weight >= STRONG * max(weights.values())}
             if stretch.bass in tones and strong <= tones and own <= tones:
@@ -264,3 +271,27 @@ def _carry_over(stretches: list[Stretch]) -> list[Stretch]:
                 continue
         carried.append(stretch)
     return carried
+
+
+CHORD_NAMES = (
+    "CHORD NAMES (worked out by the server from the notes, as a player would write them; one line a bar, a name "
+    "with @beat starts there, a name without one starts on beat 1)\n"
+    "A dash means the notes give no clear chord there: say so rather than name one. When the user asks for chord "
+    "names, give these unchanged; Roman numerals still come from the NOTES table.\n"
+)
+
+
+def as_text(index: ScoreIndex, first: int | None = None, last: int | None = None) -> str:
+    if any(measure.chord_symbols for measure in index.measures):
+        return ""
+    by_bar: dict[int, list[Stretch]] = defaultdict(list)
+    for stretch in name_chords(index):
+        by_bar[stretch.measure].append(stretch)
+    lines = []
+    for measure in index.select(first, last):
+        names = []
+        for stretch in by_bar[measure.number]:
+            if stretch.name or not names or not names[-1].startswith("—"):
+                names.append((stretch.name or "—") + ("" if stretch.start == 0 else f"@{round(measure.beat_of(stretch.start), 2):g}"))
+        lines.append(f"m{measure.name}: " + ("  ".join(names) or "—"))
+    return CHORD_NAMES + "\n".join(lines)
