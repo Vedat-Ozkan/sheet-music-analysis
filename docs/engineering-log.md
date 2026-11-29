@@ -5172,6 +5172,51 @@ The engraver's error count is the same (498 and 498). `diff_check render`: 0 of 
 
 **Seen and left.** The engraver draws key changes on drum staves. A first version that only dropped the marks showed them in Watertribe bars 5 and 8; with condensing, those empty drum staves are hidden again, but a drum staff that plays across a key change will show one. The first system still shows every staff, as MuseScore does by default, so the reader's invented voice staves still show in the Ravel reading's first system.
 
+### 242. A chat that asks for the same draft again and again (2026-11-29, branch `draft-calls`)
+
+**Problem.** On 29 November one person on ChatGPT's ordinary route asked about a 122-bar piano arrangement of a pop song: 46 `draft_analysis` calls and 6 drawings in 35 minutes, 14 of the calls for the whole piece and 32 for parts of it. Every call took 5.1 s on Cloud Run whatever the range, and the results came to 1.30 million characters. The six drawings held five different sets of chords for the same bars. Asked why in a test of our own, a free ChatGPT chat said the whole draft (51,310 characters) was "too large to work with reliably in one response", cut the piece into four parts of 32 bars, and one turn later no longer had the first result.
+
+**Where the time went.** 64% of each call was the part-writing check building its table, to learn that the score is no chorale. That is the fault entry 239 cured, found here independently, and at the merge the release line's cure was kept whole and this branch's dropped. Left for this branch:
+
+- a draft no longer waits for the engraver's layout pass, which only a drawing needs;
+- the parsed score stays in the server's memory between calls, by score_id, the least recently used out first, up to 20 million characters of score text in all (about 80 MB). Another instance or a restart parses again. Nothing new is stored or logged.
+
+| this PC, median of 7 | user's file, first / repeat draft | Mozart 41 (433 bars), first / repeat |
+|---|---|---|
+| release line with entry 239 | 0.425 s / 423 ms | 5.93 s / 5,903 ms |
+| this branch | 0.368 s / 45 ms | 5.78 s / 306 ms |
+
+Before either cure, the 46 logged calls replayed on this PC took 53.2 s; with this branch's first version of both, 2.2 s. Cloud Run is four to five times slower than this PC; no time on Cloud Run is measured yet.
+
+**A small table for long pieces.** On ChatGPT's ordinary route a draft longer than 25,000 characters now carries a small NOTES table: one row per bar, and per beat the lowest note and the pitch classes sounding (`m2 | b1 B4: B | b2 B4: B | b3 A4: A`). The whole method stays. Other routes and Claude get the full table as before.
+
+| score | full draft | small draft |
+|---|---|---|
+| the user's file (122 bars) | 51,248 | 21,582 |
+| Haydn 104 (294 bars) | 64,935 | 25,060 |
+| Mozart 41 (433 bars) | 311,235 | 45,047 |
+
+Where the limit comes from: the log held no draft sizes, so 25,000 is a first choice and not a measured one. Over 30 days of the ordinary route (283 calls, 48 people, 90 person-and-score groups), no chat cut a piece under 50 bars into parts, and chats did from 52 bars up; a free chat worked through parts of about 24,000 characters. The log line now records each draft's size and form (`draft_chars`, `draft_form`), so the next choice can rest on sizes.
+
+What the small table costs: it does not show where inside a beat a note starts, the octave of an upper note, or the staff of any note. Its guide therefore says that marks pointing at one note are left out and such notes are named in the commentary.
+
+**Three faults found on the way.**
+
+1. A note mark without a pitch was drawn on whatever note started at that beat, without a word. Asked to mark bar 2 beat 4 of the Chopin nocturne, meaning the G that starts inside the beat, the drawing circled the A-flat. Now such a mark is drawn only where exactly one note starts (on the named staff, if one is named); otherwise it is left out and the reply lists the notes there. This holds for every caller. Of 12,533 note-mark ends in stored lists written by chat models, none lacks a pitch, and all resolve as before (11,962 to the same note, 571 left out with the same text).
+2. A part name written over several lines broke the ledger line apart and hid that the part was a piano; the user's file reads "Bars 1–9, right hand" now. Part names are read one way by the ledger lines, the short names and bar corrections. Over 700 scores one ledger section changes, the user's.
+3. The ledger lines knew a keyboard by four names. Now the two staves of one part whose playback sound is a keyboard are right and left hand, whatever the part is called (Pianoforte, Klavier, Accordion and others). Over 996 scores, 17 ledger sections change, all from a staff number to a hand. Where a score has more than one keyboard, the part is named too (1 of 996 changes).
+
+**Tried and dropped.** A later call for part of a score left the method out, on the ground that the chat had been given it. The review held it: the server marks a chat when it builds the text, not when the chat reads it, so an edited message, a time-out or a dropped tool result would leave a chat analysing without the method. A second version, small drafts that carried only part of the method, was held too: it dropped the rules for which marks to draw, and the ordinary route is 21 of 22 real ChatGPT readings, not only free accounts.
+
+**Checks.** 474 drafts for other callers (237 public scores, whole and bars 2-5) against the release line with entry 239: 2 differ, both in the ledger lines of fault 3. Small table against full table on 234 scores: every row agrees. Each rule reverted in turn fails its tests. The full suite passed on the branch before the last small commit (2,828 passed, 5 skipped, 2 expected failures). Four reviews by Opus agents; the last found nothing to hold.
+
+**Not known.**
+- Whether a smaller draft cures what the user saw. On 29 November the free chat, working from 32-bar parts, still gave one label a bar taken from the bass.
+- Whether a chat follows the small table's guide and leaves out note marks.
+- The small form of a very long score is still over the limit: 19 of the 73 public drafts over 25,000 characters (a 14th-century Credo 157,255, of which 131,508 is the part-writing check). Nothing is built for this.
+- Keyboards written on one or three staves under other names (E-Piano, an organ on three staves) are still named by staff.
+- NOT RUN: a real chat in either product, staging, Cloud Run.
+
 ## Reproducing
 
 ```bash

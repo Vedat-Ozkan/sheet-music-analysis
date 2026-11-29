@@ -11,6 +11,9 @@ What changed for users, newest first. Numbers in brackets are entries in `docs/e
 - Not released yet: a drawing with no marks is refused instead of shown as a bare score, and a careful reading handed in for part of a scan says how many of its pages it holds [218].
 - Not released yet: the proxy sends a request once more when Cloud Run refused it before our server saw it; the server marks its own answers so the proxy can tell [219]. The server is released before the proxy.
 - Not released yet: when a careful reading still cannot start after the note on how to start it, as on a free ChatGPT plan, the chat is told so once instead of being given the same note again [237].
+- Not released yet: a draft asked for again for the same score comes back in a fraction of the time; on ChatGPT's ordinary route a draft over 25,000 characters carries a smaller notes table, one row per bar; a note mark without a pitch is drawn only where one note starts; the ledger lines name the hands of any keyboard part [242].
+- Not released yet: staves no longer lose their lines in single bars when the score's own program had hidden empty staves; such a score hides its empty staves system by system [241].
+- Not released yet: our own Claude tests go through a private connector address and are left out of the counts of real use [240].
 - Tried and not kept: running the careful reading's measuring tool on our server did not let ChatGPT's ordinary turns read a scan [216].
 - Not merged yet (branch `go-on-wording`): the note on a scan's reading says the analysis may be wrong where the reading is, instead of asking the user to check carefully [208].
 - Not released yet: in ChatGPT the card that shows what was read from a PDF has a button, "Analyse this score", for when the analysis has not started by itself; Claude does not show it [210, 211].
