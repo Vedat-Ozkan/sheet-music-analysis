@@ -18,7 +18,7 @@ MEASURE_LINE = re.compile(r"^m(\d+)(var\d+)?([a-z])?(?:-(\d+))?\s*(?:=\s*m(\d+)(
 TIME_SIGNATURE = re.compile(r"^Time Signature:\s*(.+?)\s*$")
 BEAT = re.compile(r"^b(\d+(?:\.\d+)?)$")
 KEY = re.compile(r"^([A-Ga-g][#b-]*):$")
-CHORD_SYMBOL = re.compile(r"^(?!Ger|Fr|It|Cad)[A-G]")
+LETTER_FIGURE = re.compile(r"^(?!Ger|Fr|It|Cad)[A-G]")
 NOT_A_CHORD = re.compile(r"^(\|.*|:?\|\|:?|\\\\.*|NC|N\.C\.|\(.*|.*\))$")
 
 
@@ -44,7 +44,7 @@ class Sounding:
 def sounding(key: str, figure: str) -> Sounding | None:
     try:
         local = m21key.Key(m21key.convertKeyStringToMusic21KeyString(key))
-        if CHORD_SYMBOL.match(figure):
+        if LETTER_FIGURE.match(figure):
             chord = harmony.ChordSymbol(re.sub(r"(^|/)([A-G])b", r"\1\2-", figure))
             return Sounding(local.tonic.pitchClass, local.mode == "minor", chord.root().pitchClass, frozenset(p.pitchClass for p in chord.pitches), chord.bass().pitchClass)
         chord = roman.RomanNumeral(figure.replace("ø", "/o"), local, sixthMinor=roman.Minor67Default.CAUTIONARY, seventhMinor=roman.Minor67Default.CAUTIONARY)

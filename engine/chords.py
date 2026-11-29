@@ -41,6 +41,7 @@ FIT = 0.8
 MARGIN = 0.3
 STRONG = 0.25
 PASSING = 0.25
+PRINTED_SHARE = 0.5
 
 
 @dataclass(frozen=True)
@@ -295,7 +296,8 @@ CHORD_NAMES = (
 
 
 def as_text(index: ScoreIndex, first: int | None = None, last: int | None = None) -> str:
-    if any(measure.chord_symbols for measure in index.measures):
+    played = [measure for measure in index.measures if any(event.pitch for event in measure.events)]
+    if sum(1 for measure in played if measure.chord_symbols) >= PRINTED_SHARE * len(played):
         return ""
     shown = index.select(first, last)
     start = index.measures.index(shown[0])

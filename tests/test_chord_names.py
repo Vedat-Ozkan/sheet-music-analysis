@@ -18,6 +18,8 @@ SCORES = {
 BB_MINOR_THEN_DB_OVER_A_BASS_STEPPING_TO_GB = from_notes.score_from_pages([
     "N1 page=1 div=2 ts=4/4 ks=5f\nm1 len=8\n1.1: clef=G 2 r 1 r Ab4 Db5 C5 Bb4 Ab4\n1.2: 2 Db4 Db4 gC4 1 Db4 C4 gAb3 Bb3 Ab3\n"
     "2.1: clef=F 2 F3 F3 Db3+Ab3 Gb2+Db3\n2.2: 4 Bb2 r"])
+ONE_PRINTED_SYMBOL = SCORES["K545"].read_text().replace(
+    "<note", "<harmony><root><root-step>C</root-step></root><kind>major</kind></harmony><note", 1)
 A_MINOR_BAR_WITH_ITS_THIRD_LOW = from_notes.score_from_pages([
     "N1 page=1 div=4 ts=4/4 ks=0\nm1 len=16\n1.1: clef=G 3 E4 1 C4 2 C4 r 3 B3 1 A3 2 A3 r\n2.1: clef=F 4 B2 r A2 r\n"
     "3.1: clef=F 3 A1 1 A1 2 A1 E1 3 A1 1 A1 2 A1 E1"])
@@ -41,6 +43,7 @@ def server(tmp_path_factory):
     for code, path in SCORES.items():
         (store / "scores" / code).write_bytes(path.read_bytes())
     (store / "scores" / "LEADSHEET").write_bytes(LEAD_SHEET)
+    (store / "scores" / "ONESYMBOL").write_text(ONE_PRINTED_SYMBOL)
     (store / "scores" / "AMINOR").write_bytes(A_MINOR_BAR_WITH_ITS_THIRD_LOW)
     (store / "scores" / "BASSSTEP").write_bytes(BB_MINOR_THEN_DB_OVER_A_BASS_STEPPING_TO_GB)
     with running_server(store) as (url, _):
@@ -63,6 +66,11 @@ def test_only_chatgpts_ordinary_route_gets_the_chord_names_before_the_notes_tabl
 def test_a_score_that_prints_its_own_chord_symbols_gets_no_chord_names(server):
     text = drafted(server, "LEADSHEET")
     assert "CHORD NAMES" not in text and "| chord symbol G7@1" in text
+
+
+def test_a_few_printed_symbols_leave_the_chord_names_in(server):
+    text = drafted(server, "ONESYMBOL", bars="1-2")
+    assert "| chord symbol C@" in text and section(text)[0] == "m1: C"
 
 
 def test_the_lowest_note_of_each_beat_counts_for_the_whole_beat(names):

@@ -18,7 +18,7 @@ SEMITONES = (0, 2, 4, 5, 7, 9, 11)
 STEPS = dict(zip(LETTERS, SEMITONES))
 SIGN_ALTERATION = {"#": 1, "♯": 1, "b": -1, "♭": -1, "-": -1}
 TOLERANCE = Fraction(1, 96)
-CHORD_SYMBOL = re.compile(r"(?:[A-G](?:##|bb|[#b])?(?:Maj|maj|Ma|ma|min|mi|m|M|dim|aug|sus|add|alt|omit|no|ø|°|º|o|\+|-|Δ|△|j|/?[0-9]+|[#b]|\(|\)|,)*"
+CHORD_SYMBOL = re.compile(r"(?:[A-G](?:##|bb|[#b])?(?:Maj|maj|Ma|ma|min|mi|m|M|dim|aug|sus|add|alt|omit|no|ø|°|º|\+|-|Δ|△|j|/?[0-9]+|[#b]|\(|\)|,)*"
                           r"(?:/[A-G](?:##|bb|[#b])?)?|N\.?C\.?)$")
 SYMBOL_GLYPHS = str.maketrans({"♭": "b", "♯": "#", "\ue260": "b", "\ue262": "#", "𝄪": "##", "𝄫": "bb"})
 BEAT_DENOMINATOR = 96
