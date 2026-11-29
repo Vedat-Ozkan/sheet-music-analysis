@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import logging
-import math
 import re
 import statistics
 import xml.etree.ElementTree as ET
@@ -21,11 +20,11 @@ ANALYSIS_DRAWN = "at least one analysis mark is drawn"
 DOWNLOAD_READS_BACK = "the {kind} download reads back"
 READING_HAS_NOTES = "a reading has pitched notes"
 READING_PAGES = "a reading has at most twice the pages read"
-READING_STAVES = "a reading has no more staves than its first page"
+READING_STAVES = "a reading has no more staves than its fullest system"
 CARD_SHEETS = 2.0
 LABELS_SHARE = 0.25
 CRUSHED_GAP = 1.0
-COLUMNS_TO_JUDGE = 4
+COLUMNS_TO_JUDGE = 8
 CRUSHED_BARS = 2
 JUNK = re.compile(r"-?\d{7,}")
 
@@ -109,26 +108,25 @@ def _bar_without_lines(layout: PageLayout) -> bool:
     return False
 
 
-def note_spacing(layout: PageLayout) -> list[list[float]]:
+def note_spacing(layout: PageLayout) -> list[float]:
     spacing = []
     for system in layout.systems:
         width = statistics.median(head.width for head in system.heads) if system.heads else 0.0
-        by_bar: dict[tuple[int, int], list[float]] = {}
+        by_staff: dict[int, list[float]] = {}
         for head in system.heads:
-            bar = next((number for number, measure in enumerate(system.measures) if measure.x0 <= head.cx <= measure.x1), -1)
-            by_bar.setdefault((bar, layout.staff_of.get(id(head), 0)), []).append(head.x)
-        gaps: dict[int, float] = {}
-        for (bar, _), xs in by_bar.items():
-            xs.sort()
+            by_staff.setdefault(layout.staff_of.get(id(head), 0), []).append(head.x)
+        gaps = []
+        for xs in map(sorted, by_staff.values()):
             columns = [x for number, x in enumerate(xs) if not number or x - xs[number - 1] > width * 0.3]
             if len(columns) >= COLUMNS_TO_JUDGE:
-                gaps[bar] = min(gaps.get(bar, math.inf), statistics.median(b - a for a, b in zip(columns, columns[1:])) / width)
-        spacing.append(list(gaps.values()))
+                gaps.append(statistics.median(b - a for a, b in zip(columns, columns[1:])) / width)
+        if gaps and len(system.measures) >= CRUSHED_BARS:
+            spacing.append(min(gaps))
     return spacing
 
 
 def _crushed(layout: PageLayout) -> bool:
-    return any(sum(gap < CRUSHED_GAP for gap in bars) >= CRUSHED_BARS for bars in note_spacing(layout))
+    return any(gap < CRUSHED_GAP for gap in note_spacing(layout))
 
 
 def _junk(layout: PageLayout) -> bool:
@@ -164,22 +162,26 @@ def check_download(kind: str, data: bytes) -> None:
 
 
 def staves(musicxml: bytes) -> tuple[int, int]:
-    every, first = 0, 0
+    every, shown = 0, {}
     for part in ET.fromstring(musicxml).iter("part"):
-        bars = part.findall("measure")
-        count = max((int(bar.findtext("attributes/staves") or 1) for bar in bars[:1]), default=1)
+        system, count = -1, 1
+        for bar in part.findall("measure"):
+            count = int(bar.findtext("attributes/staves") or count)
+            turn = bar.find("print")
+            if system < 0 or turn is not None and "yes" in (turn.get("new-system"), turn.get("new-page")):
+                system += 1
+                hidden = [details.get("number") for details in bar.iter("staff-details") if details.get("print-object") == "no"]
+                shown[system] = shown.get(system, 0) + count - (count if None in hidden else len(hidden))
         every += count
-        hidden = {details.get("number", "1") for details in bars[0].iter("staff-details") if details.get("print-object") == "no"} if bars else set()
-        first += count - len(hidden)
-    return every, first
+    return every, max(shown.values(), default=0)
 
 
 def check_reading(musicxml: bytes, pages_read: int, pages_engraved: int) -> None:
     pitched = sum(1 for note in ET.fromstring(musicxml).iter("note") if note.find("pitch") is not None)
-    every, first = staves(musicxml)
+    every, fullest = staves(musicxml)
     report(READING_HAS_NOTES, [] if pitched else [1])
     report(READING_PAGES, list(range(2 * pages_read + 1, pages_engraved + 1)))
-    report(READING_STAVES, [] if every <= first else [1])
+    report(READING_STAVES, [] if every <= fullest else [1])
 
 
 def report(rule: str, pages: list[int], output: str = "") -> None:
