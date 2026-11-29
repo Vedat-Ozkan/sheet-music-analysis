@@ -4,6 +4,8 @@ from pathlib import Path
 import pytest
 
 from engine import chords, from_notes
+from engine.render import load_toolkit
+from engine.score import ScoreIndex
 from tests.test_chord_symbols import LEAD_SHEET
 from tests.test_server_process import AGENT_TURN, CLAUDE_CALL, ORDINARY_TURN, UNKNOWN_CHATGPT, as_client, running_server
 
@@ -136,3 +138,11 @@ def test_one_chord_keeps_one_name_in_a_bar_while_the_bass_walks(names):
 def test_an_unnamed_stretch_takes_the_chord_before_only_when_all_its_notes_belong(names):
     assert "m174: Bb7/D  Bb7@2" in names["BALLADE"]
     assert "m118: —" in names["HAYDN"]
+
+
+@pytest.mark.parametrize("piece", ["K545", "NOCTURNE", "BALLADE"])
+def test_a_range_of_bars_reads_as_it_does_in_the_whole_score(piece):
+    index = ScoreIndex(load_toolkit(SCORES[piece].read_bytes()).getMEI())
+    whole = set(chords.as_text(index).splitlines())
+    for first in range(2, min(len(index.measures) - 3, 90), 5):
+        assert set(chords.as_text(index, first, first + 2).splitlines()) <= whole

@@ -24,6 +24,7 @@ QUALITIES = {
     "7sus4": (0, 5, 7, 10),
 }
 PREFERENCE = list(QUALITIES)
+CHORDS = {(root, quality): frozenset((root + step) % 12 for step in steps) for root in range(12) for quality, steps in QUALITIES.items()}
 ADDED_TONE = {"7": (10, ""), "maj7": (11, ""), "m7": (10, "m"), "m7b5": (10, "dim"), "dim7": (9, "dim"), "6": (9, ""), "m6": (9, "m"),
               "7sus4": (10, "sus4")}
 COMPLEXITY = {"": 0, "m": 0, "dim": 0.25, "aug": 0.3, "sus4": 0.25, "sus2": 0.3, "7": 0.2, "maj7": 0.25, "m7": 0.2,
@@ -77,11 +78,9 @@ def _sounding(measure: Measure) -> list[Event]:
     return [event for event in measure.events if event.pitch and not event.grace and event.duration > 0]
 
 
-def _profile(notes: list[Event], start: Fraction, end: Fraction, beat: Fraction) -> tuple[dict[int, float], int | None]:
+def _profile(notes: list[Event], start: Fraction, end: Fraction, beat: Fraction, tops: set[int], passing: set[int]) -> tuple[dict[int, float], int | None]:
     weights: dict[int, float] = defaultdict(float)
     present = [event for event in notes if event.onset < end and event.onset + event.duration > start]
-    tops = _melody(present)
-    passing = _passing(notes)
     strengths: dict[int, list[tuple[Fraction, Fraction, float]]] = defaultdict(list)
     for event in present:
         voice = (MELODY if id(event) in tops else 1.0) * (PASSING if id(event) in passing else 1.0)
@@ -142,7 +141,8 @@ def _melody(notes: list[Event]) -> set[int]:
     return tops
 
 
-def _fit(weights: dict[int, float], beats: list[dict[int, float]], bass: int, moments: list[tuple[set[int], set[int]]]) -> _Fit | None:
+def _fit(weights: dict[int, float], agreement: dict[tuple[int, str], float], filled: int, bass: int,
+         moments: list[tuple[set[int], set[int]]]) -> _Fit | None:
     total = sum(weights.values())
     if total <= 0:
         return None
@@ -153,7 +153,7 @@ def _fit(weights: dict[int, float], beats: list[dict[int, float]], bass: int, mo
             inside = sum(weight for pc, weight in weights.items() if pc in tones)
             missing = sum(MISSING_FIFTH if step == 7 else MISSING for step in steps if (root + step) % 12 not in weights)
             cost = missing + COMPLEXITY[quality] + (ROOTLESS if root != bass else 0)
-            score = sum(_agreement(tones, beat) - cost for beat in beats if beat)
+            score = agreement[(root, quality)] - cost * filled
             named = ADDED_TONE[quality][1] if quality in ADDED_TONE and not _added_tone_heard(root, steps[1], ADDED_TONE[quality][0], moments) else quality
             candidates.append((score, root, named, inside / total, frozenset(tones)))
     if not candidates:
@@ -161,7 +161,7 @@ def _fit(weights: dict[int, float], beats: list[dict[int, float]], bass: int, mo
     candidates.sort(key=lambda c: (-c[0], PREFERENCE.index(c[2])))
     best = candidates[0]
     rival = next((c for c in candidates[1:] if c[4] != best[4] and not (c[4] <= best[4] or best[4] <= c[4])), None)
-    margin = (best[0] - rival[0]) / max(sum(1 for beat in beats if beat), 1) if rival else 1.0
+    margin = (best[0] - rival[0]) / max(filled, 1) if rival else 1.0
     return _Fit(best[0], best[1], best[2], best[3], margin)
 
 
@@ -190,24 +190,38 @@ def _measure_stretches(measure: Measure) -> list[Stretch]:
     if not notes:
         return []
     edges = [beat * number for number in range(count)] + [max(measure.length, beat * count)]
-    beats = [_profile(notes, edges[number], edges[number + 1], beat)[0] for number in range(count)]
+    tops, passing = _melody(notes), _passing(notes)
+    profiles = [_profile(notes, edges[number], edges[number + 1], beat, tops, passing) for number in range(count)]
+    running = [dict.fromkeys(CHORDS, 0.0)]
+    for weights, _ in profiles:
+        running.append({key: running[-1][key] + _agreement(tones, weights) for key, tones in CHORDS.items()})
     moments = [_moment(notes, edges[number]) for number in range(count)]
     best: list[tuple[float, list[tuple[int, int]]]] = [(0.0, [])] + [(float("-inf"), [])] * count
     fits: dict[tuple[int, int], _Fit | None] = {}
     for stop in range(1, count + 1):
         for begin in range(stop):
-            weights, bass = _profile(notes, edges[begin], edges[stop], beat)
-            fit = _fit(weights, beats[begin:stop], bass, moments[begin:stop]) if bass is not None else None
+            weights, bass = _joined(profiles[begin:stop])
+            agreement = {key: running[stop][key] - running[begin][key] for key in CHORDS}
+            filled = sum(1 for part, _ in profiles[begin:stop] if part)
+            fit = _fit(weights, agreement, filled, bass, moments[begin:stop]) if bass is not None else None
             fits[(begin, stop)] = fit
             value = best[begin][0] + (fit.score if fit else 0.0) - CHANGE
             if value > best[stop][0]:
                 best[stop] = (value, best[begin][1] + [(begin, stop)])
     stretches = []
     for begin, stop in best[count][1]:
-        weights, bass = _profile(notes, edges[begin], edges[stop], beat)
+        weights, bass = _joined(profiles[begin:stop])
         fit = fits[(begin, stop)]
         stretches.append(_named(measure, notes, edges[begin], edges[stop], weights, bass, fit))
     return stretches
+
+
+def _joined(profiles: list[tuple[dict[int, float], int | None]]) -> tuple[dict[int, float], int | None]:
+    weights: dict[int, float] = defaultdict(float)
+    for part, _ in profiles:
+        for pc, weight in part.items():
+            weights[pc] += weight
+    return dict(weights), next((bass for _, bass in profiles if bass is not None), None)
 
 
 def _named(measure: Measure, notes: list[Event], start: Fraction, end: Fraction, weights: dict[int, float], bass: int | None,
@@ -302,7 +316,7 @@ def as_text(index: ScoreIndex, first: int | None = None, last: int | None = None
     shown = index.select(first, last)
     start = index.measures.index(shown[0])
     by_bar: dict[int, list[Stretch]] = defaultdict(list)
-    for stretch in name_chords(index.measures[max(start - 1, 0):start + len(shown)]):
+    for stretch in name_chords(index.measures[:start + len(shown)]):
         by_bar[stretch.measure].append(stretch)
     lines = []
     for measure in shown:
