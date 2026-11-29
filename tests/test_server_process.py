@@ -615,6 +615,7 @@ def test_an_ordinary_chatgpt_turn_is_told_how_to_start_the_careful_reading_and_t
             '@Sheet Music Analysis, choose the app from the list, and say yes again."') in ordinary
     assert "thinking" not in ordinary
     assert "QUICK1N" not in ordinary
+    assert ordinary.endswith("Meanwhile the quick reading stays as it is, and its analysis goes ahead now if it is not drawn yet.")
     lines = logged_lines(tmp_path, "careful_reading")
     assert [(line.get("route"), line["answer"]) for line in lines] == [
         ("agent", "steps"), ("ordinary", "needs_the_agent"), ("unknown", "steps"), (None, "steps")]
@@ -642,7 +643,7 @@ def test_a_second_ordinary_turn_is_told_the_careful_reading_cannot_run_in_this_c
     assert ('Note for the user: "The careful reading did not start again. It starts only when the app is chosen with '
             '@ in your message. If you did that and it still did not start, it is not available in this chat, which '
             'can depend on your ChatGPT plan, and the quick reading is what I can give you here."') in second
-    assert "Meanwhile the quick reading stays as it is." in second
+    assert second.endswith("Meanwhile the quick reading stays as it is, and its analysis goes ahead now if it is not drawn yet.")
     assert "kit/reader.md" in with_the_agent
     assert [line["answer"] for line in logged_lines(tmp_path, "careful_reading")] == [
         "needs_the_agent", "not_in_this_chat", "needs_the_agent", "steps"]
@@ -651,6 +652,14 @@ def test_a_second_ordinary_turn_is_told_the_careful_reading_cannot_run_in_this_c
 PDFS = {"scan": NOCTURNE.parent / "chopin-op67-small-page-scan.pdf", "typeset": NOCTURNE.parent / "chopin-28-4-mutopia.pdf"}
 READ_PAGES = {"scan": NOCTURNE.parent / "careful/picture/28nov-medium.n1", "typeset": NOCTURNE.parent / "careful/picture/chopin-28-4.n1"}
 ROUTES = {"agent": AGENT_TURN, "ordinary": ORDINARY_TURN, "unknown": UNKNOWN_CHATGPT, "claude": CLAUDE_CALL}
+
+
+HOW_TO_START_AFTER_THE_ANALYSIS = (
+    '\nNote for the user: "This analysis rests on the quick reading of your PDF, which makes more mistakes, and not all '
+    'of them are shaded. The careful reading is more accurate: the chat reads each page itself. A careful reading of this '
+    'piece\'s 1 page is slower than the quick one, uses your own plan\'s usage, and runs a small measuring script from '
+    'Sheet Music Analysis in this chat. To start it, type @Sheet Music Analysis, choose the app from the list, and ask '
+    'for the careful reading."')
 
 
 def store_pdfs_per_route(tmp_path, kind):
@@ -679,8 +688,24 @@ def test_an_ordinary_turn_after_the_question_is_told_of_a_quick_reading_only_onc
         again = called(url, AGENT_TURN, "read_fetched_pdf", pdf_id="AGENTNO")["content"][-1]["text"]
     assert before.endswith("Meanwhile there is no quick reading to use yet: read_fetched_pdf again with the same pdf_id gives it.")
     assert "stays" not in before
-    assert after.endswith("Meanwhile the quick reading stays: score_id QUICKAGENTN is ready for draft_analysis.")
+    assert after.endswith("Meanwhile the quick reading stays: score_id QUICKAGENTN is ready for draft_analysis, and its "
+                          "analysis goes ahead now if it is not drawn yet.")
     assert "Question for the user" not in again and "score_id QUICKAGENTN is ready" in again
+
+
+def test_the_note_after_the_analysis_is_once_per_person_only_for_a_pdf_reading_and_only_where_careful_reading_is_on(tmp_path):
+    store_pdfs_per_route(tmp_path, "typeset")
+    (tmp_path / "scores" / "PLAIN").write_bytes((NOCTURNE.parent / "chopin_prelude_op28_no4_reading.musicxml").read_bytes())
+    with running_server(tmp_path, CAREFUL_READING="chatgpt") as (url, _):
+        called(url, ORDINARY_TURN, "read_fetched_pdf", pdf_id="ORDINARYNO")
+        drawn = [called(url, caller, "render_analysis", score_id=score, annotations=CHOPIN_MARK)["content"][-1]["text"]
+                 for caller, score in ((ORDINARY_TURN, "QUICKORDINARYN"), (SOMEONE_ELSE, "QUICKORDINARYN"),
+                                       (SOMEONE_ELSE, "QUICKORDINARYN"), (ORDINARY_TURN, "PLAIN"))]
+    assert [text.endswith(HOW_TO_START_AFTER_THE_ANALYSIS) for text in drawn] == [True, True, False, False]
+    with running_server(tmp_path, CAREFUL_READING="claude") as (url, _):
+        called(url, ORDINARY_TURN, "read_fetched_pdf", pdf_id="UNKNOWNNO")
+        off = called(url, ORDINARY_TURN, "render_analysis", score_id="QUICKUNKNOWNN", annotations=CHOPIN_MARK)
+    assert "careful" not in off["content"][-1]["text"].lower()
 
 
 def test_a_read_started_by_an_ordinary_turn_is_the_callers_quick_reading_and_the_next_agent_turn_is_not_asked(tmp_path):
@@ -736,10 +761,12 @@ def test_every_route_that_can_read_carefully_asks_before_any_reading_and_a_yes_o
             assert ("Question for the user, before any reading" in first) == asked, name
             read = called(url, caller, "read_fetched_pdf", pdf_id=pdf_id)["content"][-1]["text"] if asked else first
             assert read.endswith(f"\nscore_id QUICK{name.upper()}N is ready for draft_analysis."), name
-            assert ("To start it, type @Sheet Music Analysis, choose the app from the list, and ask for the careful reading."
-                    in read) == (not asked), name
-            assert "careful" not in called(url, caller, "render_analysis", score_id=f"QUICK{name.upper()}N",
-                                           annotations=CHOPIN_MARK)["content"][-1]["text"].lower(), name
+            assert "To start it" not in read, name
+            first_drawn, second_drawn = (called(url, caller, "render_analysis", score_id=f"QUICK{name.upper()}N",
+                                                annotations=CHOPIN_MARK)["content"][-1]["text"] for _ in range(2))
+            assert first_drawn.endswith(HOW_TO_START_AFTER_THE_ANALYSIS) == (name == "ordinary"), name
+            assert "careful" not in first_drawn.lower() or name == "ordinary", name
+            assert "careful" not in second_drawn.lower(), name
     lines = [json.loads(line) for line in (tmp_path / "server-log.jsonl").read_text().splitlines() if line.startswith("{")]
     assert not [line for line in lines if line.get("event") == "read_pdf_work"]
     assert len(list((tmp_path / "scores").glob("pdf-card-*"))) == 4

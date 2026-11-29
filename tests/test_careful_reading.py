@@ -66,15 +66,10 @@ def test_a_scan_is_offered_a_careful_reading_and_the_pages_become_a_score(tmp_pa
     app.store.put("scores/QUICK1", QUICK_READING.read_bytes())
     card = {"score_id": "QUICK1", "pages": 3, "scan": True, "measures": "1 to 25", "bars": 25, "notice": "",
             "image_url": "", "pdf_url": "", "page_images": []}
-    reading, typeset, ordinary, elsewhere = (text_of(app.pdf_card_result(given, "read_pdf", source, route)) for given, source, route in (
-        (card, "other", None), ({**card, "scan": False}, "other", None), (card, "other", "ordinary"), (card, "claude", None)))
+    reading, typeset, elsewhere = (text_of(app.pdf_card_result(given, "read_pdf", source)) for given, source in (
+        (card, "other"), ({**card, "scan": False}, "other"), (card, "claude")))
     assert reading == typeset == elsewhere
     assert "careful" not in reading and reading.endswith("\nscore_id QUICK1 is ready for draft_analysis.")
-    assert ('Note for the user: "This was the quick reading of your PDF, which makes more mistakes, and not all of them are '
-            'shaded. The careful reading is more accurate: the chat reads each page itself. A careful reading of this piece\'s 3 '
-            'pages is slower than the quick one, uses your own plan\'s usage, and runs a small measuring script from Sheet Music '
-            'Analysis in this chat. To start it, type @Sheet Music Analysis, choose the app from the list, and ask for the '
-            'careful reading."') in ordinary and ordinary.endswith("\nscore_id QUICK1 is ready for draft_analysis.")
     assert "it needs no check by the user first" in reading
     assert ("takes about 10 minutes with one helper per page on Sonnet at medium effort, uses a lot of your plan's usage "
             "allowance (as a guide, a 10-page piece") in app.careful_warning(3, "claude")

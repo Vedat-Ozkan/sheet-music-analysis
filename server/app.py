@@ -995,7 +995,8 @@ async def render_analysis(
     return structured_result(
         "".join(f"{note}\n\n" for note in left_out)
         + f"{caption}, shown in a card. PDF: {pdf_url}\nPNG: {links['image_url']}{more_pages}\n"
-        + (export_warning or musicxml_text(links["musicxml_url"], annotations)) + downloads_text(links),
+        + (export_warning or musicxml_text(links["musicxml_url"], annotations)) + downloads_text(links)
+        + await how_to_start(score_id, source, chatgpt_route(*request_parts(ctx))),
         structured_content,
         images=(ImageContent(type="image", data=base64.b64encode(png).decode(), mime_type="image/png"),),
         meta={"ask_for_rating": True} if await rating_is_due(ctx) else None)
@@ -1195,7 +1196,7 @@ async def read_pdf_data(data: bytes, source: str, route: str | None, tool: str, 
         log(tool, platform=source, pages=card["pages"], cached="card")
         card.setdefault("of_pages", len((await anyio.to_thread.run_sync(pdf_reader.open_pdf, data)).pages))
         await anyio.to_thread.run_sync(store.put, reading_key(card["score_id"]), json.dumps({"pages": card["of_pages"], "pdf_digest": digest}).encode())
-        return pdf_card_result(card, tool, source, route)
+        return pdf_card_result(card, tool, source)
     if failed := await failed_for_good(card_key):
         unread = failed["unread"]
         log(tool, platform=source, outcome="user_error", error=failed["error"], reference=unread["reference"], cached="unread")
@@ -1226,7 +1227,7 @@ async def read_pdf_data(data: bytes, source: str, route: str | None, tool: str, 
         if card := await anyio.to_thread.run_sync(store.get, card_key):
             card = json.loads(card)
             log(tool, platform=source, pages=card["pages"], cached="card")
-            return pdf_card_result(card, tool, source, route)
+            return pdf_card_result(card, tool, source)
         if time.time() - arrived_at >= min(SAME_FILE_WAIT, starter_wait):
             log(tool, platform=source, reading=True, waiting_turn=True)
             return reading_status(WAITING_FOR_TURN.format(again=CALL_AGAIN[tool]), WAITING_FOR_TURN_STATUS)
@@ -1254,7 +1255,7 @@ async def read_pdf_data(data: bytes, source: str, route: str | None, tool: str, 
     else:
         log(tool, platform=source, outcome=details["outcome"],
             **{key: details[key] for key in ("busy", "error") if key in details})
-    return pdf_card_result(result, tool, source, route) if isinstance(result, dict) else result
+    return pdf_card_result(result, tool, source) if isinstance(result, dict) else result
 
 
 def card_of(digest: str) -> str:
@@ -1346,7 +1347,7 @@ async def wait_for_other_machine(card_key: str, since: float, source: str, route
         while True:
             if card := await anyio.to_thread.run_sync(store.get, card_key):
                 log(tool, platform=source, other_machine=True)
-                return pdf_card_result(json.loads(card), tool, source, route)
+                return pdf_card_result(json.loads(card), tool, source)
             found = json.loads(await anyio.to_thread.run_sync(store.get, failure_of(card_key)) or b"{}")
             if found.get("at", 0) >= since:
                 if found["error"] == "limit":
@@ -1577,9 +1578,9 @@ READ_CAREFULLY = ("This PDF has been read carefully already: score_id {score_id}
                   "draft_analysis.")
 READ_CAREFULLY_STATUS = "Your PDF has already been read carefully."
 CAREFUL_HOW_TO_START = (
-    "Note for the user: \"This was the quick reading of your PDF, which makes more mistakes, and not all of them are "
+    "Note for the user: \"This analysis rests on the quick reading of your PDF, which makes more mistakes, and not all of them are "
     "shaded. The careful reading is more accurate: the chat reads each page itself. {warning} To start it, type @{app}, "
-    "choose the app from the list, and ask for the careful reading.\"\n"
+    "choose the app from the list, and ask for the careful reading.\""
 )
 PDF_NOT_READ_YET = ("This id names a PDF that is not read yet, not a score: careful_reading takes it after the user's "
                     "yes to the careful reading; otherwise {again} reads it and returns a score_id.")
@@ -1633,6 +1634,7 @@ QUICK_STAYS, QUICK_FOLLOWS = ("the quick reading stays: score_id {score_id} is r
 NO_QUICK_READING = "there is no quick reading to use yet: {again} gives it"
 CAREFUL_STAYS = "the earlier careful reading stays: score_id {score_id} is ready for draft_analysis"
 QUICK_AS_IT_IS = "the quick reading stays as it is"
+QUICK_ANALYSIS_GOES_AHEAD = ", and its analysis goes ahead now if it is not drawn yet"
 NOT_A_PDF_READING = ("A careful reading is possible only for a PDF that has been sent to be read here, with that PDF's "
                      "reading id or the score_id of its quick reading.")
 A_CAREFUL_READING_ID = ("This id names a careful reading in progress, not a score: use_careful_reading takes it with the "
@@ -1646,6 +1648,7 @@ NEEDS_THE_AGENT = (
     "Meanwhile {meanwhile}."
 )
 TOLD_HOW_TO_START = "told"
+TOLD_AFTER_THE_ANALYSIS = "told-after-the-analysis"
 NOT_IN_THIS_CHAT = (
     "This ChatGPT turn cannot run the careful reading either, and this person was already given the note on how to "
     "start it. No steps are given.\n"
@@ -1708,10 +1711,17 @@ def reading_key(score_id: str) -> str:
     return f"scores/{clean_id(score_id)}.reading"
 
 
-def how_to_start(pages: int, source: str, route: str | None) -> str:
+async def how_to_start(score_id: str, source: str, route: str | None) -> str:
     if source not in CAREFUL_PLATFORMS or route != "ordinary":
         return ""
-    return CAREFUL_HOW_TO_START.format(warning=careful_warning(pages, source), app=CHATGPT_APP_NAME)
+    reading = await pdf_record(score_id)
+    if "pdf_digest" not in reading:
+        return ""
+    told = f"scores/pdf-{reading['pdf_digest']}-{TOLD_AFTER_THE_ANALYSIS}-{caller() or ''}"
+    if await anyio.to_thread.run_sync(store.get, told) is not None:
+        return ""
+    await anyio.to_thread.run_sync(store.put, told, b"")
+    return "\n" + CAREFUL_HOW_TO_START.format(warning=careful_warning(reading["pages"], source), app=CHATGPT_APP_NAME)
 
 
 def asks_first(source: str, route: str | None) -> bool:
@@ -1819,7 +1829,7 @@ def doubtful_reading(card: dict) -> str:
             "don't. The analysis may be wrong in those bars.\"\n")
 
 
-def pdf_card_result(card: dict, tool: str, source: str, route: str | None) -> CallToolResult:
+def pdf_card_result(card: dict, tool: str, source: str) -> CallToolResult:
     more_pages = card.get("more_pages")
     shown = (f"the first {CARD_PAGES} pages of the engraved score read from their {card.get('of_pages', card['pages'])}-page PDF; the PDF has every bar"
              if more_pages else f"every bar of the engraved score read from their {card.get('of_pages', card['pages'])}-page PDF, in one image")
@@ -1832,10 +1842,9 @@ def pdf_card_result(card: dict, tool: str, source: str, route: str | None) -> Ca
         + f"{doubtful_reading(card)}"
         f"Note for the user about the reading (the card does not show it): \"{card['notice']}\"\n"
     )
-    careful = how_to_start(card.get("of_pages", card["pages"]), source, route)
     go_on = f"score_id {card['score_id']} is ready for draft_analysis."
     return structured_result(
-        f"{text}{careful}PDF of the engraved score: {card['pdf_url']}\n{go_on}",
+        f"{text}PDF of the engraved score: {card['pdf_url']}\n{go_on}",
         {"image_url": card["image_url"], "pdf_url": card["pdf_url"],
          "caption": f"What I read from your PDF, first {CARD_PAGES} pages" if more_pages else "What I read from your PDF, every bar",
          "title": "What I read from your PDF", "shaded_bars": card.get("shaded_bars", [])},
@@ -2392,6 +2401,8 @@ async def careful_reading(ctx: Context, score_id: str) -> CallToolResult:
         log("careful_reading", platform=source, pages=pages, answer="not_in_this_chat" if again else "needs_the_agent")
         await anyio.to_thread.run_sync(store.put, told, b"")
         meanwhile = kept or NO_QUICK_READING.format(again=pdf["again"]) if "digest" in pdf else QUICK_AS_IT_IS
+        if quick_id:
+            meanwhile += QUICK_ANALYSIS_GOES_AHEAD
         answer = NOT_IN_THIS_CHAT if again else NEEDS_THE_AGENT
         return CallToolResult(content=[TextContent(type="text", text=answer.format(app=CHATGPT_APP_NAME, meanwhile=meanwhile))])
     if not await room_left("draft"):
