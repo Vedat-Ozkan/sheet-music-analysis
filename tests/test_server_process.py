@@ -698,10 +698,13 @@ def test_the_note_after_the_analysis_is_once_per_person_only_for_a_pdf_reading_a
     (tmp_path / "scores" / "PLAIN").write_bytes((NOCTURNE.parent / "chopin_prelude_op28_no4_reading.musicxml").read_bytes())
     with running_server(tmp_path, CAREFUL_READING="chatgpt") as (url, _):
         called(url, ORDINARY_TURN, "read_fetched_pdf", pdf_id="ORDINARYNO")
-        drawn = [called(url, caller, "render_analysis", score_id=score, annotations=CHOPIN_MARK)["content"][-1]["text"]
-                 for caller, score in ((ORDINARY_TURN, "QUICKORDINARYN"), (SOMEONE_ELSE, "QUICKORDINARYN"),
-                                       (SOMEONE_ELSE, "QUICKORDINARYN"), (ORDINARY_TURN, "PLAIN"))]
+        results = [called(url, caller, "render_analysis", score_id=score, annotations=CHOPIN_MARK)
+                   for caller, score in ((ORDINARY_TURN, "QUICKORDINARYN"), (SOMEONE_ELSE, "QUICKORDINARYN"),
+                                         (SOMEONE_ELSE, "QUICKORDINARYN"), (ORDINARY_TURN, "PLAIN"))]
+    drawn = [result["content"][-1]["text"] for result in results]
+    assert all(", shown in a card. PDF: " in text and not result.get("isError") for result, text in zip(results, drawn))
     assert [text.endswith(HOW_TO_START_AFTER_THE_ANALYSIS) for text in drawn] == [True, True, False, False]
+    assert "careful" not in drawn[3].lower()
     with running_server(tmp_path, CAREFUL_READING="claude") as (url, _):
         called(url, ORDINARY_TURN, "read_fetched_pdf", pdf_id="UNKNOWNNO")
         off = called(url, ORDINARY_TURN, "render_analysis", score_id="QUICKUNKNOWNN", annotations=CHOPIN_MARK)
