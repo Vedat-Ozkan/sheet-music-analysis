@@ -4945,6 +4945,22 @@ Time to the question: 1 to 2 ms on the scan and 14 to 16 ms on the typeset PDF. 
 
 **With it.** A correction no longer shades a bar that the careful reading left unshaded and the correction rule had already flagged (a pickup after page 1's start).
 
+### 235. A careful reading is free, the question recommends it, and structured results carry their text (2026-11-28, branch `careful-review-fixes`)
+
+Three changes the owner decided on 28 November.
+
+**A careful reading counted as a new score** (entry 231). That was briefed wrongly: the chat does the reading, and it costs the server a few seconds.
+- The careful reading takes no per-person and no shared score unit, and the marks that kept the two readings from both charging are gone. The quick reading is counted by the same code as on `main`.
+- A hand-in still takes one unit of the shared daily draft limit, and the steps and the hand-in are refused when that limit is used up.
+- A file chosen in the Claude card or fetched from a link is still counted when it arrives, whichever reading follows, as on `main`.
+
+**The question** now says "The careful reading is recommended: it is more accurate, because the chat reads each page itself."
+
+**Claude Code lost a result's text.** Found on 26 November and again on staging: when a result carries structured data, Claude Code gives the model that data and not the text. After a PDF was fetched it saw a status line with no reading id and no question; after a quick reading, the card's links with no score_id. Production does this today.
+- Every result with structured data is now built in one place, which puts the whole text into that data as `message`. No field is removed or renamed, and no tool description changed. The card pages read their own fields and ignore it.
+- A chat that reads both copies pays for the text twice. Measured on real inputs, the longest were the drawn analysis (891 to 2,243 characters) and the quick reading on ChatGPT's ordinary route (1,308 to 1,605); the others were 1,017 at most. Copying them all whole was chosen over an exception for one tool.
+- Not checked: whether a chat now repeats a note or an offer because it sees it twice.
+
 ## Reproducing
 
 ```bash
