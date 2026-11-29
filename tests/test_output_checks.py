@@ -4,8 +4,9 @@ from pathlib import Path
 
 import pytest
 
-from engine import annotate, output_checks
+from engine import annotate, output_checks, render
 from engine.annotations import AnnotationList
+from engine.overlay import PageLayout
 from engine.render import load_toolkit
 from engine.score import ScoreIndex
 from server.app import CARD_PAGES
@@ -136,15 +137,32 @@ def test_a_drawing_whose_view_hides_every_mark_says_no_analysis_was_drawn(caplog
 
 @pytest.mark.parametrize("call, rules", [
     ("2026-11-19-152824", {output_checks.NO_JUNK_TEXT}),
-    ("2026-11-26-004035", {output_checks.STAFF_LINES_IN_EVERY_BAR}),
+    ("2026-11-26-004035", set()),
     ("2026-11-23-053445", {output_checks.TEXTS_APART}),
-    ("2026-11-23-071311", {output_checks.PAGE_WITHIN_PAPER, output_checks.STAFF_LINES_IN_EVERY_BAR}),
-    ("2026-11-22-165543", {output_checks.NOTES_NOT_CRUSHED, output_checks.STAFF_LINES_IN_EVERY_BAR, output_checks.LABEL_INSIDE_PAGE,
-                           output_checks.SYSTEM_INSIDE_PAGE}),
-], ids=["junk-frets", "missing-staff-lines", "numerals-on-lyrics", "seven-sheet-card", "thirty-bars-in-a-line"])
+    ("2026-11-23-071311", {output_checks.PAGE_WITHIN_PAPER}),
+    ("2026-11-22-165543", {output_checks.NOTES_NOT_CRUSHED, output_checks.SYSTEM_INSIDE_PAGE}),
+], ids=["junk-frets", "source-staff-hiding", "numerals-on-lyrics", "seven-sheet-card", "thirty-bars-in-a-line"])
 def test_each_drawing_check_fails_on_the_users_page_it_was_made_for(call, rules, caplog):
     score, marks, measures = user_call(call)
     assert {rule for rule, _ in drawn_failures(score, marks, caplog, measures)} == rules
+
+
+RAVEL_READING = DATA / "ravel-oiseaux-tristes-scan-verovio-crashed-beam-setting0.mxl"
+
+
+def test_a_staff_the_source_hides_in_some_of_its_systems_keeps_its_lines_in_every_bar(caplog):
+    failed = {rule for rule, _ in drawn_failures(RAVEL_READING.read_bytes(), [], caplog)}
+    assert output_checks.STAFF_LINES_IN_EVERY_BAR not in failed
+
+
+def test_the_staff_line_check_fails_on_the_engravers_own_drawing_of_the_sources_staff_hiding(caplog):
+    caplog.set_level("WARNING", logger="engine.output_checks")
+    toolkit = render.local_toolkit()
+    toolkit.setOptions({**render.VEROVIO_OPTIONS, **annotate.ANNOTATED_OPTIONS})
+    toolkit.loadData(render.musicxml_text(RAVEL_READING.read_bytes()))
+    index = ScoreIndex(toolkit.getMEI())
+    output_checks.check_drawing([PageLayout(toolkit.renderToSVG(page), index) for page in range(1, toolkit.getPageCount() + 1)], "card", False)
+    assert output_checks.STAFF_LINES_IN_EVERY_BAR in {rule for rule, _ in failed_rules(caplog)}
 
 
 def test_a_download_that_does_not_read_back_is_logged(caplog):
