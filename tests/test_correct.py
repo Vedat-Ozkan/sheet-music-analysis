@@ -129,3 +129,10 @@ def test_a_note_list_with_its_marks_lines_corrects_like_one_without():
     corrected = ScoreIndex(load_toolkit(correct.replace_bars(score, marked)).getMEI()).measure(2)
     original = ScoreIndex(load_toolkit(score).getMEI()).measure(2)
     assert [(e.onset, e.duration, e.pitch) for e in corrected.events] == [(e.onset, e.duration, e.pitch) for e in original.events]
+
+
+def test_a_part_whose_name_is_broken_across_lines_is_listed_and_chosen_on_one_line():
+    original = (Path(__file__).parent / "data/tuplet_rests/ave_maria_truth.mxl").read_bytes()
+    with pytest.raises(correct.CorrectionError, match="P1 Singstimme Voice, P2 Pianoforte"):
+        correct.bars_from_musicxml(original, 1)
+    assert correct.bars_from_musicxml(original, 1, part="Singstimme Voice") == correct.bars_from_musicxml(original, 1, part="P1")

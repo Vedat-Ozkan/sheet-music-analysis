@@ -1,3 +1,5 @@
+import pytest
+
 from engine import ledger
 from engine.render import load_toolkit
 from engine.score import ScoreIndex
@@ -43,3 +45,34 @@ def test_transposing_parts_are_judged_by_their_written_notes():
     ledger = text.split("LEDGER LINES")[1]
     assert "Contrabasses" not in ledger and "Horn II in C" not in ledger
     assert "Bars 26–27, Bassoon I (staff 4): notes sit high above the bass staff" in ledger
+
+
+def musescore_export(part_list, *high_notes):
+    parts = "".join(
+        f'<part id="P{number}">' + "".join(
+            f'<measure number="{bar}">' + (
+                f"<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time>"
+                f"<clef><sign>{sign}</sign><line>{line}</line></clef></attributes>" if bar == 1 else "")
+            + f"<note><pitch><step>C</step><octave>{octave}</octave></pitch><duration>4</duration><type>whole</type></note></measure>"
+            for bar in (1, 2)) + "</part>"
+        for number, (sign, line, octave) in enumerate(high_notes, 1))
+    return (f'<score-partwise version="4.0"><identification><encoding><software>MuseScore Studio 4.6.5</software></encoding>'
+            f"</identification><part-list>{part_list}</part-list>{parts}</score-partwise>").encode()
+
+
+BRACED_PIANO = (
+    '<part-group type="start" number="1"><group-symbol>brace</group-symbol></part-group>'
+    '<score-part id="P1"><part-name>\n\nPiano</part-name></score-part>'
+    '<score-part id="P2"><part-name print-object="no">Piano</part-name></score-part>'
+    '<part-group type="stop" number="1"/>')
+
+
+@pytest.mark.parametrize("part_list, notes, lines", [
+    (BRACED_PIANO, (("G", 2, 7), ("F", 4, 5)), ["Bars 1–2, right hand:", "Bars 1–2, left hand:"]),
+    ('<score-part id="P1"><part-name>Singstimme\nVoice</part-name></score-part>', (("G", 2, 7),),
+     ["Bars 1–2, Singstimme Voice (staff 1):"]),
+])
+def test_a_part_name_broken_across_lines_is_read_as_one_line(part_list, notes, lines):
+    mei = load_toolkit(musescore_export(part_list, *notes)).getMEI()
+    written = ledger.as_text(mei, ScoreIndex(mei)).splitlines()[1:]
+    assert [line[:len(start)] for line, start in zip(written, lines, strict=True)] == lines

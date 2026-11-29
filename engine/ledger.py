@@ -3,7 +3,7 @@ from __future__ import annotations
 import xml.etree.ElementTree as ET
 from itertools import groupby
 
-from engine.score import LETTERS, MEI, XML_ID, ScoreIndex, _pitch
+from engine.score import LETTERS, MEI, XML_ID, ScoreIndex, _pitch, plain_name
 
 LEDGER_LINES = 3
 MIN_BARS = 2
@@ -47,13 +47,21 @@ def _clefs(root: ET.Element) -> dict[str, tuple[int, str] | None]:
     return found
 
 
+def _label(element: ET.Element) -> str:
+    for label in element.findall(f"{MEI}label"):
+        for line_break in label.iter(f"{MEI}lb"):
+            line_break.text = " "
+        if name := plain_name("".join(label.itertext())):
+            return name
+    return ""
+
+
 def _part_names(root: ET.Element) -> dict[int, str]:
     names = {}
     for group in root.iter(f"{MEI}staffGrp"):
-        outer = next((label.text for label in group.findall(f"{MEI}label") if label.text), "")
+        outer = _label(group)
         for staff in group.findall(f"{MEI}staffDef"):
-            own = next((label.text for label in staff.findall(f"{MEI}label") if label.text), "")
-            names.setdefault(int(staff.get("n", "1")), own or outer)
+            names.setdefault(int(staff.get("n", "1")), _label(staff) or outer)
     return names
 
 

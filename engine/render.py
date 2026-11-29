@@ -24,7 +24,7 @@ from PIL import Image, ImageChops
 
 from engine.errors import UserError
 from engine.reduce import midi
-from engine.score import TOLERANCE, Measure, PositionError, ScoreIndex
+from engine.score import TOLERANCE, Measure, PositionError, ScoreIndex, plain_name
 from engine.text import FONT_DIR, FONT_FILES, MAIN as TEXT_FONT
 
 if TYPE_CHECKING:
@@ -431,8 +431,12 @@ def _number_unmarked_pickup(mei: str) -> str:
     return mei.replace(opening, marked, 1)
 
 
+def _label_name(markup: str) -> str:
+    return plain_name(re.sub(r"<[^>]+>", "", re.sub(r"<lb\b[^>]*>", " ", markup)))
+
+
 def _short_name(name: str) -> str:
-    name = re.sub(r"<[^>]+>", "", unescape(name)).strip()
+    name = _label_name(unescape(name))
     numbers = [
         int(m.group(1)) if m.group(1) else {"I": 1, "II": 2, "III": 3, "IV": 4}[m.group(2)]
         for m in re.finditer(r"(?<![\w.])(?:([1-4])(?:st|nd|rd|th)?|(I{1,3}|IV))(?![\w])", name)
@@ -450,7 +454,7 @@ def _short_names_and_bracket(mei: str) -> str:
     def add_abbr(match: re.Match) -> str:
         label, abbr = match.group(1), match.group(2)
         short = _short_name(label)
-        if not short or (abbr and re.sub(r"<[^>]+>", "", abbr).strip() != re.sub(r"<[^>]+>", "", label).strip()):
+        if not short or (abbr and _label_name(abbr) != _label_name(label)):
             return match.group(0)
         return label + f"<labelAbbr>{escape(short)}</labelAbbr>"
 
