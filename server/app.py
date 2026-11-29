@@ -779,21 +779,25 @@ MATERIAL = (
 )
 DRAFT_IS_MATERIAL = MATERIAL.format("its notes beat by beat (the NOTES table)")
 SMALL_DRAFT_IS_MATERIAL = MATERIAL.format("the notes sounding on each beat, one row per bar (the NOTES table),")
-NOTES_GUIDE = (
-    "HOW THE NOTES ARE USED\n"
+OWN_NUMERALS = (
     "Where the user asked for their own numerals to be checked and there is no STUDENT CHECK section, they are "
-    "compared with the NOTES table. render_analysis draws the analysis from the score_id and an annotation list (its "
+    "compared with the NOTES table. "
+)
+NOTES_GUIDE = (
+    "HOW THE NOTES ARE USED\n" + OWN_NUMERALS +
+    "render_analysis draws the analysis from the score_id and an annotation list (its "
     "`view` argument draws one layer: harmony, voice_leading or form), and the commentary goes with the drawn page.\n"
     + GUIDE_RULES
 )
 METHOD = "## Method" + SKILL_RULES
 SMALL_NOTES_GUIDE = (
-    "HOW THE NOTES ARE USED\n"
+    "HOW THE NOTES ARE USED\n" + OWN_NUMERALS +
     "The NOTES table has one row per bar. render_analysis draws the analysis from the score_id and an annotation list, "
     "and the commentary goes with the drawn page. Positions: `measure` is the bar as the table names it; `beat` is the "
     "number after `b`. The table does not show where inside a beat a note starts, the octave of an upper "
-    "note or the staff of any note, so marks that point at one note (nct, voice_leading) are left out, whatever the "
-    "method below says, apart from those a PART-WRITING CHECK lists; the commentary names such notes in words.\n"
+    "note or the staff of any note. So, whatever the method below says, marks that point at one note (nct, "
+    "voice_leading) are left out, apart from those a PART-WRITING CHECK lists, and a region gets no `staff`. The "
+    "commentary names such notes in words and places them by bar and beat, not within a beat.\n"
 )
 
 
@@ -838,14 +842,14 @@ def make_draft(score: bytes, code: str, named: tuple[str, str] | None, student_a
         opening = (f"The score has measures {numbers}. One beat = {float(unit):g} quarter notes.\n"
                    + ANNOTATION_FORMAT + drawing_plan(mei, index) + "\n")
         checks = "".join("\n" + text + "\n" for text in found.values() if text)
-        table = reduce.table(index, first, last)
+        walked = reduce.walk(index, first, last)
 
         def written(material: str, guide: str, rows: str, by_bar: bool) -> str:
             return (
                 f"score_id: {code}\n" + material + opening + guide + checks
                 + "\n\n" + METHOD
                 + f"\n\nNOTES ({rows})\n"
-                + table(by_bar=by_bar)
+                + reduce.table(index, walked, by_bar=by_bar)
                 + f"\n\nThe analysis of the bars the user asked for is drawn with render_analysis and score_id {code}, as "
                 "described above; the drawn page is the result the user sees."
             )

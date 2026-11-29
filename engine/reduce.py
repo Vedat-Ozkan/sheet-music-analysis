@@ -1,13 +1,13 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from fractions import Fraction
-from functools import partial
 
 from engine.score import STEPS, Event, Measure, ScoreIndex, alteration
 
 SIGNATURES = {"f": "flat", "s": "sharp"}
 Beat = tuple[list[Event], list[Event], list[Event], list[str]]
+Walk = list[tuple[Measure, list[Beat]]]
 
 
 def midi(pitch: str) -> int:
@@ -76,14 +76,14 @@ def _onsets(measure: Measure, events: list[Event]) -> str:
 
 
 def as_text(index: ScoreIndex, first: int | None = None, last: int | None = None) -> str:
-    return table(index, first, last)(by_bar=False)
+    return table(index, walk(index, first, last), by_bar=False)
 
 
-def table(index: ScoreIndex, first: int | None = None, last: int | None = None) -> Callable[..., str]:
-    return partial(_written, index, [(measure, list(_beats(measure))) for measure in index.select(first, last)])
+def walk(index: ScoreIndex, first: int | None = None, last: int | None = None) -> Walk:
+    return [(measure, list(_beats(measure))) for measure in index.select(first, last)]
 
 
-def _written(index: ScoreIndex, walked: list[tuple[Measure, list[Beat]]], *, by_bar: bool) -> str:
+def table(index: ScoreIndex, walked: Walk, *, by_bar: bool) -> str:
     measures = [measure for measure, _ in walked]
     shown = measures[0] if measures else index.measures[0]
     lines = [

@@ -17,12 +17,9 @@ CHORALE = DATA / "part_writing_motion.musicxml"
 LABELLED = DATA / "check_analysis/musescore-roman.musicxml"
 LEAD_SHEET = DATA / "chord_symbols/amazing-grace-lead-sheet.musicxml"
 EMPTY_BAR = DATA / "pdf_warnings/fractional_durations.musicxml"
-JUST_UNDER = DATA / "pdf_warnings/schubert_die_stadt_audiveris.musicxml"
-JUST_OVER = DATA / "pdf_warnings/schubert_die_stadt.mxl"
 LONG_CHORALE = DATA / "part_writing_bwv245.40.musicxml"
 LONG_SONG = DATA / "piano/haydn-104.mxl"
-SCORES = {"PIANO": SMALL, "FOUR": CHORALE, "LONGFOUR": LONG_CHORALE, "LEAD": LEAD_SHEET, "UNDER": JUST_UNDER,
-          "OVER": JUST_OVER, "LONG": LONG_SONG}
+SCORES = {"PIANO": SMALL, "FOUR": CHORALE, "LONGFOUR": LONG_CHORALE, "LEAD": LEAD_SHEET, "LONG": LONG_SONG}
 OTHER_CALLERS = (AGENT_TURN, UNKNOWN_CHATGPT, CLAUDE_CALL)
 CHECKS = {"PART-WRITING CHECK (": "A PART-WRITING CHECK section", "STUDENT CHECK (": "A STUDENT CHECK section"}
 
@@ -166,7 +163,7 @@ def bar_rows_made_from_beat_rows(lines):
 
 
 @pytest.mark.parametrize("score_id, arguments", [
-    ("PIANO", {}), ("OVER", {}), ("LONG", {}), ("LONG", {"measure_range": "1-150"}), ("LONGFOUR", {}),
+    ("PIANO", {}), ("LONG", {}), ("LONG", {"measure_range": "1-150"}), ("LONGFOUR", {}),
     ("PIANO", {"student_analysis": "m1 Eb: I"}),
 ])
 def test_an_ordinary_turn_gets_the_small_draft_where_the_full_one_is_too_large(drafted_for, score_id, arguments):
@@ -175,20 +172,29 @@ def test_an_ordinary_turn_gets_the_small_draft_where_the_full_one_is_too_large(d
     small = drafted_for(ORDINARY_TURN, score_id, **arguments)
     assert small.startswith(f"score_id: {score_id}\n" + app.SMALL_DRAFT_IS_MATERIAL + "The score has measures ")
     assert app.ANNOTATION_FORMAT in small and "render_analysis" in small.split("HOW THE NOTES", 1)[0]
-    assert app.METHOD in small and app.SMALL_NOTES_GUIDE in small
+    assert app.METHOD in small and app.SMALL_NOTES_GUIDE in small and app.OWN_NUMERALS in small and app.OWN_NUMERALS in full
     assert app.NOTES_GUIDE not in small and "| staff 1:" not in small and "notes beat by beat" not in small
     assert small.endswith(f"score_id {score_id}, as described above; the drawn page is the result the user sees.")
     assert len(small) < len(full)
 
 
 @pytest.mark.parametrize("score_id, arguments", [
-    ("UNDER", {}), ("LEAD", {}), ("FOUR", {}), ("PIANO", {"measure_range": "3-6"}), ("PIANO", {"measure_range": "4"}),
+    ("LEAD", {}), ("FOUR", {}), ("PIANO", {"measure_range": "3-6"}), ("PIANO", {"measure_range": "4"}),
     ("LONG", {"measure_range": "1-8"}),
 ])
 def test_an_ordinary_turn_gets_the_full_draft_where_it_is_not_too_large(drafted_for, score_id, arguments):
     full = drafted_for(AGENT_TURN, score_id, **arguments)
     assert len(full) <= app.SMALL_DRAFT_OVER_CHARS
     assert drafted_for(ORDINARY_TURN, score_id, **arguments) == full
+
+
+@pytest.mark.parametrize("longer_than_the_limit_by, form", [(0, "full"), (1, "small")])
+def test_the_small_draft_starts_one_character_past_a_limit_of_25_000(monkeypatch, longer_than_the_limit_by, form):
+    assert app.SMALL_DRAFT_OVER_CHARS == 25_000
+    full = app.make_draft(LEAD_SHEET.read_bytes(), "EDGE", None)
+    monkeypatch.setattr(app, "SMALL_DRAFT_OVER_CHARS", len(full) - longer_than_the_limit_by)
+    sent = app.make_draft(LEAD_SHEET.read_bytes(), "EDGE", None, ordinary=True)
+    assert (sent == full, reduce.BAR_ROWS in sent) == ((True, False) if form == "full" else (False, True))
 
 
 @pytest.mark.parametrize("caller, score_id, form", [
@@ -209,7 +215,7 @@ def test_every_other_caller_gets_the_full_draft(drafted_for, score_id):
     assert app.SMALL_NOTES_GUIDE not in full and reduce.BAR_ROWS not in full
 
 
-@pytest.mark.parametrize("score_id", ["PIANO", "OVER", "LONG", "LONGFOUR"])
+@pytest.mark.parametrize("score_id", ["PIANO", "LONG", "LONGFOUR"])
 def test_a_small_draft_holds_the_small_table_of_the_full_ones_notes(drafted_for, score_id):
     full, small = (table(drafted_for(caller, score_id)) for caller in (AGENT_TURN, ORDINARY_TURN))
     rows = [line for line in small if line.startswith("m")]
@@ -223,13 +229,14 @@ def indexed(path):
 
 @pytest.mark.parametrize("score", [LEAD_SHEET, EMPTY_BAR])
 def test_a_small_table_row_holds_each_beats_lowest_note_pitch_classes_and_chord_symbols(score):
-    forms = reduce.table(indexed(score))
-    full, small = (forms(by_bar=by_bar).splitlines() for by_bar in (False, True))
+    index = indexed(score)
+    full, small = (reduce.table(index, reduce.walk(index), by_bar=by_bar).splitlines() for by_bar in (False, True))
     assert [line for line in small if line.startswith("m")] == bar_rows_made_from_beat_rows(full)
 
 
 def test_a_small_table_row_names_each_beat_as_the_guide_says():
-    small = reduce.table(indexed(LEAD_SHEET))(by_bar=True)
+    index = indexed(LEAD_SHEET)
+    small = reduce.table(index, reduce.walk(index), by_bar=True)
     assert reduce.CHORD_SYMBOLS in small and "`beat` is the number after `b`" in app.SMALL_NOTES_GUIDE
     assert "\nm2 | b1 B4: B | b2 B4: B | b3 A4: A | chord symbol G7@1\n" in small
 
