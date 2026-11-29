@@ -8,7 +8,7 @@ from mcp.client.client import Client
 from engine import reduce, render
 from engine.score import ScoreIndex
 from server import app
-from tests.test_server_process import AGENT_TURN, CLAUDE_CALL, ORDINARY_TURN, UNKNOWN_CHATGPT, called, running_server
+from tests.test_server_process import AGENT_TURN, CLAUDE_CALL, ORDINARY_TURN, UNKNOWN_CHATGPT, called, logged_lines, running_server
 
 DATA = Path(__file__).parent / "data"
 LARGE = DATA / "piano/mozart-41.mxl"
@@ -143,6 +143,7 @@ def drafted_for(tmp_path_factory):
             assert not result.get("isError"), result
             return result["content"][0]["text"]
 
+        ask.store = store
         yield ask
 
 
@@ -188,6 +189,15 @@ def test_an_ordinary_turn_gets_the_full_draft_where_it_is_not_too_large(drafted_
     full = drafted_for(AGENT_TURN, score_id, **arguments)
     assert len(full) <= app.SMALL_DRAFT_OVER_CHARS
     assert drafted_for(ORDINARY_TURN, score_id, **arguments) == full
+
+
+@pytest.mark.parametrize("caller, score_id, form", [
+    (ORDINARY_TURN, "LONG", "small"), (ORDINARY_TURN, "LEAD", "full"), (AGENT_TURN, "LONG", "full"),
+])
+def test_the_calls_log_line_says_how_large_the_draft_sent_is_and_which_form_it_has(drafted_for, caller, score_id, form):
+    text = drafted_for(caller, score_id)
+    line = logged_lines(drafted_for.store, "draft_analysis")[-1]
+    assert (line["draft_chars"], line["draft_form"], line["outcome"]) == (len(text), form, "ok")
 
 
 @pytest.mark.parametrize("score_id", ["PIANO", "LONG"])

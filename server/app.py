@@ -850,11 +850,12 @@ def make_draft(score: bytes, code: str, named: tuple[str, str] | None, student_a
                 "described above; the drawn page is the result the user sees."
             )
 
-        text = written(DRAFT_IS_MATERIAL, NOTES_GUIDE, "one row per beat: lowest note, pitch classes, every note as pitch@beat",
-                       False)
+        text, form = written(DRAFT_IS_MATERIAL, NOTES_GUIDE,
+                             "one row per beat: lowest note, pitch classes, every note as pitch@beat", False), "full"
         if ordinary and len(text) > SMALL_DRAFT_OVER_CHARS:
-            return written(SMALL_DRAFT_IS_MATERIAL, small_guide(found),
-                           "one row per bar: each beat's lowest note and pitch classes", True)
+            text, form = written(SMALL_DRAFT_IS_MATERIAL, small_guide(found),
+                                 "one row per bar: each beat's lowest note and pitch classes", True), "small"
+        log("draft_analysis", draft_chars=len(text), draft_form=form)
         return text
 
 
