@@ -19,7 +19,7 @@ def printed_with_checks(path: Path, monkeypatch) -> tuple[list[list[int]], list[
     found, reported = [], []
     tallest = output_checks.tallest_system
     monkeypatch.setattr(output_checks, "tallest_system", lambda layouts: found.append(output_checks.systems_off_the_page(layouts)) or tallest(layouts))
-    monkeypatch.setattr(output_checks, "report", lambda rule, pages: reported.append((rule, pages)))
+    monkeypatch.setattr(output_checks, "report", lambda rule, pages, *_: rule == output_checks.SYSTEM_INSIDE_PAGE and reported.append((rule, pages)))
     annotate.render(path.read_bytes(), AnnotationList(annotations=[])).print_pages()
     return found, reported
 

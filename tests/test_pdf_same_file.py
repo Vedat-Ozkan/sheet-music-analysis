@@ -193,7 +193,7 @@ def test_the_reading_card_of_a_short_score_shows_every_bar(monkeypatch, tmp_path
 
 def test_the_reading_cards_pdf_is_printed_by_the_same_path_as_an_analysis_with_its_page_check(monkeypatch, tmp_path):
     checked = []
-    monkeypatch.setattr(output_checks, "report", lambda rule, pages: checked.append((rule, pages)))
+    monkeypatch.setattr(output_checks, "report", lambda rule, pages, *_: rule == output_checks.SYSTEM_INSIDE_PAGE and checked.append((rule, pages)))
     result = reading_card(monkeypatch, tmp_path, READING)
     assert checked == [(output_checks.SYSTEM_INSIDE_PAGE, [])]
     printed = pikepdf.open(io.BytesIO(stored(result.structured_content["pdf_url"])))
