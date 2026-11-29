@@ -92,6 +92,25 @@ Cloud Run itself refuses a request when no instance slot frees up in time: it wa
 - Each refusal the Worker saw is one line in the Worker's logs (Cloudflare dashboard, Workers, `sheet-music-analysis-mcp`, Logs), `{"event": "cloud_run_refused", "method", "path", "status", "waited_ms", "retry_status", "rescued"}`; nothing else is logged there. Workers Logs keeps them 3 days on the free plan, so count them within that time. Cloud Run's own refusal lines stay in Cloud Logging for 30 days: `gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="sheet-music-analysis" AND "waiting too long for an available instance"' --project sheet-music-analysis --freshness 7d`
 - `node --test proxy/worker.test.mjs` tests the Worker without the network.
 
+## Our own Claude tests are logged as ours
+
+Claude sends nothing that tells one person from another, so our own Claude calls in production would be counted with users' calls. Our own Claude connector and Claude Code on the owner's PC use a private address, `https://mcp.sheetmusicanalysis.com/own/<secret>/mcp`; users keep `https://mcp.sheetmusicanalysis.com/mcp`.
+
+- The Worker holds the secret as `OWN_TEST_PATH`. On every request it removes the headers `x-own-test` and `x-own-ui-domain`. A request on `/own/<secret>/` goes on to Cloud Run with that prefix removed (Cloud Run and its logs see `/mcp`), `x-own-test: 1`, and `x-own-ui-domain`, the first 32 hex characters of the SHA-256 of the private address. With the secret unset, no address is private.
+- The server believes the two headers only when it has a proxy key and the domain is 32 lowercase hex characters. Such a call's log line has `"ours": true`, and so do every `upload` line of a card it opened, refused uploads included (through the card's `scores/{id}.waiting` marker), and its `read_pdf_work` lines. An upload with no card (`no card`) cannot be told and stays a user's line. Its Claude cards declare `<that hash>.claudemcpcontent.com`, because Claude shows a card only when `ui.domain` matches the hash of the exact connector address. Every other call is answered and logged as before.
+- `daily/daily_check.py` leaves out lines with `"ours": true`.
+- Finding the address gains an outsider only that their calls drop out of our counts; limits and answers are the same.
+- The secret is never printed and never in the repo. It is kept in `~/.config/sheet-music-analysis/own-test-address` on the owner's PC, the Worker secret, the owner's claude.ai connector and the user-scope Claude Code server `sheet-music-ours` in `~/.claude.json`. Sessions do not read those files.
+
+Turning it on, once:
+
+1. Deploy the Worker from a checkout of `main` that has this change: `npx wrangler@4 deploy -c proxy/wrangler.jsonc`. It must come before the server: the Worker before it passes on any `x-own-test` header sent from outside. With the secret still unset, nothing changes.
+2. The owner runs `bash proxy/set-own-test-path.sh` (wrangler signed in). It makes the secret, gives it to the Worker and keeps the address in the file above. Calls on the private address then reach the server, but their cards fail until step 3.
+3. Deploy the server as usual (`server/deploy.sh`).
+4. The owner adds a custom connector in claude.ai, Settings, Connectors, with the address copied from the file, and uses it, not the public one, for his tests. Then `bash proxy/add-own-claude-code.sh` gives Claude Code on this PC the server `sheet-music-ours` at the same address. The plugin's own server, at the public address, stays connected too, with its tools named `mcp__plugin_sheet-music-analysis_sheet-music-analysis__*`. To keep test calls off it, switch it off in `/mcp` in each folder the test sessions run in; Claude Code keeps that choice per project in `~/.claude.json` (code.claude.com/docs/en/mcp). Whether the plugin's skill stays on is not documented.
+
+If `proxy/set-own-test-path.sh` stops before the Worker takes the secret, nothing changes. If it stops after, it says so: the Worker then holds an address the file does not, and running it again makes a fresh one. Running it again always makes a new address. The old one becomes an ordinary user's address, so the connector and step 4 have to be redone. `proxy/set-key.sh` deploys the Worker from its own checkout, so after this change it must be run from a checkout that has it, or the stripping of the headers is lost.
+
 ## Instance limits
 
 `server/deploy.sh` sets the revision's limits (`--max-instances=2 --concurrency=2 --min-instances=0`). The production service also carries a service-level annotation `run.googleapis.com/maxScale=3`, which `server/deploy.sh` neither sets nor removes; see it with `gcloud run services describe sheet-music-analysis --region us-central1 --project sheet-music-analysis --format='value(metadata.annotations)'`.
