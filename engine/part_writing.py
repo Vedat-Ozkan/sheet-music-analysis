@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from bisect import bisect_left
 from dataclasses import dataclass
 from fractions import Fraction
 from itertools import combinations
@@ -52,11 +53,13 @@ def _table(index):
                 t = offset + e.onset
                 notes[e.staff, e.layer].append((t, t + e.duration, e))
         offset += m.length
-    rows = []
-    for t in sorted(positions):
-        sounding = {v: [e for start, end, e in notes[v] if start <= t < end] for v in voices}
-        rows.append((positions[t], sounding))
-    return voices, notes, rows
+    times = sorted(positions)
+    sounding = [{v: [] for v in voices} for _ in times]
+    for v in voices:
+        for start, end, e in notes[v]:
+            for row in sounding[bisect_left(times, start):bisect_left(times, end)]:
+                row[v].append(e)
+    return voices, notes, [(positions[t], row) for t, row in zip(times, sounding)]
 
 
 def applies(index: ScoreIndex) -> bool:
