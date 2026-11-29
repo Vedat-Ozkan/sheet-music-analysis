@@ -1,4 +1,5 @@
 from fractions import Fraction
+from pathlib import Path
 
 import io
 import re
@@ -43,6 +44,17 @@ def test_find_note_by_staff_and_pitch(index):
 def test_wrong_pitch_lists_what_is_there(index):
     with pytest.raises(PositionError, match=r"notes there: .*G5"):
         index.find_note(1, 1, staff=1, pitch="C5")
+
+
+def test_without_a_pitch_a_note_is_found_only_where_one_starts(index):
+    assert index.find_note(3, 2, staff=1).pitch == "G5"
+    with pytest.raises(PositionError, match=r"Several notes start at measure 2 beat 4; give the pitch.*: Ab5 \(staff 1\), F2 \(staff 2\)"):
+        index.find_note(2, 4)
+
+
+def test_one_pitch_written_in_two_voices_of_a_staff_is_one_note():
+    score = (Path(__file__).parent / "data" / "chopin_nocturne_op9_no2_pdmx.mxl").read_bytes()
+    assert ScoreIndex(load_toolkit(score).getMEI()).find_note(33, 1.333, staff=2).pitch == "Bb3"
 
 
 def test_wrong_beat_lists_where_notes_start(index):

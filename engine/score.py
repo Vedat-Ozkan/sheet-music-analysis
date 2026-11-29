@@ -572,10 +572,12 @@ class ScoreIndex:
             for event in here
             if (staff is None or event.staff == staff) and (pitch is None or event.pitch == normalise_pitch(pitch))
         ]
+        found = ", ".join(f"{event.pitch} (staff {event.staff})" for event in here)
+        if pitch is None and len({(event.pitch, event.staff) for event in matches}) > 1:
+            raise PositionError(f"Several notes start at measure {bar.name} beat {beat}; give the pitch of the one meant. Notes there: {found}")
         if matches:
             return matches[0]
         if here:
-            found = ", ".join(f"{event.pitch} (staff {event.staff})" for event in here)
             raise PositionError(f"No note matches staff={staff} pitch={pitch} at measure {bar.name} beat {beat}; notes there: {found}")
         beats = sorted({round(bar.beat_of(event.onset), 3) for event in notes})
         raise PositionError(f"No note starts at measure {bar.name} beat {beat}; notes start at beats {beats}")

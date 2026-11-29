@@ -7,7 +7,7 @@ from typing import get_args
 import pytest
 from PIL import Image, ImageChops, ImageStat
 
-from engine.annotate import AnnotationError, render
+from engine.annotate import AnnotationError, leave_out_rejected, render
 from engine.annotations import Annotation, AnnotationList
 from engine.export import export_midi
 from engine.overlay import ARROW, ERROR
@@ -53,6 +53,19 @@ def test_all_bad_positions_are_reported_together(chopin):
     assert len(error.value.problems) == 2
     assert error.value.problems[0].startswith("annotations[1] (harmony): Measure 99 does not exist")
     assert "D2 (staff 2)" in error.value.problems[1]
+
+
+def test_a_note_mark_without_a_pitch_is_left_out_where_several_notes_start(chopin):
+    alone = {"type": "nct", "note": {"measure": 3, "beat": 2, "staff": 1}, "label": "P"}
+    marks = [{"type": "nct", "note": {"measure": 2, "beat": 4}, "label": "APP"},
+             {"type": "voice_leading", "from_note": {"measure": 1, "beat": 4}, "to_note": {"measure": 2, "beat": 1, "pitch": "G5"}},
+             {"type": "voice_leading", "from_note": {"measure": 1, "beat": 4, "pitch": "Eb5"}, "to_note": {"measure": 2, "beat": 1}},
+             alone]
+    _, drawn, left_out = leave_out_rejected(lambda given: render(chopin, given, measures=(1, 3)),
+                                            AnnotationList.model_validate({"annotations": marks}))
+    assert drawn.model_dump(exclude_none=True)["annotations"] == [alone]
+    assert [line.split("Notes there: ")[1] for line in left_out] == [
+        "Ab5 (staff 1), F2 (staff 2)", "Eb5 (staff 1), D2 (staff 2)", "G5 (staff 1), C2 (staff 2)"]
 
 
 def test_unknown_fields_are_rejected():
