@@ -618,6 +618,7 @@ def test_an_ordinary_chatgpt_turn_is_told_how_to_start_the_careful_reading_and_t
     assert [(line.get("route"), line["answer"]) for line in lines] == [
         ("agent", "steps"), ("ordinary", "needs_the_agent"), ("unknown", "steps"), (None, "steps")]
     assert lines[0]["user"] == lines[1]["user"] and len(lines[0]["user"]) == 16
+    (tmp_path / "scores" / "QUICK1N.reading-told").unlink()
     with running_server(tmp_path, CAREFUL_READING="chatgpt", CHATGPT_APP_NAME="sheet-music-staging") as (url, _):
         call = {"name": "careful_reading", "arguments": {"score_id": "QUICK1N"}, "_meta": ORDINARY_TURN[1]}
         on_staging = json.loads(as_client(url, ORDINARY_TURN[0], "tools/call", call))["result"]["content"][0]["text"]
@@ -627,6 +628,23 @@ def test_an_ordinary_chatgpt_turn_is_told_how_to_start_the_careful_reading_and_t
 def called(server, caller, name, **arguments):
     agent, meta = caller
     return json.loads(as_client(server, agent, "tools/call", {"name": name, "arguments": arguments, "_meta": meta}))["result"]
+
+
+def test_a_second_ordinary_turn_is_told_the_careful_reading_cannot_run_in_this_chat_and_the_agent_still_gets_the_steps(tmp_path):
+    store_a_read_scan(tmp_path)
+    with running_server(tmp_path, CAREFUL_READING="chatgpt,claude") as (url, _):
+        first, second, with_the_agent = (
+            called(url, caller, "careful_reading", score_id="QUICK1N")["content"][0]["text"]
+            for caller in (ORDINARY_TURN, ORDINARY_TURN, AGENT_TURN))
+    assert "To start it, type @Sheet Music Analysis" in first
+    assert "@Sheet Music Analysis" not in second and "kit/" not in second
+    assert ('Note for the user: "The careful reading could not start in this chat a second time. If you chose the app '
+            'with @ and it still did not start, your ChatGPT plan does not offer what it needs, and the quick reading '
+            'is what I can give you here."') in second
+    assert "Meanwhile the quick reading stays as it is." in second
+    assert "kit/reader.md" in with_the_agent
+    assert [line["answer"] for line in logged_lines(tmp_path, "careful_reading")] == [
+        "needs_the_agent", "not_in_this_chat", "steps"]
 
 
 PDFS = {"scan": NOCTURNE.parent / "chopin-op67-small-page-scan.pdf", "typeset": NOCTURNE.parent / "chopin-28-4-mutopia.pdf"}

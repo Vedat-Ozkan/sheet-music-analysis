@@ -1642,6 +1642,15 @@ NEEDS_THE_AGENT = (
     "app from the list, and say yes again.\"\n"
     "Meanwhile {meanwhile}."
 )
+TOLD_HOW_TO_START = "told"
+NOT_IN_THIS_CHAT = (
+    "This ChatGPT turn cannot run the careful reading either, after the note on how to start it was given: this chat "
+    "does not get ChatGPT's agent. No steps are given, and the note on how to start it is not given again.\n"
+    "Note for the user: \"The careful reading could not start in this chat a second time. If you chose the app with "
+    "@ and it still did not start, your ChatGPT plan does not offer what it needs, and the quick reading is what I "
+    "can give you here.\"\n"
+    "Meanwhile {meanwhile}."
+)
 
 
 def printed_key(digest: str) -> str:
@@ -2372,9 +2381,13 @@ async def careful_reading(ctx: Context, score_id: str) -> CallToolResult:
     if not kept and await failed_for_good(card_of(pdf["digest"])):
         kept = NO_QUICK_AT_ALL
     if chatgpt_route(*request_parts(ctx)) == "ordinary":
-        log("careful_reading", platform=source, pages=pages, answer="needs_the_agent")
+        told = fact_key(clean_id(score_id), TOLD_HOW_TO_START)
+        again = await anyio.to_thread.run_sync(store.get, told) is not None
+        log("careful_reading", platform=source, pages=pages, answer="not_in_this_chat" if again else "needs_the_agent")
+        await anyio.to_thread.run_sync(store.put, told, b"")
         meanwhile = kept or NO_QUICK_READING.format(again=pdf["again"]) if "digest" in pdf else QUICK_AS_IT_IS
-        return CallToolResult(content=[TextContent(type="text", text=NEEDS_THE_AGENT.format(app=CHATGPT_APP_NAME, meanwhile=meanwhile))])
+        answer = NOT_IN_THIS_CHAT if again else NEEDS_THE_AGENT
+        return CallToolResult(content=[TextContent(type="text", text=answer.format(app=CHATGPT_APP_NAME, meanwhile=meanwhile))])
     if not await room_left("draft"):
         log("limit", tool="careful_reading", platform=source)
         return error_result(LIMIT_MESSAGE)
