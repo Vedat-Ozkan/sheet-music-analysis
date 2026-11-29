@@ -8,6 +8,7 @@ from engine.score import LETTERS, MEI, XML_ID, ScoreIndex, _pitch, plain_name
 LEDGER_LINES = 3
 MIN_BARS = 2
 KEYBOARDS = {"piano", "keyboard", "harpsichord", "organ"}
+KEYBOARD_SOUNDS = range(24)
 BOTTOM_LINE = {("G", "2"): 4 * 7 + 2, ("F", "4"): 2 * 7 + 4}
 SIDE_NAMES = {"above": ("high above the {clef} staff", {"bass": "switch to treble clef", "treble": "write them an octave lower under an 8va sign"}),
               "below": ("far below the {clef} staff", {"bass": "write them an octave higher under an 8vb sign", "treble": "switch to bass clef"})}
@@ -65,6 +66,15 @@ def _part_names(root: ET.Element) -> dict[int, str]:
     return names
 
 
+def _two_staff_keyboards(root: ET.Element) -> dict[int, int]:
+    upper_staves = {}
+    for part in root.iter(f"{MEI}staffGrp"):
+        staves = [int(staff.get("n", "1")) for staff in part.findall(f"{MEI}staffDef")]
+        if len(staves) == 2 and any(int(sound.get("midi.instrnum", -1)) in KEYBOARD_SOUNDS for sound in part.findall(f"{MEI}instrDef")):
+            upper_staves.update(dict.fromkeys(staves, staves[0]))
+    return upper_staves
+
+
 def _steps(pitch: str) -> int:
     return 7 * int(pitch.lstrip("ABCDEFG").lstrip("#b")) + LETTERS.index(pitch[0])
 
@@ -112,13 +122,14 @@ def as_text(mei: str, index: ScoreIndex, first: int | None = None, last: int | N
     found = passages(mei, index, first, last)
     if not found:
         return ""
-    names = _part_names(ET.fromstring(mei))
+    root = ET.fromstring(mei)
+    names, upper_staves = _part_names(root), _two_staff_keyboards(root)
     hands = len({event.staff for m in index.measures for event in m.events}) == 2
     lines = []
     for start, end, staff, side, clef in found:
         name = names.get(staff, "")
-        keyboard = name.lower() in KEYBOARDS or (not name and hands)
-        upper = min(s for s, n in names.items() if n == name) if name else 1
+        keyboard = staff in upper_staves or name.lower() in KEYBOARDS or (not name and hands)
+        upper = upper_staves.get(staff) or (min(s for s, n in names.items() if n == name) if name else 1)
         who = ("right hand" if staff == upper else "left hand") if keyboard else f"{name} (staff {staff})" if name else f"staff {staff}"
         place, other = SIDE_NAMES[side]
         switch = "switch to tenor or treble clef" if clef == "bass" and not keyboard and side == "above" else other[clef]

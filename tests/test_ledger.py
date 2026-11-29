@@ -76,3 +76,37 @@ def test_a_part_name_broken_across_lines_is_read_as_one_line(part_list, notes, l
     mei = load_toolkit(musescore_export(part_list, *notes)).getMEI()
     written = ledger.as_text(mei, ScoreIndex(mei)).splitlines()[1:]
     assert [line[:len(start)] for line, start in zip(written, lines, strict=True)] == lines
+
+
+@pytest.mark.parametrize("score, line", [
+    ("tuplet_rests/ave_maria_truth.mxl", "Bars 4–6, left hand: notes sit far below the bass staff"),
+    ("piano/haydn-104.mxl", "right hand: notes sit"),
+])
+def test_two_staves_of_one_keyboard_part_are_hands_whatever_the_part_is_called(score, line):
+    path = ROOT / "tests/data" / score
+    mei = load_toolkit(path.read_bytes()).getMEI()
+    written = ledger.as_text(mei, ScoreIndex(mei))
+    assert line in written and "(staff" not in written
+
+
+def two_staff_part(midi_program):
+    notes = "".join(
+        f"<note><pitch><step>C</step><octave>{octave}</octave></pitch><duration>4</duration><voice>{staff}</voice>"
+        f"<type>whole</type><staff>{staff}</staff></note>" + ("<backup><duration>4</duration></backup>" if staff == 1 else "")
+        for staff, octave in ((1, 7), (2, 5)))
+    attributes = ("<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time><staves>2</staves>"
+                  '<clef number="1"><sign>G</sign><line>2</line></clef><clef number="2"><sign>F</sign><line>4</line></clef></attributes>')
+    return ('<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Solo</part-name>'
+            '<score-instrument id="I1"><instrument-name>Solo</instrument-name></score-instrument>'
+            f'<midi-instrument id="I1"><midi-program>{midi_program}</midi-program></midi-instrument></score-part></part-list>'
+            f'<part id="P1"><measure number="1">{attributes}{notes}</measure><measure number="2">{notes}</measure></part></score-partwise>').encode()
+
+
+@pytest.mark.parametrize("midi_program, names", [
+    (1, ["right hand:", "left hand:"]), (22, ["right hand:", "left hand:"]), (25, ["Solo (staff 1):", "Solo (staff 2):"]),
+    (74, ["Solo (staff 1):", "Solo (staff 2):"]),
+])
+def test_only_a_keyboard_sound_makes_two_staves_hands(midi_program, names):
+    mei = load_toolkit(two_staff_part(midi_program)).getMEI()
+    written = ledger.as_text(mei, ScoreIndex(mei)).splitlines()[1:]
+    assert [line.split(", ", 1)[1][:len(name)] for line, name in zip(written, names, strict=True)] == names
