@@ -778,7 +778,7 @@ NOTES_GUIDE = (
 METHOD = "## Method" + SKILL_RULES
 
 
-KEPT_SCORE_CHARS = 20_000_000
+KEPT_MEI_CHARS = 20_000_000
 kept_scores: OrderedDict[str, tuple[str, ScoreIndex]] = OrderedDict()
 
 
@@ -789,9 +789,10 @@ def parsed_score(score: bytes, code: str) -> tuple[str, ScoreIndex]:
     with stage("parse"):
         mei = load_toolkit(score, to_draw=False).getMEI()
         parsed = mei, ScoreIndex(mei)
-    kept_scores[code] = parsed
-    while sum(len(text) for text, _ in kept_scores.values()) > KEPT_SCORE_CHARS:
-        kept_scores.popitem(last=False)
+    if len(mei) <= KEPT_MEI_CHARS:
+        kept_scores[code] = parsed
+        while sum(len(text) for text, _ in kept_scores.values()) > KEPT_MEI_CHARS:
+            kept_scores.popitem(last=False)
     return parsed
 
 

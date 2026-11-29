@@ -76,7 +76,7 @@ def test_the_score_unused_longest_makes_room(server, capsys, monkeypatch):
         server.put(f"scores/{code}", SMALL.read_bytes())
     draft(capsys, "A")
     size = len(app.kept_scores["A"][0])
-    monkeypatch.setattr(app, "KEPT_SCORE_CHARS", int(2.5 * size))
+    monkeypatch.setattr(app, "KEPT_MEI_CHARS", int(2.5 * size))
     for code in ("B", "A", "C"):
         draft(capsys, code)
     assert not parsed(draft(capsys, "A")[1])
@@ -85,9 +85,20 @@ def test_the_score_unused_longest_makes_room(server, capsys, monkeypatch):
 
 def test_a_score_larger_than_the_budget_is_not_kept(server, capsys, monkeypatch):
     server.put("scores/ONE", SMALL.read_bytes())
-    monkeypatch.setattr(app, "KEPT_SCORE_CHARS", 1000)
+    monkeypatch.setattr(app, "KEPT_MEI_CHARS", 1000)
     draft(capsys, "ONE")
     assert parsed(draft(capsys, "ONE")[1])
+
+
+def test_a_score_larger_than_the_budget_pushes_no_other_out(server, capsys, monkeypatch):
+    server.put("scores/SHORT", CHORALE.read_bytes())
+    server.put("scores/LARGER", SMALL.read_bytes())
+    draft(capsys, "SHORT")
+    size = len(app.kept_scores["SHORT"][0])
+    monkeypatch.setattr(app, "KEPT_MEI_CHARS", int(1.5 * size))
+    draft(capsys, "LARGER")
+    assert not parsed(draft(capsys, "SHORT")[1])
+    assert parsed(draft(capsys, "LARGER")[1])
 
 
 @pytest.mark.parametrize("score, student", [
