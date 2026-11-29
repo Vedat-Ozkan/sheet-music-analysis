@@ -2454,24 +2454,22 @@ async def use_careful_reading(ctx: Context, score_id: str, pages: list[str]) -> 
         built.doubts.extend(await picture_doubts(pdf, pages, built, named))
     except Exception as error:
         output_checks.not_run(picture_check.MEASURED, sorted(built.bars), type(error).__name__)
-    sent_back, rechecked, sent_bars = record.get("sent_back", {}), set(record.get("rechecked", [])), record.get("sent_bars", {})
+    sent_back, rechecked = record.get("sent_back", {}), set(record.get("rechecked", []))
     for page, rules in sent_back.items():
         if page not in rechecked and int(page) in built.bars:
             for rule in rules:
                 output_checks.recheck(rule, int(page), any(doubt.rule == rule and doubt.page == int(page) for doubt in built.doubts))
             rechecked.add(page)
     def read_again(doubt: from_notes.Doubt) -> bool:
-        return (str(doubt.page) in rechecked and doubt.rule in sent_back[str(doubt.page)]
-                and {named[bar] for bar in doubt.bars} <= set(sent_bars.get(str(doubt.page), [])))
+        return str(doubt.page) in rechecked and doubt.rule in sent_back[str(doubt.page)]
 
     new = [doubt for doubt in built.doubts if str(doubt.page) not in sent_back]
     for doubt in new:
         output_checks.report(doubt.rule, [doubt.page])
         sent_back.setdefault(str(doubt.page), []).append(doubt.rule)
-        sent_bars.setdefault(str(doubt.page), []).extend(named[bar] for bar in doubt.bars)
     if remembered:
         await anyio.to_thread.run_sync(store.put, careful_key(score_id), json.dumps(
-            {**record, "sent_back": sent_back, "rechecked": sorted(rechecked), "sent_bars": sent_bars}).encode())
+            {**record, "sent_back": sent_back, "rechecked": sorted(rechecked)}).encode())
     if new and remembered:
         log("use_careful_reading", platform=source, pages=len(pages), answer="sent_back", sent_back=sorted({doubt.page for doubt in new}))
         return CallToolResult(content=[TextContent(type="text", text=SENT_BACK.format(

@@ -2,13 +2,13 @@ import asyncio
 import hashlib
 import io
 import multiprocessing
-import os
 import signal
+import subprocess
+import sys
+import time
 import json
 import re
 from pathlib import Path
-
-from concurrent.futures import ThreadPoolExecutor
 
 import pikepdf
 import pytest
@@ -113,14 +113,6 @@ def test_a_careful_reading_started_from_an_ordinary_routes_quick_reading_is_chec
     assert reasons(result) == ["Page 1, system 6, bar 30: the page has 10 note heads that are not in your list. Look at that bar again."]
 
 
-def test_a_worker_that_dies_is_replaced_on_the_next_hand_in():
-    hand_in(careful_id((DATA / "chopin-28-4-mutopia.pdf").read_bytes()), "chopin-28-4")
-    for worker in multiprocessing.active_children():
-        os.kill(worker.pid, signal.SIGKILL)
-    result = hand_in(careful_id(LOW_SCAN.read_bytes()), "28nov-instant")
-    assert reasons(result) == ["Page 1, system 6, bar 30: the page has 10 note heads that are not in your list. Look at that bar again."]
-
-
 def test_a_page_that_cannot_be_measured_is_taken_as_it_is_and_logged(caplog):
     blank = pikepdf.new()
     blank.add_blank_page()
@@ -130,17 +122,7 @@ def test_a_page_that_cannot_be_measured_is_taken_as_it_is_and_logged(caplog):
     result = asyncio.run(app.mcp.call_tool("use_careful_reading", {"score_id": careful_id(out.getvalue()),
                                                                    "pages": ["N1 page=1 div=1 ts=4/4 ks=0\nm1 len=4\n1.1: 4 C4"]}))
     assert "score_id: " in text_of(result) and "shaded" not in text_of(result)
-    assert caplog.messages == ["output check not run: a page handed in is measured against the PDF (pages 1): SystemExit"]
-
-
-def test_a_bar_flagged_only_on_the_second_hand_in_is_not_said_to_have_been_read_again():
-    reading = careful_id(FULL_SCAN.read_bytes())
-    hand_in(reading, "28nov-medium")
-    said = re.findall(r'Note for the user: "(On page[^"]*)"', text_of(hand_in(reading, "27nov-medium")))
-    assert sorted(said) == sorted(['On page 1, a bar may be missing next to bars 9 and 14, and I could not check it again. '
-                                   'Bars 9 and 14 are shaded.',
-                                   'On page 1, bar 12 does not match the printed notes, and I could not check it again. '
-                                   'It is shaded because it may be misread.'])
+    assert caplog.messages == ["output check not run: a page handed in is measured against the PDF (pages 1): NotMeasurable"]
 
 
 def test_a_page_whose_staves_were_traced_otherwise_than_written_is_left_unjudged(caplog):
@@ -166,13 +148,31 @@ def test_a_doubt_on_a_page_with_a_bar_split_by_a_repeat_sign_shades_only_its_bar
     assert json.loads(app.store.get(app.shaded_key(code))) == [19]
 
 
-def test_two_hand_ins_in_flight_when_the_workers_die_are_both_measured_on_the_next_try():
-    pdf = LOW_SCAN.read_bytes()
-    picture_check.measure_pages(pdf, [1], 120)
-    for worker in multiprocessing.active_children():
-        os.kill(worker.pid, signal.SIGKILL)
-    with ThreadPoolExecutor(2) as both:
-        first = list(both.map(lambda _: picture_check.measure_pages(pdf, [1], 120)[1], range(2)))
-    again = [picture_check.measure_pages(pdf, [1], 120)[1] for _ in range(2)]
-    assert all(isinstance(systems, (list, str)) for systems in first)
-    assert all(isinstance(systems, list) for systems in again)
+def test_a_measuring_past_the_deadline_is_ended_and_logged_as_late():
+    started = time.monotonic()
+    assert picture_check.measure_pages(LOW_SCAN.read_bytes(), [1, 2], 0.5) == {1: "deadline", 2: "deadline"}
+    assert time.monotonic() - started < 5 and multiprocessing.active_children() == []
+
+
+def test_measuring_processes_end_when_the_process_that_started_them_is_killed():
+    started = subprocess.Popen([sys.executable, "-c", "import sys; from pathlib import Path; from engine import picture_check; "
+                                f"picture_check.measure_pages(Path({str(LOW_SCAN)!r}).read_bytes(), [1, 2], 600)"],
+                               cwd=Path(__file__).parent.parent)
+    workers = []
+    for _ in range(100):
+        workers = [entry for entry in Path("/proc").iterdir() if entry.name.isdigit() and spawned_by(entry, started.pid)]
+        if len(workers) >= 2:
+            time.sleep(1.5)
+            break
+        time.sleep(0.1)
+    started.send_signal(signal.SIGKILL)
+    started.wait()
+    time.sleep(1)
+    assert len(workers) >= 2 and not any(entry.exists() for entry in workers)
+
+
+def spawned_by(entry: Path, parent: int) -> bool:
+    try:
+        return int((entry / "stat").read_text().rsplit(")", 1)[1].split()[1]) == parent and b"spawn_main" in (entry / "cmdline").read_bytes()
+    except OSError:
+        return False

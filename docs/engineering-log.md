@@ -4971,7 +4971,7 @@ Real ChatGPT handed in a page with three bars missing (27 Nov, Medium) and one w
 - One rule: a stretch with 3 or more sure measured heads that are not written sends the page back once, as the existing page doubts do. Every stretch is judged:
   - one written bar against two boxes;
   - a box with no written bar, including before the first written bar of the page.
-- A second hand-in is taken as it is. What still disagrees is shaded bar by bar and said to the user in one sentence per page and kind. A bar flagged only on the second hand-in is not said to have been read again.
+- A second hand-in is taken as it is. What still disagrees is shaded bar by bar and said to the user in one sentence per page and kind.
 - The check is for music that is on the page and not in the list. It cannot show that a careful reading has every bar, and nothing we say claims that.
 
 **Two rules tried and dropped after the review** (/home/kema/sheet-music-gate/picture-check/REVIEW.md):
@@ -5029,7 +5029,10 @@ All proof so far is piano, voice and piano, and four-part chorale.
 - 3 workers beside a running quick reading peaked at 3.1 GB of the 4 GB, so 2 workers.
 - The whole hand-in has the drawing wait (60 s). Pages not measured by then, or whose measuring failed, are taken and logged with the reason: deadline, the error's name, or no PDF copy.
 - Each measurement is kept by PDF, page and kit version.
-- A worker that dies is replaced on the next hand-in, also when two hand-ins are in flight.
+- No standing pool: each hand-in starts its own two measuring processes and ends them before it returns. One measuring runs at a time per server process, and a second hand-in waits within its own deadline.
+- Each measuring process asks Linux to kill it when the process that started it dies (the parent-death signal).
+- The first design kept a pool for the life of the server. Its processes outlived the tests and servers that started them: 68 of them, 8.5 GB, killed the full suite for memory on 28 Nov. The test session now fails when a process started by the tests is still running at its end.
+- Timing with a fresh pool per hand-in: 2, 8 and 20 pages took 3.0, 10.5 and 24.7 s; the measuring processes peaked at 628-792 MB.
 - The image gains opencv-python-headless, scipy (already locked) and pypdfium2: about 295 MB installed.
 
 **Newly kept.** One copy of every PDF sent to be read, at `scores/pdf-<digest>.pdf`, written once. It falls under the bucket's 30-day deletion of `scores/`. For ChatGPT users with no person id this PDF was not kept before. A quick reading's record gains `pdf_digest`, so a careful reading started from its score_id finds the copy.

@@ -1,13 +1,14 @@
 from __future__ import annotations
 
+import ctypes
 import hashlib
 import multiprocessing
 import os
+import signal
 import tempfile
 import threading
+import time
 from collections import Counter
-from concurrent.futures import ProcessPoolExecutor, wait
-from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
@@ -107,7 +108,10 @@ def measure_page(pdf: bytes, number: int) -> list[dict]:
     with tempfile.TemporaryDirectory() as folder:
         path = os.path.join(folder, "page.png")
         page.render(scale=notetool.PAGE_WIDTH / page.get_width()).to_pil().convert("RGB").save(path)
-        image, systems = notetool.analyse(path)
+        try:
+            image, systems = notetool.analyse(path)
+        except SystemExit as stop:
+            raise NotMeasurable(str(stop)) from None
     measured = []
     for system in systems:
         pad = int(system["sp"])
@@ -119,42 +123,38 @@ def measure_page(pdf: bytes, number: int) -> list[dict]:
     return measured
 
 
-POOLS: list[ProcessPoolExecutor] = []
-POOL_LOCK = threading.Lock()
+MEASURING = threading.Lock()
+PR_SET_PDEATHSIG = 1
 
 
-def _pool() -> ProcessPoolExecutor:
-    with POOL_LOCK:
-        if not POOLS:
-            POOLS.append(ProcessPoolExecutor(WORKERS, mp_context=multiprocessing.get_context("spawn")))
-        return POOLS[0]
+class NotMeasurable(Exception):
+    pass
 
 
-def _replace(broken: ProcessPoolExecutor) -> None:
-    with POOL_LOCK:
-        if POOLS and POOLS[0] is broken:
-            POOLS.pop().shutdown(wait=False, cancel_futures=True)
-
-
-def _submitted(pdf: bytes, numbers: list[int]) -> tuple[ProcessPoolExecutor, dict]:
-    pool = _pool()
-    try:
-        return pool, {pool.submit(measure_page, pdf, number): number for number in numbers}
-    except BrokenProcessPool:
-        _replace(pool)
-        pool = _pool()
-        return pool, {pool.submit(measure_page, pdf, number): number for number in numbers}
+def _dies_with(parent: int) -> None:
+    ctypes.CDLL(None, use_errno=True).prctl(PR_SET_PDEATHSIG, signal.SIGKILL)
+    if os.getppid() != parent:
+        os._exit(1)
 
 
 def measure_pages(pdf: bytes, numbers: list[int], deadline: float) -> dict[int, list[dict] | str]:
-    pool, futures = _submitted(pdf, numbers)
-    done, late = wait(futures, timeout=deadline)
-    for future in late:
-        future.cancel()
-    if any(isinstance(future.exception(), BrokenProcessPool) for future in done):
-        _replace(pool)
-    return {number: "deadline" if future in late else type(future.exception()).__name__ if future.exception() else future.result()
-            for future, number in futures.items()}
+    ends = time.monotonic() + deadline
+    if not MEASURING.acquire(timeout=deadline):
+        return dict.fromkeys(numbers, "deadline")
+    try:
+        with multiprocessing.get_context("spawn").Pool(min(WORKERS, len(numbers)), _dies_with, (os.getpid(),)) as pool:
+            waiting = {number: pool.apply_async(measure_page, (pdf, number)) for number in numbers}
+            found = {}
+            for number, result in waiting.items():
+                try:
+                    found[number] = result.get(max(0.0, ends - time.monotonic()))
+                except multiprocessing.TimeoutError:
+                    found[number] = "deadline"
+                except Exception as error:
+                    found[number] = type(error).__name__
+            return found
+    finally:
+        MEASURING.release()
 
 
 def unjudged(page: Page, measured: list[dict]) -> str | None:

@@ -18,6 +18,7 @@ def chopin_annotations() -> AnnotationList:
 
 
 import os  # noqa: E402
+import time  # noqa: E402
 import subprocess  # noqa: E402
 
 os.environ.setdefault("OMP_NUM_THREADS", "1")
@@ -67,3 +68,37 @@ def pytest_runtest_makereport(item, call):
         if any(f"/{rel}" in name for rel in BORROWED):
             report.outcome = "skipped"
             report.longrepr = (str(item.path), item.location[1], f"Skipped: ignored fixture missing everywhere: {name}")
+
+
+SESSION_STARTED = time.time()
+XDIST_WORKER = "import sys;exec(eval(sys.stdin.readline()))"
+
+
+def _started(entry: Path) -> float:
+    boot = next(float(line.split()[1]) for line in Path("/proc/stat").read_text().splitlines() if line.startswith("btime"))
+    return boot + int((entry / "stat").read_text().rsplit(")", 1)[1].split()[19]) / os.sysconf("SC_CLK_TCK")
+
+
+def left_behind() -> list[str]:
+    found = []
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdigit() or int(entry.name) == os.getpid():
+            continue
+        try:
+            command = (entry / "cmdline").read_bytes().replace(b"\0", b" ").decode().strip()
+            parent = int((entry / "stat").read_text().rsplit(")", 1)[1].split()[1])
+            if (entry / "cwd").resolve() != ROOT.resolve() or _started(entry) < SESSION_STARTED:
+                continue
+        except OSError:
+            continue
+        if not (parent == os.getpid() and XDIST_WORKER in command):
+            found.append(f"{entry.name}: {command[:160]}")
+    return found
+
+
+def pytest_sessionfinish(session):
+    if os.environ.get("PYTEST_XDIST_WORKER") or not Path("/proc").exists():
+        return
+    if left := left_behind():
+        session.exitstatus = pytest.ExitCode.TESTS_FAILED
+        print(f"\n{len(left)} processes started by the tests are still running:\n" + "\n".join(left))
