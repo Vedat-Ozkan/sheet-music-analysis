@@ -35,6 +35,7 @@ class Doubt:
     page: int
     reason: str
     said: str
+    bars: tuple[int, ...] = ()
 
 
 @dataclass
