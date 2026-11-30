@@ -373,24 +373,14 @@ def _move_text_off_stems(toolkit, relayout) -> None:
         relayout(mei)
 
 
-class Room:
-    def __init__(self, mei: str):
-        self.sure = staves_drawn_for_sure(mei)
-        self.last = max(int(n) for n in re.findall(r'<staffDef\b[^>]*?\bn="(\d+)"', mei))
-
-    def above(self, measure_id: str, staff: int | None = None) -> str:
-        drawn = self.sure.get(measure_id) or [1]
-        staves = {staff} if staff in drawn else set(range(1, drawn[0] + 1)) | ({staff} if staff else set())
-        return " ".join(map(str, sorted(staves)))
-
-    def below(self, measure_id: str) -> str:
-        drawn = self.sure.get(measure_id) or [self.last]
-        return " ".join(map(str, range(drawn[-1], self.last + 1)))
+def _staves_above(drawn: list[int], staff: int | None) -> str:
+    staves = {staff} if staff in drawn else set(range(1, (drawn or [1])[0] + 1)) | ({staff} if staff else set())
+    return " ".join(map(str, sorted(staves)))
 
 
 def _reserve_numeral_room(toolkit, index: ScoreIndex, annotations: AnnotationList) -> None:
     mei = toolkit.getMEI()
-    room = Room(mei)
+    bottom_staff = max(int(n) for n in re.findall(r'<staffDef\b[^>]*?\bn="(\d+)"', mei))
     added: dict[str, list[str]] = {}
     key = None
     harmonies = sorted((a for a in annotations.annotations if isinstance(a, Harmony)),
@@ -402,7 +392,7 @@ def _reserve_numeral_room(toolkit, index: ScoreIndex, annotations: AnnotationLis
         offset = measure.offset_of(harmony.at.beat)
         segment = measure.segment_at(offset)
         added.setdefault(segment.id, []).append(
-            f'<harm staff="{room.below(segment.id)}" tstamp="{measure.tstamp_of(segment, offset):g}" place="below" type="analysis-room">{escape(label)}\u00a0\u00a0</harm>'
+            f'<harm staff="{bottom_staff}" tstamp="{measure.tstamp_of(segment, offset):g}" place="below" type="analysis-room">{escape(label)}\u00a0\u00a0</harm>'
         )
     if not added:
         return
@@ -426,21 +416,23 @@ def _widest_label(label: str, key: str | None) -> str:
 
 def _reserve_bracket_room(toolkit, index: ScoreIndex, annotations: AnnotationList) -> None:
     mei = toolkit.getMEI()
-    room = Room(mei)
+    drawn = staves_drawn_for_sure(mei)
+    bottom_staff = max(int(n) for n in re.findall(r'<staffDef\b[^>]*?\bn="(\d+)"', mei))
     added: dict[str, list[str]] = {}
     for region in annotations.annotations:
         if isinstance(region, Region) and region.staff:
-            staves, place = lambda id, staff=region.staff: room.above(id, staff), "above"
+            place = "above"
         elif isinstance(region, Alternative):
-            staves, place = room.below, "below"
+            place = "below"
         else:
             continue
         first, last = index.measure(region.start.measure).index, index.measure(region.end.measure).last_index
         for measure in index.measures:
             for segment in measure.segments:
                 if first <= segment.index <= last:
+                    staves = _staves_above(drawn[segment.id], region.staff) if place == "above" else bottom_staff
                     added.setdefault(segment.id, []).append(
-                        f'<dir staff="{staves(segment.id)}" tstamp="1" place="{place}" type="analysis-room">{escape(region.label or "-")}<lb/>-</dir>'
+                        f'<dir staff="{staves}" tstamp="1" place="{place}" type="analysis-room">{escape(region.label or "-")}<lb/>-</dir>'
                     )
     above, below = set(), set()
     for mark in annotations.annotations:
@@ -450,9 +442,10 @@ def _reserve_bracket_room(toolkit, index: ScoreIndex, annotations: AnnotationLis
         elif isinstance(mark, (Callout, Cadence)) or isinstance(mark, Harmony) and mark.function:
             measure = index.measure(mark.at.measure)
             (above if isinstance(mark, Callout) else below).add(measure.segment_at(measure.offset_of(mark.at.beat)).id)
-    for segments, staves, place, lines in ((above, room.above, "above", "-"), (below, room.below, "below", "-<lb/>-")):
+    for segments, place, lines in ((above, "above", "-"), (below, "below", "-<lb/>-")):
         for segment in segments:
-            added.setdefault(segment, []).append(f'<dir staff="{staves(segment)}" tstamp="1" place="{place}" type="analysis-room">{lines}</dir>')
+            staves = _staves_above(drawn[segment], None) if place == "above" else bottom_staff
+            added.setdefault(segment, []).append(f'<dir staff="{staves}" tstamp="1" place="{place}" type="analysis-room">{lines}</dir>')
     if not added:
         return
     for measure_id, dirs in added.items():
