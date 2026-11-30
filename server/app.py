@@ -763,6 +763,7 @@ ANNOTATION_FORMAT = (
     "{\"type\": \"cadence\", \"at\": {\"measure\": 8, \"beat\": 1}, \"label\": \"PAC\"}, "
     "{\"type\": \"phrase\", \"start\": {\"measure\": 1, \"beat\": 1}, \"end\": {\"measure\": 8}}, "
     "{\"type\": \"callout\", \"at\": {\"measure\": 3, \"beat\": 2}, \"number\": 1}.\n"
+    "A key is a letter, capital for major and small for minor, as in \"Eb\" or \"f\".\n"
 )
 DRAW_BUDGET = 2000
 
