@@ -64,6 +64,8 @@ LARGE_SCORE_STAVES = 4
 MAX_MUSICXML_BYTES = 50 * 1024 * 1024
 
 BRACKET_MAX_STAVES = 5
+KEPT_STAFF = "kept-staff"
+DEFAULT_CLEF = 'shape="G" line="2"'
 
 ROMAN = {1: "I", 2: "II", 3: "III", 4: "IV"}
 
@@ -326,8 +328,82 @@ def _tidy(toolkit: verovio.toolkit, musicxml: str, names: dict[str, str], keep_p
     patched = _clefs_before_barlines(patched)
     patched = _name_drawn_bars(patched, bar_names)
     patched = _unbeam_noteless(patched)
+    patched = _system_text_on_a_drawn_staff(_keep_a_staff_in_silent_bars(patched))
     if patched != mei:
         toolkit.loadData(patched)
+
+
+def hides_empty_staves(mei: str) -> bool:
+    return re.search(r'<scoreDef\b[^>]*\boptimize="true"', mei) is not None
+
+
+def staves_drawn_for_sure(mei: str) -> dict[str, list[int]]:
+    staves = sorted({int(n) for n in re.findall(r'<staffDef\b[^>]*?\bn="(\d+)"', mei)})
+    measures = re.finditer(r'<measure\b[^>]*?xml:id="([^"]+)"[^>]*>(.*?)</measure>', mei, flags=re.S)
+    if not hides_empty_staves(mei):
+        return {measure.group(1): staves for measure in measures}
+    return {measure.group(1): sorted(int(n) for n, body in re.findall(r'<staff\b[^>]*?\bn="(\d+)"[^>]*>(.*?)</staff>', measure.group(2), flags=re.S)
+                                     if re.search(rf'<note\b|<chord\b|type="{KEPT_STAFF}"', body))
+            for measure in measures}
+
+
+def _clefs_at_measures(mei: str) -> dict[str, dict[int, str]]:
+    clefs: dict[int, str] = {}
+    at: dict[str, dict[int, str]] = {}
+    staff = None
+    for tag in re.finditer(r"<(/?)(measure|staffDef|staff|clef)\b([^>]*)>", mei):
+        closing, name, attributes = tag.groups()
+        if name == "measure" and not closing:
+            at[re.search(r'xml:id="([^"]+)"', attributes).group(1)] = dict(clefs)
+        elif name in ("staffDef", "staff"):
+            staff = None if closing else int((re.search(r'\bn="(\d+)"', attributes) or [None, "1"])[1])
+            if name == "staffDef" and staff and "clef.shape" in attributes:
+                clefs[staff] = re.sub(r'\bclef\.', "", " ".join(re.findall(r'\bclef\.(?:shape|line|dis|dis\.place)="[^"]*"', attributes)))
+        elif name == "clef" and staff and "sameas" not in attributes:
+            clefs[staff] = " ".join(re.findall(r'\b(?:shape|line|dis|dis\.place)="[^"]*"', attributes))
+    return at
+
+
+def _keep_a_staff_in_silent_bars(mei: str) -> str:
+    if not hides_empty_staves(mei):
+        return mei
+    sure = staves_drawn_for_sure(mei)
+    order = list(sure)
+    sounding = [position for position, id in enumerate(order) if sure[id]]
+    if not sounding or len(sounding) == len(order):
+        return mei
+    clefs = _clefs_at_measures(mei)
+    for position, id in enumerate(order):
+        if sure[id]:
+            continue
+        nearest = max((s for s in sounding if s < position), default=None)
+        staff = sure[order[nearest if nearest is not None else min(s for s in sounding if s > position)]][0]
+        start = mei.index(f'xml:id="{id}"')
+        end = mei.index("</measure>", start)
+        layer = (re.compile(rf'<staff\b[^>]*?\bn="{staff}"[^>]*>\s*<layer\b[^>]*>').search(mei, start, end)
+                 or re.compile(r'<staff\b[^>]*?\bn="(\d+)"[^>]*>\s*<layer\b[^>]*>').search(mei, start, end))
+        if layer is None:
+            continue
+        staff = int(re.search(r'\bn="(\d+)"', layer.group(0)).group(1))
+        clef = f'<clef {clefs[id].get(staff, DEFAULT_CLEF)} visible="false" type="{KEPT_STAFF}" />'
+        mei = mei[:layer.end()] + clef + mei[layer.end():]
+    return mei
+
+
+def _system_text_on_a_drawn_staff(mei: str) -> str:
+    if not hides_empty_staves(mei):
+        return mei
+    sure = staves_drawn_for_sure(mei)
+
+    def move(measure: re.Match) -> str:
+        drawn = sure[measure.group(1)]
+        if not drawn or drawn[0] == 1:
+            return measure.group(0)
+        top = drawn[0]
+        return re.sub(r'<(?:tempo|reh|dir(?=[^>]*\bplace="above"))\b[^>]*>',
+                      lambda text: re.sub(r'\bstaff="1"', f'staff="{top}"', text.group(0)), measure.group(0))
+
+    return re.sub(r'<measure\b[^>]*?xml:id="([^"]+)"[^>]*>.*?</measure>', move, mei, flags=re.S)
 
 
 def _rest_bars(mei: str) -> dict[str, list[Measure]]:

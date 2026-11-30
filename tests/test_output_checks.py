@@ -1,5 +1,6 @@
 import json
 import re
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import pytest
@@ -163,6 +164,56 @@ def test_the_staff_line_check_fails_on_the_engravers_own_drawing_of_the_sources_
     index = ScoreIndex(toolkit.getMEI())
     output_checks.check_drawing([PageLayout(toolkit.renderToSVG(page), index) for page in range(1, toolkit.getPageCount() + 1)], "card", False)
     assert output_checks.STAFF_LINES_IN_EVERY_BAR in {rule for rule, _ in failed_rules(caplog)}
+
+
+SILENT_BARS = {"four-parts-silent-ending": "2026-11-22-165543", "seven-parts-silent-middle": DATA / "users" / "tall" / "7tcqtg-silent-middle.musicxml"}
+
+
+def silent_bars_score(name: str) -> bytes:
+    path = SILENT_BARS[name]
+    if isinstance(path, str):
+        return user_call(path)[0]
+    if not path.exists():
+        pytest.skip(f"{path} is a user's file kept out of the repository")
+    return path.read_bytes()
+
+
+@pytest.mark.parametrize("name", SILENT_BARS)
+def test_a_whole_piece_whose_bars_fall_silent_in_every_part_draws_a_staff_in_every_system(name, caplog):
+    score = silent_bars_score(name)
+    failed = {rule for rule, _ in drawn_failures(score, [{"type": "harmony", "at": {"measure": 1, "beat": 1}, "label": "I", "key": "C"}], caplog)}
+    assert output_checks.STAFF_IN_EVERY_SYSTEM not in failed
+
+
+def engraved_texts(toolkit) -> list[str]:
+    return sorted(" ".join("".join(text.itertext()).split()) for page in range(1, toolkit.getPageCount() + 1)
+                  for group in ET.fromstring(toolkit.renderToSVG(page)).iter("{http://www.w3.org/2000/svg}g")
+                  if group.get("class", "").split()[:1] in (["tempo"], ["dir"], ["reh"])
+                  for text in group.iter("{http://www.w3.org/2000/svg}text") if "".join(text.itertext()).strip())
+
+
+def test_headings_and_tempo_marks_of_a_resting_top_staff_are_drawn_when_its_staff_is_hidden():
+    toolkit = load_toolkit(silent_bars_score("four-parts-silent-ending"))
+    hidden = engraved_texts(toolkit)
+    toolkit.setOptions({"condense": "none"})
+    toolkit.redoLayout()
+    assert hidden == engraved_texts(toolkit)
+
+
+def test_brackets_for_staves_that_rest_keep_inside_their_own_system(caplog):
+    score, _, measures = user_call("2026-11-22-165543")
+    index = ScoreIndex(load_toolkit(score).getMEI())
+    bars = index.select(*measures)
+    staves = sorted({event.staff for bar in bars for event in bar.events})
+    marks = [{"type": "harmony", "at": {"measure": bar.number, "beat": 1}, "label": "I", "key": "C"} for bar in bars]
+    for start in range(0, len(bars) - 3, 8):
+        first, last = bars[start].number, bars[start + 3].number
+        resting = [staff for staff in staves if not any(event.pitch and event.staff == staff for bar in bars[start:start + 4] for event in bar.events)]
+        marks += [{"type": "region", "staff": staff, "start": {"measure": first, "beat": 1}, "end": {"measure": last}, "label": f"R{staff}"}
+                  for staff in resting[:2]]
+        marks += [{"type": "phrase", "start": {"measure": first, "beat": 1}, "end": {"measure": last}, "label": "P"},
+                  {"type": "callout", "at": {"measure": first, "beat": 1}, "number": start // 8 + 1}]
+    assert output_checks.LINES_IN_OWN_SYSTEM not in {rule for rule, _ in drawn_failures(score, marks, caplog, measures)}
 
 
 def test_a_download_that_does_not_read_back_is_logged(caplog):
