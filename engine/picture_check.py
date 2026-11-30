@@ -100,14 +100,20 @@ def read_page(text: str) -> Page:
     return Page(names, bars, opening, max(staves, default=0), unjudged)
 
 
-def measure_page(pdf: bytes, number: int) -> list[dict]:
+def page_image(pdf: bytes, number: int, path: str) -> None:
     from kit import notetool
     import pypdfium2
 
     page = pypdfium2.PdfDocument(pdf)[number - 1]
+    page.render(scale=notetool.PAGE_WIDTH / page.get_width()).to_pil().convert("RGB").save(path)
+
+
+def measure_page(pdf: bytes, number: int) -> list[dict]:
+    from kit import notetool
+
     with tempfile.TemporaryDirectory() as folder:
         path = os.path.join(folder, "page.png")
-        page.render(scale=notetool.PAGE_WIDTH / page.get_width()).to_pil().convert("RGB").save(path)
+        page_image(pdf, number, path)
         try:
             image, systems = notetool.analyse(path)
         except SystemExit as stop:
@@ -138,20 +144,24 @@ def _dies_with(parent: int) -> None:
 
 
 def measure_pages(pdf: bytes, numbers: list[int], deadline: float) -> dict[int, list[dict] | str]:
+    return dict(zip(numbers, apart(measure_page, [(pdf, number) for number in numbers], deadline)))
+
+
+def apart(work, calls: list[tuple], deadline: float) -> list:
     ends = time.monotonic() + deadline
     if not MEASURING.acquire(timeout=deadline):
-        return dict.fromkeys(numbers, "deadline")
+        return ["deadline"] * len(calls)
     try:
-        with multiprocessing.get_context("spawn").Pool(min(WORKERS, len(numbers)), _dies_with, (os.getpid(),)) as pool:
-            waiting = {number: pool.apply_async(measure_page, (pdf, number)) for number in numbers}
-            found = {}
-            for number, result in waiting.items():
+        with multiprocessing.get_context("spawn").Pool(min(WORKERS, len(calls)), _dies_with, (os.getpid(),)) as pool:
+            waiting = [pool.apply_async(work, call) for call in calls]
+            found = []
+            for result in waiting:
                 try:
-                    found[number] = result.get(max(0.0, ends - time.monotonic()))
+                    found.append(result.get(max(0.0, ends - time.monotonic())))
                 except multiprocessing.TimeoutError:
-                    found[number] = "deadline"
+                    found.append("deadline")
                 except Exception as error:
-                    found[number] = type(error).__name__
+                    found.append(type(error).__name__)
             return found
     finally:
         MEASURING.release()

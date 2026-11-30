@@ -782,3 +782,27 @@ def test_every_route_that_can_read_carefully_asks_before_any_reading_and_a_yes_o
     waits = [line["timings_ms"]["total"] for line in lines if line.get("tool") == "read_fetched_pdf" and line.get("careful") == "asked"]
     print(f"{kind}: time to the question, ms: {waits}")
     assert max(waits) < 2000
+
+
+def test_a_claude_helper_gets_every_picture_of_a_page_inside_its_result_and_chatgpt_is_not_offered_the_tool(tmp_path):
+    pdf = (NOCTURNE.parent / "mozart-k545-1-scan.pdf").read_bytes()
+    digest = hashlib.sha256(pdf).hexdigest()
+    (tmp_path / "scores").mkdir()
+    (tmp_path / "scores" / f"pdf-{digest}.pdf").write_bytes(pdf)
+    (tmp_path / "scores" / "MOZART1.reading").write_text(json.dumps({"pages": 2, "pdf_digest": digest}))
+    with running_server(tmp_path, CAREFUL_READING="chatgpt,claude") as (url, _):
+        assert "look_at_page" in listed_tools(url, CLAUDE) and "look_at_page" not in listed_tools(url, CHATGPT)
+        steps = careful_call(url, CLAUDE, "careful_reading", score_id="MOZART1")["content"][0]["text"]
+        own = re.search(r"own score_id \((\w+)\)", steps)[1]
+        asked = {"layout": {}, "labels": {"clefs": "G,F"}, "zoom": {"area": [1300, 1700, 300, 600], "clef": "G"}}
+        for step, arguments in asked.items():
+            first = careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step=step, **arguments)
+            count = int(re.search(r"picture 1 of (\d+)", first["content"][-1]["text"])[1])
+            for number in range(1, count + 1):
+                result = careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step=step, picture=number, **arguments)
+                [image] = [part for part in result["content"] if part["type"] == "image"]
+                assert not result.get("isError") and image["mimeType"] == "image/webp", (step, number)
+                assert len(json.dumps(result, separators=(",", ":"))) <= app.CLAUDE_RESULT_CHARS, (step, number)
+            assert count > 10 if step == "labels" else count >= 1
+        layout = careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step="layout")["content"][-1]["text"]
+    assert "bar lines" in layout and "system 1:" in layout

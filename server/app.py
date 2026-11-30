@@ -25,6 +25,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Literal
 from urllib.parse import parse_qs, urlencode, urlparse
 
 import anyio
@@ -51,7 +52,7 @@ from starlette.responses import JSONResponse, Response
 from engine import correct, draft, from_notes, read_ahead, verovio_workers
 from engine import notes as note_list
 from engine import read_pdf as pdf_reader
-from engine import check_analysis, ledger, output_checks, part_writing, picture_check, reduce
+from engine import check_analysis, ledger, output_checks, page_pictures, part_writing, picture_check, reduce
 from engine.annotate import AnnotationError, by_number, leave_out_rejected, render
 from engine.performance import marked_index, performance_text, unclear_tempos
 from engine.annotations import AnnotationList, view_named
@@ -1623,7 +1624,7 @@ KIT = HERE.parent / "kit"
 KIT_FILES = ("notetool.py", "note_rules.py", "tool.md", "reader.md")
 KIT_ELSEWHERE = os.environ.get("KIT_ELSEWHERE", "").rstrip("/")
 CAREFUL_PLATFORMS = set(os.environ.get("CAREFUL_READING", "").split(","))
-CAREFUL_TOOLS = {"careful_reading", "use_careful_reading"}
+CAREFUL_TOOLS = {"careful_reading", "use_careful_reading", "look_at_page"}
 ASK_BEFORE_THE_STEPS = (
     "These steps are for after the user's yes to this question (unless they have already said yes to a careful "
     "reading in this chat), since they download and run a script and start helper agents: \"{warning} Shall I go "
@@ -1884,8 +1885,8 @@ async def read_fetched_pdf(ctx: Context, pdf_id: str) -> CallToolResult:
 
 
 CLAUDE_TOOLS = {"choose_score", "fetch_score", "read_fetched_pdf", "draft_analysis", "correct_bars", "render_analysis", "play",
-                "draft_from_notes", "send_suggestion", "careful_reading", "use_careful_reading"}
-CLAUDE_ONLY_TOOLS = {"choose_score", "fetch_score", "read_fetched_pdf", "play", "draft_from_notes"}
+                "draft_from_notes", "send_suggestion", "careful_reading", "use_careful_reading", "look_at_page"}
+CLAUDE_ONLY_TOOLS = {"choose_score", "fetch_score", "read_fetched_pdf", "play", "draft_from_notes", "look_at_page"}
 NO_NOTE_LIST = (
     "No note list: draft_from_notes needs the compact note list (starting 'N1 div=') that the Sheet Music Analysis "
     "plugin's skill makes from the user's score file. Without the plugin, choose_score shows a card in which the "
@@ -2428,6 +2429,75 @@ async def careful_reading(ctx: Context, score_id: str) -> CallToolResult:
         pages=page_count(pages), limit=FIRST_PAGES_WITH_MUSIC.format(count=CAREFUL_PAGES) if pages > CAREFUL_PAGES else "", score_id=reading, files=" ".join(KIT_FILES),
         download=" || ".join(f"curl -fsSL {address}/$f -o kit/$f" for address in addresses),
         helpers=for_product(HELPER_SETTINGS, source)))])
+
+
+LOOKING_TITLE = "Look closely at a page of your score"
+PICTURES_KEPT = 32
+PICTURE_ENVELOPE = 2_000
+pictures_made: dict[tuple, tuple[str, list[tuple[str, bytes]]]] = {}
+NO_SUCH_PAGE = "This PDF has {pages}; page takes a number from 1 to {count}."
+ZOOM_NEEDS_AN_AREA = "zoom needs area: four numbers X0, X1, Y0, Y1 in pixels of the page, read from the rulers on a picture."
+NO_SUCH_PICTURE = "This step of page {page} has {count} picture(s); picture takes a number from 1 to {count}."
+PICTURES_BUSY = "The page could not be measured just now ({why}); calling again with the same arguments tries again."
+PICTURE_HEADER = "Page {page}, {step}: picture {number} of {count}, {name}."
+PRINTED_WITH_THE_FIRST = "The printed list of this step comes with picture 1."
+
+
+@mcp.tool(
+    title=LOOKING_TITLE,
+    description=(
+        "Measures one page of the PDF of a careful reading and returns its pictures, one picture per call, for a helper "
+        "reading that page. step layout: the page with staves and bar lines traced, and the printed list. step labels: "
+        "an enlarged crop per box with labelled note heads (clefs names the clef of each staff of a system from top to "
+        "bottom, G F C or T, e.g. G,F; clef_changes as SYSTEM.STAFF@X=CLEF separated by commas). step zoom: a close look "
+        "at area [X0, X1, Y0, Y1] in pixels of the page, with the lines named in clef when given. Picture 1 carries the "
+        "printed list of the step; each result says how many pictures the step has."
+    ),
+    annotations=read_only(LOOKING_TITLE),
+)
+@observed
+async def look_at_page(ctx: Context, score_id: str, page: int, step: Literal["layout", "labels", "zoom"], picture: int = 1,
+                       clefs: str = "", clef_changes: str = "", area: list[int] | None = None,
+                       clef: Literal["G", "F", "C", "T"] | None = None) -> CallToolResult:
+    source = platform(ctx)
+    record = json.loads(await anyio.to_thread.run_sync(store.get, careful_key(score_id)) or b"{}")
+    pdf = await pdf_record(record.get("pdf", score_id))
+    digest = pdf.get("digest") or pdf.get("pdf_digest")
+    data = digest and await anyio.to_thread.run_sync(store.get, printed_key(digest))
+    if not data:
+        log("look_at_page", platform=source, error="ScoreError", reason=NOT_A_PDF_READING)
+        return error_result(NOT_A_PDF_READING)
+    if not 1 <= page <= pdf["pages"]:
+        return error_result(NO_SUCH_PAGE.format(pages=page_count(pdf["pages"]), count=pdf["pages"]))
+    if step == "zoom" and len(area or []) != 4:
+        return error_result(ZOOM_NEEDS_AN_AREA)
+    asked = (page, step, clefs, clef_changes) if step == "labels" else (page, step, *(area or []), clef) if step == "zoom" else (page, step)
+    key, started = (digest, *asked), time.monotonic()
+    made = pictures_made.get(key)
+    fresh = made is None
+    if fresh:
+        [made] = await anyio.to_thread.run_sync(picture_check.apart, page_pictures.step_pictures, [(
+            data, page, step, clefs, clef_changes, area, clef, CLAUDE_RESULT_CHARS - PICTURE_ENVELOPE)], DRAWING_WAIT)
+        if isinstance(made, str):
+            log("look_at_page", platform=source, step=step, page=page, not_measured=made)
+            return error_result(PICTURES_BUSY.format(why=made))
+        pictures_made[key] = made
+        while len(pictures_made) > PICTURES_KEPT:
+            pictures_made.pop(next(iter(pictures_made)))
+    text, pictures = made
+    log("look_at_page", platform=source, step=step, page=page, picture=picture, pictures=len(pictures),
+        made=fresh, seconds=round(time.monotonic() - started, 1))
+    if not pictures:
+        return CallToolResult(content=[TextContent(type="text", text=text)])
+    if not 1 <= picture <= len(pictures):
+        return error_result(NO_SUCH_PICTURE.format(page=page, count=len(pictures)))
+    name, image = pictures[picture - 1]
+    header = PICTURE_HEADER.format(page=page, step=step, number=picture, count=len(pictures), name=name)
+    said = text if picture == 1 else "\n".join([PRINTED_WITH_THE_FIRST, *(line for line in text.splitlines()
+                                                                          if f"{name.split(',')[0]}:" in line)])
+    return CallToolResult(content=[
+        ImageContent(type="image", data=base64.b64encode(image).decode(), mime_type=page_pictures.ENCODING[1]),
+        TextContent(type="text", text=f"{header}\n{said}")])
 
 
 PART_OF_THE_PDF = " It holds {given} of the PDF's {of}; a page left out is taken to have no music."

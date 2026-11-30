@@ -5169,6 +5169,16 @@ The speed tests now count work, so they cannot flake on a slow machine. A new te
 
 **NOT RUN.** A real Claude Code session, Claude desktop or Cowork on this build (the repeated text is there for Claude Code; a raw client with its user agent stands in). A careful reading in Claude of a scan, or of more than one page. A Claude chat in which the user attaches the PDF to the chat first. Production as a control for the Claude chats. A free ChatGPT account (it has no staging app). Why the "RomanText download reads back" output check, which only writes to the log, failed on every drawing made from a quick PDF reading in this round.
 
+### 245. Stage 1 of the careful reading in Claude without the code sandbox: the measuring tool runs on our server (2026-11-30, branch `careful-without-sandbox`)
+
+**Why.** The careful reading in claude.ai meets three stops (entry 244, seventh round): the PDF chosen in the card is not in the chat's sandbox, the sandbox cannot reach our server, and Claude's permission check refuses the downloaded script. Helpers in claude.ai can call our connector's tools, so for Claude the kit's three picture steps run on the server and reach the helper through tool calls. ChatGPT keeps the kit in its own sandbox.
+
+**What changed.** A new tool `look_at_page` ("Look closely at a page of your score"), listed only for Claude and only where the careful reading is switched on for Claude. It takes the careful reading's id, a page, a step (`layout`, `labels`, `zoom`), which picture, and the kit's clefs, clef changes, zoom area and zoom clef. It calls the kit's own `layout`, `label` and `zoom` unchanged (kit version unchanged) on the page rendered as `notetool pages` renders it, in a separate process under the picture check's lock (`picture_check.apart`, which `measure_pages` now uses too). Each result holds one picture (WebP, quality 60, at the kit's size) and the step's printed list with picture 1. A picture too big for Claude's 100,000-character result is cut across at its whitest rows, between systems or staves, into as few parts as fit. Pictures are kept in the instance's memory only (the last 32 page steps); every call reads the PDF first, so nothing is served once the PDF has gone. Not changed: the steps of `careful_reading`, the reader's instructions, the skill, the plugin, limits and usage counting.
+
+**Numbers.** Every PDF in `tests/data` and `tests/data/users` (20 files, pages 1 and 2, 35 pages, 834 results through the running server): every result under the limit with its picture inside; the largest 96,225 characters (`chopin-28-4-oversize-page.pdf`, page 1, layout part 3). The overview comes in 1 to 6 parts, the labels in 4 to 36 crops. One page step, one thread: layout 3.1 to 3.6 processor seconds, labels 5.7, a zoom 2.6 to 3.2 (Mozart K545 scan, Chopin op. 28 no. 4 typeset); wall time in the corpus run on this PC 3.4, 5.7 and 2.9 s on average.
+
+**NOT RUN.** Whether claude.ai shows a WebP from a tool result to the model; any Claude chat on this build.
+
 ## Reproducing
 
 ```bash
