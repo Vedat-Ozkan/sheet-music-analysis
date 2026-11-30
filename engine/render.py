@@ -64,8 +64,6 @@ LARGE_SCORE_STAVES = 4
 MAX_MUSICXML_BYTES = 50 * 1024 * 1024
 
 BRACKET_MAX_STAVES = 5
-KEPT_STAFF = "kept-staff"
-DEFAULT_CLEF = 'shape="G" line="2"'
 
 ROMAN = {1: "I", 2: "II", 3: "III", 4: "IV"}
 
@@ -262,7 +260,43 @@ def load_toolkit(score: bytes, options: dict | None = None, *, keep_pedals: bool
     if len(set(re.findall(r'<staffDef\b[^>]*\bn="(\d+)"', toolkit.getMEI()))) <= LARGE_SCORE_STAVES:
         toolkit.setOptions({"systemDivider": "none"})
         toolkit.redoLayout()
-    return toolkit
+    return SilentSystemsShown(toolkit)
+
+
+class SilentSystemsShown:
+    def __init__(self, toolkit: verovio.toolkit):
+        self._toolkit = toolkit
+        self._watching = not all(staves_drawn_for_sure(toolkit.getMEI()).values())
+        self._laid_out = True
+
+    def __getattr__(self, name: str):
+        return getattr(self._toolkit, name)
+
+    def loadData(self, data: str) -> bool:
+        self._laid_out = True
+        return self._toolkit.loadData(data)
+
+    def redoLayout(self, *options) -> None:
+        self._laid_out = True
+        self._toolkit.redoLayout(*options)
+
+    def getPageCount(self) -> int:
+        self._show_staves_if_a_system_has_none()
+        return self._toolkit.getPageCount()
+
+    def renderToSVG(self, *arguments) -> str:
+        self._show_staves_if_a_system_has_none()
+        return self._toolkit.renderToSVG(*arguments)
+
+    def _show_staves_if_a_system_has_none(self) -> None:
+        if not (self._watching and self._laid_out):
+            return
+        self._laid_out = False
+        pages = (self._toolkit.renderToSVG(page) for page in range(1, self._toolkit.getPageCount() + 1))
+        if any('class="staff' not in system for page in pages for system in page.split('class="system"')[1:]):
+            self._watching = False
+            self._toolkit.setOptions({"condense": "none"})
+            self._toolkit.redoLayout()
 
 
 def _tidy(toolkit: verovio.toolkit, musicxml: str, names: dict[str, str], keep_pedals: bool, labelled_bars: Collection[int],
@@ -328,7 +362,7 @@ def _tidy(toolkit: verovio.toolkit, musicxml: str, names: dict[str, str], keep_p
     patched = _clefs_before_barlines(patched)
     patched = _name_drawn_bars(patched, bar_names)
     patched = _unbeam_noteless(patched)
-    patched = _system_text_on_a_drawn_staff(_keep_a_staff_in_silent_bars(patched))
+    patched = _system_text_on_a_drawn_staff(patched)
     if patched != mei:
         toolkit.loadData(patched)
 
@@ -343,51 +377,8 @@ def staves_drawn_for_sure(mei: str) -> dict[str, list[int]]:
     if not hides_empty_staves(mei):
         return {measure.group(1): staves for measure in measures}
     return {measure.group(1): sorted(int(n) for n, body in re.findall(r'<staff\b[^>]*?\bn="(\d+)"[^>]*>(.*?)</staff>', measure.group(2), flags=re.S)
-                                     if re.search(rf'<note\b|<chord\b|type="{KEPT_STAFF}"', body))
+                                     if re.search(r"<note\b|<chord\b", body))
             for measure in measures}
-
-
-def _clefs_at_measures(mei: str) -> dict[str, dict[int, str]]:
-    clefs: dict[int, str] = {}
-    at: dict[str, dict[int, str]] = {}
-    staff = None
-    for tag in re.finditer(r"<(/?)(measure|staffDef|staff|clef)\b([^>]*)>", mei):
-        closing, name, attributes = tag.groups()
-        if name == "measure" and not closing:
-            at[re.search(r'xml:id="([^"]+)"', attributes).group(1)] = dict(clefs)
-        elif name in ("staffDef", "staff"):
-            staff = None if closing else int((re.search(r'\bn="(\d+)"', attributes) or [None, "1"])[1])
-            if name == "staffDef" and staff and "clef.shape" in attributes:
-                clefs[staff] = re.sub(r'\bclef\.', "", " ".join(re.findall(r'\bclef\.(?:shape|line|dis|dis\.place)="[^"]*"', attributes)))
-        elif name == "clef" and staff and "sameas" not in attributes:
-            clefs[staff] = " ".join(re.findall(r'\b(?:shape|line|dis|dis\.place)="[^"]*"', attributes))
-    return at
-
-
-def _keep_a_staff_in_silent_bars(mei: str) -> str:
-    if not hides_empty_staves(mei):
-        return mei
-    sure = staves_drawn_for_sure(mei)
-    order = list(sure)
-    sounding = [position for position, id in enumerate(order) if sure[id]]
-    if not sounding or len(sounding) == len(order):
-        return mei
-    clefs = _clefs_at_measures(mei)
-    for position, id in enumerate(order):
-        if sure[id]:
-            continue
-        nearest = max((s for s in sounding if s < position), default=None)
-        staff = sure[order[nearest if nearest is not None else min(s for s in sounding if s > position)]][0]
-        start = mei.index(f'xml:id="{id}"')
-        end = mei.index("</measure>", start)
-        layer = (re.compile(rf'<staff\b[^>]*?\bn="{staff}"[^>]*>\s*<layer\b[^>]*>').search(mei, start, end)
-                 or re.compile(r'<staff\b[^>]*?\bn="(\d+)"[^>]*>\s*<layer\b[^>]*>').search(mei, start, end))
-        if layer is None:
-            continue
-        staff = int(re.search(r'\bn="(\d+)"', layer.group(0)).group(1))
-        clef = f'<clef {clefs[id].get(staff, DEFAULT_CLEF)} visible="false" type="{KEPT_STAFF}" />'
-        mei = mei[:layer.end()] + clef + mei[layer.end():]
-    return mei
 
 
 def _system_text_on_a_drawn_staff(mei: str) -> str:
