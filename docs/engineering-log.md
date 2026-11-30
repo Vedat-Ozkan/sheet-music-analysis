@@ -5146,6 +5146,29 @@ The engraver's error count is the same (498 and 498). `diff_check render`: 0 of 
 **Seen and left.** The engraver draws key changes on drum staves. A first version that only dropped the marks showed them in Watertribe bars 5 and 8; with condensing, those empty drum staves are hidden again, but a drum staff that plays across a key change will show one. The first system still shows every staff, as MuseScore does by default, so the reader's invented voice staves still show in the Ravel reading's first system.
 
 
+### 241. Hiding a staff takes away only its empty lines (2026-11-29, branch `source-staff-hiding`)
+
+Sonnet measured entry 240 on 21 real scores and found three faults in our hiding of empty staves. Production already had them above five staves, and the branch spread them to small scores. (1) A system in which no part plays lost every staff and the drawing crashed (`min()` of nothing in the overlay). (2) Headings and tempo marks attached to a resting top staff were not drawn. (3) A bracket for a region on a hidden staff went to the top of the system with no room reserved, and stacked brackets ran into the system above.
+
+**Rule.** The engraver decides which staves to hide after it lays out each system, and text does not keep a staff (tempo on a hidden staff: 3 of 6 drawn). So each bar now names the staves sure to be drawn: those with a note. Tempo, rehearsal marks and words above the top staff move to the top sure staff of their bar. Room for regions, phrases and callouts is reserved on every staff from the first one down to that staff, so whichever is the top drawn staff has it. Room below stays on the bottom staff: lowering it opened a gap above the contrabasses in Mozart 41, where nothing was hidden. If a layout still leaves a system with no staff, the toolkit `load_toolkit` returns lays it out again with hiding off. It checks only scores with a bar where nothing sounds, and only when pages are counted or drawn.
+
+**Tried and dropped.** An invisible copy of the clef keeps a staff, but the engraver then treats the clef in force as invisible: later lines of that staff started without a clef in 20 of 23 scores (229 → 191 in one). It also widened silent bars by one clef width. Showing nothing for a silent system would have needed changes in three places.
+
+**Checks first.** Two new output checks: every system has a drawn staff; no bracket reaches into another system. Four new tests (both crashed user scores drawn whole; headings of 165543 against the drawing with hiding off; brackets on resting staves) fail on d83a541 and pass now.
+
+**Corpus** (121 scores: the output-checks corpus and Sonnet's 21; each with its stored analysis and with a hand list of regions on resting staves, phrases and callouts):
+
+| | production b4ffe87 | d83a541 | now |
+|---|---|---|---|
+| drawings that crash | 2 | 2 | 0 |
+| texts lost against hiding off (engraver drawing) | 37 in 6 scores | 52 in 8 | 0 |
+| drawings with a bracket in another system | (no check) | 51 | 12 |
+
+The 12 left are all hand lists, none stored analyses: 38 stacked bracket pieces reach into the numeral row of the system above, none into its staves. Stored analyses: 0 before and after. Production logs, 30 days: no drawing crashed; the four `export_error=ValueError` events were MusicXML exports of drawings that succeeded.
+
+**Costs seen.** Text moved to a lower staff sits between staves when the staff above is drawn anyway (the engraver never condenses the first system; 165543 page 1). Hand lists with many regions grow by up to a third in pages (AaKZ 25 → 34 card pages). The two crashed scores now draw every staff in every system (165543 4 → 5 PDF pages, 7TcqtG 2 → 4). `diff_check render`: Dvořák 9 only, the phrase bracket 1 pixel lower.
+
+
 ## Reproducing
 
 ```bash

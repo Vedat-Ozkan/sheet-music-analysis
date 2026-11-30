@@ -141,7 +141,7 @@ def test_a_drawing_whose_view_hides_every_mark_says_no_analysis_was_drawn(caplog
     ("2026-11-26-004035", set()),
     ("2026-11-23-053445", {output_checks.TEXTS_APART}),
     ("2026-11-23-071311", {output_checks.PAGE_WITHIN_PAPER}),
-    ("2026-11-22-165543", {output_checks.NOTES_NOT_CRUSHED, output_checks.SYSTEM_INSIDE_PAGE}),
+    ("2026-11-22-165543", {output_checks.NOTES_NOT_CRUSHED, output_checks.SYSTEM_INSIDE_PAGE, output_checks.LABEL_INSIDE_PAGE}),
 ], ids=["junk-frets", "source-staff-hiding", "numerals-on-lyrics", "seven-sheet-card", "thirty-bars-in-a-line"])
 def test_each_drawing_check_fails_on_the_users_page_it_was_made_for(call, rules, caplog):
     score, marks, measures = user_call(call)
