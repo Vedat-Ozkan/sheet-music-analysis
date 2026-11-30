@@ -1234,7 +1234,7 @@ async def read_pdf_data(data: bytes, source: str, route: str | None, tool: str, 
         await anyio.sleep(POLL_SECONDS)
     remaining = max(starter_wait - (time.time() - arrived_at), 0)
     if started_here and token is None:
-        return await wait_for_other_machine(card_key, elsewhere, source, route, tool, min(SAME_FILE_WAIT, remaining))
+        return await wait_for_other_machine(card_key, elsewhere, source, tool, min(SAME_FILE_WAIT, remaining))
     task, since = pdfs_reading[card_key]
     with anyio.move_on_after(min(starter_wait if started_here else SAME_FILE_WAIT, remaining)):
         await asyncio.shield(task)
@@ -1342,7 +1342,7 @@ class HttpServer(uvicorn.Server):
         super().handle_exit(sig, frame)
 
 
-async def wait_for_other_machine(card_key: str, since: float, source: str, route: str | None, tool: str, wait: float) -> CallToolResult:
+async def wait_for_other_machine(card_key: str, since: float, source: str, tool: str, wait: float) -> CallToolResult:
     with anyio.move_on_after(wait):
         while True:
             if card := await anyio.to_thread.run_sync(store.get, card_key):
