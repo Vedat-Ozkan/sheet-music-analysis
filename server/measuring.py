@@ -53,10 +53,11 @@ class Turn:
         try:
             await waiting
         except asyncio.CancelledError:
+            queue = self.first if first else self.later
             if waiting.done() and not waiting.cancelled():
                 self.give()
-            else:
-                (self.first if first else self.later).remove(waiting)
+            elif waiting in queue:
+                queue.remove(waiting)
             raise
 
     def give(self) -> None:
@@ -74,9 +75,10 @@ class Worker:
         self.process: subprocess.Popen | None = None
         self.connection: Connection | None = None
 
+    def alive(self) -> bool:
+        return self.process is not None and self.process.poll() is None
+
     def run(self, job: dict) -> tuple[str, list]:
-        if self.process is None or self.process.poll() is not None:
-            self.start()
         try:
             self.connection.send(job)
             if self.connection.poll(JOB_SECONDS):
@@ -143,6 +145,8 @@ class Measuring:
         started = time.monotonic()
         self.ends_about = started + self.estimate(job["step"])
         try:
+            if not self.worker.alive():
+                self.worker.start()
             made = await anyio.to_thread.run_sync(self.worker.run, job)
         finally:
             self.turn.give()
@@ -150,7 +154,7 @@ class Measuring:
             del self.running[key]
         ended = time.monotonic()
         self.estimates[job["step"]] = 0.7 * self.estimates.get(job["step"], ended - started) + 0.3 * (ended - started)
-        if made[0] not in (TIMED_OUT, STOPPED):
+        if made[0] not in (TIMED_OUT, STOPPED) and job["step"] != "check":
             self.kept[key] = made
         while sum(size(kept) for kept in self.kept.values()) > KEPT_BYTES and len(self.kept) > 1:
             self.kept.popitem(last=False)

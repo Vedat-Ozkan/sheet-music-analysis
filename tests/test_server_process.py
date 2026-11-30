@@ -874,6 +874,7 @@ def test_look_at_page_answers_only_claude_with_the_careful_reading_on_and_says_w
         checked = look(step="check", notes=(NOCTURNE.parent / "careful/picture/chopin-28-4.n1").read_text())
         labels = look(step="labels", clefs="G,F")
         zoom = look(step="zoom", area=[400, 800, 400, 700])
+        above_the_staves = look(step="zoom", area=[400, 800, 0, 40])
     with running_server(tmp_path, CAREFUL_READING="chatgpt") as (url, _):
         switched_off = careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step="instructions")
     for result in (refused, switched_off):
@@ -886,6 +887,7 @@ def test_look_at_page_answers_only_claude_with_the_careful_reading_on_and_says_w
     assert answers["clefs with a space"][1] == answers["a bad change"][1] == app.LABELS_NEED
     assert re.fullmatch(r"This step of page 1 has (\d+) picture\(s\); picture takes a number from 1 to \1\.", answers["picture 99"][1])
     assert not checked[0] and checked[1].endswith("0 errors, 92 pitches outside the key signature")
+    assert above_the_staves == (False, page_pictures.ZOOM_NOT_MADE)
     for _, text in (labels, zoom):
         assert ".png" not in text and "--" not in text
     assert "picture 1 of 24, crop s1_1." in labels[1] and " crop s1_2: bars" in labels[1]

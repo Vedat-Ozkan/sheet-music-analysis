@@ -97,3 +97,23 @@ def test_a_printed_list_longer_than_one_result_holds_is_delivered_in_parts_besid
             delivered += said[2:] if said[1].startswith("Printed list, part") else []
         assert len(results) >= len(shown) and sum(result.content[0].type == "image" for result in results) == len(shown)
         assert delivered == long_text.splitlines()
+
+
+def test_the_kept_worker_outlives_the_thread_that_ran_its_first_job_and_keeps_its_page():
+    async def go():
+        queue = measuring.Measuring()
+        try:
+            await queue.made(*job(PAGES[1]))
+            worker = queue.worker.process.pid
+            await asyncio.gather(*(anyio.to_thread.run_sync(time.sleep, 0.5) for _ in range(3)))
+            await asyncio.sleep(12)
+            await anyio.to_thread.run_sync(time.sleep, 0.1)
+            await asyncio.sleep(1)
+            alive = queue.worker.process.poll() is None
+            zoom = await queue.made(*job(PAGES[1], "zoom", [400, 800, 400, 700]))
+            return alive, queue.worker.process.pid == worker, zoom.ended - zoom.started
+        finally:
+            queue.worker.stop()
+
+    alive, same, seconds = asyncio.run(go())
+    assert alive and same and seconds < 1

@@ -6,13 +6,14 @@ import io
 import itertools
 import math
 import os
+import pickle
 import re
 import sys
 import tempfile
 import zlib
 from argparse import Namespace
 from collections import OrderedDict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from multiprocessing.connection import Connection
 from pathlib import Path
 
@@ -25,6 +26,8 @@ UNMEASURABLE = ("No staves could be found on this page, so the tool cannot measu
                 "A page without music is answered NO MUSIC.")
 AREA_OUTSIDE = "area [X0, X1, Y0, Y1] must lie inside the page, which is {width} pixels wide and {height} pixels high."
 NOT_MADE = "The tool could not make this {step} ({why})."
+ZOOM_NOT_MADE = ("The tool could not make a close-up of this area: it lies outside the stretch around the staves the tool "
+                 "traced. Ask for an area over a staff, with its X and Y read from the rulers on a crop.")
 MORE_LINES = "... and {count} more lines."
 PRINTED_FOR_THE_TOOL_ROUTE = ((re.compile(r"crops/(\S+?)\.png"), r"\1"), (re.compile(r"--clefs"), "clefs"),
                               (re.compile(r"^zoom\.png: ", re.M), ""))
@@ -37,14 +40,15 @@ class Page:
     shape: tuple[int, int]
     kind: str
     pictures: list[tuple[str, bytes]]
+    size: int = field(init=False)
+
+    def __post_init__(self):
+        self.size = len(self.image) + len(pickle.dumps(self.systems)) + sum(len(part) for _, part in self.pictures)
 
     def found(self) -> tuple:
         import numpy as np
 
         return np.frombuffer(bytearray(zlib.decompress(self.image)), self.kind).reshape(self.shape), self.systems
-
-    def size(self) -> int:
-        return len(self.image) + sum(len(part) for _, part in self.pictures)
 
 
 def serve(descriptor: int) -> None:
@@ -58,7 +62,7 @@ def serve(descriptor: int) -> None:
         try:
             made = check(job["notes"]) if job["step"] == "check" else step_pictures(pages, **job)
         except Exception as error:
-            made = NOT_MADE.format(step=job["step"], why=type(error).__name__), []
+            made = ZOOM_NOT_MADE if job["step"] == "zoom" else NOT_MADE.format(step=job["step"], why=type(error).__name__), []
         connection.send(made)
         ctypes.CDLL(None).malloc_trim(0)
 
@@ -74,7 +78,7 @@ def measured(pages: OrderedDict, key: tuple, path: str, room: int) -> Page:
         image = cv2.imread(path)
         page = Page(b"", None, image.shape[:2], "", [("the page", part) for part in fitted(image, room)])
     pages[key] = page
-    while sum(kept.size() for kept in pages.values()) > PAGES_KEPT_BYTES and len(pages) > 1:
+    while sum(kept.size for kept in pages.values()) > PAGES_KEPT_BYTES and len(pages) > 1:
         pages.popitem(last=False)
     return page
 
