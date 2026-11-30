@@ -743,7 +743,8 @@ def test_every_route_that_can_read_carefully_asks_before_any_reading_and_a_yes_o
             if asked:
                 question = called(url, caller, "read_fetched_pdf", pdf_id=f"{name.upper()}YES")
                 text = question["content"][-1]["text"]
-                assert question["structuredContent"] == {"status": app.QUESTION_STATUS, "message": text} and "score_id:" not in text, name
+                repeated = {"message": text} if name == "claude" else {}
+                assert question["structuredContent"] == {"status": app.QUESTION_STATUS, **repeated} and "score_id:" not in text, name
                 assert f"This PDF is not read yet: it has 1 page, {'a scan' if kind == 'scan' else 'typeset'}." in text, name
                 assert ("takes about 10 minutes with one helper per page" in text) == (name == "claude"), name
                 assert ("is slower than the quick one, uses your own plan's usage" in text) == (name != "claude"), name

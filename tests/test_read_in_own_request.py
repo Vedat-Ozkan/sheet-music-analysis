@@ -26,7 +26,7 @@ CARD_KEY = app.card_of(app.hashlib.sha256(PDF).hexdigest())
 
 
 @contextmanager
-def serving(routes):
+def serving(served):
     open_requests = []
 
     async def counted(scope, receive, send):
@@ -38,7 +38,6 @@ def serving(routes):
         finally:
             open_requests.remove(scope["path"])
 
-    served = Starlette(routes=routes)
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
@@ -58,10 +57,10 @@ def answering(response):
     async def answer(request):
         return response
 
-    return [Route("/read-work", answer, methods=["POST"])]
+    return Starlette(routes=[Route("/read-work", answer, methods=["POST"])])
 
 
-READ_WORK = [Route("/read-work", app.read_work, methods=["POST"])]
+READ_WORK = Starlette(routes=[Route("/read-work", app.read_work, methods=["POST"])])
 
 
 def two_machines(sent_to_the_other_first):
@@ -77,7 +76,7 @@ def two_machines(sent_to_the_other_first):
         finally:
             app.MACHINE = here
 
-    return [Route("/read-work", balanced, methods=["POST"])], asked
+    return Starlette(routes=[Route("/read-work", balanced, methods=["POST"])]), asked
 
 
 def reader(monkeypatch, tmp_path, open_requests=(), reading=None):

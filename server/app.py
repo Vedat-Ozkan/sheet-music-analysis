@@ -713,7 +713,7 @@ def error_result(message: str) -> CallToolResult:
 
 def structured_result(text: str, data: dict, images: tuple[ImageContent, ...] = (), **result) -> CallToolResult:
     return CallToolResult(content=[*images, TextContent(type="text", text=text)],
-                          structured_content={**data, "message": text}, **result)
+                          structured_content=data, **result)
 
 
 def failure(message: str, report: dict | None) -> CallToolResult:
@@ -1936,6 +1936,13 @@ def with_claude_domain(meta: dict | None) -> dict | None:
     return {**meta, "ui": {**meta["ui"], "domain": CLAUDE_UI_DOMAIN}}
 
 
+def with_its_text(result):
+    if not isinstance(result, CallToolResult) or result.structured_content is None:
+        return result
+    text = "\n".join(part.text for part in result.content if isinstance(part, TextContent))
+    return result.model_copy(update={"structured_content": {**result.structured_content, "message": text}})
+
+
 def within_claude_limit(result):
     if not isinstance(result, CallToolResult):
         return result
@@ -1968,7 +1975,7 @@ class Server(MCPServer):
 
     async def _handle_call_tool(self, ctx, params):
         result = await super()._handle_call_tool(ctx, params)
-        return within_claude_limit(result) if is_claude(ctx) else result
+        return within_claude_limit(with_its_text(result)) if is_claude(ctx) else result
 
     async def _handle_list_resources(self, ctx, params):
         result = await super()._handle_list_resources(ctx, params)
