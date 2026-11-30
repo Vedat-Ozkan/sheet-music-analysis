@@ -78,7 +78,7 @@ def test_unsupported_forms(label):
         figured_bass(label, 'C')
 
 
-@pytest.mark.parametrize('key', ['', None, 'H', 'C major'])
+@pytest.mark.parametrize('key', ['', None, 'H', 'D / modal'])
 def test_figures_require_active_key(key):
     with pytest.raises(ValueError, match='active key'):
         figured_bass('V7', key)

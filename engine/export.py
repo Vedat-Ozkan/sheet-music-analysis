@@ -8,7 +8,7 @@ from music21 import meter as m21meter
 from engine.comparison import beat_ratio
 from engine.performance import performance_midi
 from engine.render import check_range, load_toolkit, musicxml_file, musicxml_text
-from engine.score import BEAT_DENOMINATOR, STEPS, TOLERANCE, ScoreIndex
+from engine.score import BEAT_DENOMINATOR, STEPS, TOLERANCE, ScoreIndex, read_key
 
 _SUPERSCRIPTS = str.maketrans('⁰¹²³⁴⁵⁶⁷⁸⁹', '0123456789')
 
@@ -155,9 +155,8 @@ def export_romantext(original: bytes, analysis: dict, measures: tuple[int, int] 
     lines, key, meter, bar = [], None, None, None
     shown = None
     for annotation in harmonies:
-        new_key = annotation.get('key')
-        if new_key:
-            key = new_key
+        if annotation.get('key'):
+            key = read_key(annotation['key'])
         number = annotation['at']['measure']
         words = annotation['label'].translate(_SUPERSCRIPTS).split()
         if number not in chosen or not words:

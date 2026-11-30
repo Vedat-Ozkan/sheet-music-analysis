@@ -59,7 +59,7 @@ from engine.annotations import AnnotationList, view_named
 from engine.errors import UserError
 from engine.export import export_midi, export_musicxml, export_romantext
 from engine.render import ScoreError, load_toolkit, parse_measures, require_notes, xml_text
-from engine.score import PositionError, ScoreIndex
+from engine.score import PositionError, ScoreIndex, read_key
 from kit import note_rules
 from server import IMPORTS_BEGUN, SERVER_FILES
 
@@ -958,6 +958,10 @@ SHADED_ON_PAGE = ("Note for the user: \"The shaded bars ({bars}) may be misread 
                   "be wrong; if a bar was misread, tell me what it should be and I can correct it.\"")
 
 
+NO_TEXT_DOWNLOAD = ("Note for the user: \"There is no Analysis as text download, because {keys} could not be read as a key; "
+                    "a key is written as a letter, capital for major and small for minor, as in Eb or f.\"")
+
+
 def shaded_key(score_id: str) -> str:
     return f"scores/{clean_id(score_id)}.shaded"
 
@@ -1020,6 +1024,7 @@ async def render_analysis(
         if not await take("render", source):
             log("limit", tool="render_analysis", platform=source)
             return error_result(LIMIT_MESSAGE)
+        output_checks.check_keys(annotations.written_keys())
         with stage("render"):
             engraving, annotations, left_out = await draw(score, annotations, index, measures, view, piano, shaded)
     except AnnotationError as error:
@@ -1073,6 +1078,9 @@ async def render_analysis(
         left_out.append(KEY_ON_PAGE)
     if shaded:
         left_out.append(SHADED_ON_PAGE.format(bars=", ".join(map(str, shaded))))
+    unread = [key for key in dict.fromkeys(annotations.harmony_keys()) if not read_key(key)]
+    if unread and "romantext_url" not in links:
+        left_out.append(NO_TEXT_DOWNLOAD.format(keys=" and ".join(f"\u201c{key}\u201d" for key in unread)))
     return structured_result(
         "".join(f"{note}\n\n" for note in left_out)
         + f"{caption}, shown in a card. PDF: {pdf_url}\nPNG: {links['image_url']}{more_pages}\n"

@@ -6,6 +6,7 @@ import pytest
 
 from engine import annotate, output_checks, render
 from engine.annotations import AnnotationList
+from engine.export import export_romantext
 from engine.overlay import PageLayout
 from engine.render import load_toolkit
 from engine.score import ScoreIndex
@@ -94,6 +95,12 @@ def drawn_failures(score: bytes, marks: list[dict], caplog, measures=None, view:
     return failed_rules(caplog)
 
 
+def without_our_labels(exported: bytes) -> bytes:
+    score = re.sub(rb'<lyric\b[^>]*name="roman-analysis[^"]*"[^>]*>.*?</lyric>', b"", exported, flags=re.S)
+    return re.sub(rb'<direction placement="below"><direction-type><words>[^<]*</words></direction-type><offset>[^<]*</offset>'
+                  rb'<staff>\d+</staff></direction>', b"", score)
+
+
 def user_call(name: str) -> tuple[bytes, list[dict], tuple[int, int] | None]:
     from engine.comparison import from_romantext
     from engine.render import parse_measures
@@ -101,10 +108,7 @@ def user_call(name: str) -> tuple[bytes, list[dict], tuple[int, int] | None]:
     folder = USERS / name
     if not folder.exists():
         pytest.skip(f"{folder} is a user's call kept out of the repository")
-    exported = next(folder.glob("*.musicxml")).read_bytes()
-    score = re.sub(rb'<lyric\b[^>]*name="roman-analysis[^"]*"[^>]*>.*?</lyric>', b"", exported, flags=re.S)
-    score = re.sub(rb'<direction placement="below"><direction-type><words>[^<]*</words></direction-type><offset>[^<]*</offset>'
-                   rb'<staff>\d+</staff></direction>', b"", score)
+    score = without_our_labels(next(folder.glob("*.musicxml")).read_bytes())
     marks, key = [], None
     for label in from_romantext(next(folder.glob("*.rntxt")).read_text() if list(folder.glob("*.rntxt")) else ""):
         mark = {"type": "harmony", "at": {"measure": label.measure, "beat": label.beat}, "label": label.figure}
@@ -174,6 +178,31 @@ def test_a_download_that_does_not_read_back_is_logged(caplog):
     output_checks.check_download("RomanText", (USERS / "downloads" / "invalid.rntxt").read_bytes())
     assert caplog.messages == ["output check failed: the MIDI download reads back (pages 1)",
                                "output check failed: the RomanText download reads back (pages 1)"]
+
+
+KEY_CALLS = DATA / "users" / "key-words"
+
+
+@pytest.mark.parametrize("call, opens_now", [("2026-11-23-125856", True), ("2026-11-23-132735", False), ("2026-11-25-115556", True)],
+                         ids=["words", "german-and-numeral-characters", "short-form"])
+def test_a_real_call_with_keys_in_words_keeps_them_in_its_text_download_and_in_figured_bass(call, opens_now):
+    folder = KEY_CALLS / call
+    if not folder.exists():
+        pytest.skip(f"{folder} is a user's call kept out of the repository")
+    score = without_our_labels(next(folder.glob("*.musicxml")).read_bytes())
+    marks = json.loads((folder / "annotations.json").read_text())
+    exported = export_romantext(score, marks)
+    assert not output_checks.download_reads_back("RomanText", next(folder.glob("*.rntxt")).read_bytes())
+    assert all(output_checks.romantext_keys(exported.decode()))
+    assert output_checks.download_reads_back("RomanText", exported) == opens_now
+    annotate.check(AnnotationList.model_validate({"style": "figured_bass", **marks}), ScoreIndex(load_toolkit(score).getMEI()))
+
+
+@pytest.mark.parametrize("keys, logged", [(["e", "F minor", "As-dur"], []), (["e", "D / modal"], [output_checks.KEYS_READ])])
+def test_a_key_that_cannot_be_read_is_logged(keys, logged, caplog):
+    caplog.set_level("WARNING", logger="engine.output_checks")
+    output_checks.check_keys(keys)
+    assert [message.removeprefix("output check failed: ").removesuffix(" (pages 1)") for message in caplog.messages] == logged
 
 
 @pytest.mark.parametrize("reading, read, rule", [

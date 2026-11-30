@@ -104,7 +104,7 @@ def check(annotations: AnnotationList, index: ScoreIndex) -> None:
             last = where(annotation.end.measure, annotation.end.beat if annotation.end.beat is not None else math.inf)
             count = sum(where(annotation.start.measure, annotation.start.beat) <= where(h.at.measure, h.at.beat) <= last
                         for h in harmonies)
-            tokens = len(re.sub(r"^\S+: ", "", annotation.label).split())
+            tokens = len(annotation.key_and_chords()[1].split())
             if tokens != count:
                 problems.append(f"annotations[{number}] (alternative): its label has {tokens} chords but those bars have {count} "
                                 "harmony labels; give one chord per harmony label, '-' where unchanged")

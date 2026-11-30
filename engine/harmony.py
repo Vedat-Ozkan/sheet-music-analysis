@@ -4,7 +4,7 @@ import re
 from dataclasses import dataclass
 from fractions import Fraction
 
-from engine.score import ScoreIndex, alteration, pitch_class
+from engine.score import ScoreIndex, alteration, pitch_class, read_key
 
 NAMES = ["C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]
 MAJOR = [0, 2, 4, 5, 7, 9, 11]
@@ -30,7 +30,9 @@ class Chord:
 
 
 def _tonic(key: str) -> tuple[int, bool]:
-    name = key.strip()
+    name = read_key(key)
+    if name is None:
+        raise KeyError(key)
     return pitch_class(name), name[0].islower()
 
 
@@ -53,7 +55,7 @@ def chord(key: str, label: str) -> Chord | None:
         return None
     try:
         tonic, minor = _tonic(key)
-    except (KeyError, IndexError):
+    except KeyError:
         return None
     head, _, target = label.partition("/")
     if target and target not in ("o",):

@@ -1168,7 +1168,7 @@ class PageLayout:
             return
         if not pieces:
             return
-        key, _, rest = alternative.label.partition(": ") if re.match(r"^\S+: ", alternative.label) else ("", "", alternative.label)
+        key, rest = alternative.key_and_chords()
         lines = {piece.system.index: piece.system.bottom(piece.x0, piece.x1) + 230 for piece in pieces}
         rows = {piece.system.index: (piece, lines[piece.system.index] + 90 + LABEL_SIZE * 0.75) for piece in pieces}
         self._draw_phrase(bracket, below=True)

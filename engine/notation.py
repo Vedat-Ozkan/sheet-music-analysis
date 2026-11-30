@@ -4,6 +4,7 @@ import re
 from dataclasses import dataclass
 
 from engine import text
+from engine.score import read_key
 
 INVERSIONS = {"": "", "53": "", "6": "b", "64": "c", "7": "7", "65": "7b", "43": "7c", "42": "7d", "2": "7d"}
 SPECIAL = {"N": "♭IIb", "N6": "♭IIb", "Cad64": "Ic", "It6": "It+6", "Fr6": "Fr+6", "Fr43": "Fr+6", "Ger6": "Ger+6", "Ger65": "Ger+6"}
@@ -78,10 +79,11 @@ def figured_bass(label: str, key: str) -> FiguredBass:
     for part in parts:
         if not _supported(part):
             raise ValueError(f'Unsupported figured-bass label: {label!r}')
-    if not key or not re.fullmatch(r'[A-Ga-g][b#♭♯-]*', key):
+    name = read_key(key)
+    if name is None:
         raise ValueError(f'Invalid active key: {key!r}')
     try:
-        active = keys.Key(key[:1] + key[1:].translate(str.maketrans({'b': '-', '♭': '-', '♯': '#'})))
+        active = keys.Key(name[0] + name[1:].replace('b', '-'))
     except exceptions21.Music21Exception as error:
         raise ValueError(f'Invalid active key: {key!r}') from error
     normalized = '/'.join(parts).replace('/o', 'ø').replace('°', 'o').replace('%', 'ø').translate(text.SYMBOLS)

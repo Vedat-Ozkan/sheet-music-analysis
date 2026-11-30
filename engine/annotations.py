@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import re
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from engine.errors import UserError
+from engine.score import read_key
 
 View = Literal["harmony", "voice_leading", "form"]
 VIEWS = ("all", "harmony", "voice_leading", "form")
@@ -83,6 +85,12 @@ class Alternative(Annotation):
     end: RangeEnd = Field(description="The last chord it replaces, that chord included: the same as start for one chord. Without beat, the end of that measure")
     label: str = Field(description='The other reading in numerals, one chord per harmony label in the range, "-" where unchanged, e.g. "F#: V7 I", "- V43/vi vi6"')
 
+    def key_and_chords(self) -> tuple[str, str]:
+        head, colon, chords = self.label.partition(": ")
+        if colon and (read_key(head) or re.fullmatch(r"\S+", head)):
+            return head, chords
+        return "", self.label
+
 
 class NonChordTone(Annotation):
     type: Literal["nct"]
@@ -147,6 +155,13 @@ class AnnotationList(BaseModel):
     version: Literal[1] = 1
     style: Style = "current"
     annotations: list[AnyAnnotation]
+
+    def harmony_keys(self) -> list[str]:
+        return [item.key for item in self.annotations if isinstance(item, Harmony) and item.key]
+
+    def written_keys(self) -> list[str]:
+        prefixes = (item.key_and_chords()[0] for item in self.annotations if isinstance(item, Alternative))
+        return self.harmony_keys() + [prefix for prefix in prefixes if prefix]
 
     def visible(self, kind: str, annotation: Annotation, view: str, role: str | None) -> bool:
         if role and annotation.role and annotation.role != role:

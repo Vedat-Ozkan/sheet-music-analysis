@@ -11,7 +11,7 @@ from music21 import roman
 from engine.errors import UserError
 from engine.comparison import Label, from_annotations, matches, sounding
 from engine.score import midi
-from engine.score import Measure, PositionError, ScoreIndex, beat_length, fifths_of_signature, musicxml_meter
+from engine.score import Measure, PositionError, ScoreIndex, beat_length, fifths_of_signature, musicxml_meter, read_key
 
 KEY_NAME = r"[A-Ga-g][#b♯♭-]*(?:\s+(?:major|minor|maj|min))?"
 ROMAN = re.compile(r"[#b-]*(?:VII|III|VI|IV|II|V|I|vii|iii|vi|iv|ii|v|i)(?:o|ø|\+)?M?(?:753|53|65|64|43|42|13|11|9|7|6|2)?")
@@ -32,11 +32,8 @@ class ClarificationNeeded(UserError):
 
 
 def _key(text: str) -> str:
-    parts = text.strip().replace('♯', '#').replace('♭', 'b').replace('-', 'b').split()
-    name = parts[0]
-    if len(parts) > 1:
-        name = name.lower() if parts[1].lower().startswith('min') else name[0].upper() + name[1:]
-    if sounding(name, 'I') is None:
+    name = read_key(text)
+    if name is None:
         raise UserError(f"Cannot read key {text!r}")
     return name
 
@@ -260,9 +257,9 @@ def from_musicxml(data: str | bytes, default_key: str = 'C', index: ScoreIndex |
     segments = {s.index: (m, s) for m in timing.measures for s in m.segments} if timing else {}
 
     def read_label(text, number, beat, key):
-        prefix = re.fullmatch(rf'\s*({KEY_NAME})\s*:\s*(\S+)\s*', text)
-        if prefix:
-            key, text = _key(prefix[1]), prefix[2]
+        prefix = re.fullmatch(r'([^:]+):\s*(\S+)\s*', text)
+        if prefix and (named := read_key(prefix[1])):
+            key, text = named, prefix[2]
         labels.append(Label(number, beat, key, _figure(text, key)))
         return key
 
