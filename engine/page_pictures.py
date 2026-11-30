@@ -1,62 +1,153 @@
 from __future__ import annotations
 
 import contextlib
+import ctypes
 import io
 import itertools
-import json
 import math
 import os
 import re
-import subprocess
 import sys
 import tempfile
+import zlib
 from argparse import Namespace
-from functools import cache
+from collections import OrderedDict
+from dataclasses import dataclass
+from multiprocessing.connection import Connection
 from pathlib import Path
 
-STEPS = ("layout", "labels", "zoom")
 ENCODING = ("WEBP", "image/webp")
 QUALITY = 60
-PAGE = "page.png"
 KIT = Path(__file__).parent.parent / "kit"
-CHECK_SECONDS = 30
+PAGES_KEPT_BYTES = 60_000_000
+CHECK_MOST_CHARS = 20_000
+UNMEASURABLE = ("No staves could be found on this page, so the tool cannot measure it; the picture shows the page as it is. "
+                "A page without music is answered NO MUSIC.")
+AREA_OUTSIDE = "area [X0, X1, Y0, Y1] must lie inside the page, which is {width} pixels wide and {height} pixels high."
+NOT_MADE = "The tool could not make this {step} ({why})."
+MORE_LINES = "... and {count} more lines."
+PRINTED_FOR_THE_TOOL_ROUTE = ((re.compile(r"crops/(\S+?)\.png"), r"\1"), (re.compile(r"--clefs"), "clefs"),
+                              (re.compile(r"^zoom\.png: ", re.M), ""))
 
 
-def step_pictures(pdf: bytes, number: int, step: str, clefs: str, changes: str, area: list[int], clef: str | None,
-                  budget: int) -> tuple[str, list[tuple[str, bytes]]]:
+@dataclass
+class Page:
+    image: bytes
+    systems: list | None
+    shape: tuple[int, int]
+    kind: str
+    pictures: list[tuple[str, bytes]]
+
+    def found(self) -> tuple:
+        import numpy as np
+
+        return np.frombuffer(bytearray(zlib.decompress(self.image)), self.kind).reshape(self.shape), self.systems
+
+    def size(self) -> int:
+        return len(self.image) + sum(len(part) for _, part in self.pictures)
+
+
+def serve(descriptor: int) -> None:
+    connection = Connection(descriptor)
+    pages: OrderedDict[tuple, Page] = OrderedDict()
+    while True:
+        try:
+            job = connection.recv()
+        except EOFError:
+            return
+        try:
+            made = check(job["notes"]) if job["step"] == "check" else step_pictures(pages, **job)
+        except Exception as error:
+            made = NOT_MADE.format(step=job["step"], why=type(error).__name__), []
+        connection.send(made)
+        ctypes.CDLL(None).malloc_trim(0)
+
+
+def measured(pages: OrderedDict, key: tuple, path: str, room: int) -> Page:
+    import cv2
+    from kit import notetool
+
+    try:
+        image, systems = notetool.analyse(path)
+        page = Page(zlib.compress(image.tobytes(), 1), systems, image.shape, image.dtype.str, [])
+    except SystemExit:
+        image = cv2.imread(path)
+        page = Page(b"", None, image.shape[:2], "", [("the page", part) for part in fitted(image, room)])
+    pages[key] = page
+    while sum(kept.size() for kept in pages.values()) > PAGES_KEPT_BYTES and len(pages) > 1:
+        pages.popitem(last=False)
+    return page
+
+
+def outside(step: str, area: list[int], shape: tuple[int, int]) -> str | None:
+    height, width = shape
+    if step == "zoom" and not (area[1] <= width and area[3] <= height):
+        return AREA_OUTSIDE.format(width=width, height=height)
+    return None
+
+
+def step_pictures(pages: OrderedDict, key: tuple, pdf: bytes, number: int, step: str, clefs: str, changes: str,
+                  area: list[int], clef: str | None, room: int) -> tuple[str, list[tuple[str, bytes]]]:
     import cv2
     from engine import picture_check
     from kit import notetool
 
-    with tempfile.TemporaryDirectory() as folder:
-        os.chdir(folder)
-        picture_check.page_image(pdf, number, PAGE)
-        printed = io.StringIO()
+    printed, kit_analyse = io.StringIO(), notetool.analyse
+    with tempfile.TemporaryDirectory() as folder, contextlib.chdir(folder):
+        if key in pages:
+            pages.move_to_end(key)
+            page = pages[key]
+        else:
+            picture_check.page_image(pdf, number, "page.png")
+            if wrong := outside(step, area, cv2.imread("page.png", cv2.IMREAD_GRAYSCALE).shape):
+                return wrong, []
+            page = measured(pages, key, "page.png", room)
+        if page.systems is None:
+            return UNMEASURABLE, page.pictures
+        if wrong := outside(step, area, page.shape):
+            return wrong, []
+        found = page.found()
+        notetool.analyse = lambda path: found
         try:
             with contextlib.redirect_stdout(printed):
                 if step == "layout":
-                    notetool.layout(Namespace(image=PAGE, out="overview.png"))
+                    notetool.layout(Namespace(image="page", out="overview.png"))
                 elif step == "labels":
-                    notetool.label(Namespace(image=PAGE, outdir="crops", clefs=clefs, change=changes))
+                    notetool.label(Namespace(image="page", outdir="crops", clefs=clefs, change=changes))
                 else:
-                    notetool.zoom(Namespace(image=PAGE, x0=area[0], x1=area[1], y0=area[2], y1=area[3], out="zoom.png", clef=clef))
+                    notetool.zoom(Namespace(image="page", x0=area[0], x1=area[1], y0=area[2], y1=area[3], out="zoom.png", clef=clef))
         except SystemExit as stop:
-            return printed.getvalue() + str(stop), []
-        text = printed.getvalue()
-        names = {"layout": ["overview.png"], "zoom": ["zoom.png"]}.get(step) or re.findall(r"^ crop (\S+):", text, re.M)
+            return for_the_tool_route(printed.getvalue() + str(stop)), []
+        finally:
+            notetool.analyse = kit_analyse
+        files = {"layout": [("overview", "overview.png")], "zoom": [("close-up", "zoom.png")]}.get(step) or [
+            (f"crop {name}", f"crops/{name}.png") for name in re.findall(r"^ crop crops/(\S+?)\.png:", printed.getvalue(), re.M)]
         pictures = []
-        for name in names:
-            parts = fitted(cv2.imread(name), budget - len(json.dumps(text)))
+        for name, file in files:
+            parts = fitted(cv2.imread(file), room)
             pictures += [(name if len(parts) == 1 else f"{name}, part {k} of {len(parts)}", part) for k, part in enumerate(parts, 1)]
-        return text, pictures
+    return for_the_tool_route(printed.getvalue()), pictures
 
 
-def fitted(image, budget: int) -> list[bytes]:
+def for_the_tool_route(text: str) -> str:
+    for pattern, replacement in PRINTED_FOR_THE_TOOL_ROUTE:
+        text = pattern.sub(replacement, text)
+    return text
+
+
+def chars(data: bytes) -> int:
+    return 4 * math.ceil(len(data) / 3)
+
+
+def fitted(image, room: int) -> list[bytes]:
     import numpy as np
 
+    whole = encoded(image)
+    if chars(whole) <= room:
+        return [whole]
     rows = image.min(axis=2).mean(axis=1)
     height = len(rows)
-    for count in itertools.count(1):
+    for count in itertools.count(max(2, math.ceil(chars(whole) / room))):
         reach = height // (4 * count)
         cuts = [0]
         for k in range(1, count):
@@ -65,7 +156,7 @@ def fitted(image, budget: int) -> list[bytes]:
             cuts.append(int(near[np.argmax(rows[near] - 1e-3 * abs(near - target))]))
         cuts.append(height)
         parts = [encoded(image[a:b]) for a, b in zip(cuts, cuts[1:])]
-        if all(4 * math.ceil(len(part) / 3) <= budget for part in parts):
+        if all(chars(part) <= room for part in parts):
             return parts
 
 
@@ -75,6 +166,27 @@ def encoded(image) -> bytes:
     data = io.BytesIO()
     Image.fromarray(image[..., ::-1]).save(data, format=ENCODING[0], quality=QUALITY)
     return data.getvalue()
+
+
+def check(notes: str) -> tuple[str, list]:
+    from kit import notetool
+
+    printed = io.StringIO()
+    with tempfile.TemporaryDirectory() as folder:
+        path = os.path.join(folder, "page")
+        with open(path, "w") as file:
+            file.write(notes)
+        with contextlib.redirect_stdout(printed):
+            notetool.check(Namespace(file=path))
+    lines = printed.getvalue().splitlines()
+    shown, total = [], len(lines[-1]) if lines else 0
+    for line in lines[:-1]:
+        if total + len(line) > CHECK_MOST_CHARS:
+            shown.append(MORE_LINES.format(count=len(lines) - 1 - len(shown)))
+            break
+        shown.append(line)
+        total += len(line) + 1
+    return "\n".join(shown + lines[-1:]), []
 
 
 TOOL_ROUTE = (
@@ -89,8 +201,8 @@ TOOL_ROUTE = (
      "(overview, crops, zooms) in a folder of your own for your page, so that readers of other pages do not overwrite it.",
      "The measuring tool is look_at_page: every call names the score_id and page of your task and a step. Read \"Reading notes "
      "with look_at_page\" at the end of these instructions first and follow its steps in order. Each call gives one picture; "
-     "picture 1 of a step also carries the step's printed list and says how many pictures the step has, so ask for picture 1 "
-     "first, then 2, 3 and so on."),
+     "picture 1 of a step also carries the step's printed list (a long list goes on in the next pictures) and says how many "
+     "pictures the step has, so ask for picture 1 first, then 2, 3 and so on."),
     ("## Your files", "## Your page"),
     ("You were given the image of your page, its page number, the number of pages in the piece, and where to write your result.",
      "You were given a score_id, your page's number and the number of pages in the piece."),
@@ -114,7 +226,7 @@ TOOL_ROUTE = (
      "    look_at_page: step labels, clefs G,F, clef_changes 2.2@1450=G,3.2@900=F\n\n`clefs` names"),
     ("`--change SYSTEM.STAFF@X=CLEF` switches", "`clef_changes` SYSTEM.STAFF@X=CLEF switches"),
     ("The tool writes enlarged crops (`crops/s1_1.png`, …) and prints, for each bar and staff,",
-     "The tool gives enlarged crops (`crops/s1_1.png`, …), one picture each, and prints with picture 1, for each bar and staff,"),
+     "The tool gives enlarged crops (`s1_1`, …), one picture each, and prints with picture 1, for each bar and staff,"),
     ("View every crop.", "Look at every crop."),
     ("    python3 kit/notetool.py zoom IMAGE X0 X1 Y0 Y1 zoom.png --clef F\n\n",
      "    look_at_page: step zoom, area [X0, X1, Y0, Y1], clef F\n\n"),
@@ -124,7 +236,6 @@ TOOL_ROUTE = (
 )
 
 
-@cache
 def instructions() -> str:
     text = "\n\n".join((KIT / name).read_text() for name in ("reader.md", "tool.md"))
     for kit_route, tool_route in TOOL_ROUTE:
@@ -134,11 +245,5 @@ def instructions() -> str:
     return text
 
 
-def checked(notes: str) -> str:
-    with tempfile.TemporaryDirectory() as folder:
-        path = os.path.join(folder, "page.n1")
-        with open(path, "w") as file:
-            file.write(notes)
-        done = subprocess.run([sys.executable, str(KIT / "notetool.py"), "check", path], capture_output=True, text=True,
-                              timeout=CHECK_SECONDS)
-    return (done.stdout + done.stderr).strip()
+if __name__ == "__main__":
+    serve(int(sys.argv[1]))

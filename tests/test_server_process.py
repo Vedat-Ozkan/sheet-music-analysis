@@ -18,7 +18,7 @@ from pathlib import Path
 import pytest
 from mcp.client.client import Client
 
-from engine import correct
+from engine import correct, page_pictures
 from engine import read_pdf as pdf_reader
 from server import app
 from tests.test_chord_symbols import PRINTED
@@ -843,3 +843,66 @@ def test_a_claude_caller_reads_a_page_carefully_with_tool_calls_only_and_chatgpt
     assert "runs a small measuring script from Sheet Music Analysis in this chat" in steps[CHATGPT]
     assert "look_at_page" not in listed[CHATGPT] and "downloaded script" in listed[CHATGPT]["careful_reading"]["description"]
     assert "python3 kit/notetool.py layout IMAGE overview.png" in kit_reader
+
+
+def store_careful_pdf(tmp_path, path, reading):
+    pdf = path.read_bytes()
+    digest = hashlib.sha256(pdf).hexdigest()
+    (tmp_path / "scores").mkdir(exist_ok=True)
+    (tmp_path / "scores" / f"pdf-{digest}.pdf").write_bytes(pdf)
+    (tmp_path / "scores" / f"{reading}.reading").write_text(json.dumps({"pages": 1, "pdf_digest": digest}))
+
+
+def test_look_at_page_answers_only_claude_with_the_careful_reading_on_and_says_what_is_wrong_with_a_request(tmp_path):
+    store_careful_pdf(tmp_path, NOCTURNE.parent / "chopin-28-4-mutopia.pdf", "PRELUDE1")
+    with running_server(tmp_path, CAREFUL_READING="chatgpt,claude") as (url, _):
+        own = re.search(r"own score_id \((\w+)\)", careful_call(url, CLAUDE, "careful_reading", score_id="PRELUDE1")["content"][0]["text"])[1]
+        refused = careful_call(url, CHATGPT, "look_at_page", score_id=own, page=1, step="instructions")
+
+        def look(**arguments):
+            result = careful_call(url, CLAUDE, "look_at_page", score_id=own, **{"page": 1, **arguments})
+            return bool(result.get("isError")), result["content"][-1]["text"]
+
+        answers = {
+            "page 0": look(page=0, step="layout"), "page 2": look(page=2, step="layout"),
+            "X0 above X1": look(step="zoom", area=[800, 500, 100, 300]), "empty area": look(step="zoom", area=[500, 500, 100, 300]),
+            "three numbers": look(step="zoom", area=[500, 800, 100]), "outside the page": look(step="zoom", area=[0, 9000, 0, 300]),
+            "clefs with a space": look(step="labels", clefs="G, F"), "a bad change": look(step="labels", clefs="G,F", clef_changes="1.2=G"),
+            "notes too long": look(step="check", notes="m1 len=4\n" * 20_000), "no notes": look(step="check"),
+            "picture 0": look(step="layout", picture=0), "picture 99": look(step="layout", picture=99),
+        }
+        checked = look(step="check", notes=(NOCTURNE.parent / "careful/picture/chopin-28-4.n1").read_text())
+        labels = look(step="labels", clefs="G,F")
+        zoom = look(step="zoom", area=[400, 800, 400, 700])
+    with running_server(tmp_path, CAREFUL_READING="chatgpt") as (url, _):
+        switched_off = careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step="instructions")
+    for result in (refused, switched_off):
+        assert result.get("isError") and result["content"][0]["text"] == app.NOT_HERE
+    for name, (error, text) in answers.items():
+        assert "calling again" not in text and "Traceback" not in text, name
+        assert error or name == "outside the page", name
+    assert answers["outside the page"][1] == "area [X0, X1, Y0, Y1] must lie inside the page, which is 2480 pixels wide and 3508 pixels high."
+    assert answers["notes too long"][1] == app.CHECK_NEEDS.format(most=app.NOTES_MOST) and answers["X0 above X1"][1] == app.ZOOM_NEEDS
+    assert answers["clefs with a space"][1] == answers["a bad change"][1] == app.LABELS_NEED
+    assert re.fullmatch(r"This step of page 1 has (\d+) picture\(s\); picture takes a number from 1 to \1\.", answers["picture 99"][1])
+    assert not checked[0] and checked[1].endswith("0 errors, 92 pitches outside the key signature")
+    for _, text in (labels, zoom):
+        assert ".png" not in text and "--" not in text
+    assert "picture 1 of 24, crop s1_1." in labels[1] and " crop s1_2: bars" in labels[1]
+    lines = [json.loads(line) for line in (tmp_path / "server-log.jsonl").read_text().splitlines() if line.startswith("{")]
+    measured = [line for line in lines if line.get("event") == "look_at_page" and "worked" in line]
+    assert measured and all({"waited", "worked"} <= set(line) for line in measured)
+
+
+def test_a_page_without_staves_is_answered_in_plain_words_with_the_page_itself(tmp_path):
+    users = NOCTURNE.parent / "users"
+    if not users.exists():
+        pytest.skip(f"{users} holds users' files kept out of the repository")
+    store_careful_pdf(tmp_path, users / "padrino-classical-guitar.pdf", "TITLE1")
+    with running_server(tmp_path, CAREFUL_READING="claude") as (url, _):
+        own = re.search(r"own score_id \((\w+)\)", careful_call(url, CLAUDE, "careful_reading", score_id="TITLE1")["content"][0]["text"])[1]
+        results = [careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, **arguments)
+                   for arguments in ({"step": "layout"}, {"step": "labels", "clefs": "G"}, {"step": "zoom", "area": [100, 400, 100, 400]})]
+    for result in results:
+        assert not result.get("isError") and result["content"][0]["type"] == "image"
+        assert result["content"][-1]["text"].endswith(page_pictures.UNMEASURABLE) and ".png" not in result["content"][-1]["text"]
