@@ -23,10 +23,11 @@ def test_the_same_step_asked_twice_at_once_is_measured_once_and_waiting_calls_ho
         try:
             asked = [queue.made(*job(pdf)) for pdf in PAGES] + [queue.made(*job(PAGES[0]))]
             tasks = [asyncio.create_task(call) for call in asked]
-            await asyncio.sleep(0.5)
-            borrowed = anyio.to_thread.current_default_thread_limiter().borrowed_tokens
-            done = await asyncio.gather(*tasks)
-            return borrowed, done
+            borrowed = 0
+            while not all(task.done() for task in tasks):
+                borrowed = max(borrowed, anyio.to_thread.current_default_thread_limiter().borrowed_tokens)
+                await asyncio.sleep(0.05)
+            return borrowed, await asyncio.gather(*tasks)
         finally:
             queue.worker.stop()
 
@@ -103,7 +104,7 @@ def test_the_kept_worker_outlives_the_thread_that_ran_its_first_job_and_keeps_it
     async def go():
         queue = measuring.Measuring()
         try:
-            await queue.made(*job(PAGES[1]))
+            first = await queue.made(*job(PAGES[1]))
             worker = queue.worker.process.pid
             await asyncio.gather(*(anyio.to_thread.run_sync(time.sleep, 0.5) for _ in range(3)))
             await asyncio.sleep(12)
@@ -111,9 +112,9 @@ def test_the_kept_worker_outlives_the_thread_that_ran_its_first_job_and_keeps_it
             await asyncio.sleep(1)
             alive = queue.worker.process.poll() is None
             zoom = await queue.made(*job(PAGES[1], "zoom", [400, 800, 400, 700]))
-            return alive, queue.worker.process.pid == worker, zoom.ended - zoom.started
+            return alive, queue.worker.process.pid == worker, zoom.ended - zoom.started, first.ended - first.started
         finally:
             queue.worker.stop()
 
-    alive, same, seconds = asyncio.run(go())
-    assert alive and same and seconds < 1
+    alive, same, zooming, measuring_the_page = asyncio.run(go())
+    assert alive and same and zooming < measuring_the_page / 2
