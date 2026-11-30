@@ -15,6 +15,8 @@ PAGE_WITHIN_PAPER = "every page is within paper size"
 LABEL_INSIDE_PAGE = "every label lies inside its page"
 TEXTS_APART = "no label overlaps another text"
 STAFF_LINES_IN_EVERY_BAR = "every bar has its staff lines"
+STAFF_IN_EVERY_SYSTEM = "every system has a drawn staff"
+LINES_IN_OWN_SYSTEM = "no bracket reaches into another system"
 NOTES_NOT_CRUSHED = "no notes crushed together"
 NO_JUNK_TEXT = "no junk text"
 ANALYSIS_DRAWN = "at least one analysis mark is drawn"
@@ -119,6 +121,17 @@ def _bar_without_lines(layout: PageLayout) -> bool:
     return False
 
 
+def _system_without_staff(layout: PageLayout) -> bool:
+    return any(not any(measure.staves for measure in system.measures) for system in layout.systems)
+
+
+def _line_in_other_system(layout: PageLayout) -> bool:
+    systems = layout.systems
+    return any(system.index > 0 and box.y < systems[system.index - 1].bottom(box.x, box.right)
+               or system.index + 1 < len(systems) and box.bottom > systems[system.index + 1].top(box.x, box.right)
+               for system, box in layout.lines)
+
+
 def note_spacing(layout: PageLayout) -> list[float]:
     spacing = []
     for system in layout.systems:
@@ -147,7 +160,8 @@ def _junk(layout: PageLayout) -> bool:
 @only_logs
 def check_drawing(layouts: list[PageLayout], output: str, analysed: bool) -> None:
     for rule, broken in ((PAGE_WITHIN_PAPER, _too_tall(1.0 if output == "PDF" else CARD_SHEETS)), (LABEL_INSIDE_PAGE, _label_outside),
-                         (TEXTS_APART, _texts_meet), (STAFF_LINES_IN_EVERY_BAR, _bar_without_lines), (NOTES_NOT_CRUSHED, _crushed),
+                         (TEXTS_APART, _texts_meet), (STAFF_LINES_IN_EVERY_BAR, _bar_without_lines), (STAFF_IN_EVERY_SYSTEM, _system_without_staff),
+                         (LINES_IN_OWN_SYSTEM, _line_in_other_system), (NOTES_NOT_CRUSHED, _crushed),
                          (NO_JUNK_TEXT, _junk)):
         report(rule, _pages(layouts, broken), output)
     if analysed and not any(layout.harmony_labels or any(kind != "callout" for kind, _ in layout.shown) for layout in layouts):

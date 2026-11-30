@@ -153,6 +153,7 @@ class PageLayout:
         self._words: list[tuple[tuple[str, Box], System]] = []
         self.code_room: list[tuple[Event, str, int, int]] = []
         self.staff_marks: list[tuple[set[int], Box]] = []
+        self.lines: list[tuple[System, Box]] = []
         self.staff_of: dict[int, int] = {}
         self.stems: dict[str, str] = {}
         self.shown: set[tuple[str, str]] = set()
@@ -1228,6 +1229,7 @@ class PageLayout:
                 label = self._text(x, y + label_y, string, size, anchor="middle")
                 box = Box(piece.x0, min(label.y, y + tick), piece.x1 - piece.x0, max(label.bottom, y + tick) - min(label.y, y + tick))
             piece.system.content.append(box)
+            self.lines.append((piece.system, box))
 
     def _bracket_top(self, piece: Segment, staff: int | None) -> float:
         measures = [m for m in piece.system.measures if m.x1 > piece.x0 and m.x0 < piece.x1]
