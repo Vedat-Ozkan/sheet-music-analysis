@@ -75,10 +75,11 @@ def test_the_question_before_a_reading_and_the_careful_steps_after_it(served, mo
     result = read(address, caller)
     message = text_of_result(result, caller)
     assert "Question for the user" in message and result["structuredContent"]["status"] == app.QUESTION_STATUS
+    assert ("In a chat without a code sandbox the quick reading follows at once." in message) == (caller != "claude")
     reading = re.search(r"careful_reading with the reading id (\w+)\.", message)[1]
     assert app.store.get(app.reading_key(reading)) and not reads
     steps = called(address, ROUTES[caller], "careful_reading", score_id=reading)
-    assert "kit/reader.md" in text_of_plain_result(steps)
+    assert ("look_at_page" if caller == "claude" else "kit/reader.md") in text_of_plain_result(steps)
 
 
 @pytest.mark.parametrize("caller", CALLERS)

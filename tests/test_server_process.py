@@ -608,7 +608,7 @@ def test_an_ordinary_chatgpt_turn_is_told_how_to_start_the_careful_reading_and_t
             call = {"name": "careful_reading", "arguments": {"score_id": "QUICK1N"}, "_meta": meta}
             answers[name] = json.loads(as_client(url, agent, "tools/call", call))["result"]["content"][0]["text"]
     for name in ("agent", "unknown", "claude"):
-        assert "kit/reader.md" in answers[name] and "@Sheet Music Analysis" not in answers[name], name
+        assert ("look_at_page" if name == "claude" else "kit/reader.md") in answers[name] and "@Sheet Music Analysis" not in answers[name], name
     ordinary = answers["ordinary"]
     assert "kit/" not in ordinary and "curl" not in ordinary
     assert ('Note for the user: "I can\'t start the careful reading from this message. To start it, type '
@@ -806,3 +806,40 @@ def test_a_claude_helper_gets_every_picture_of_a_page_inside_its_result_and_chat
             assert count > 10 if step == "labels" else count >= 1
         layout = careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step="layout")["content"][-1]["text"]
     assert "bar lines" in layout and "system 1:" in layout
+
+
+def test_a_claude_caller_reads_a_page_carefully_with_tool_calls_only_and_chatgpt_keeps_its_kit_steps(tmp_path):
+    pdf = (NOCTURNE.parent / "chopin-28-4-mutopia.pdf").read_bytes()
+    digest = hashlib.sha256(pdf).hexdigest()
+    (tmp_path / "scores").mkdir()
+    (tmp_path / "scores" / f"pdf-{digest}.pdf").write_bytes(pdf)
+    (tmp_path / "scores" / "PRELUDE1.reading").write_text(json.dumps({"pages": 1, "pdf_digest": digest}))
+    page = (NOCTURNE.parent / "careful/picture/chopin-28-4.n1").read_text()
+    with running_server(tmp_path, CAREFUL_READING="chatgpt,claude") as (url, _):
+        listed = {agent: {tool["name"]: tool for tool in json.loads(as_client(url, agent, "tools/list", {}))["result"]["tools"]}
+                  for agent in (CLAUDE, CHATGPT)}
+        steps = {agent: careful_call(url, agent, "careful_reading", score_id="PRELUDE1")["content"][0]["text"]
+                 for agent in (CLAUDE, CHATGPT)}
+        own = re.search(r"own score_id \((\w+)\)", steps[CLAUDE])[1]
+        brief = re.search(r'Each helper\'s brief: "([^"]+)"', steps[CLAUDE])[1].replace("page N", "page 1")
+        instructions = careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step="instructions")["content"][0]["text"]
+        seen = [careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, **asked)["content"]
+                for asked in ({"step": "layout"}, {"step": "labels", "clefs": "G,F"}, {"step": "zoom", "area": [400, 800, 400, 700]})]
+        checked = careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step="check", notes=page)["content"][0]["text"]
+        handed_in = careful_call(url, CLAUDE, "use_careful_reading", score_id=own, pages=[page])
+        kit_reader = urllib.request.urlopen(f"{url}/kit/tool.md", timeout=30).read().decode()
+    assert f"Call look_at_page with score_id {own}, page 1 and step instructions" in brief and len(brief.split(". ")) <= 3
+    for said in (steps[CLAUDE], listed[CLAUDE]["careful_reading"]["description"]):
+        assert not re.search(r"curl|kit/|python|downloaded script|code sandbox\.|in the chat's code sandbox", said), said
+    assert '"A careful reading of this piece\'s 1 page' in steps[CLAUDE] and "uses a small measuring tool from Sheet Music Analysis." in steps[CLAUDE]
+    assert not re.search(r"python|notetool|kit/|\.md\b|\.n1\b|sandbox|download|file you were told", instructions)
+    for rule in ("## The N1 format", "## 3. What to trust", "## 4. What never to trust", "# Reading notes with look_at_page",
+                 "look_at_page: step labels, clefs G,F"):
+        assert rule in instructions, rule
+    assert all(content[0]["type"] == "image" for content in seen)
+    assert checked.endswith("0 errors, 92 pitches outside the key signature")
+    assert not handed_in.get("isError") and handed_in["content"][0]["text"].startswith("score_id: ")
+    assert "in the chat's code sandbox" in steps[CHATGPT] and "curl -fsSL" in steps[CHATGPT] and "kit/reader.md" in steps[CHATGPT]
+    assert "runs a small measuring script from Sheet Music Analysis in this chat" in steps[CHATGPT]
+    assert "look_at_page" not in listed[CHATGPT] and "downloaded script" in listed[CHATGPT]["careful_reading"]["description"]
+    assert "python3 kit/notetool.py layout IMAGE overview.png" in kit_reader
