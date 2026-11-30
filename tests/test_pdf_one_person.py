@@ -6,6 +6,7 @@ from pathlib import Path
 
 import anyio
 from mcp.client.client import Client
+from sse_starlette.sse import AppStatus
 
 from engine import read_pdf as pdf_reader
 from server import app
@@ -215,6 +216,7 @@ def test_an_attachment_without_a_file_id_is_not_kept(monkeypatch, tmp_path):
 
 def test_a_machine_told_to_stop_frees_the_reads_it_holds(monkeypatch, tmp_path):
     readers(monkeypatch, tmp_path, 2)
+    monkeypatch.setattr(AppStatus, "should_exit", False)
     marker = app.marker_of(card_key_of(FIRST))
     seen = []
 

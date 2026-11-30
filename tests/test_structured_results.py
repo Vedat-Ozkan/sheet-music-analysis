@@ -12,7 +12,7 @@ from tests.test_correct_flow import replacement
 from tests.test_read_in_own_request import ATTACHED, CARD_KEY, PDF, READING, reader, serving
 from tests.test_server_process import ROUTES, called
 
-CALLERS = ("ordinary", "agent", "claude")
+CALLERS = ("ordinary", "agent", "unknown", "claude")
 
 
 @pytest.fixture
