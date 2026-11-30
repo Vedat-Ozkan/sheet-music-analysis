@@ -134,7 +134,7 @@ def test_claude_is_offered_the_upload_card_score_links_and_cards_on_its_own_doma
 
 
 def test_a_chat_can_download_the_careful_reading_kit(server):
-    opening = {"notetool.py": "import argparse", "tool.md": "# Reading notes with notetool.py", "reader.md": "# Read one page of scanned music"}
+    opening = {"notetool.py": "import argparse", "note_rules.py": "import re", "tool.md": "# Reading notes with notetool.py", "reader.md": "# Read one page of printed music"}
     for name, first_words in opening.items():
         assert urllib.request.urlopen(f"{server}/kit/{name}", timeout=30).read().decode().startswith(first_words)
     with pytest.raises(urllib.error.HTTPError) as refused:
@@ -164,14 +164,15 @@ def store_a_read_scan(tmp_path):
     scores.mkdir()
     (scores / "SCAN1.pdf").write_bytes(pdf)
     (scores / "QUICK1N").write_bytes((NOCTURNE.parent / "chopin_prelude_op28_no4_reading.musicxml").read_bytes())
-    (scores / "QUICK1N.scan").write_text(json.dumps({"pages": 3}))
-    card = {"score_id": "QUICK1N", "pages": 3, "scan": True, "measures": "1 to 25", "bars": 25, "notice": "", "image_url": "",
+    (scores / "QUICK1N.reading").write_text(json.dumps({"pages": 3}))
+    card = {"score_id": "QUICK1N", "pages": 3, "of_pages": 3, "scan": True, "measures": "1 to 25", "bars": 25, "notice": "", "image_url": "",
             "pdf_url": "", "page_images": []}
     (scores / f"pdf-card-{pdf_reader.READER}-{hashlib.sha256(pdf).hexdigest()}.json").write_text(json.dumps(card))
     typeset = pdf + b"\n"
     (scores / "TYPESET1.pdf").write_bytes(typeset)
+    (scores / "TYPESET1N").write_bytes((scores / "QUICK1N").read_bytes())
     (scores / f"pdf-card-{pdf_reader.READER}-{hashlib.sha256(typeset).hexdigest()}.json").write_text(
-        json.dumps({**card, "scan": False}))
+        json.dumps({**card, "score_id": "TYPESET1N", "scan": False}))
 
 
 CHOPIN_BAR_1 = correct.bars_from_musicxml((NOCTURNE.parent / "chopin_prelude_op28_no4_reading.musicxml").read_bytes(), 1)
@@ -182,28 +183,6 @@ def drawn_text(server, agent, score_id, **arguments):
     drawn = careful_call(server, agent, "render_analysis", score_id=score_id, annotations=CHOPIN_MARK, **arguments)
     assert not drawn.get("isError"), drawn
     return drawn["content"][-1]["text"]
-
-
-def test_the_careful_reading_is_offered_on_the_first_drawn_page_of_each_reading_of_a_scan(tmp_path):
-    store_a_read_scan(tmp_path)
-    with running_server(tmp_path, CAREFUL_READING="chatgpt") as (url, _):
-        read_scan(url, CHATGPT, "SCAN1")
-        corrected = careful_call(url, CHATGPT, "correct_bars", score_id="QUICK1N",
-                                 replacement_bars=CHOPIN_BAR_1.replace("24 C5", "24 D5"))["structuredContent"]["score_id"]
-        offered = {"corrected before any drawing": drawn_text(url, CHATGPT, corrected),
-                   "the original after that": drawn_text(url, CHATGPT, "QUICK1N"),
-                   "a few bars again": drawn_text(url, CHATGPT, "QUICK1N", measure_range="1-4"),
-                   "the piano version": drawn_text(url, CHATGPT, "QUICK1N", piano=True)}
-        read_scan(url, CHATGPT, "SCAN1")
-        offered["after the scan is read again"] = drawn_text(url, CHATGPT, "QUICK1N")
-        careful = careful_call(url, CHATGPT, "use_careful_reading", score_id="QUICK1N", pages=CAREFUL_PAGES)
-        offered["the careful reading"] = drawn_text(url, CHATGPT, careful["content"][0]["text"].split()[1])
-    assert all(("Offer for the user" in text) == ("is a scan, and its reading was a quick one" in text) for text in offered.values())
-    offered = {path: "Offer for the user" in text for path, text in offered.items()}
-    assert offered == {"corrected before any drawing": True, "the original after that": False, "a few bars again": False,
-                       "the piano version": False, "after the scan is read again": True, "the careful reading": False}
-    lines = logged_lines(tmp_path, "render_analysis")
-    assert [line.get("careful_offer") for line in lines] == [True, None, None, None, True, None]
 
 
 def test_only_chatgpt_is_offered_the_analyse_button_on_a_reading(tmp_path):
@@ -222,29 +201,21 @@ def test_the_careful_reading_is_offered_only_on_the_platforms_it_is_switched_on_
         assert careful_tools <= listed_tools(url, CHATGPT)
         assert careful_tools & listed_tools(url, CLAUDE) == (careful_tools if CLAUDE in offered_to else set())
         for agent in (CHATGPT, CLAUDE):
-            reading = read_scan(url, agent, "SCAN1")["content"][-1]["text"]
-            assert reading.endswith("\nscore_id QUICK1N is ready for draft_analysis."), agent
-            assert "Shall I go ahead?" not in reading and "Offer for the user" not in reading, agent
-            assert reading == read_scan(url, agent, "TYPESET1")["content"][-1]["text"], agent
-            first, again = (drawn_text(url, agent, "QUICK1N") for _ in range(2))
-            assert "Shall I go ahead?" not in again, agent
-            if agent in offered_to:
-                assert "Shall I go ahead?" in first and "careful_reading" in first, agent
-                assert first.index("shown in a card") < first.index("is a scan, and its reading was a quick one") < first.index("Offer for the user"), agent
-                assert ("usage allowance" in first) == (agent == CLAUDE), agent
-                assert first.index("Offer for the user, at the end of the reply with this analysis:") < first.index("Shall I go ahead?"), agent
-            else:
-                assert "careful" not in first.lower() and "Shall I go ahead?" not in first, agent
+            first = read_scan(url, agent, "SCAN1")["content"][-1]["text"]
+            assert ("Question for the user, before any reading" in first) == (agent in offered_to), agent
+            reading = read_scan(url, agent, "SCAN1")["content"][-1]["text"] if agent in offered_to else first
+            assert "Question for the user" not in reading and reading.endswith("\nscore_id QUICK1N is ready for draft_analysis."), agent
+            assert "careful" not in drawn_text(url, agent, "QUICK1N").lower(), agent
         steps = careful_call(url, CHATGPT, "careful_reading", score_id="QUICK1N")
         handed_in = careful_call(url, CHATGPT, "use_careful_reading", score_id="QUICK1N", pages=CAREFUL_PAGES)
         assert not steps.get("isError") and "kit/reader.md" in steps["content"][0]["text"]
         assert not handed_in.get("isError") and handed_in["content"][0]["text"].startswith("score_id: ")
         warning = app.careful_warning(3, "chatgpt")
         assert steps["content"][0]["text"].startswith("These steps are for after the user's yes to this question")
-        assert f'"{warning}"' in steps["content"][0]["text"].split("\n", 1)[0]
+        assert f'"{warning} Shall I go ahead?"' in steps["content"][0]["text"].split("\n", 1)[0]
         if CLAUDE in offered_to:
             asked_in_claude = careful_call(url, CLAUDE, "careful_reading", score_id="QUICK1N")["content"][0]["text"].split("\n", 1)[0]
-            assert f'"{app.careful_warning(3, "claude")}"' in asked_in_claude and "usage allowance" in asked_in_claude
+            assert f'"{app.careful_warning(3, "claude")} Shall I go ahead?"' in asked_in_claude and "usage allowance" in asked_in_claude
 
 
 def test_the_chord_symbols_of_pages_handed_in_reach_the_table_of_notes(tmp_path):
@@ -462,6 +433,24 @@ def test_a_request_without_the_key_gets_the_whole_refusal_while_its_body_is_stil
     assert all(answer.startswith("HTTP/1.1 403") and "mcp.sheetmusicanalysis.com" in answer for answer in answers)
 
 
+def test_a_read_meant_for_another_machine_gets_the_whole_refusal_while_its_upload_is_still_arriving(tmp_path):
+    size = 2_000_000
+    asked = f"POST /read-work HTTP/1.1\r\nHost: x\r\nConnection: close\r\nx-read-machine: {app.MACHINE}\r\nContent-Length: {size}\r\n\r\n"
+
+    def refused(port):
+        with socket.create_connection(("127.0.0.1", port), timeout=10) as connection:
+            connection.sendall(asked.encode())
+            connection.sendall(b"x" * size)
+            answer = b""
+            while part := connection.recv(4096):
+                answer += part
+            return answer.decode()
+
+    with running_server(tmp_path) as (address, _):
+        answers = [refused(int(address.rsplit(":", 1)[1])) for _ in range(10)]
+    assert all(answer.startswith("HTTP/1.1 409") for answer in answers)
+
+
 def test_a_request_without_the_key_whose_body_never_ends_is_refused_after_a_short_wait_and_holds_no_one_up(tmp_path):
     with running_server(tmp_path, PROXY_KEY="the key of this test") as (locked, _):
         with socket.create_connection(("127.0.0.1", int(locked.rsplit(":", 1)[1])), timeout=30) as stalled:
@@ -600,6 +589,7 @@ ORDINARY_TURN = ("openai-mcp/1.0.0",
                  {"io.modelcontextprotocol/clientInfo": {"name": "openai-mcp", "version": "1.0.0"},
                   "openai/locale": "en-US", "openai/userAgent": "Mozilla/5.0", "timezone": "America/New_York",
                   "timezone_offset_minutes": -300, "openai/subject": "user-1"})
+SOMEONE_ELSE = (ORDINARY_TURN[0], {**ORDINARY_TURN[1], "openai/subject": "user-2"})
 UNKNOWN_CHATGPT = (CHATGPT, {})
 CLAUDE_CALL = (CLAUDE, {})
 
@@ -625,11 +615,170 @@ def test_an_ordinary_chatgpt_turn_is_told_how_to_start_the_careful_reading_and_t
             '@Sheet Music Analysis, choose the app from the list, and say yes again."') in ordinary
     assert "thinking" not in ordinary
     assert "QUICK1N" not in ordinary
+    assert ordinary.endswith("Meanwhile the quick reading stays as it is, and its analysis goes ahead now if it is not drawn yet.")
     lines = logged_lines(tmp_path, "careful_reading")
     assert [(line.get("route"), line["answer"]) for line in lines] == [
         ("agent", "steps"), ("ordinary", "needs_the_agent"), ("unknown", "steps"), (None, "steps")]
     assert lines[0]["user"] == lines[1]["user"] and len(lines[0]["user"]) == 16
     with running_server(tmp_path, CAREFUL_READING="chatgpt", CHATGPT_APP_NAME="sheet-music-staging") as (url, _):
-        call = {"name": "careful_reading", "arguments": {"score_id": "QUICK1N"}, "_meta": ORDINARY_TURN[1]}
+        call = {"name": "careful_reading", "arguments": {"score_id": "QUICK1N"}, "_meta": SOMEONE_ELSE[1]}
         on_staging = json.loads(as_client(url, ORDINARY_TURN[0], "tools/call", call))["result"]["content"][0]["text"]
     assert "To start it, type @sheet-music-staging, choose the app from the list" in on_staging
+
+
+def called(server, caller, name, **arguments):
+    agent, meta = caller
+    return json.loads(as_client(server, agent, "tools/call", {"name": name, "arguments": arguments, "_meta": meta}))["result"]
+
+
+def test_a_second_ordinary_turn_is_told_the_careful_reading_cannot_run_in_this_chat_and_the_agent_still_gets_the_steps(tmp_path):
+    store_a_read_scan(tmp_path)
+    with running_server(tmp_path, CAREFUL_READING="chatgpt,claude") as (url, _):
+        first, second, someone_else, with_the_agent = (
+            called(url, caller, "careful_reading", score_id="QUICK1N")["content"][0]["text"]
+            for caller in (ORDINARY_TURN, ORDINARY_TURN, SOMEONE_ELSE, AGENT_TURN))
+    for told_how in (first, someone_else):
+        assert "To start it, type @Sheet Music Analysis" in told_how
+    assert "@Sheet Music Analysis" not in second and "kit/" not in second
+    assert ('Note for the user: "The careful reading did not start again. It starts only when the app is chosen with '
+            '@ in your message. If you did that and it still did not start, it is not available in this chat, which '
+            'can depend on your ChatGPT plan, and the quick reading is what I can give you here."') in second
+    assert second.endswith("Meanwhile the quick reading stays as it is, and its analysis goes ahead now if it is not drawn yet.")
+    assert "kit/reader.md" in with_the_agent
+    assert [line["answer"] for line in logged_lines(tmp_path, "careful_reading")] == [
+        "needs_the_agent", "not_in_this_chat", "needs_the_agent", "steps"]
+
+
+PDFS = {"scan": NOCTURNE.parent / "chopin-op67-small-page-scan.pdf", "typeset": NOCTURNE.parent / "chopin-28-4-mutopia.pdf"}
+READ_PAGES = {"scan": NOCTURNE.parent / "careful/picture/28nov-medium.n1", "typeset": NOCTURNE.parent / "careful/picture/chopin-28-4.n1"}
+ROUTES = {"agent": AGENT_TURN, "ordinary": ORDINARY_TURN, "unknown": UNKNOWN_CHATGPT, "claude": CLAUDE_CALL}
+
+
+HOW_TO_START_AFTER_THE_ANALYSIS = (
+    '\nNote for the user: "This analysis rests on the quick reading of your PDF, which makes more mistakes, and not all '
+    'of them are shaded. The careful reading is more accurate: the chat reads each page itself. A careful reading of this '
+    'piece\'s 1 page is slower than the quick one, uses your own plan\'s usage, and runs a small measuring script from '
+    'Sheet Music Analysis in this chat. To start it, type @Sheet Music Analysis, choose the app from the list, and ask '
+    'for the careful reading."')
+
+
+def store_pdfs_per_route(tmp_path, kind):
+    scores = tmp_path / "scores"
+    scores.mkdir()
+    for number, route in enumerate(ROUTES, 1):
+        for answer, extra in (("yes", b"\n" * number), ("no", b" " * number)):
+            pdf = PDFS[kind].read_bytes() + extra
+            (scores / f"{route.upper()}{answer.upper()}.pdf").write_bytes(pdf)
+            if answer == "no":
+                code = f"QUICK{route.upper()}N"
+                (scores / code).write_bytes((NOCTURNE.parent / "chopin_prelude_op28_no4_reading.musicxml").read_bytes())
+                card = {"score_id": code, "pages": 1, "of_pages": 1, "scan": kind == "scan", "measures": "1 to 25", "bars": 25,
+                        "notice": "", "image_url": "", "pdf_url": "", "page_images": []}
+                (scores / f"pdf-card-{pdf_reader.READER}-{hashlib.sha256(pdf).hexdigest()}.json").write_text(json.dumps(card))
+
+
+def test_an_ordinary_turn_after_the_question_is_told_of_a_quick_reading_only_once_there_is_one(tmp_path):
+    store_pdfs_per_route(tmp_path, "scan")
+    with running_server(tmp_path, CAREFUL_READING="chatgpt") as (url, _):
+        question = called(url, AGENT_TURN, "read_fetched_pdf", pdf_id="AGENTNO")["content"][-1]["text"]
+        reading = re.search(r"careful_reading with the reading id (\w+)\.", question)[1]
+        before = called(url, ORDINARY_TURN, "careful_reading", score_id=reading)["content"][0]["text"]
+        called(url, ORDINARY_TURN, "read_fetched_pdf", pdf_id="AGENTNO")
+        after = called(url, ORDINARY_TURN, "careful_reading", score_id=reading)["content"][0]["text"]
+        again = called(url, AGENT_TURN, "read_fetched_pdf", pdf_id="AGENTNO")["content"][-1]["text"]
+    assert before.endswith("Meanwhile there is no quick reading to use yet: read_fetched_pdf again with the same pdf_id gives it.")
+    assert "stays" not in before
+    assert after.endswith("Meanwhile the quick reading stays: score_id QUICKAGENTN is ready for draft_analysis, and its "
+                          "analysis goes ahead now if it is not drawn yet.")
+    assert "Question for the user" not in again and "score_id QUICKAGENTN is ready" in again
+
+
+def test_the_note_after_the_analysis_is_once_per_person_only_for_a_pdf_reading_and_only_where_careful_reading_is_on(tmp_path):
+    store_pdfs_per_route(tmp_path, "typeset")
+    (tmp_path / "scores" / "PLAIN").write_bytes((NOCTURNE.parent / "chopin_prelude_op28_no4_reading.musicxml").read_bytes())
+    with running_server(tmp_path, CAREFUL_READING="chatgpt") as (url, _):
+        called(url, ORDINARY_TURN, "read_fetched_pdf", pdf_id="ORDINARYNO")
+        results = [called(url, caller, "render_analysis", score_id=score, annotations=CHOPIN_MARK)
+                   for caller, score in ((ORDINARY_TURN, "QUICKORDINARYN"), (SOMEONE_ELSE, "QUICKORDINARYN"),
+                                         (SOMEONE_ELSE, "QUICKORDINARYN"), (ORDINARY_TURN, "PLAIN"))]
+    drawn = [result["content"][-1]["text"] for result in results]
+    assert all(", shown in a card. PDF: " in text and not result.get("isError") for result, text in zip(results, drawn))
+    assert [text.endswith(HOW_TO_START_AFTER_THE_ANALYSIS) for text in drawn] == [True, True, False, False]
+    assert "careful" not in drawn[3].lower()
+    with running_server(tmp_path, CAREFUL_READING="claude") as (url, _):
+        called(url, ORDINARY_TURN, "read_fetched_pdf", pdf_id="UNKNOWNNO")
+        off = called(url, ORDINARY_TURN, "render_analysis", score_id="QUICKUNKNOWNN", annotations=CHOPIN_MARK)
+    assert "careful" not in off["content"][-1]["text"].lower()
+
+
+def test_a_read_started_by_an_ordinary_turn_is_the_callers_quick_reading_and_the_next_agent_turn_is_not_asked(tmp_path):
+    store_pdfs_per_route(tmp_path, "scan")
+    with running_server(tmp_path, CAREFUL_READING="chatgpt") as (url, _):
+        answers = [called(url, turn, "read_fetched_pdf", pdf_id="AGENTNO")["content"][-1]["text"]
+                   for turn in (ORDINARY_TURN, AGENT_TURN)]
+    assert all(answer.endswith("\nscore_id QUICKAGENTN is ready for draft_analysis.") for answer in answers)
+    assert not any("Question for the user, before any reading" in answer for answer in answers)
+
+
+def test_each_product_has_its_own_reading_id_for_one_pdf_and_is_told_only_its_own_call(tmp_path):
+    scores = tmp_path / "scores"
+    scores.mkdir()
+    (scores / "SAME.pdf").write_bytes(PDFS["scan"].read_bytes())
+    with running_server(tmp_path, CAREFUL_READING="chatgpt,claude") as (url, _):
+        said = {}
+        for name in ("agent", "claude"):
+            question = called(url, ROUTES[name], "read_fetched_pdf", pdf_id="SAME")["content"][-1]["text"]
+            reading = re.search(r"careful_reading with the reading id (\w+)\.", question)[1]
+            said[name] = reading, called(url, ROUTES[name], "draft_analysis", score_id=reading)["content"][0]["text"]
+    assert said["agent"][0] != said["claude"][0]
+    assert all("read_fetched_pdf again with the same pdf_id reads it" in refused for _, refused in said.values())
+
+
+@pytest.mark.parametrize("kind", PDFS)
+def test_every_route_that_can_read_carefully_asks_before_any_reading_and_a_yes_or_a_no_goes_on_from_there(tmp_path, kind):
+    store_pdfs_per_route(tmp_path, kind)
+    with running_server(tmp_path, CAREFUL_READING="chatgpt,claude") as (url, _):
+        for name, caller in ROUTES.items():
+            asked = name != "ordinary"
+            if asked:
+                question = called(url, caller, "read_fetched_pdf", pdf_id=f"{name.upper()}YES")
+                text = question["content"][-1]["text"]
+                repeated = {"message": text} if name == "claude" else {}
+                assert question["structuredContent"] == {"status": app.QUESTION_STATUS, **repeated} and "score_id:" not in text, name
+                assert f"This PDF is not read yet: it has 1 page, {'a scan' if kind == 'scan' else 'typeset'}." in text, name
+                assert ("takes about 10 minutes with one helper per page" in text) == (name == "claude"), name
+                assert ("is slower than the quick one, uses your own plan's usage" in text) == (name != "claude"), name
+                reading = re.search(r"careful_reading with the reading id (\w+)\.", text)[1]
+                refused = called(url, caller, "draft_analysis", score_id=reading)
+                assert refused["isError"] and "This id names a PDF that is not read yet" in refused["content"][0]["text"], name
+                steps = called(url, caller, "careful_reading", score_id=reading)["content"][0]["text"]
+                assert ("If they say no, the quick reading follows: read_fetched_pdf again with the same pdf_id reads the PDF."
+                        in steps), name
+                own = re.search(r"use_careful_reading takes this careful reading's own score_id \((\w+)\)", steps)[1]
+                page = [READ_PAGES[kind].read_text()]
+                handed_in = called(url, caller, "use_careful_reading", score_id=own, pages=page)
+                stored = handed_in["content"][0]["text"]
+                assert not handed_in.get("isError") and "my careful reading of your PDF" in stored, (name, stored)
+                assert not called(url, caller, "draft_analysis", score_id=stored.split()[1]).get("isError"), name
+            pdf_id = f"{name.upper()}NO"
+            first = called(url, caller, "read_fetched_pdf", pdf_id=pdf_id)["content"][-1]["text"]
+            assert ("Question for the user, before any reading" in first) == asked, name
+            read = called(url, caller, "read_fetched_pdf", pdf_id=pdf_id)["content"][-1]["text"] if asked else first
+            assert read.endswith(f"\nscore_id QUICK{name.upper()}N is ready for draft_analysis."), name
+            assert "To start it" not in read, name
+            first_drawn, second_drawn = (called(url, caller, "render_analysis", score_id=f"QUICK{name.upper()}N",
+                                                annotations=CHOPIN_MARK)["content"][-1]["text"] for _ in range(2))
+            assert first_drawn.endswith(HOW_TO_START_AFTER_THE_ANALYSIS) == (name == "ordinary"), name
+            assert "careful" not in first_drawn.lower() or name == "ordinary", name
+            assert "careful" not in second_drawn.lower(), name
+    lines = [json.loads(line) for line in (tmp_path / "server-log.jsonl").read_text().splitlines() if line.startswith("{")]
+    assert not [line for line in lines if line.get("event") == "read_pdf_work"]
+    assert len(list((tmp_path / "scores").glob("pdf-card-*"))) == 4
+    reads = [(line.get("route"), line.get("careful"), line.get("cached")) for line in lines if line.get("tool") == "read_fetched_pdf"]
+    assert reads == [("agent", "asked", None), ("agent", "asked", None), ("agent", "no", "card"), ("ordinary", None, "card"),
+                     ("unknown", "asked", None), ("unknown", "asked", None), ("unknown", "no", "card"),
+                     (None, "asked", None), (None, "asked", None), (None, "no", "card")]
+    assert [line.get("careful") for line in lines if line.get("tool") == "careful_reading"] == ["yes", "yes", "yes"]
+    waits = [line["timings_ms"]["total"] for line in lines if line.get("tool") == "read_fetched_pdf" and line.get("careful") == "asked"]
+    print(f"{kind}: time to the question, ms: {waits}")
+    assert max(waits) < 2000

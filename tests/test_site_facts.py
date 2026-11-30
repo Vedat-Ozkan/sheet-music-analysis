@@ -30,7 +30,8 @@ def test_retention_matches_the_storage_lifecycle(name):
 def test_docs_state_the_server_limits():
     docs = page("docs.html")
     assert f"up to {app.PERSON_SCORE_LIMIT} new scores a day" in docs
-    assert f"only the first {read_pdf.READ_PAGES} are read" in docs
+    assert (f"The quick reading reads only the first {read_pdf.READ_PAGES}, and the careful reading up to "
+            f"{app.CAREFUL_PAGES} pages with music") in docs
     assert f"up to {app.MAX_SCORE_BYTES // (1024 * 1024)} MB" in docs
 
 

@@ -142,6 +142,7 @@ class PageLayout:
         self.measures: dict[str, MeasureGeometry] = {}
         self.systems: list[System] = []
         self.harmony_labels: list[tuple[str, Box]] = []
+        self.texts: list[tuple[str, Box]] = []
         self.numerals: dict[tuple[int, float], tuple[int, float, float, float, float]] = {}
         self.numeral_seq: list[tuple] = []
         self._callout_x: dict[int, list[float]] = {}
@@ -470,7 +471,9 @@ class PageLayout:
                     attributes.update(stroke="#ffffff", stroke_width=round(size * 0.3), stroke_linejoin="round")
                 self._add("text", **attributes).text = run
                 cursor += text.width(run, size, bold)
-        return Box(left, y - size * 0.75, total, size)
+        box = Box(left, y - size * 0.75, total, size)
+        self.texts.append((string, box))
+        return box
 
     def draw(self, annotations: AnnotationList, view: str = "all", role: str | None = None) -> None:
         def shown(kind: str, cls: type) -> list:

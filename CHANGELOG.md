@@ -4,11 +4,15 @@ What changed for users, newest first. Numbers in brackets are entries in `docs/e
 
 ## Unreleased
 
+- Not released yet: ChatGPT is no longer sent each result's text a second time inside the structured data; with that copy, made on 28 November for Claude Code, ChatGPT stopped before the drawing in 4 of 5 staging chats on its ordinary route, and without it 8 of 10 drew; the cause is not proven. Claude still gets it. The server's instructions are the ones production sends [244].
+- Not released yet: in an ordinary ChatGPT turn the note on how to start the careful reading comes once, at the end of the first drawn page, instead of with the PDF's quick reading, where it made ChatGPT stop and ask instead of analysing in 4 of 5 staging chats [243].
+- Not released yet: a PDF's first result is a question, read it carefully (recommended) or quickly, instead of an offer after the analysis. The How to use page and ChatGPT package 1.6.0 say so.
 - Not released yet: what the server's tools say to a chat is written as statements instead of orders, after ChatGPT stopped some calls with a "Suspicious Instruction" warning that quoted our texts. The order of calls is in the server's instructions, results carry labelled lines for the user, and the next-step sentences of [208] are gone. In real ChatGPT chats on staging the warning did not come back [217].
 - Not released yet: ChatGPT calls the server in two ways and only one of them can run a careful reading. A yes that arrives the other way is answered with how to start it (type @Sheet Music Analysis, choose the app, say yes again) instead of steps the chat cannot follow [215].
 - Not released yet: the reading of a scanned PDF no longer mentions the careful reading; the offer comes once, with the first drawn page [217].
 - Not released yet: a drawing with no marks is refused instead of shown as a bare score, and a careful reading handed in for part of a scan says how many of its pages it holds [218].
 - Not released yet: the proxy sends a request once more when Cloud Run refused it before our server saw it; the server marks its own answers so the proxy can tell [219]. The server is released before the proxy.
+- Not released yet: when a careful reading still cannot start after the note on how to start it, as on a free ChatGPT plan, the chat is told so once instead of being given the same note again [237].
 - Tried and not kept: running the careful reading's measuring tool on our server did not let ChatGPT's ordinary turns read a scan [216].
 - Not merged yet (branch `go-on-wording`): the note on a scan's reading says the analysis may be wrong where the reading is, instead of asking the user to check carefully [208].
 - Not released yet: in ChatGPT the card that shows what was read from a PDF has a button, "Analyse this score", for when the analysis has not started by itself; Claude does not show it [210, 211].

@@ -131,3 +131,48 @@ def test_only_the_tempo_word_in_force_over_the_bars_played_is_asked_about(local_
     app.store.put("scores/MARKED", bars_marked(["Largo", "", "Allegro"]))
     assert "Question for the user: bar 1 is marked 'largo'" in call(app.play, score_id="MARKED", measure_range="2-2").content[0].text
     assert "Question for the user: bar 3 is marked 'allegro'" in call(app.play, score_id="MARKED", measure_range="3-3").content[0].text
+
+
+@pytest.mark.parametrize("written", ["Cx4", "Ck4", "C-4", "D#b4", "C###4", "C10"])
+def test_a_pitch_the_note_list_cannot_hold_is_refused_by_name(local_store, written):
+    sent = f"N1 div=1 ts=4/4 ks=0\nm1 len=4\n1.1: 2 C4 {written}"
+    for tool in (app.draft_from_notes, app.play):
+        result = call(tool, notes=sent)
+        assert result.is_error and f"Bar 1: '{written}' is not a note this list can hold" in result.content[0].text
+    app.store.put("scores/CHOPIN", CHOPIN.read_bytes())
+    corrected = asyncio.run(app.mcp.call_tool("correct_bars", {"score_id": "CHOPIN", "replacement_bars": sent}))
+    assert corrected.is_error and f"Bar 1: '{written}' is not a note this list can hold" in corrected.content[0].text
+
+
+@pytest.mark.parametrize("mark", ["q=0@0", "q=0.0@0", "q=5@0", "q=5000@0", "q=.@0"])
+def test_a_tempo_no_one_can_play_is_refused_by_name(local_store, mark):
+    result = call(app.play, notes=f"N1 div=1 ts=4/4 ks=0\nm1 len=4\nx: {mark}\n1.1: 4 C4")
+    assert result.is_error and f"Bar 1: '{mark}' is not a speed that can be played" in result.content[0].text
+
+
+@pytest.mark.parametrize("tempo", [-60, 0.01, 100000])
+def test_a_tempo_answer_no_one_can_play_is_refused(local_store, tempo):
+    result = call(app.play, notes="N1 div=1 ts=4/4 ks=0\nm1 len=4\nx: q=adagio@0\n1.1: 4 C4", tempo=tempo)
+    assert result.is_error and "cannot be played; give it in quarter notes per minute, from 10 to 1000" in result.content[0].text
+
+
+def test_a_tempo_in_a_file_no_one_can_play_falls_back_to_its_word(local_store):
+    marked = a_bar_marked("Adagio", "4/4").replace(b"</words></direction-type>", b"</words></direction-type><sound tempo=\"5000\"/>")
+    app.store.put("scores/FAST", marked)
+    played = call(app.play, score_id="FAST").structured_content["performance"]
+    app.store.put("scores/WORD", a_bar_marked("Adagio", "4/4"))
+    assert played == call(app.play, score_id="WORD").structured_content["performance"]
+
+
+def test_a_transposing_part_whose_double_flat_sounds_three_flats_down_is_drawn_and_played(local_store):
+    app.store.put("scores/CLARINET", (Path(__file__).parent / "data/clarinet-in-b-flat-double-flat.musicxml").read_bytes())
+    draft = call(app.draft_analysis, score_id="CLARINET")
+    assert not draft.is_error and "Db4@1" in draft.content[0].text
+    played = call(app.play, score_id="CLARINET")
+    assert not played.is_error and played.structured_content["performance"].split()[2].endswith(".61")
+
+
+@pytest.mark.parametrize("written", ["Cx4", "C-4", "C###4"])
+def test_an_ornament_on_a_pitch_the_note_list_cannot_hold_is_refused_by_name(local_store, written):
+    result = call(app.play, notes=f"N1 div=1 ts=4/4 ks=0\nm1 len=4\nx: tr@0:{written}\n1.1: 4 C4")
+    assert result.is_error and f"Bar 1: '{written}' is not a note this list can hold" in result.content[0].text

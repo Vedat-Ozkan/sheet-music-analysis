@@ -4690,6 +4690,485 @@ Separately, a careful reading handed in for one page of an eight-page scan was a
 
 **One false start, mine.** The owner's first run of step B stopped at once: staging answered without the mark. I had moved staging's traffic back to the build with the proxy change, but the proof script sets the instance count with `gcloud run services update`, which makes a new revision from the latest deployed build, and that was a build without the change. Setting that build as the service's current one fixed it. Before any such proof, check the mark on the latest revision, not only where traffic points.
 
+### 220. The kit's check and the score builder share one rule file (2026-11-26, branch `careful-reading-whole`)
+
+**Why.** A careful reading's helpers check each page with `kit/notetool.py check`, a separate copy of the rules. It passed pages the builder then refused: on the trial, four Codex pages and one Sonnet page had every note right, the check said "0 errors", and the builder refused a clef written after the last note of a bar.
+
+**What changed.** `kit/note_rules.py` (standard library only) holds every rule a page must pass, in the builder's sentences. The server serves it in the kit, the kit's check prints its problems, and `score_from_pages` runs it on every page before building, so the check and the builder cannot disagree. The limits (staves, voices, bars, bar length) and the short-first-bar rule now live only there. A clef printed at the end of a bar is now accepted: the builder moves it to the start of the same staff's next bar, across a page turn too. Durations have an explicit rule: plain or dotted (up to two dots) whole to 64th notes, and these with one dot or none in triplets, quintuplets and septuplets (56 values of n/div for div up to 96, all of them single notes to the engraver); any other length that is a multiple of a 64th is also taken, for notes and rests alike, because the builder writes it as tied notes or several rests (one trial page has rests of 3 3/8 and 5/4 quarters, and 831deb page 3 a half note tied to a sixteenth). A first version refused such notes, which 831deb page 3 showed builds on the released code; that was put back.
+
+**Checks.** A table of 37 bad pages, one per builder refusal; a sweep over the 34 real note lists (test data, the trial, the Codex and Sonnet bench pages): each builds exactly when the rules pass it, and all 34 do. Random edits of real pages, 8,600 single pages and 2,500 page sets, before and after the change: no page passed the rules and was refused by the builder.
+
+**Stricter than before, on no real page:** rest-only bars whose rests do not fill the bar, bar numbers that do not go up, an empty `ts=`.
+
+**Not covered:** the joined score can still pass 200,000 characters when the pages are under it together (renumbered bars and a common `div` make it longer); the rules refuse pages over that total, not the joined text.
+
+### 222. The note list carries octave clefs, instruments and repeats, and pages must agree before they are joined (2026-11-27, branch `careful-reading-whole`)
+
+**Why.** Sonnet's trial of the careful reading (twelve failed PDFs, then two whole pieces) found the helpers reading notes almost perfectly, and the failures around them: two helpers chose opposite octaves for a treble clef with a small 8 above it (c0306c), one wrote a two-staff page as one staff, and the server joined both without a word; a page that prints no time signature took the piece's first one (831deb: bar 94 came out 3/4 instead of 6/8, and bars 123 to the end 4/4 instead of cut time); the note list had no way to write an 8 on a clef, an octave line, an instrument name or a repeat sign.
+
+**Which source to trust.** Before building the rule for disagreements, each page-level fact of the trial's 21 helper pages was judged against the print, and the same for the quick reading (our own reader) on the same pages: the helpers were right on 119 of 126 judged items (staves 20/21, clefs 17/21, octave 19/21, key 21/21, time 21/21, bars 21/21), the quick reading on 72 of 112 (staves 13/19, clefs 10/19, octave 11/17, key 14/19, time 11/19, bars 13/19). Detail: /home/kema/sheet-music-gate/careful-whole/source-agreement.md. So a careful page always wins over the quick reading, which is not used to check it.
+
+**What a page can now say** (kit/reader.md, one or two lines each, every one checked by `kit/note_rules.py` and built by the builder):
+- Pitches are written where they are printed. A clef with a small 8 or 15 is `clef=G^8`, `clef=F_8` and so on; an octave line is `8va(` before its first note and `)8va` after its last (also `8vb`, `15ma`, `15mb`). The builder turns printed pitch into sounding pitch, staff by staff in time order, and draws the clef with its 8. The old `clef=G8` (an octave clef with sounding pitches) is gone.
+- `i: 1=Flute 2=Clarinet in Bb …` names the staves. Named staves become parts with their names; a small table gives clarinet in B flat and A, trumpet in B flat, horn in F, English horn, alto and tenor saxophone, piccolo, double bass and guitar their transposition, so they sound where they should and are drawn in their own key. An octave already shown by an 8 on the clef is not counted twice. `i: concert …` says the score is printed at sounding pitch (4a3d12 is). A named page may leave out staves that rest; they are matched by name.
+- Repeated-chord and tremolo shorthand is written out as the notes played (one sentence; no new sign).
+- `rep=start`, `rep=end`, `rep=both` and `ending=1`, `ending=2` on a bar line become repeat bar lines and ending brackets. Two short bars that add up to one full bar count as one bar, by the rule that already joined a bar split at a page turn: 04fc05 now has bars 0 to 20 as printed, not 0 to 21. A repeat sign in the middle of such a bar is not drawn (drawing it needs two drawn measures for one numbered bar).
+- `ts=3/4?` says the time signature is not printed on the page. It then gives way to the one in force at the end of the page before when the bars are as long (6/8 and 3/4; 2/2 and 4/4): 831deb's eight pages with `?` give 6/8 at bar 94 and cut time from bar 123 to the end.
+
+**Pages must agree.** Before joining, the server looks at every page against the page before it. A page with another number of staves (unless it names its instruments and every name is known from page 1), a staff whose median pitch over the whole page is 11 or more semitones from the previous page's in the same clef shape, or an assumed time signature whose bars are another length, is sent back to the chat once with a plain reason for the helper (no score is stored). The second hand-in of that page is taken as it is: if the doubt is still there, every bar of that page is shaded on the drawn pages through the same path as the quick reading's shaded bars, and the result has one sentence for the user. Each alarm is logged through `output_checks.report` with the rule's name and page, and the next hand-in logs whether the second reading changed or confirmed it. c0306c's two pages as the trial handed them in: sent back (one staff against two; staff 1 around Eb5 then D6), then taken with bars 17 to 32 shaded.
+
+**The threshold.** /home/kema/sheet-music-gate/careful-whole/turns/turns.py measured the jump in a staff's median pitch at 105 correct page turns of real scores: 2 reached 11 semitones. The one real fault, c0306c, measures 11.0.
+
+**NOT PROVEN.**
+- Rule 3's detection rests on one real fault, and its threshold sits exactly on it. The alarm log lines in production will show the real false-alarm rate.
+- How well helpers follow the new reader.md text is unmeasured until the trial is rerun on this branch.
+- The transposition table and instrument matching are tested on made-up note lists and on the 4a3d12 pages with names added by hand; no helper has written an `i:` line yet. Names must match page 1's exactly (case and spacing aside).
+- A pitch that an octave clef or line pushes outside octaves 0 to 9 is refused by the rules as an invalid pitch, with the sounding name.
+- Corrections (correct_bars) of a transposing part are still refused, as for any transposed score.
+
+### 224. Review fixes for stage A: the page fit tripled real PDFs, the card PDF had no fit, long scans were offered and then refused, and three clef faults (2026-11-27, branch `careful-reading-whole`)
+
+**The regression.** The fit added in ce6642f (entry 222's branch, `annotate.render` print path) started whenever any system lay off the paper and then took the tallest system over the room as the factor. A phrase bracket or label above the top system set it off with every system shorter than the room, so the factor was below 1: the page was made smaller, the music magnified, and the page count multiplied, with the overhang usually still there. Sonnet's review replayed saved model analyses through the print path: 8 of 13 Sonnet analyses and 1 of 29 Opus ones printed on 2 to 3 times the pages (Mozart K. 545 i 8 → 24, Haydn 104 i 21 → 61, Beethoven Op. 13 ii 6 → 18). The card picture was unaffected, so the user saw a good card and got a broken PDF.
+
+**How it got through.** The check written with the fit drew every corpus score with an empty annotation list and asserted only that every system lies inside its page. With no marks nothing pokes above the top, so the fit never started on an ordinary score, and nothing compared page counts; the three tall cases that did start it are users' files that CI skips. The green check was taken as proof that the fit was harmless, which it could not show.
+
+**Fix.** The fit runs only when the tallest system is taller than the room (`larger > 1`); it can no longer shrink a page. New check: two real analyses on committed scores (Sonnet's K. 545 i analysis, committed as `tests/data/analyses/mozart-k545-1-sonnet.json`, on the committed K. 545 reading; the Bach BWV 404 review used by the check-display tests) are drawn through the server's own path (`leave_out_rejected`), and the printed page count may not exceed the layout's before the fit. Before: K. 545 8 → 25 pages and BWV 404 grew too, both fail; after: both pass. The replay of all 42 saved analyses on the fixed code: every page count equals the count before the fit (the nine that grew are back to 6, 10, 8, 21, 14, 8, 12, 9 and 8). `tools/diff_check.py --base HEAD render export`: 28 and 6 inputs, 0 changed (the screen pictures do not use the print path).
+
+**The older fault behind it, for the output-checks branch (not fixed here).** In the same replay, before any fit, a mark sticks out above the top edge of the printed page in 10 of 42 analyses (Sonnet 9 of 13, 20 of 126 pages; Opus 1 of 29, 1 of 182 pages), by 2 to 1,009 units, never below the foot. It is cut off on the paper. The output check logs it from now on as "every system lies inside its page". Which mark it is was not looked at.
+
+**The quick reading's PDF had no fit and no check.** It was printed by `engrave(score).pdf()`, a second print path that trims screen pages, so the lower staves of a tall system were simply missing and nothing was logged. It now goes through the same `render(...).pdf()` as the drawn analysis and the blank worksheet, with the fit and the check: every PDF we hand out is printed in one place. The card pictures are unchanged. The PDF now has the worksheet's letter pages with room between systems, so it is longer (Chopin prelude reading 1 → 2 pages, K. 545 reading 4 → 6, the 4a3d12 orchestra 6 → 5 with every staff on the page); it takes 0.1 to 0.7 s more. The student-check drawing has no print path at all, but no tool hands its PDF out (only tests draw it). Test: a reading card's PDF is reported to the output check and printed on letter paper.
+
+**Long scans.** The careful reading now has one page limit, `CAREFUL_PAGES = 20` in `server/app.py`, until the owner sets the number. The offer says it when the PDF is longer ("This piece has 26 pages; a careful reading takes its first 20."), the steps ask for that many pages, and `use_careful_reading` builds at most that many and tells the user the reading covers the first 20 of the scan's pages. What really bounds it, measured on the 62 distinct real note-list pages we hold: 2,000 characters a page (median; densest 3,981) and 21 bars a page (median; densest 54). The 200,000-character limit is reached at about 50 dense pages; the 1,000-bar limit at about 47 typical pages but at 19 pages as dense as the densest seen, so a 20-page piece of very short bars can still be refused after it is read. Whether a chat can send 20 pages (40,000 to 80,000 characters) in one tool call is NOT RUN.
+
+**Clefs.**
+- A staff whose first bars are rests and that states its clef only where it enters started in the default clef and changed at its first note. The opening clef is now the first clef stated before the staff's first sounding note; rests no longer close the search. The corpus check now derives every staff's clefs from the parsed note list in time order (the first clef before its first note, then each change) and compares them with the drawn clefs, staff by staff; it no longer repeats the builder's rule. Committed for CI: bars 0 to 4 of Mozart K. 458 i from the repository's own file, where the viola rests in the pickup and states its alto clef in bar 1 (`tests/data/careful/mozart-k458-i-viola-enters-in-alto-clef.n1`); before the fix it opens in treble and fails.
+- Older: `correct.replace_bars` skipped a bar whose notes and rests equal what is already there, without looking at clefs, so a clef stated on a bar where every staff rests was dropped (on a page join, the empty score's rest bars always match). A bar that states a clef is no longer skipped; an unchanged clef still writes nothing. Test: the committed Schubert voice line split into two pages, the first in bass clef and the second restating treble on a resting bar: before, F only; after, F then G. No committed score has a real clef change on a bar where every staff rests, so this input is made from a real line, not found.
+
+**Stale cards and sentences.** A card stored before this deploy has no `of_pages`; it now takes the page count from the PDF itself, which is at hand (the stored reading can be as old as the card). Three texts no longer claimed what was true for a long scan: the key signatures "through the piece" (the quick reading saw 8 pages), "send those pages as a separate PDF" alone for a scan that can now be read carefully, and "from their 8-page PDF" for a 12-page PDF. Test: a 12-page scan, then its card with `of_pages` removed.
+
+**NOT RUN.** Full suite; staging and real chats; a chat sending 20 pages in one call; which marks overhang the top. The related test files (annotate, awkward, careful reading, chord symbols, the correction files, notes, output checks, read_pdf, the PDF card, ChatGPT flow, score links, call log), after every change: 1,025 passed, 17 skipped (real PDF readings, no AUDIVERIS set), 2 expected failures.
+
+### 225. Second round of stage B: a page is its PDF page, a careful reading belongs to its chat, a staff states its own key, and merging and lengths go back to their evidence (2026-11-27, branch `careful-reading-whole`)
+
+**Why.** Sonnet's review of stage B (nine findings, all run) found that the page agreement, the instrument names and the bar merging gave wrong scores or untrue sentences: page numbers were places in the hand-in (one low after a title page, so the wrong page was sent back); the send-back memory was kept under the PDF's score_id, which every person with that PDF shares; instrument names had to match letter for letter, and a mismatch moved the music into a new part; a page had one key signature for all its staves, so a clarinet over a piano in two flats was drawn wrong and its right notes were flagged by the check; any two short neighbouring bars were merged, which lost a second ending and its repeat sign; 11- and 13-tuplets and 128ths that stage A built were refused; CI covered none of the new server behaviour.
+
+**A page is its PDF page.** Every page's first line now says it: `N1 page=4 div=… ts=… ks=…`. The rule file refuses a page without it, the builder orders the hand-in by it, and every refusal, send-back and user sentence names it. A short first bar is taken on any page: on the lowest page handed in it is the pickup (numbered 0), on a later page it completes the last bar of the page before when the two add up, and otherwise it is a doubt (sent back once, then shaded and said). The kit's file-name guess for the first page and the "a pickup is written m0" refusal are gone. A hand-in that leaves out pages says which pages it holds ("It holds pages 2 and 3 of the scan's 3 pages; a page left out is taken to have no music"), since a title page and a lost page look the same from here. A one-page hand-in no longer logs a second reading of a page it does not hold.
+
+**A careful reading belongs to its chat.** Before: the careful score itself was stored under a new random code per hand-in (never shared), but the send-back memory was `scores/{PDF score_id}.careful`, so a second chat's first hand-in of the same PDF was shaded at once with "a second reading did not change that" although no second reading happened. Now `careful_reading` hands out a new random id for the reading, stored as `scores/{id}.careful` with the scan's id, and the steps tell the chat to hand in with it through `use_careful_reading`'s existing score_id argument; the tool schemas are unchanged. The send-back memory hangs on that id. A call with the PDF's own score_id (an older chat, or a chat that skips the id) still builds, with no memory: a doubt is shaded at once and the sentence says "I could not check it again". A send-back no longer spends a unit of the daily draft limit; the unit is taken when a hand-in is stored. The careful reading's doubted bars are stored with the score (`scores/{code}.doubted`), and `correct_bars` joins them with the shading it recomputes, so a correction no longer clears them.
+
+**Staves.** The page with the most staves is the reference. A page with as many staves is matched by position; names are not compared ("Violin I" on one page and "Violin 1" on another are one part). A page with fewer staves is matched by the names on its `i:` line against the reference's names; if a staff cannot be matched, the page goes back once with the reference's list of names, and after that the unmatched staff is shaded and said, placed on a free staff of the reference, never a new part.
+
+**A staff printed in another key states it.** A `t: 2 ks=0 sounds=-2` line gives a staff's own key signature and the semitones it sounds from where it is written; the name-to-transposition table is gone. The builder checks it against the page's key: (page fifths − staff fifths) × 7 must equal `sounds` modulo 12 (Clarinet in Bb, written two sharps more: −14 ≡ −2). Consistent: the part is drawn in its own key with a `<transpose>`, octaves from the interval. Inconsistent, `sounds=` missing, or no `t:` line on a staff whose name says it transposes ("in Bb", "in A", "in F", "in Eb", horn, saxophone, cor anglais; not with `i: concert`): a doubt, drawn as printed, with the sentence that the part is shown as printed, not at the pitch it sounds. A staff with `ks=0` whose interval does not fit (a horn printed without a key signature) is transposed as stated, unchecked, with one sentence asking the user to check it; `ks=0 sounds=0` (timpani) is drawn without a key signature and nothing is said. The kit's check compares each staff's notes with that staff's own key, so right notes on a clarinet staff are no longer flagged; `tool.md` says so.
+
+**Split bars.** Two short bars are one bar only where a page turn or a repeat sign stands between them, and never across two different endings. At a page turn without a repeat sign they are one measure, as before. At a repeat sign they are drawn as two measures numbered "8" and "8a", with the repeat bar line between them; the analysis already joins such a pair into one bar 8 (checked: draft_analysis reads 5 bars from 6 drawn measures, `correct_bars` hands out and corrects bar 2 whole). Plain short neighbours inside a page stay two bars. On the trial's 04fc05, whose split bar the old kit could not mark with a repeat sign, that means 22 bars instead of 21 unless the helper writes the sign.
+
+**Lengths.** The hand-made list of 56 one-note lengths is replaced by a plain-arithmetic port of what music21's `Duration(ql)` uses (quarterConversion, quarterLengthToClosestType, dottedMatch, quarterLengthToTuplet, quarterLengthToNonPowerOf2Tuplet) in `kit/note_rules.py`; a length is taken when the engraver writes it, as one note, a tuplet whose unit is its type, or tied notes. Pinned to music21 on every length n/div up to a whole note for every div up to 960 (1.12 million lengths, run locally on 16 processes: 0 differences); CI runs every div up to 64 plus a fixed sample of 3,000 lengths up to div 960 (the whole set is about 40 processor minutes; `FULL_DURATION_PIN=1` runs it). The sweep: the commit before the rule file, 5b6c10d, was checked out in a scratch worktree and given 94 generated pages (groups of 2 to 32 equal notes filling a beat, half a bar and a bar, and 32 128ths), the 6 committed note lists and the trial's 55 pages. It built every group except 9, 15, 17, 18, 19, 21, 23, 25, 27, 29, 30 and 31 notes; every page it built passes the rules and builds now (CI: the generated groups and the committed lists; locally the trial's pages too), and the twelve it refused are refused by the rules with the same sentence.
+
+**Smaller.** A check message quotes what the helper wrote: "invalid pitch 'F5>~' (it sounds as F7>~, with the clef's 8 and the octave lines)", not "F7>~" (review finding 10). `)8va` stuck to a slur bracket ("F5))8va") is refused with "write )8va as an entry of its own", and `reader.md` says so with an example. A whole piece over a limit says "The careful reading cannot be built: …" instead of inviting a corrected hand-in. A careful reading with several parts says that `correct_bars` needs `part=` and cannot correct a part printed in another key.
+
+**Tests in CI.** 18 small hand-made note lists in `tests/data/careful/rules/`, one or two per rule: send-back then shade (with the daily unit counted once), an old call with the PDF's score_id, two chats with one PDF, one page alone, resting staves matched by name, staves matched by position, names sent back then shaded with no new part, four pages with assumed meters that the builder replaces (6/8 over 3/4?, 2/2 over 4/4?, the 831deb pages 5 to 8 kind), a repeat split drawn 8/8a and two endings kept apart, transposition stated, misstated, missing, horn ks=0 and timpani ks=0 sounds=0, a pickup on a later page and a bar completing the page before, a hand-in without its title page, a correction keeping the doubt shading, the several-parts sentence. Before this round CI skipped every test of the send-back and the page agreement.
+
+**Checked.** c0306c's rerun pages (both right as printed, with a footnote that makes its "8va" mean as written): no doubt, as both pages agree; the old c0306c pages still raise the staff count and register doubts on page 2. The trial's 831deb and 216e41 whole pieces, 04fc05, fc91f4 and 4a3d12 pages 4-5: no doubts. Drawn and looked at: the repeat split (8, 8a with the repeat between and endings 1 and 2) and the clarinet over a piano in two flats (clarinet drawn without a key signature, piano in two flats).
+
+**NOT RUN.** Full suite; staging; real chats with the new `page=` and `t:` text (helpers have never written a `t:` line); whether a chat passes the reading's own id rather than the PDF's (the old id still works, without memory). The related test files were run.
+
+**Decided.** The repo rules ask the owner before usage counting changes. The owner decided on 2026-11-26 that a page sent back does not spend a daily draft unit, as built: the unit is taken when a hand-in is stored.
+
+
+### 226. Stages C and D: every PDF can be read carefully, and the reading result recommends it before any analysis (2026-11-27, branch `careful-reading-whole`)
+
+**Why.** The owner: "start off with careful as default going forward as accuracy is very important"; "Ask first and recommend it. If they dont default to old method." In Sonnet's trial the careful reading helped typeset PDFs as much as scans (orchestral 94 of 94 against 86 of 94; a viola piece 126 against 103 of 134), but the server kept the record `careful_reading` needs only for scans, and every text said "scan". This replaces entry 207's order (quick analysis first, offer after) for the platforms named in `CAREFUL_READING`.
+
+**What changed.**
+- Every PDF reading keeps its record (`scores/{id}.reading`, renamed from `.scan`; a re-read of the same PDF writes it again). The offer, the warning, the steps and the notes say "PDF". Records stored as `.scan` before a release are not read any more: a chat that read its PDF before the release and asks for the careful reading after it gets "possible only for a PDF that read_pdf or read_fetched_pdf has read", and reading the PDF again (a stored card, no new read) fixes it.
+- Where the careful reading can run (Claude, ChatGPT's agent, a ChatGPT call whose route cannot be told), the reading result carries "Question for the user, before any analysis" after the note about the reading: the recommendation and its reason, the time for this piece's pages (5 minutes a page, up to 20 pages), in Claude the helpers and the usage, and the alternative ("Shall I read it carefully, or analyse the quick reading now?"). Its last line says the score_id is ready for `careful_reading` after a yes and for `draft_analysis` otherwise; any answer but yes goes on as today. The server instructions say a PDF reading is analysed "after any question in its result"; the sentence about drawing a whole piece moved below the labels so the labels stay in the first 512 characters (491).
+- In an ordinary ChatGPT turn the reading result has no question but a note: the same recommendation and time, and "To start it, type @Sheet Music Analysis, choose the app from the list, and ask for the careful reading." The drawn page in an ordinary turn makes no offer. Elsewhere the first drawn page still makes the offer once, as before.
+- The cost sentence is one sentence for this piece ("A careful reading of this piece's 3 pages takes about 15 minutes ..."); the steps quote it with "Shall I go ahead?" and wait for a yes "unless they have already said yes to a careful reading in this chat" (it said "to it", which after a differently worded question would ask twice).
+- `careful_reading`'s title and description say PDF, and that it follows the yes to the careful reading the reading result recommends. These are tool texts: OpenAI scans them again before ChatGPT uses them.
+- From Sonnet's review of b47a350 (REVIEW-B2.md), the untrue sentences in the same texts: a careful reading takes the first 20 pages that have music, not the first 20 of the PDF (5c): the steps say so for a PDF over 20 pages (a helper for each of pages 1 to 20, one more for each NO MUSIC page), `use_careful_reading` keeps the 20 lowest pages handed in, and the result names the pages beyond them ("so pages 23 to 26 of the PDF are not in it") instead of calling them pages without music; "handing it in with the others gives the whole piece" is said only when it is true. The key-signature hint says "in its first 8 pages, the only ones it read" only when the PDF is longer than 8 pages (5d), and the note about unread pages adds "which reads up to 20 pages with music" for a PDF over 20 pages (5d). `use_careful_reading`'s description says `N1 page=` (5e). A careful reading's own id given to `draft_analysis`, `render_analysis`, `correct_bars`, `play` or `careful_reading` is answered "This id names a careful reading in progress, not a score: ..." instead of "No score has that id" (9).
+- `skill/SKILL.md` (source only; `dist/` unchanged), the README and the runbook say the new order. A Claude plugin user still runs the released skill, which says to go straight on to the analysis; the server's question competes with it until the plugin is released.
+- One log field renamed: `use_careful_reading`'s `scan_pages` is `pdf_pages`.
+
+**Decided by the owner (2026-11-26).** A page sent back does not spend a daily draft unit (entry 225, as built). Very tall scores stay fitted onto letter paper (entry 224, as built).
+
+**Wait before the question** (production's `read_pdf_work` lines, 1 to 26 November, every fresh read that finished, the owner's own included since this line carries no person): 145 reads, median 77 s, three in four under 131 s, longest 445 s; 89 over a minute, 41 over two, 26 over three. By pages: one page median 43 s (53 reads), two 72 s, three 93 s, four 89 s, eight 255 s (22 reads, 18 over three minutes). 23 to 26 November: 33 reads, median 89 s, longest 406 s. The question comes only after this wait.
+
+**Tests.** One test through the running server walks every path for a scan and for a typeset PDF: ChatGPT agent, ordinary and unknown, and Claude; the reading result (question or note), the yes (steps, hand-in with the reading's own id, analysis of the careful reading; the ordinary turn gets the how-to-start note) and the no (analysis of the quick reading, the offer on the first drawn page only and not in the ordinary turn), and the route of every read in the log. The typeset card's score has no record stored beforehand, so the test also shows that reading it stores one. Unit tests: the question, the note and nothing on a platform not named; the time for 1, 3 and 26 pages; a 26-page PDF handed in whole, from page 3 to 22, and page 21 alone; the hint of a 3-page PDF; a reading id given to three other tools.
+
+**Checks.** The related test files with the PDF reader (AUDIVERIS set): 14 files (ChatGPT flow, read_pdf, careful reading, server process, same file, one person, read in own request, user PDFs, call log, correction flow, output checks, skill build, site facts, score links): 854 passed, 1 skipped (the full length pin, `FULL_DURATION_PIN` unset), 0 failed. `uvx ruff@0.14.5 check`: clean.
+
+**NOT RUN.** Full suite; staging; any real chat, in either product, with the question; whether a chat in an ordinary ChatGPT turn passes the note on, and whether users then pick the app; the "about 5 minutes a page" rate for more than two pages (measured careful readings took 2 min 42 s to 3 min 55 s for two pages, with helpers working at the same time, so the sentence may overstate the time for longer pieces); the Claude allowance for this piece's page count (only the 10-page guide exists, entry 212).
+
+### 227. Third pass on the careful reading: every doubt said, the daily limit checked first, and the two card PDF questions answered (2026-11-27, branch `careful-reading-whole`)
+
+**Why.** What was left of Sonnet's review of b47a350 (REVIEW-B2 findings 4, 5b, 8, 10) and two differences it saw in the card PDF without a cause.
+
+**Every doubt reaches the user (finding 4).** `use_careful_reading` kept the doubts in a dict keyed by page, so of two doubts on one page only the last was said. Now every doubt gets its own note. Looked for the same pattern in the careful-reading code: the only other per-page memory was the send-back one (next point). Test: the committed `octave-apart-and-short-page3` list, whose page 3 is both an octave off and short at its start: before, one note; after, two.
+
+**"A second reading did not change that" only where true (finding 5b).** The memory said a page had been sent back, not for what. A doubt first raised by the second hand-in was said to have survived a second reading. Now it is said so only when the page was read again and that doubt's own rule was the one sent back; otherwise "I could not check it again". Same test: the register doubt sent back and still there is "a second reading did not change that"; the short first bar raised only by the second hand-in is "I could not check it again".
+
+**The daily limit before anything is built (finding 8).** The unit is still taken when a hand-in is stored (the owner's decision, entry 225), but `room_left("draft")` now checks without taking at the start, so a hand-in at the limit is refused before it is built or sent back. Nothing else about counting changed. Test: a hand-in at the limit gets the limit message and its reading keeps no send-back memory.
+
+**Two rules without a test (finding 10).** Committed tests that fail when split bars may merge anywhere (`(turn or _repeat_between(...))` replaced by `True`: two short bars inside a page became one) and when pages are joined in hand-in order (sorting removed: the page 3, page 2 hand-in loses its pickup). Each test was run against its revert.
+
+**Card PDF: the Chopin first ending reads "(1)" without its hook.** Our code, not the engraver. `_balance_systems` inserts its system break just before `<measure>`. When the bar is the first inside an `<ending>`, that puts the break inside the ending, and the engraver draws an ending carried over from the system before, labelled "(1)". The analysed page has had it since ce6e271 (10 October, phrase-aware line breaks); main's analysed pages show "(1)" too; the card PDF took it over on this branch when it moved to the shared print path (entry 224). Fixed in entry 230.
+
+**Card PDF: whole-bar rest counts differ (82/95, 94/119, 352/330).** Display only. Notes, other rests and bars are identical by element id on all three tall scores. Scores with more than 5 staves get `optimize="true"`, which hides staves empty for a whole system, and the new path breaks systems elsewhere (4a3d12's first system holds 4 bars instead of 3), so other staves are hidden. The extra or missing whole-bar rests match the staves shown on only one side exactly (4a3d12: 5 old-only and 18 new-only; 5e1094: 125 and 103; 9315e5: 0 and 25 rests against 0 and 27 staves). No fix.
+
+### 228. Transposition out: every staff is written as printed (2026-11-27, branch `careful-reading-whole`)
+
+**Why.** Two designs for transposing instruments failed review on this code: the name table, then the per-page `t: STAFF ks=K sounds=S` line (REVIEW-B2 findings 1, 2, 3, 5a and 7: piccolo, double bass and guitar an octave wrong without a word; a later page's own statement ignored; a staff printed without a key signature never getting one back after a key change, so the kit flagged its right notes; a misstated octave accepted). The owner moved instruments to the next release, where they get their own design: one instrument list for the piece.
+
+**The rule now.** The builder never moves a pitch for an instrument. `t: STAFF ks=K` means only "this is the key signature printed on this staff". It goes before the first bar for the start of the page, and under the bar line of each bar where that staff's printed key changes. Each page starts fresh: a staff without a `t:` line follows the page's `ks=`. When the page's key changes, a staff with its own key keeps it until its own `t:` line changes it. No staff's key is derived from another's (the root of finding 3). The `<transpose>` element, the transposition doubts and their two sentences are gone, and so is the clause "a part printed in another key than it sounds cannot be corrected". An old list with `sounds=` still builds; the value is ignored.
+
+**One sentence per reading.** "The Clarinet in Bb parts and the Horn in F part are written for instruments that sound at a different pitch than printed. My reading shows them as printed, so chords that include them may be named wrong." It is said for a staff whose own key signature is not none and differs from the page's, named or not (an unnamed one by its staff number), and for a staff whose name says a transposing instrument (the existing guess; `concert` turns it off). A staff whose own signature is none is decided by its name alone: a horn is named, timpani and percussion are not (without that, the concert-pitch 4a3d12 was told its snare drum, bass drum and cymbals sound at another pitch). Piccolo, double bass and guitar: as printed, nothing said. A miss costs a missing sentence, never a wrong pitch.
+
+**Kit text.** reader.md's title is "Read one page of printed music". The `i:` line may name only the staves that print a name: in Sonnet's fourth trial a page printed one name of six, the check refused the partial line, and the helper dropped the line. The `t:` paragraph is shorter. From the same trial's part 2: a beamed group of equal values that does not fit its beat is a tuplet; one of unequal values that does not fit is read again, and if the print really is short or long, its printed values are kept and its last note made up (04fc05 bar 15 had become a septuplet with all eight lengths wrong). The check and the builder then take that bar as an ordinary full bar. An octave line marked as optional ("8va ad lib.", or in brackets) is not written. reader.md went from 2,222 to 2,210 words.
+
+**Tests.** Eight cases of one test on committed lists: a clarinet's own key and its change; a page key change that the clarinet's line does not restate (it keeps its own); a clarinet named only; an old list with `sounds=`; three pages, Clarinet in Bb, in A and unstated, each page on its own statement; piccolo, guitar and double bass; horn and timpani without key signatures; an unnamed staff in its own key. Also a page naming one staff of three, two kit-check cases (a key change on a staff in its own key, and a page key change that does not move it), a misprinted beat, and notes under an optional octave line.
+
+**Every stored note list, built at 6b21c79 and now** (196 builds of the 229 lists in /home/kema/sheet-music-gate and tests/data/careful; multi-page folders built as one piece): 184 unchanged. Changed: 8cb9dc pages 1-2 of Sonnet's fourth trial now as printed (63 of 117 and 98 of 176 pitches back at written pitch: both clarinets and the horn) with the sentence. Page 2 alone has no names, so its staves 3, 4 and 6 are named by number, and its unnamed flute and oboe, neither in a key of its own, are now one two-staff part as an unnamed page without `t:` lines always was. Nine of my own rules lists changed as designed. c0306c's old pages changed through entry 230. Errors: the same six lists fail before and after (unfinished efficiency runs and tab-spike lists); the two that failed only before are new-syntax rules lists. Nothing that built before is refused.
+
+### 229. The question comes before any reading on the server (2026-11-27, branch `careful-reading-whole`)
+
+**Why.** The owner: "ask if they want to use a more careful approach to reading scans/pdf that's more accurate but uses their usage, before we do serverside work". Entry 226 asked after the quick reading: median 77 s, over four minutes for most 8-page PDFs.
+
+**What it does.** `read_pdf` and `read_fetched_pdf` (the Claude card route goes through `read_fetched_pdf`) open the file first. That gives the page count and whether it is a scan, in 2 to 16 ms on the test PDFs. On a platform named in `CAREFUL_READING`, on any route but an ordinary ChatGPT turn, they answer at once with the question and a reading id for the PDF. The card shows a status line. No daily unit is taken and no reading starts. The id is derived from the PDF's digest, and its record `scores/{id}.reading` holds the page count and the call that reads it.
+- A yes is `careful_reading` with that id: the steps, the helpers, the hand-in. No quick reading ever runs.
+- Any other answer is the same reading call again. The server remembers for an hour that it asked (`scores/asked-…`, keyed by platform, person, the card's or fetch's own pdf_id, and the file), and the second call reads.
+- An ordinary ChatGPT turn reads at once, as before, with the note on how to start the careful reading.
+- With `CAREFUL_READING` unset for a platform, nothing changes for it.
+
+**Odd cases.**
+- A chat that repeats the call without an answer gets the reading, as for a no.
+- The same PDF in a new chat the next day is asked again.
+- Two people with the same file are each asked: ChatGPT by person; Claude, which sends no person, by the pdf_id each chat's card or link gets.
+- An answer after the hour: a yes still works (the record lasts like scores); a no is asked once more.
+- `draft_analysis` and the other tools given the reading id answer "This id names a PDF that is not read yet, not a score: careful_reading takes it after the user's yes to the careful reading; otherwise read_fetched_pdf again with the same pdf_id reads it and returns a score_id."
+- A chat holding the released tool texts expects a score_id and gets the question. If it goes on to `draft_analysis` with the reading id, it is told to call the read again. The released Claude skill says to go straight on, so its users may skip the question and get the quick reading.
+- A PDF read before the release has its record under the old `.scan` key, which is not read: `careful_reading` with the old quick score_id gets "possible only for a PDF that read_pdf or read_fetched_pdf has read". Reading the PDF again asks the question, whose yes works.
+
+**What went.** The second offer on the first drawn page, with its code (`careful_offer`, the `offered` and `read_as` fields, the "Offer for the user" label in the server instructions). It was asked once already, before the reading. The key and time hint in the helpers' brief (`signatures_found`) went too: without a quick reading there is none. Sonnet reruns the benchmark pages without it.
+
+**Wording, for the owner** (Claude, 3 pages): "Your PDF can be read in two ways. The careful reading is more accurate: the chat reads each page itself. A careful reading of this piece's 3 pages takes about 10 minutes with one helper per page on Sonnet at medium effort, uses a lot of your plan's usage allowance (as a guide, a 10-page piece can use most of a five-hour allowance on a standard paid plan), and runs a small measuring script from Sheet Music Analysis in this chat. The quick reading takes about a minute a page or less, but it makes more mistakes, and not all of them are shaded. Shall I read it carefully, or quickly?" The minutes are Sonnet's measured bands (REPORT.md, "## Times": 3.4 minutes a page per helper, four at once, with the chat's own steps on top): up to 3 pages 10, up to 10 pages 20, up to 20 pages 35. No careful reading has been timed in ChatGPT, so there it says "is slower than the quick one, uses your own plan's usage", with no minutes. "About a minute a page or less" for the quick reading rests on entry 226's production figures (1 page median 43 s, 8 pages median 255 s).
+
+**Log.** The reading call's line carries `careful=asked`, or `careful=no` on the call after a question; `careful_reading` with a reading id carries `careful=yes`. The yes rate is yes over asked.
+
+**Proof.** One test through the running server, for a scan (chopin-op67-small-page-scan) and a typeset PDF (chopin-28-4-mutopia), on the ChatGPT agent, ordinary and unknown routes and in Claude:
+- the question arrives, with no `read_pdf_work` line anywhere in the log;
+- a yes leads to a stored careful reading and its analysis, with no card made;
+- a no leads to the reading on the second call;
+- the ordinary turn reads at once with the note;
+- no drawn page mentions a careful reading;
+- the log's asked, no and yes values come in the expected order.
+Time to the question: 1 to 2 ms on the scan and 14 to 16 ms on the typeset PDF. With the real PDF reader in process (the sma8 build): question in 19 ms, then on the second call a real reading of the scan in 27 s and of the typeset PDF in 17 s.
+
+### 230. A system break before an ending, and a staff that matches nothing goes on no staff (2026-11-27, branch `careful-reading-whole`)
+
+**The ending.** `_balance_systems` now inserts a system break before an `<ending>` whose first measure starts the system (entry 227 has the cause). New corpus check: no drawing of the 42 corpus scores has a break inside an ending. Before the fix it failed on 1 (the Chopin prelude reading); after, 0. Looked at: the Chopin page shows "1" with its hook at bar 5. `tools/diff_check.py --base 594fd52 render export`: 28 and 6 inputs, 0 changed; none of the render inputs has a first ending at a system start. So on main today the defect reaches analysed pages of scores like the Chopin reading, 1 of the 42 corpus scores. A wider sweep over every test-data file was NOT RUN to the end (the engraver crashes the process on some broken user files).
+
+**Staff identity, the half that removes a guess.**
+- A page with fewer staves than the fullest is matched by the names that page prints, as before, and sent back once with the fullest page's names.
+- A staff that still matches none is now put on no staff: its music is left out, the page's bars are shaded, and the note says which staff of which page it is ("its staff 2 (Vc.) could not be matched to one of page 1's, so its music is left out ... Its bars (2 to 2) are shaded"). Before, it went to the first free staff, which put the cello line on the violin staff (REVIEW-B2 6b).
+- Pages with as many staves as the fullest are still matched by position with no comparison of names. Comparing names there would send back every orchestral page that abbreviates ("Fl." after "Flute").
+- **Known limit:** two pages with as many staves but different instruments (Flute, Violin, then Oboe, Violin: REVIEW-B2 6a) are joined by position without a word. It waits for the next release's instrument list for the piece.
+- Test: the committed `flute-and-abbreviated-cello-page2` list; it fails with the first-free-staff code.
+- Effect on the stored lists: c0306c's old pages 1-2, where page 2 has one unnamed staff against two, now have page 2's music left out on the second hand-in: 156 of 297 pitches, bars 17 to 32, shaded and said. Before, it was put on staff 1, where the register check also flagged it an octave off. No other stored multi-page set has fewer staves on a page.
+
+**Checks.** Full suite at b33a357 with the PDF reader (sma8 build), 8 workers: 2,564 passed, 5 skipped, 2 expected failures, 3 failed. The three failures are lists from a deliberately cut-off efficiency run written into the trial folder tonight (two unclosed slurs and a bar that does not add up), refused the same way at 6b21c79. `tools/diff_check.py --base 6b21c79 pdfwarn render export`: 80, 28 and 6 inputs, 0 changed. `uvx ruff@0.14.5 check`: clean.
+
+**NOT RUN** (entries 227 to 230): staging; any real chat with the question or the new kit text; the benchmark rerun without the hint (Sonnet's); the wider ending sweep.
+
+### 231. Final review fixes: one record per question, a careful reading counts as a score, and texts that no longer held (2026-11-27, branch `careful-review-fixes`)
+
+**What the review of `9df8732` found** (the texts by reading, the rest by running):
+- The id and text of a question were shared by everyone with the same PDF, while the memory of having asked was a second record keyed by person. A ChatGPT user could be told to call `read_fetched_pdf`, which ChatGPT does not have; "this PDF is not read yet" was said of PDFs that had been read; an ordinary turn was told a quick reading existed when none did.
+- A careful reading took no per-person or shared score unit. On `main` a quick reading always came first and took one; the branch dropped that without anyone deciding it.
+- "Written as printed" was said of timpani named with their tuning, of a staff the page did not have, and of two piano staves with different key signatures.
+- A password-locked PDF failed before its copy was kept.
+- Several public texts still said a PDF is read on the first call; `correct_bars` asked for sounding pitches in scores that now show printed ones.
+
+**What changed.**
+- One record per question, under the reading id. Platform, person, the chosen file or card and the PDF decide the id. It holds the pages, when it was asked and how this caller reads the PDF again; the answers and the careful reading's score_id are kept beside it, each in its own entry. A reading id given to any tool now says which score_id to use.
+- Only what a caller's own record led to stops the question. Another person, product or card with the same PDF is asked, even when a reading of it is stored. A read an ordinary turn starts counts as that caller's quick reading, so the agent turn that follows (the usual ChatGPT order) gets the reading, not the question.
+- A careful reading takes one score unit for a PDF the user attached, once per PDF, person and day, when the hand-in is stored. No PDF-page units. A quick reading of the same PDF later the same day takes no second score unit. `careful_reading` refuses with the limit sentence, taking nothing, when the score or draft limit is used up. Making it free again is one line (`score_unit_due`). The owner has not yet decided.
+- The sentence about pitch has been replaced (second review, below). A `t:` line for a staff with no voice line or name on its page is refused by the shared rule file, so the kit's check and the builder both say it. Two staves of one part with different printed signatures are drawn with the top staff's, and a sentence says so (a signature per staff would have meant changing the note builder).
+- `open_pdf` turns a locked PDF into the same refusal as any unreadable one. Any failure of the first look leaves the PDF to the ordinary reading path.
+- `kit/reader.md` now allows what the send-back asks: on a page sent back with another page's names, the `i:` line takes them for the staves shown.
+
+**Checks.** New tests in `tests/test_careful_question.py` and beside the existing ones. Each of 19 rules was reverted one at a time and made at least one test fail. All 337 note lists in `tests/data` and the trial folder, built before and after, gave the same sentences, key signatures, doubts and errors, apart from the two new lists written for these faults. Of 406 stored lists, the 16 with a `t:` line (the only ones the new rule can touch) pass or fail the rule file as before. `tools/diff_check.py --base 9df8732 pdfwarn render export`: 80, 28 and 6 inputs, 0 changed. `uvx ruff@0.14.5 check`: clean. Full suite with the PDF reader (sma8 build), 8 workers: 2,647 passed, 5 skipped, 2 expected failures.
+
+**NOT RUN:** staging; any real chat; correct_bars with a model; the benchmark pages with the new `kit/reader.md` sentence.
+
+**Second review (a fresh Opus agent, on 14973ce).** The first version of this entry said timpani never get the sentence; "Tympani in A" and "Timbales en La" got it, and piano staves in a key of their own were called a transposing instrument. The release does not know which instruments transpose, so the sentence now says only what was done and what follows if one does: "My reading shows ... as printed: where an instrument is a transposing one, its notes sound at a different pitch than shown, and the analysis across the parts may be off there." One trigger: a name with "in" and a note letter or naming a horn, saxophone or cor anglais, or a staff key signature (other than none) that differs from the page's. A score marked `concert` gets no sentence. The timpani list is gone. The first form of this change also dropped the horn, saxophone and cor anglais names, so the usual transposing parts of a Classical score, printed without a key signature, went unnamed; they are back, with a test. Also: writing an answer no longer rewrites the question's record, so a hand-in and another call at once cannot undo each other; a failed first look is named on the log line (`first_look`); after a quick reading failed for good, no text says calling again gives one. Of the 337 stored lists, the parts named changed only for the two test lists above. Nine further rules, reverted one at a time, each fail a test. Full suite at this state: 2,650 passed, 5 skipped, 2 expected failures.
+
+**Usage counting is open.** The second review showed that on `main` a PDF read once is free for everyone afterwards, so "once per PDF, person and day" charges a careful reading where a quick resend is free, can charge twice when two hand-ins arrive at once, and charges every hand-in without a caller. It waits for the owner's answer.
+
+**Known limits.**
+- A caller who was never answered is still asked about a PDF whose quick reading failed for good for someone else, and the question describes the quick reading.
+- (6) A second chat with the same PDF and the same file, within the hour, cannot be told from the answer "quick", so it is read without the question. Two calls at the same moment are both asked.
+- (6a) A page with as many staves as the fullest page but other instruments is matched by position (entry 230).
+- (9) A page that prints no names and shows fewer staves loses its music unless its second reading names the staves; it is said and its bars are shaded.
+- Two hand-ins of one PDF arriving at the same moment could each take a score unit.
+
+### 232. A PDF read stays on the instance that got the call (2026-11-26, branch `read-on-own-machine`)
+
+**Why.** The owner asked whether the processor time on the bill could be lowered. Production's request log from 23 November 12:50 to 27 November 02:08 UTC (20,000 requests, 9,147 billed instance-seconds) had a request in flight for 7,076 seconds: 3,652 s of them a PDF read (28 reads), and 1,136 s (16%) a chat's call waiting on one instance while its read ran on the other. Both instances are billed for that time, at 4 processors each, and the waiting one does nothing.
+
+**Cause.** Since entry 173 a read runs inside a request of its own, which the server sends to its own address so that the read keeps its processor when the chat's call ends early. Google's balancer chooses the instance for that request, and when both instances are up it chose the other one for about a quarter of the read time measured (1,136 s of 4,564 s of reads with a long call waiting).
+
+**Change** (built by the architect session). The reading request names the instance that sent it. An instance that is not the one named takes the whole upload and answers 409, and the sender asks again, at most four times; after that it sends the request without a name and any instance takes it, as before. Nothing else in the read changes.
+
+**Checks.** Two new tests beside the existing ones for the request of its own: a request that reaches the other instance twice is asked a third time and read once, on its own instance; a request that never reaches its own instance is read once by the other. `tests/test_read_in_own_request.py`: 15 passed.
+
+**Review (Sonnet).** My first version answered 409 before the upload was read. On a connection that is not kept alive the server then closes with unread data, the sender gets a broken connection instead of the 409, and the read is booked as lost with its marker held for 900 s: 120 of 120 reads lost in the reviewer's run with `Connection: close`, none on kept-alive connections. Whether Google's front end ever does that is not known; it is the fault of entries 134 and 192 a third time, and refusing early saved nothing, since the sender writes the whole upload before it reads an answer. The route now reads the upload first, as it always did before its 403. A new test sends a 2 MB read meant for another machine to the real server process on a closing connection, ten times, and gets the whole 409 each time; because it names the test process's own machine, it also fails if every process had the same name. Cost of a refused try, measured by the reviewer on this PC: about 0.2 s for a 10 MB PDF at 60 MB a second.
+
+**What this does not show.** Nothing here is measured on Cloud Run yet: how often the balancer sends the repeated request to the same wrong instance, and what the bill does, will come from the request log after the next staging round and release (the same script, `breakdown.py` and `mcp_split.py`, kept outside the repo with the cost notes). A call that the chat sends again while a read runs can still land on the other instance and wait there; this change does not touch that. A refusal by Cloud Run itself with status 500 ("waiting too long for an available instance") is still booked as a lost read, as before; up to five tries can now meet it instead of one, and nothing here changes that. A read now holds both request slots of its instance more often (entry 219), so a third request meets a full instance more often; the proxy's second try from entry 219 is what answers it.
+
+### 233. A page that opens with a pickup is taken as it is (2026-11-27, branch `careful-review-fixes`)
+
+**Found on staging.** Two careful readings of the two-mazurkas scan in ChatGPT had page 2 sent back: page 1 ends the first mazurka on a full bar, page 2 opens the second with a one-beat pickup. One chat rewrote the page boundary itself to get through; the other handed the page in a second time, every bar of page 2 was shaded (25 of 54), and the user was told of a rhythm problem. Nothing was misread.
+
+**Cause.** The join doubted any later page whose first bar was short and did not complete the last bar of the page before (the rule "a short first bar completes the page before", entry 225). A pickup at the start of a new piece, or after a double bar, is exactly that.
+
+**What changed.** The rule is removed; no kit text changed. A short opening bar still becomes the second half of the bar before when the two add up and time, key and ending agree. Otherwise it is kept as printed, with no doubt, no send-back and no shading. It is numbered as the next bar, not 0 and not "30a": the quick reading numbers the second mazurka's pickup the same way (both stored copies of the scan, read here).
+
+**Checks.** Tests through the tool on committed note lists (the bars on both sides of the real page turn, the same with unchanged signatures and with a new time signature, and a bar before that is short by another amount); all four fail with the rule restored. 378 stored note lists and 12 pieces of several pages build with the same bars, doubts and notes as before; none of them had met this rule.
+
+**Given up.** A first bar on a later page that is short because the helper miscounted it or missed a new time signature is no longer sent back or shaded. A short bar inside a page was never checked this way.
+
+**Not fixed.**
+- A new piece whose pickup is exactly what the last bar of the piece before is short by, in the same time and key, is joined with it into one bar. The note list has no sign for a final bar line.
+- After `correct_bars` on a careful reading, a pickup in the middle of the score is shaded: the correction marks bars with the quick reading's rule, which knows a pickup only as the first bar. It did so before this change for a pickup inside a page.
+- The two other rules that compare a page with the one before can still meet a new piece: a staff about an octave higher or lower, and a system with other staves.
+
+### 234. A bar line the kit misses no longer takes its bars with it (2026-11-27, branch `careful-review-fixes`)
+
+**Found on staging.** ChatGPT's careful reading of `tests/data/chopin-op67-joseffy-two-mazurkas-scan.pdf` wrote 29 of the 32 bars of page 1, twice. Nothing was shaded and nothing said. The kit's measuring had missed three bar lines and the helper wrote one bar per box.
+
+**Cause.** The three printed lines are broken between the staves, where a dynamic mark stands. In a system whose bar lines run across the gap, the measuring asked for 90% of the gap to be inked; these had 78% to 85%. The fifth box of system 3 was a key signature announced after the double bar.
+
+**Fix** (`kit/notetool.py`).
+- A line counts with 75% of the gap inked. At 66% and below, aligned stems of the same page were taken for a bar line.
+- A last box narrower than 6 staff spaces with no bar line at the system's end is dropped.
+- `layout` and `label` mark a box wider than 1.7 times the page's usual bar (`wide?`): it may hold more than one bar. The two texts of the kit say that bars are counted in the picture.
+
+**Measured** on 149 page pictures (test PDFs and stored trial pages; 147 readable). 16 bar lines added, each a printed one by eye; none lost. 31 end boxes dropped (announced key and time signatures and a repeat sign; none held a bar; a few narrow end boxes remain). 49 boxes are marked wide: 16 hold two or more bars that the measuring still misses, 33 are one long bar.
+
+**Still missed.** The measuring misses bar lines that are faded, that stand at different places on different staves, or that are broken more widely. A box with two bars that is not 1.7 times the usual is not marked. Nothing compares the note list with the page, so a helper that ignores the picture can still drop bars.
+
+**With it.** A correction no longer shades a bar that the careful reading left unshaded and the correction rule had already flagged (a pickup after page 1's start).
+
+### 235. A careful reading is free, the question recommends it, and structured results carry their text (2026-11-28, branch `careful-review-fixes`)
+
+Three changes the owner decided on 28 November.
+
+**A careful reading counted as a new score** (entry 231). That was briefed wrongly: the chat does the reading, and it costs the server a few seconds.
+- The careful reading takes no per-person and no shared score unit, and the marks that kept the two readings from both charging are gone. The quick reading is counted by the same code as on `main`.
+- A hand-in still takes one unit of the shared daily draft limit, and the steps and the hand-in are refused when that limit is used up.
+- A file chosen in the Claude card or fetched from a link is still counted when it arrives, whichever reading follows, as on `main`.
+
+**The question** now says "The careful reading is recommended: it is more accurate, because the chat reads each page itself."
+
+**Claude Code lost a result's text.** Found on 26 November and again on staging: when a result carries structured data, Claude Code gives the model that data and not the text. After a PDF was fetched it saw a status line with no reading id and no question; after a quick reading, the card's links with no score_id. Production does this today.
+- Every result with structured data is now built in one place, which puts the whole text into that data as `message`. No field is removed or renamed, and no tool description changed. The card pages read their own fields and ignore it.
+- A chat that reads both copies pays for the text twice. Measured on real inputs, the longest were the drawn analysis (891 to 2,243 characters) and the quick reading on ChatGPT's ordinary route (1,308 to 1,605); the others were 1,017 at most. Copying them all whole was chosen over an exception for one tool.
+- Not checked: whether a chat now repeats a note or an offer because it sees it twice.
+
+### 236. Every careful hand-in is compared with the note heads on its page (2026-11-28, branch `picture-check`)
+
+Real ChatGPT handed in a page with three bars missing (27 Nov, Medium) and one with a bar missing (28 Nov, Instant). The server took both, shaded nothing and told the user nothing. A mark in the kit cannot guarantee a whole page; only a comparison with the page can.
+
+**What happens now.**
+- On a hand-in the server renders each page of the PDF it kept and measures it with the kit's own code (`analyse`, `rectify`, `find_heads`, imported, not copied).
+- It lines the page's bars up with the measured bar boxes by their content.
+- One rule: a stretch with 3 or more sure measured heads that are not written sends the page back once, as the existing page doubts do. Every stretch is judged:
+  - one written bar against two boxes;
+  - a box with no written bar, including before the first written bar of the page.
+- A second hand-in is taken as it is. What still disagrees is shaded bar by bar and said to the user in one sentence per page and kind.
+- The check is for music that is on the page and not in the list. It cannot show that a careful reading has every bar, and nothing we say claims that.
+
+**Two rules tried and dropped after the review** (/home/kema/sheet-music-gate/picture-check/REVIEW.md):
+- **"Every filled note written has a head on the page."** It flagged right pages of real users for four different reasons:
+  - repeated-chord slashes written out;
+  - open-headed beamed notes;
+  - small notes the kit does not find;
+  - one head shared by two voices.
+
+  In the removals and the study it caught nothing the missing-heads rule did not. Without it, misread bar 10 of 28 Nov Medium is no longer caught.
+- **"A page writes no more staves than it has."** It trusted the kit's tracing, and the kit traced one staff of two on a real typeset page. A page whose written staff count differs from the traced one is now left unjudged and logged.
+
+**Proof** (/home/kema/sheet-music-gate/picture-check/REPORT.md, round 3):
+
+| Set | Result |
+|---|---|
+| 88 study readings, 98% or more right | 0 of 70 sent back |
+| 90-98% | 1 of 12 sent back |
+| under 90% | 1 of 6 sent back; 3 now unjudged (they write a different staff count) |
+| One bar removed from a clean list | 359 of 428 sent back |
+| Two neighbouring bars removed | 378 of 408 sent back |
+| Real users' pages | 3 of 25 judged pages flagged |
+
+- Real hand-ins:
+  - 27 Nov: printed bars 10, 14 and 16 named.
+  - 28 Nov Instant: bar 31 named.
+  - 28 Nov Medium (complete): only bar 22 named, which is misread.
+  - Chopin op. 28 no. 4 and Bach chorale 269: not sent back.
+  - The chorale with its first two bars left out: sent back at the start of the page.
+
+**What it cannot see.**
+- Of the 69 single-bar removals that pass:
+  - 40 have 3 or more filled notes but fewer than 3 of their heads measured sure (chord textures, where the kit marks most heads doubtful);
+  - 20 have fewer than 3 filled notes;
+  - 9 are pickups or other short bars.
+- Of the 3 real pages flagged:
+  - one is an old list that writes an octave line at sounding pitch;
+  - two (216e41 p2 bar 9, 831deb p4 bar 6) are read right. On both scans the lower staff is bent or tilted, and the kit reads heads there 1 or 2 steps low while marking them sure. Nothing in the measurement shows it. The owner decides whether that rate ships.
+
+**Left unjudged and logged.**
+- Octave lines.
+- Octave or C clefs.
+- Staves with their own key signature (transposing parts).
+- A written staff with no pitched note (percussion, tablature).
+- Systems with different staff counts (hidden staves).
+- More than four staves.
+- A written staff count other than the traced one.
+
+All proof so far is piano, voice and piano, and four-part chorale.
+
+**Cost** (this PC, 4 cores):
+- 2.4-3.4 s a page.
+- 20 pages on 2 worker processes: 21.7 and 24.3 s.
+- Threads were tried: 38 s for 20 pages, because of Python's lock.
+- 3 workers beside a running quick reading peaked at 3.1 GB of the 4 GB, so 2 workers.
+- The whole hand-in has the drawing wait (60 s). Pages not measured by then, or whose measuring failed, are taken and logged with the reason: deadline, the error's name, or no PDF copy.
+- Each measurement is kept by PDF, page and kit version.
+- No standing pool: each hand-in starts its own two measuring processes and ends them before it returns. One measuring runs at a time per server process, and a second hand-in waits within its own deadline.
+- Each measuring process asks Linux to kill it when the process that started it dies (the parent-death signal).
+- The first design kept a pool for the life of the server. Its processes outlived the tests and servers that started them: 68 of them, 8.5 GB, killed the full suite for memory on 28 Nov. The test session now fails when a process started by the tests is still running at its end.
+- Timing with a fresh pool per hand-in: 2, 8 and 20 pages took 3.0, 10.5 and 24.7 s; the measuring processes peaked at 628-792 MB.
+- The image gains opencv-python-headless, scipy (already locked) and pypdfium2: about 295 MB installed.
+
+**Newly kept.** One copy of every PDF sent to be read, at `scores/pdf-<digest>.pdf`, written once. It falls under the bucket's 30-day deletion of `scores/`. For ChatGPT users with no person id this PDF was not kept before. A quick reading's record gains `pdf_digest`, so a careful reading started from its score_id finds the copy.
+
+**Not run:** Cloud Run timing; the image built and its cold start; a test of one page's comparison failing while the others are kept; the full suite.
+
+### 237. A free ChatGPT user was sent in a circle for a careful reading (2026-11-29, branch `not-in-this-chat`)
+
+**Found** by using the released app on a free ChatGPT account for the first time. A scanned PDF was read quickly (132 s by the server's log), ChatGPT recommended the careful reading, and a yes was answered with how to start it: type @Sheet Music Analysis, choose the app, say yes again (entry 215). On the free account that was done, and the call still came by the ordinary route, so the same note came back, and ChatGPT asked the user to try once more. Entry 215 had only been tried on a paid account, where choosing the app does bring the agent. The daily check of production's log for 26 to 28 November counts the note on how to start 5 times, one careful reading started and none handed in; how many of those people were on a free plan is not known, because nothing in a call says which plan it comes from.
+
+**Fix.** The server remembers, per PDF and person, that the note on how to start was given. A second request from that person for the same PDF that again comes by the ordinary route gets a different answer, with no steps: "The careful reading did not start again. It starts only when the app is chosen with @ in your message. If you did that and it still did not start, it is not available in this chat, which can depend on your ChatGPT plan, and the quick reading is what I can give you here." A request that comes with the agent gets the steps as before, whatever was said earlier. The log line's answer is `not_in_this_chat`; the daily check does not count it yet.
+
+**Review** (a fresh Sonnet agent) found that the first version kept the mark per PDF only. A quick reading's id is the same for everyone who sends the same PDF, so a second person would have got the second answer first. It also found the first wording claimed to know the user's plan, which the server cannot see. Both changed. Left as it is: the answer is the same when a chat sends the request twice in one turn or a user says yes twice without choosing the app, which is why the sentence still says how the careful reading starts; and the note under a quick reading says how to start each time that reading is shown.
+
+**Checks.** A test through a running server: two ordinary turns of one person, an ordinary turn of someone else and an agent turn, all for the same PDF, give the note, the new answer, the note and the steps. With the server change taken out the test fails (run). With the mark kept per PDF only, as in the first version, it fails too (run). `tests/test_server_process.py`, `tests/test_careful_reading.py` and `tests/test_careful_question.py`: 804 passed, 1 skipped.
+
+**Not run.** Real ChatGPT with this change, free or paid: the free account had used its two attachments for the day. Whether a free account can use the development app on staging is not known. Plans other than free and the owner's paid one were not tried.
+
+### 238. Three rounds in real ChatGPT on staging before the release of 30 November (2026-11-27 to 2026-11-29)
+
+Real chats on the staging server with a two-page scan (two Chopin mazurkas, Joseffy's edition; page 1 prints 32 bars) and a one-page typeset prelude. What each round found decided the next piece of work.
+
+| Round, bundle | ChatGPT setting | Careful reading of page 1 | Said to the user |
+|---|---|---|---|
+| 27 Nov, 235539a | Medium and Instant | 29 of 32 bars | nothing |
+| 28 Nov, 0f95ef8 (entries 233, 234) | Medium | 32 of 32 | - |
+| 28 Nov, 0f95ef8 | Instant | 31 of 32 | nothing |
+| 29 Nov, 80d1c2f (entries 235, 236) | Instant | first hand-in sent back for page 1, second 32 of 32 | "two specific omissions ... in bar 2 and ... bar 30" |
+| 29 Nov, 80d1c2f | Medium, two chats | 32 of 32 both times, taken first time | - |
+
+- Round one's "bars in place" was my own wrong reading by eye; a count against the scan found the three missing bars a day later. The kit had measured two boxes that each held two bars.
+- Round two showed that the kit's mark on a wide box did not stop the weaker setting from writing one bar for it. That is why the server now compares a hand-in with the page itself (entry 236).
+- Round three, whole careful reading on Instant by the route real users take: quick reading first (100 s, 22 of 54 bars shaded), the note on how to start, then 4 min 3 s. On Medium 2 min 10 s with a plain message. My own unusual first message ("tell me word for word what the app says") made one Medium chat stop twice to ask before going on.
+- The question arrived as written, with "The careful reading is recommended". Nothing was said twice although results now carry their text in the structured data as well (entry 235's open point). A client that reads only structured data got the question and the reading id.
+- On Cloud Run the picture check took 11.8 to 14 s to measure two pages on two workers, against 3 s on the development PC, and 0.7 s on a second hand-in. At that speed about ten pages fit inside one hand-in's 60 s; later pages of a longer PDF would be taken unchecked and logged. The server image is 403 MB compressed against 288 MB; a new instance answered 4 and 8 s after it was started.
+- On Instant, pressing ChatGPT's own "careful" button after the question arrived by the ordinary route once: a quick reading ran (99 s) and the user had to ask again with the app chosen. Not fixed.
+
+**Not measured:** how right the notes of these readings are (no answer key for this scan), beyond the bar counts and one comparison on the typeset prelude (588 of 604 notes agree with the stored quick reading; of the 4 bars that differ, the careful reading is right in 2, probably wrong in 1, and 1 is an ornament written out).
+
+**Not run:** a chat in Claude in round three; a real Claude Code session; a PDF longer than two pages through the picture check on Cloud Run, and its peak memory there; a page of a kind the check leaves alone; a free ChatGPT account on staging (entry 237 came from production).
+
+### 239. Engine fixes from the weekly cold review (2026-11-26, branch `cold-review-engine-fixes`)
+
+A fresh reviewer read the engine cold and found five faults. One commit each, on top of `plain-tool-texts`.
+
+**1. The part-writing check took 18 seconds to say "not a chorale".** The check built its table by testing every note of every voice at every onset, built that table before the cheap voice count, and built it four times per draft over the whole score, then threw away the findings outside the asked bars. Now the voice and staff count runs first, the table is one sweep built once, and an asked range does its music work only on its bars plus one bar either side.
+
+| | before | after |
+|---|---|---|
+| Mozart 41 (433 bars), bars 1-8 | 17.8 s | under 0.01 s |
+| BWV 245.40, whole / bars 1-8 | 0.62 / 0.32 s | 0.33 / 0.09 s |
+| BWV 418, whole / bars 1-8 | 0.18 / 0.17 s | 0.14 / 0.08 s |
+| BWV 245.40 repeated to 464 bars, bars 1-8 | 33.6 s | 0.28 s |
+
+The old and new text are identical on 263 whole-piece and 4-bar-range cases (36 chorales). `diff_check partwriting`: 0 of 80 changed.
+
+**2. Note lists had six pitch readers and three grammars.** Decode kept `Cx4`, `Ck4`, `C-4` and `D#b4`. `C-4` was MIDI -36 in the NOTES table and 59 in the player. Now one rule, `score.PITCH` (letter, `#`/`##`/`b`/`bb`, one octave digit, as `kit/reader.md` documents), is used by every reader. Decode, ornament marks and `correct_bars` refuse anything else with one sentence naming the bar and the token. I ran 692 distinct note lists through decode before and after: every list the tests decode, the `.n1` files, the kit's examples and an encoding of every test score. 662 of the 668 that were accepted are still accepted, with the same notes and MIDI numbers; the 6 now refused are the new test's junk tokens.
+
+**3. Tempos no player can use.** `q=0` crashed the player with an internal error. A tempo answer of -60 put notes at negative times. The rule is now 10 to 1000 quarter notes per minute. Note lists and tempo answers outside it are refused. A file's own tempo outside it is ignored, so its tempo word or the default plays.
+
+**4. A Latin-1 MusicXML file drew but could not be corrected.** Four places opened MusicXML files, and only the drawing kept the encoding fallback and the size guard. Now `render.musicxml_file` and `musicxml_text` serve all four. New test data: `tests/data/check_analysis/musescore-roman-latin1.musicxml`.
+
+**5. Our failures were shown as the user's.** `correct_bars` answered every check with "the replacement bars do not fit". Two checks are faults of ours and now get the "something went wrong on our side" answer with a reference. Four are limits of what corrections handle in the stored file (not laid out part by part, a transposing part, fractional durations, a correction that would retime an uncorrected bar). They now answer "This score cannot be corrected here". `comparison.sounding` now catches only music21's parse errors and keeps at most 4096 entries.
+
+**Checks.** New tests fail before and pass after, through the tools (`draft_analysis`, `draft_from_notes`, `play`, `correct_bars`). `diff_check` typed, partwriting, export and render: no changes. NOT RUN: a real chat in either product, and a second model's review.
+
+**After review** (Sonnet, then me). Two faults were mine:
+- `score.transpose` could spell a transposed double flat or double sharp with three signs (a B-flat clarinet's F double-flat came out as E triple-flat), and the strict pitch rule then refused the index's own pitch. Now `transpose` moves to the next letter, which gives the same sound (D-flat). I indexed 71 test scores and took the MIDI number of all 53,792 notes; none was refused.
+- The shared opener refused an .mxl whose rootfile is marked `application/xml` or `text/xml`. It now prefers the MusicXML type and otherwise takes the first rootfile.
+
+Two decisions:
+- A bad ornament pitch now gets the same sentence as a bad note.
+- A reading of ours whose voice part lacks bar 1 hit the "cannot be mapped" check. When the parts' bar counts differ, that check now answers "cannot be corrected here" and names the counts.
+
+The speed tests now count work, so they cannot flake on a slow machine. A new test checks that the check of some bars equals the whole-piece check inside them.
+
+**Seen and left.** `replace_bars` still turns any `ValueError` raised while parsing the replacement into a user error. The kit keeps its own pitch pattern, because it runs in the chat's sandbox, and after the merge with the release line that pattern (`kit/note_rules.py`) is looser than the server's: it lets three or more signs through (`C###4`), which the server then refuses with the sentence above. One rule in two places, left for a later change to the kit. An unknown tempo word is still refused only at play.
+
+
+### 243. On ChatGPT's ordinary route the quick analysis comes first, and the note on the careful reading follows it (2026-11-29, branch `analysis-first-ordinary`)
+
+**Why.** ChatGPT on its ordinary route did not analyse after a quick PDF reading in **4 of 4 chats** on the release line: all 3 of tonight's staging round (b4ffe87) and the one of the third round (80d1c2f, FINDINGS item 25). One earlier chat with the note in the same place, on 27 November (FINDINGS item 16), did analyse, so the stop is usual and not certain. That route is the only one a free account has, and 21 of 22 real ChatGPT PDF readings took it. Each time, ChatGPT asked "quick or careful (recommended)?" in its own words, without the @ steps. A "careful" answer then got `needs_the_agent`, and a second one `not_in_this_chat`. A free user, who can never run a careful reading, needed four or five turns to get any analysis, and only by asking for the quick one (chat 3: "No, the quick one is fine." was analysed and drawn within 40 s). On `main` the same user gets a marked page in the first turn.
+
+**Cause.** Entry 226 put the note on how to start the careful reading into the quick reading's result, between the reading's facts and the line that the score_id is ready. That is the position entry 217 round 2 had already measured: with only "this PDF is a scan" in the read result, 3 of 3 chats on that route stopped and recommended the careful reading first. Moving the scan fact and the offer last on the drawn page (217 rounds 3 and 4) gave 5 of 7 chats a marked page in their first reply; 207 had shown the same order working in ChatGPT and in Claude; it names no route. Entry 226 lists "whether a chat in an ordinary ChatGPT turn passes the note on" as **NOT RUN in a real chat**. That is why this was not caught until the release line's staging round (238; FINDINGS items 25 and 32 to 39).
+
+**What changed** (result texts only; no tool name, description, schema or card, so OpenAI has nothing to rescan and the development app needs no Refresh):
+- The quick reading's result on the ordinary route no longer has the note. It is the same as on every other route.
+- The note is the last thing in the result of the first drawn page of a quick PDF reading. This applies only to ChatGPT's ordinary route, only where `CAREFUL_READING` names ChatGPT, and once per PDF and person (its own mark, `scores/pdf-<digest>-told-after-the-analysis-<person>`, kept apart from the mark of entry 237 so that the first request is not answered "did not start again"). A corrected score carries its PDF's record, so it does not repeat the note. A careful reading and a MusicXML file get none. Its first sentence is now "This analysis rests on the quick reading of your PDF, …" instead of "This was the quick reading of your PDF, …".
+- Both `careful_reading` answers on that route, where a quick reading exists, end "…, and its analysis goes ahead now if it is not drawn yet."
+- A scan and a typeset PDF are treated alike, as on the release line; `main`'s offer was for scans only. The record that the drawing reads holds no scan flag, and nothing in the code argues for going back.
+
+**Who sees what.** A free user or a paid user on Instant is meant to get the analysis in the first turn, then the note; no chat has shown it yet (217 measured 5 of 7 for this order). A user who asks only for the reading is not told about the careful reading, the same as on `main`. ChatGPT's agent route, an unknown route and Claude get results that are the same character for character: a comparison through the running server of every result on those routes (read twice, two drawn pages, two `careful_reading` calls, for a scan and for a typeset PDF) found no difference outside the ordinary route, with only random ids and links taken out.
+
+**Checks.** Tests through the running server: the note is in no read result; it ends the first drawn page on the ordinary route, and is absent from the second; it is absent for the agent route, an unknown route and Claude, absent for a MusicXML score, and absent when `CAREFUL_READING` does not name ChatGPT; another person with the same PDF gets it; both answers end with the new line. Each of these eight rules was taken out of the code in turn, and each time a test failed. The first try at the MusicXML case passed with the rule taken out (the drawing failed, and the test only looked at the note), so it now also checks that the page is drawn. Related files (`test_server_process`, `test_careful_reading`, `test_careful_question`, `test_chatgpt_flow`, `test_site_facts`), 4 workers: 862 passed, 1 skipped; `ruff check` clean. **After review** (Sonnet; nothing held). The full suite passed on the two commits before this paragraph: 2780 passed, 5 skipped, 2 expected failures. Corrected from the review: this entry's counts and what entry 207 showed; one parameter the change left unused. Known and left: a person who was told twice that the careful reading cannot start in their chat, before any page was drawn, still gets the note with their first drawn page; a PDF over 8 pages still names the careful reading in the reading's own note (`engine/read_pdf.py`), with unmeasured effect; the note's mark is stored before the reply is delivered, so a lost reply is not repeated; callers without a user code share one mark per PDF. **NOT RUN:** any real chat (whether Instant passes on a note at the end of a drawn page after a typed message: 217 found it missing 1 of 1; whether ChatGPT still asks "quick or careful" by itself from the card's reading note; a free account on staging).
+
+### 244. ChatGPT's ordinary route stopped before the drawing while a result's text was repeated in its structured data; the text is repeated only for Claude now, and the server's instructions are `main`'s again (2026-11-30, branch `no-repeat-for-chatgpt`)
+
+**Why.** Entry 243 moved the note on the careful reading behind the analysis, and the release line still did not analyse on ChatGPT's ordinary route (Instant, the app named, a scanned PDF attached, "give me a harmonic analysis"). On staging, the first reply reached a drawn page in **1 of 5** chats on 5f4a2f3 (plus 1 of 1 on a typeset PDF). The others read and stopped, or read, fetched the draft and then said that the analysis step "did not return usable results", or asked "quick or careful?" in their own words. The staging logs show that in those chats ChatGPT never sent the drawing request: the server refused nothing.
+
+**How the cause was found.** `main`'s code (c0fc81c) was deployed to staging beside the release, with the same development app, message and files and no refresh of the tool list between them: **5 of 5** (3 on staging, 2 on production). The raw protocol was then captured from both trees with a client of our own (initialize, the tool list, the cards, and the results of read, draft and render for both scans). Before the drawing step a chat on that route gets from the release, and not from `main`, three things: changed server instructions, six tool-list texts (the same stored copy in every staging arm), and the read result's text repeated as `structuredContent.message` (entry 235). The draft, the cards, the schemas and everything sent unasked are identical. Two scratch builds on staging separated them: the release with `main`'s instructions and without `message`, **3 of 4**; the release with only `message` taken out, **4 of 5**. Without the repeated text 7 of 9, against 1 of 5 with it (Fisher's exact test, two-sided, p = 0.09 for these two rows; p = 0.02 only with `main`'s 5 of 5, which is other code, added to the first). Entry 235 had listed "whether a chat now repeats a note or an offer because it sees it twice" as not checked.
+
+**Not proven, and not known.** That the repeated text is the cause is not proven: with it 1 of 5 chats drew, and without it, on the same instructions, 8 of 10 (sixth round below; p = 0.09), two of those ten still stopped, and the 1 of 5 was measured earlier in the night than the other arms. Why a repeated text would stop ChatGPT is not known. And some chats stop early on any build: entry 217 measured 5 of 7 on `main`'s line, and each scratch build lost one chat.
+
+**Correction to entry 243.** Its "4 of 4 chats did not analyse" was measured on builds that already carried the repeated text (43746e9 is of 28 November), so it does not show that the note's place alone stopped those chats; entry 217's 3 of 3, measured before the text was repeated, still does. Its sentence "On `main` the same user gets a marked page in the first turn" should read "in 5 of 7 chats (217), and in 8 of 8 on 30 November".
+
+**What changed.**
+- `server/app.py` (+9 −2; no tool name, description, schema or card, so OpenAI has nothing to rescan). `structured_result` no longer adds `message`. In `Server._handle_call_tool`, where every other Claude-only difference in what the server sends already lives, a Claude caller's result gets its text put into `structured_content["message"]` (`with_its_text`) before the size limit is applied. ChatGPT on either route and any other client get the structured data `main` sends. Every tool call passes that handler, including results rebuilt from the reading machine's answer, so the reading machine needs no rule of its own. A result with structured data that was not built by `structured_result` now also gets `message` for Claude.
+- The server's instructions are `main`'s again, character for character (32fe4ae; the owner's decision of 30 November). The release had changed three places for the question about the reading: "A PDF's first result may be a question; a reading is analysed at once", "Analysing takes a minute or more, and so does reading a PDF once any question about it is answered", and the "Offer for the user" label taken out. The numbers below do not prove that this wording matters; it is the wording with the known record on the route nearly every ChatGPT user takes. Two of its statements no longer fit the release exactly: no result carries an "Offer for the user" line any more, and on the routes that ask the question a PDF is not "analysed at once". The read tools' own descriptions still say that a PDF's first result may be a question.
+
+**Sixth staging round** (30 November, Instant, the app named, the two scans, first reply reaches a drawn page; the fix and `main`'s code took turns on the same staging service by switching its traffic, so both arms share the hour). The fix with the release's instructions (dd9ac6a): **8 of 10**, both misses among its first three chats. `main`'s code: 3 of 3 in this round, **8 of 8** on the night. The fix with `main`'s instructions (scratch ff7f81e): **4 of 4**. Over every build of the night without the repeated text: `main`'s instructions 7 of 8, the release's 12 of 15; no proven difference. One more chat was void and is not counted: a background build of ours reset staging's access in the middle of it (`server/deploy.sh` closes staging; it must not run while a chat is open).
+
+**Seventh staging round, on the build that ships** (32fe4ae, staging 00201-dcr; FINDINGS items 67 to 79).
+- ChatGPT on Instant, the ordinary route, scans: the first reply reached a drawn page in **3 of 3** chats (80, 79 and 78 marks), one of them a file never read before (2 min 11 s with the quick reading). Over the night, builds without the repeated text stand at 10 of 11 with `main`'s instructions and 12 of 15 with the release's. The closing note on the careful reading was again not passed on by the one chat that was given it.
+- ChatGPT on Medium, the agent route, a file never read before: the question came first, "Careful reading please." got the steps, the first hand-in was sent back for page 1 by the picture check, the second was accepted with 57 bars, and the page was drawn with 63 marks; 3 min 46 s.
+- Claude in claude.ai (connector on staging, the released plugin's skill loaded), three chats with a quick reading or none. A scan through the card on Sonnet 5.5 at medium: asked once, quick reading, drawn with 90 marks. A MusicXML file through the card on Opus 5.5 at medium: no question, bars 1 to 8 drawn with 33 marks. A typeset PDF from a link on Opus: asked once, quick reading, drawn with 62 marks. **No sentence of Claude's is said twice in any of them** (every sentence of each chat's page text compared by script), and each question was asked once. So the repeated text, which Claude keeps, showed none of what it did in ChatGPT.
+- A fourth Claude chat was **the first careful reading run in claude.ai**, on a typeset one-page PDF chosen in the card (Sonnet 5.5 at medium). The helper read the page in about 8 minutes, the hand-in was accepted the first time with 26 bars, and the whole piece was drawn with 67 marks, 18 minutes after the user’s “careful” (my own delays included); nothing was said twice. Claude also said that the page image did not come back to it: each page image of this round was over the 100,000 characters a Claude result may hold, so it is left out and the card shows the page; the repeated text counts toward the same limit (up to 2,243 characters, entry 235) and can tip a result that was just under it, which was not measured. Three things stood between the user's "careful" and the reading. None is changed by this entry, and all are in production today, where the careful reading is offered after the analysis. (1) The file chosen in the card is not in the chat's sandbox, so Claude asked the user to attach the same PDF to the chat as well. (2) claude.ai's sandbox may not fetch the kit from our server ("the egress proxy refused the connection with a 403"), so it used the copy on GitHub at the deployed commit, which exists only once that commit is pushed. On staging it was not at first, my mistake: the build was made from a commit that was on this PC only, and Claude said "I can't do the careful reading". (3) With the chat's permission mode on Auto, Claude's own check refused the first run of the kit's script; Claude told the user so and went on after a typed yes.
+- A raw client of ours against the deployed build: a caller whose user agent names Claude gets `message` equal to the text; another caller gets none.
+
+**Checks.** `tests/test_structured_results.py` through the running server, for an ordinary ChatGPT call, an agent-route call, an unknown ChatGPT route and Claude: only Claude's structured data holds `message`, and it equals the text. The first full suite on the fix failed 18 tests, all in that new file and all passing alone: an older test left a process-wide flag of the streaming library set, which ends every streamed response in the same process. That test now puts the flag back (99672f3, tests only). In production the same flag means that a stop signal cuts every open streamed tool response at once; not changed here. Full suite on 99672f3 (by the builder, the reader set): 2804 passed, 5 skipped, 2 expected failures. Full suite on 32fe4ae, the commit that ships apart from this entry (a helper, 6 workers, the reader set): 2804 passed, 5 skipped, 2 expected failures. A different model (Sonnet, a fresh agent) reviewed dd9ac6a: nothing held; it ran the old and the new result code on both trees for images with text, an error with structured data and two oversized images, and in those four cases Claude's results were the same.
+
+**NOT RUN.** A real Claude Code session, Claude desktop or Cowork on this build (the repeated text is there for Claude Code; a raw client with its user agent stands in). A careful reading in Claude of a scan, or of more than one page. A Claude chat in which the user attaches the PDF to the chat first. Production as a control for the Claude chats. A free ChatGPT account (it has no staging app). Why the "RomanText download reads back" output check, which only writes to the log, failed on every drawing made from a quick PDF reading in this round.
+
 ## Reproducing
 
 ```bash

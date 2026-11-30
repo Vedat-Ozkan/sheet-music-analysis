@@ -18,6 +18,7 @@ def chopin_annotations() -> AnnotationList:
 
 
 import os  # noqa: E402
+import time  # noqa: E402
 import subprocess  # noqa: E402
 
 os.environ.setdefault("OMP_NUM_THREADS", "1")
@@ -67,3 +68,38 @@ def pytest_runtest_makereport(item, call):
         if any(f"/{rel}" in name for rel in BORROWED):
             report.outcome = "skipped"
             report.longrepr = (str(item.path), item.location[1], f"Skipped: ignored fixture missing everywhere: {name}")
+
+
+SESSION = "SHEET_MUSIC_TEST_SESSION"
+os.environ.setdefault(SESSION, f"{os.getpid()}-{time.time()}")
+XDIST_WORKER = "import sys;exec(eval(sys.stdin.readline()))"
+LEAVING_SECONDS = 5
+
+
+def left_behind() -> list[str]:
+    mark = f"{SESSION}={os.environ[SESSION]}".encode()
+    found = []
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdigit() or int(entry.name) == os.getpid():
+            continue
+        try:
+            if mark not in (entry / "environ").read_bytes().split(b"\0"):
+                continue
+            command = (entry / "cmdline").read_bytes().replace(b"\0", b" ").decode().strip()
+            parent = int((entry / "stat").read_text().rsplit(")", 1)[1].split()[1])
+        except OSError:
+            continue
+        if not (parent == os.getpid() and XDIST_WORKER in command):
+            found.append(f"{entry.name}: {command[:160]}")
+    return found
+
+
+def pytest_sessionfinish(session):
+    if os.environ.get("PYTEST_XDIST_WORKER") or not Path("/proc").exists():
+        return
+    ends = time.monotonic() + LEAVING_SECONDS
+    while (left := left_behind()) and time.monotonic() < ends:
+        time.sleep(0.5)
+    if left:
+        session.exitstatus = pytest.ExitCode.TESTS_FAILED
+        print(f"\n{len(left)} processes started by the tests are still running:\n" + "\n".join(left))

@@ -321,15 +321,16 @@ def without_slurs(score: bytes) -> bytes:
 def open_pdf(data: bytes) -> pikepdf.Pdf:
     try:
         return pikepdf.open(io.BytesIO(data))
-    except pikepdf.PdfError as error:
+    except (pikepdf.PdfError, pikepdf.PasswordError) as error:
         raise ReadError("This file could not be opened as a PDF", lasting=True) from error
 
 
-def unread_pages(read: int, total: int) -> str:
+def unread_pages(read: int, total: int, careful: int) -> str:
     if total <= read:
         return ""
+    reach = "" if total <= careful else f", which reads up to {careful} pages with music"
     return (f" Only pages 1-{read} of the {total} were read, to keep the wait short; to analyse the rest, "
-            "send those pages as a separate PDF.")
+            f"send those pages as a separate PDF, or ask for the careful reading if I offered it{reach}.")
 
 
 def first_pages(data: bytes, count: int) -> bytes:

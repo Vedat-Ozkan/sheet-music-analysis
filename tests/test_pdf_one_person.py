@@ -6,6 +6,7 @@ from pathlib import Path
 
 import anyio
 from mcp.client.client import Client
+from sse_starlette.sse import AppStatus
 
 from engine import read_pdf as pdf_reader
 from server import app
@@ -127,7 +128,7 @@ def test_a_pdf_still_waiting_its_turn_is_answered_with_call_again_and_not_read(m
     reading_elsewhere("person-1", SECOND, time.time())
     result = call("https://example.com/first.pdf", "person-1")
     assert not result.is_error and "after" in text_of(result) and "read_pdf again" in text_of(result)
-    assert result.structured_content == {"status": app.WAITING_FOR_TURN_STATUS}
+    assert result.structured_content["status"] == app.WAITING_FOR_TURN_STATUS
     assert spans == [] and not list(tmp_path.glob("limits/**/*"))
 
 
@@ -215,6 +216,7 @@ def test_an_attachment_without_a_file_id_is_not_kept(monkeypatch, tmp_path):
 
 def test_a_machine_told_to_stop_frees_the_reads_it_holds(monkeypatch, tmp_path):
     readers(monkeypatch, tmp_path, 2)
+    monkeypatch.setattr(AppStatus, "should_exit", False)
     marker = app.marker_of(card_key_of(FIRST))
     seen = []
 
