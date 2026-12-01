@@ -309,7 +309,8 @@
   function showFromOpenAI() {
     show(window.openai.toolOutput, window.openai.toolResponseMetadata);
   }
-  const hasOpenAIResult = () => Boolean(window.openai && window.openai.toolOutput);
+  const hasOpenAIResult = () => Boolean(window.openai && (Object.keys(window.openai.toolOutput || {}).length
+    || (window.openai.toolResponseMetadata && window.openai.toolResponseMetadata.report)));
   if (hasOpenAIResult()) showFromOpenAI();
   window.addEventListener("openai:set_globals", () => {
     applyTheme(window.openai);

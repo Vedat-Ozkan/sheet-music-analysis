@@ -5223,6 +5223,19 @@ The speed tests now count work, so they cannot flake on a slow machine. A new te
 **Checks.** `tests/test_storage_lifecycle.py` 3 passed, `tests/test_site_facts.py` passed (13 passed together). The rule check fails with `chats/` taken out of the rule. Three older tests that quoted "kept for 30 days" (`tests/test_call_log.py`, `tests/test_play.py`, one test renamed) now quote 90; they failed in the first full run of the five Wave 1 branches together.
 
 **NOT RUN.** The bucket rule on production (next production deploy) and the user-tests script (the owner's). The local-copies check rests on file dates; a copy made with a fresh date counts from the copy.
+### 252. ChatGPT's card kept its Analyse button and problem report only while ChatGPT's result was missing, not when it was an empty object (2026-12-01, branch `card-storm-tests`)
+
+**Why.** The audit of the release process (Gemini, 1 December) asked for a test of ChatGPT's real flurry of `openai:set_globals` events, and named two suspected faults in `server/card.html`: an empty `toolOutput` (`{}`) counted as a result, and a failed "Analyse this score" counted as sent. Entry 200 had already added flurries with `toolOutput` set to `null`; none set it to `{}`.
+
+**Found.** `hasOpenAIResult` was `Boolean(window.openai.toolOutput)`, and `{}` is true in JavaScript. Ten `set_globals` events with `toolOutput = {}` after a drawn reading hid the "Analyse this score" button; after a failed reading they hid the problem report and its Send button. On `main` both new cases fail ("locator resolved to `<div hidden id="analyse">`", the same for `#report`). Whether ChatGPT ever sends `{}` in such a flurry is not known: entry 200 saw `null`. A failed reading's own result is `{}` with the report in its metadata, so `{}` is a value ChatGPT holds for our cards.
+
+**What changed.** `server/card.html` only (the frozen copies `card-v2.html` and `pdf-card-v3.html` have the same line and stay as they are): ChatGPT's globals count as a result when `toolOutput` has at least one key or the metadata holds a problem report. `tests/test_cards_browser.py`: the flurry of ten `{}` results over a drawn reading and over a problem report (button, report, picture kept, and the page picture not fetched again), and a problem report that ChatGPT opens the card with, `toolOutput` `{}`.
+
+**Not changed.** The second suspected fault. When the host answers the card's "ui/message" without an error, the card says "Asked the chat to analyse this score." and logs `sent: true`; that is the rule `test_reading_card_sends_once_when_the_host_answers_without_a_result` pins, and no record shows ChatGPT answering with a failure that is not an error. The real tap the audit cites (30 November) was logged `sent: false`, so the card did report it as failed.
+
+**Checks.** `tests/test_cards_browser.py`: 53 passed on the branch; with `main`'s `card.html` 2 failed, 51 passed.
+
+**NOT RUN.** A ChatGPT chat with the changed card. ChatGPT runs its stored copy of the card, so this needs one staging check (Refresh tools, a drawn reading and a failed one) before release; the owner decides when.
 
 ## Reproducing
 
