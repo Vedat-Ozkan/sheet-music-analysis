@@ -6,7 +6,7 @@ import pytest
 
 from engine import annotate, output_checks
 from engine.annotations import AnnotationList
-from engine.render import load_toolkit
+from engine.render import engrave, load_toolkit
 from engine.score import ScoreIndex
 from server.app import CARD_PAGES
 from tests.test_awkward import SCORES
@@ -145,6 +145,14 @@ def test_a_drawing_whose_view_hides_every_mark_says_no_analysis_was_drawn(caplog
 def test_each_drawing_check_fails_on_the_users_page_it_was_made_for(call, rules, caplog):
     score, marks, measures = user_call(call)
     assert {rule for rule, _ in drawn_failures(score, marks, caplog, measures)} == rules
+
+
+@pytest.mark.parametrize("measures", [None, (13, 32)], ids=["whole-piece", "silent-bars"])
+def test_a_score_of_many_staves_whose_bars_fall_silent_in_every_part_draws_a_staff_in_every_system(measures, caplog):
+    score = (DATA / "users" / "tall" / "7tcqtg-silent-middle.musicxml").read_bytes()
+    drawn_failures(score, [{"type": "harmony", "at": {"measure": (measures or (1,))[0], "beat": 1}, "label": "I", "key": "G"}], caplog, measures)
+    systems = [system for svg in engrave(score, measures).svgs for system in svg.split('class="system"')[1:]]
+    assert systems and all('class="staff' in system for system in systems)
 
 
 def test_a_download_that_does_not_read_back_is_logged(caplog):
