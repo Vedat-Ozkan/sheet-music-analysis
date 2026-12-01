@@ -794,6 +794,7 @@ def test_the_kit_labels_carry_the_key_signature_until_it_changes(tmp_path):
     assert systems("--key", "1#") == [sharpened(system) for system in bare]
     assert any("F#" in line for line in sharpened(bare[0]))
     assert systems("--key", "1#,2@0=0") == [sharpened(bare[0])] + bare[1:]
+    assert systems("--key", "0,2@0=1#") == [bare[0]] + [sharpened(system) for system in bare[1:]]
 
 
 def test_the_kit_puts_no_labels_on_the_clef_and_brace(tmp_path):

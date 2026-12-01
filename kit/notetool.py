@@ -296,7 +296,7 @@ def label(a):
     opening, *later = a.key.split(',')
     keys = [(0, 0, key_accidentals(opening))]
     for change in later:
-        m = re.fullmatch(r'(\d+)@(\d+)=(\w+)', change)
+        m = re.fullmatch(r'(\d+)@(\d+)=(\S+)', change)
         if not m:
             raise SystemExit('write a key change as SYSTEM@X=KEY, for example --key 4#,2@672=5b')
         keys.append((int(m[1]), int(m[2]), key_accidentals(m[3])))
