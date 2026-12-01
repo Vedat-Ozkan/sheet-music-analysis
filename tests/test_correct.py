@@ -171,3 +171,33 @@ def test_an_ornament_the_builder_cannot_read_is_refused_by_the_rules_and_the_bui
     assert note_rules.problems(page)
     with pytest.raises(notes.NotesError):
         from_notes.score_from_pages([page])
+
+
+def test_a_marks_line_that_adds_an_ornament_keeps_the_bars_printed_ornaments():
+    score = (Path(__file__).parent / "data/chopin_nocturne_op9_no2.mxl").read_bytes()
+    handed_out = correct.bars_from_musicxml(score, 21).replace("2.5: 24 Eb2", "2.5: 24 F2")
+    added = handed_out.replace("m21 len=288\n", "m21 len=288\nx: mu@0:G5\n")
+    assert nocturne_trills(correct.replace_bars(score, added)) == [(0, "mu", "G5"), (5, "tr", "Eb5")]
+
+
+def test_a_trill_on_the_lower_staff_stays_when_both_staves_write_voice_1():
+    def note(step, length, kind, staff, trill=""):
+        return (f"<note><pitch><step>{step}</step><octave>4</octave></pitch><duration>{length}</duration><voice>1</voice>"
+                f"<type>{kind}</type><staff>{staff}</staff>{trill}</note>")
+    attributes = ("<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time><staves>2</staves>"
+                  '<clef number="1"><sign>G</sign><line>2</line></clef><clef number="2"><sign>F</sign><line>4</line></clef></attributes>')
+    back = "<backup><duration>4</duration></backup>"
+    score = ('<score-partwise version="3.1"><part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>'
+             f'<part id="P1"><measure number="1">{attributes}{note("C", 4, "whole", 1)}{back}'
+             f'{note("C", 2, "half", 2, "<notations><ornaments><trill-mark/></ornaments></notations>")}{note("D", 2, "half", 2)}</measure>'
+             f'<measure number="2">{note("C", 4, "whole", 1)}{back}{note("C", 4, "whole", 2)}</measure></part></score-partwise>').encode()
+    corrected = correct.replace_bars(score, correct.bars_from_musicxml(score, 1).replace("1.1: 4 C4", "1.1: 4 E4"))
+    assert nocturne_trills(corrected, "1") == nocturne_trills(score, "1") == [(0, "tr", "C4")]
+
+
+@pytest.mark.parametrize("mark", ["mu@0:E5^s", "ml@0:E5_f"])
+def test_a_mordent_with_an_accidental_is_refused_by_the_rules_and_the_builder(mark):
+    page = f"N1 page=1 div=1 ts=4/4 ks=0\nm1 len=4\nx: {mark}\n1.1: clef=G 4 E5"
+    assert note_rules.problems(page)
+    with pytest.raises(notes.NotesError):
+        from_notes.score_from_pages([page])

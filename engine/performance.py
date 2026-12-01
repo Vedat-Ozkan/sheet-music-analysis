@@ -113,8 +113,8 @@ def marked_index(score: bytes) -> ScoreIndex:
                 measure = events[note_id]
                 event = next(event for event in measure.events if event.id == note_id)
                 code = ORNAMENT_CODES[(tag, element.get("form", "upper"))]
-                measure.marks.append(Mark("ornament", event.onset, code, pitch=event.pitch,
-                                          upper=_known(element.get("accidupper", "")), lower=_known(element.get("accidlower", ""))))
+                upper, lower = ("", "") if tag == "mordent" else (element.get("accidupper", ""), element.get("accidlower", ""))
+                measure.marks.append(Mark("ornament", event.onset, code, pitch=event.pitch, upper=_known(upper), lower=_known(lower)))
     if not any(mark.kind == "tempo" for measure in index.measures for mark in measure.marks):
         for measure, mark in worded:
             measure.marks.append(mark)

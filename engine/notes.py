@@ -9,12 +9,12 @@ from engine.score import (PITCH, POSITION_DENOMINATOR, TEMPO_RANGE, Event, Mark,
                           playable_tempo)
 
 VERSION = "N1"
-ORNAMENTS = ("tr", "mu", "ml", "tu", "tl")
 MARK = re.compile(
     r"(?P<pedal>P[du])@(?P<at1>[\d.]+)"
     r"|q=(?P<tempo>[\d.]+|[a-z]+)@(?P<at2>[\d.]+)"
     r"|(?P<hairpin>[<>])@(?P<at3>[\d.]+)\+(?P<length>[\d.]+)"
-    r"|(?P<ornament>" + "|".join(ORNAMENTS) + r")@(?P<at4>[\d.]+):(?P<pitch>[^\s^_]+)(?:\^(?P<upper>ss|ff|s|f|n|x))?(?:_(?P<lower>ss|ff|s|f|n|x))?"
+    r"|(?P<ornament>tr|tu|tl|(?P<mordent>mu|ml))@(?P<at4>[\d.]+):(?P<pitch>[^\s^_]+)"
+    r"(?(mordent)|(?:\^(?P<upper>ss|ff|s|f|n|x))?(?:_(?P<lower>ss|ff|s|f|n|x))?)"
     r"|(?P<dynamic>[a-z]+)@(?P<at5>[\d.]+)"
 )
 MAX_CHARS = 200_000
