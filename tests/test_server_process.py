@@ -111,12 +111,12 @@ def test_tool_inputs_spell_out_every_field(server):
         assert "$ref" not in json.dumps(schema), name
 
 
-def as_client(server, agent, method, params, **headers):
+def as_client(server, agent, method, params, timeout=120, **headers):
     request = urllib.request.Request(
         f"{server}/mcp", method="POST",
         data=json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode(),
         headers={"User-Agent": agent, "Content-Type": "application/json", "Accept": "application/json, text/event-stream", **headers})
-    body = urllib.request.urlopen(request, timeout=120).read().decode()
+    body = urllib.request.urlopen(request, timeout=timeout).read().decode()
     return next(line[5:] for line in body.splitlines() if line.startswith("data:"))
 
 
