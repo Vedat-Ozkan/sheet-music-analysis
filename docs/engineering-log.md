@@ -5194,6 +5194,19 @@ The speed tests now count work, so they cannot flake on a slow machine. A new te
 **Checks.** The test passes on `main` (5 passed). With `with_its_text` applied to every caller (the 28 November behaviour), both ChatGPT records fail and the Claude ones pass. `tests/test_structured_results.py` and `tests/test_skill_build.py` still pass (40 passed with the new file).
 
 **NOT RUN.** Anything with a real chat: these records say what the server sends, not how ChatGPT or Claude acts on it. The cards' pages are not in the records (a card change shows as a change to its `server/*.html` file).
+### 254. A failed link download no longer sends the user's link to Cloud Trace (2026-12-01, branch `fetch-trace-redact`)
+
+**Why.** The privacy audit (Gemini, 1 December) found links in Cloud Trace after failed `fetch_score` calls; the privacy page says "We do not keep the link".
+
+**Cause.** OpenTelemetry's spans record any exception that passes through them, by default: the exception's message and stack trace as an event, and "Type: message" as the span's status. `stage()` opens its spans with `start_as_current_span` and `observed()` runs every tool inside `trace.use_span`, both with those defaults. httpx puts the whole address in its messages ("Client error '404 Not Found' for url 'https://…?token=…'"), and a failed download passes through `stage("fetch")` before `fetch_score` catches it. So every link that answered with an error reached Cloud Trace, query string included. The same holds for any exception that passes through any stage of any tool, with whatever its message holds.
+
+**What changed.** `server/app.py`: both places open spans with `record_exception=False, set_status_on_exception=False`; a stage that fails still marks its span as an error, with the exception's class name only. `tests/test_trace_privacy.py`: a link with a private path and a token, and three failures of the download (an HTTP error answer, an invalid address, an unexpected error); no span's name, status, attributes or events may hold any part of the link.
+
+**Found, not changed.** On an unexpected error (outcome `server_error`) the server's log line keeps its `stack_trace`, and that holds the exception's message, so the link as well when the message names it (the third case of the test: link in the log line, not in the traces). Stack traces are what we fix server errors from, and the logs are kept 30 days; whether to cut messages out of them is for the owner.
+
+**Checks.** On `main` the test fails 3 of 3 (status "HTTPStatusError: Client error '404 Not Found' for url 'https://example.com/private-folder/…?token=abc123'"); on the branch 3 passed.
+
+**NOT RUN.** A look at real Cloud Trace after deploy (needs a deploy). Traces already stored keep their links until Cloud Trace's own 30-day retention removes them.
 
 ## Reproducing
 
