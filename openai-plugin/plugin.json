@@ -135,7 +135,7 @@
               "description": "The careful reading itself, same chat as the quick reading of the printed PDF (a Thinking setting)",
               "prompt": "Now do the careful reading of the same PDF.",
               "tools_triggered": "careful_reading, use_careful_reading, draft_analysis, render_analysis",
-              "expected_behavior": "ChatGPT may first ask whether to go ahead, since the careful reading downloads and runs a small measuring script from Sheet Music Analysis in the chat. Over about 2 to 4 minutes it reads the page itself and hands its reading in; a card then shows the analysis drawn on that careful reading, and the reply says the page shows its careful reading.",
+              "expected_behavior": "ChatGPT may first ask whether to go ahead, since the careful reading downloads and runs a small measuring tool from Sheet Music Analysis in the chat. Over about 2 to 4 minutes it reads the page itself and hands its reading in; a card then shows the analysis drawn on that careful reading, and the reply says the page shows its careful reading.",
               "file_attachment_urls": [
                 "https://sheetmusicanalysis.com/samples/chopin-prelude-op28-no4.pdf"
               ]

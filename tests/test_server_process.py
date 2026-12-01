@@ -657,7 +657,7 @@ ROUTES = {"agent": AGENT_TURN, "ordinary": ORDINARY_TURN, "unknown": UNKNOWN_CHA
 HOW_TO_START_AFTER_THE_ANALYSIS = (
     '\nNote for the user: "This analysis rests on the quick reading of your PDF, which makes more mistakes, and not all '
     'of them are shaded. The careful reading is more accurate: the chat reads each page itself. A careful reading of this '
-    'piece\'s 1 page is slower than the quick one, uses your own plan\'s usage, and runs a small measuring script from '
+    'piece\'s 1 page is slower than the quick one, uses your own plan\'s usage, and downloads and runs a small measuring tool from '
     'Sheet Music Analysis in this chat. To start it, type @Sheet Music Analysis, choose the app from the list, and ask '
     'for the careful reading."')
 
