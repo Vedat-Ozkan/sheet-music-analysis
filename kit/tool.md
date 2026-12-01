@@ -60,7 +60,6 @@ Rules that settle doubtful heads:
 - Pitch: label (key signature included), then any accidental printed before the note or earlier in the same bar on the same line or space (it lasts to the bar line and only in that octave). A natural sign cancels the key signature.
 - Rhythm: read it from the crop (stems, flags, beams, dots, rests). With div=12: quarter 12, eighth 6, sixteenth 3, dotted quarter 18, triplet eighth 4. Each voice line must add up to the bar's `len`.
 - A tie joins two heads of the same pitch and is written `~`. An arc between different pitches is a slur: `(` before its first note and `)` after its last.
-- When a bar looks like an earlier bar, still read it, then compare the two.
 
 After every system:
 

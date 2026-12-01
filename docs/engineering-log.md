@@ -5346,6 +5346,40 @@ No model passed, so the second stage (more repeats and a Mozart control page) wa
 **NOT RUN.** The full suite (the coordinator runs it). Staging, ChatGPT and Claude chats. Timing on Cloud Run itself.
 
 **Not changed, for the owner.** The `read_pdf` tool texts ("Only the first 8 pages are read") and the careful-question line "The quick reading takes only the first 8 pages." are still true of the pages with music; changing them would send the tool list back through OpenAI's checks.
+### 258. A corrected or carefully read bar keeps its trills, and the reader kit says how to read a bar that looks like an earlier one (2026-12-01, branch `careful-c1`)
+
+**Why.** Audit 1, case C1: a ChatGPT agent-route careful reading of the Chopin op. 67 two-mazurkas scan on staging 00201-dcr (hand-in 2026-11-30 05:02 UTC, 57 bars, 0 shaded) wrote printed bars 10-12 like bars 2-4. The built score from the staging bucket (`scores/B9F4A588868607B2`) shows it: bar 10's treble is bar 2's note for note; in bars 11-12 three repeated bass quarters stand where the page prints grace notes into held notes; the three trills are missing. The hand-in text itself is not stored, only the built score. The same page's 28 November Medium hand-in (`tests/data/careful/picture/28nov-medium.n1`) also writes repeated bass quarters in bars 11-12, and bars 2-4 with bar 10's rhythm.
+
+**The dropped mark.** A trill sits on its note. `correct.replace_bars`, which writes every careful page and every correction, rewrote a bar's notes without their ornaments and skipped `x:` lines. So:
+- a correction lost every trill, mordent and turn in the bars it rewrote, also on notes it did not change (nocturne op. 9 no. 2 bar 21: correcting one bass note removed the trill on E-flat 5);
+- an `x: tr@...` line in a careful page passed the kit's check and was never drawn.
+
+No careful hand-in in the test data, the picture-check study or the careful-vs-reader trial has an `x:` line (0 files), and the kit does not ask for ornaments, so C1's missing trills are the kit's scope, not this bug.
+
+**Change.** A rewritten note keeps the original bar's ornament at its place, pitch, staff and voice (the original MusicXML element, so accidental marks come along); voices are compared by the engraver's layer numbers on both sides, since a file may write voice 1 on both staves. An ornament on the bar's `x:` line is added, and replaces a printed one at the same place and pitch; the bar text handed out for corrections lists no ornaments, so an `x:` line never removes one. A trill whose note is gone is left out; it does not move to a note of the same pitch on another staff or voice. A bar split by a repeat sign keeps the ornaments of both halves. The kit's check and the builder now accept the same ornaments: an accidental after `^` or `_` is one of `s f n x ss ff` (the ones playback knows; the engraver's others are read as none), and an ornament's pitch is written like a note's, and a mordent takes no accidental (the engraver drops it; the engine now reads mordents without one). Before, `x: tr@0:E5^sharp` passed the check and crashed the build, and `tr@0:C###4` passed the check and was refused by the builder.
+
+Corpus check, every single-part score in `tests/data` with ornaments (6 files), one note changed in each ornamented bar through the handed-out bar text: ornaments kept **0 of 28 on main, 28 of 28 on the branch**, none added. Not covered: 50 several-part files (the correction takes one part; NOT RUN), and `mozart-k545-1-homr-reading-clef-change.musicxml`, which crashes the engraver's ornament reading on main and branch alike. `tools/diff_check.py`: no area runs corrections or careful builds (NOT RUN). Drawn page looked at: the 28 November page with `x: tr` on bars 10 and 11 draws both trills on E5 and D5.
+
+**Reader kit.** `kit/reader.md` gains one rule, and `kit/tool.md` loses its shorter version ("When a bar looks like an earlier bar, still read it, then compare the two."):
+
+> A bar that looks like an earlier bar often differs from it in small things: the rhythm, a held note where the earlier bar repeats one, grace notes, rests. Such a bar is read from a zoom on its own notes, staff by staff, and compared with the earlier bar only after that.
+
+Its effect on a reader is not measured (NOT RUN: no reader trial).
+
+**A picture-check rule for copied bars: measured, not proposed.** On C1's page the check counts unexplained printed heads of 0, 1 and 1 in bars 10-12 (the rule needs 3) and written notes with no head of 2, 4 and 5. Candidate rules flag a bar whose staff repeats an earlier bar of the page note for note and whose picture disagrees:
+
+| Rule | C1 bars caught | Study readings 98%+ (70 pages, 1,814 bars) | Real users' hand-ins (49 judged pages) |
+|---|---|---|---|
+| repeat and 1+ unexplained head | 12 | 13 right bars flagged | 26 bars on 13 pages |
+| repeat and 2+ written notes with no head | 10, 12 | 0 | 99 bars on 37 pages |
+| repeat and 3+ either way | 12 | 0 | 86 bars on 31 pages |
+| repeat and 4+ written notes with no head | 12 | 0 | 59 bars on 22 pages |
+
+Bars that repeat an earlier one are common: 824 of 1,814 in the clean study readings. The real pages flagged include ones read right by eye (1de04b 262 of 262 notes, 879a31 55 of 55, bfebfc every printed head). Written notes without a head is entry 236's dropped reverse rule, and the copied bars differ from the page mostly in rhythm, grace notes and trills, which the check does not see.
+
+**Review.** A Gemini review of the first version found four faults, all fixed above: ornaments matched by place and pitch only (a removed note's trill could land on another staff), the second half of a repeat-split bar lost its ornaments, an `x:` line with only a dynamic cancelled the bar's printed ornaments, and the check and builder disagreed on ornament accidentals and pitches. Left as found: an `x:` line on a bar whose notes are not changed is ignored (the bar is not rewritten), an `x:` position on the second half of a bar split by a page turn is not shifted, and an `x:` position past the end of its bar is accepted and drawn nowhere by both the check and the builder.
+
+**Checks.** Two tests fail on main and pass here (`test_a_correction_keeps_the_ornaments_of_the_notes_it_does_not_change`, `test_a_trill_on_a_pages_marks_line_is_drawn_on_its_note`); five more, one per review fault (two for the last), fail on the first version and pass here. A second review (Claude) found that an `x:` line adding one ornament removed the printed ones, that a file writing voice 1 on both staves lost its lower-staff trill, and that mordent accidentals passed the check; four more tests, one per fault (two for the last), fail on 7eaa1d2 and pass here. The corpus check gives 28 of 28 again. `tests/test_correct.py`, `test_correct_flow.py`, `test_correction_regressions.py`, `test_correction_review.py`, `test_correct_handed_out_bars.py`, `test_careful_reading.py`, `test_picture_check.py`, `test_awkward.py`, `test_notes.py`, `test_performance.py` and `test_play.py` together: 1,308 passed, 1 skipped, 2 expected failures. Full suite NOT RUN here (the coordinator runs it).
 
 ## Reproducing
 
