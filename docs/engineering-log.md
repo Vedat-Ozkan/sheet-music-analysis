@@ -5182,7 +5182,7 @@ The speed tests now count work, so they cannot flake on a slow machine. A new te
 
 **For the owner.** Every changed sentence is a draft for your yes. `docs/listing.md` is the OpenAI listing text and reaches users only with a new listing version. `dist/sheet-music-analysis/README.md` (the published Claude plugin) still says 30 days; it changes only with a plugin release, which is paused. Not decided and not written: whether the page should say that users' files may be looked at with an AI model's help when fixing a problem (the audit's open question).
 
-**Checks.** `tests/test_storage_lifecycle.py` 3 passed, `tests/test_site_facts.py` passed (13 passed together). The rule check fails with `chats/` taken out of the rule.
+**Checks.** `tests/test_storage_lifecycle.py` 3 passed, `tests/test_site_facts.py` passed (13 passed together). The rule check fails with `chats/` taken out of the rule. Three older tests that quoted "kept for 30 days" (`tests/test_call_log.py`, `tests/test_play.py`, one test renamed) now quote 90; they failed in the first full run of the five Wave 1 branches together.
 
 **NOT RUN.** The bucket rule on production (next production deploy) and the user-tests script (the owner's). The local-copies check rests on file dates; a copy made with a fresh date counts from the copy.
 
