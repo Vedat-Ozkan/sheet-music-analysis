@@ -1561,7 +1561,7 @@ CAREFUL_COST = {"claude": "takes about {minutes} minutes with one helper per pag
                 "other": "is slower than the quick one, uses your own plan's usage,"}
 CAREFUL_PAGES = 20
 CAREFUL_MINUTES = ((3, 10), (10, 20), (CAREFUL_PAGES, 35))
-CAREFUL_WARNING = "A careful reading of {pages} {cost} and downloads a small measuring tool from Sheet Music Analysis into this chat."
+CAREFUL_WARNING = "A careful reading of {pages} {cost} and downloads and runs a small measuring tool from Sheet Music Analysis in this chat."
 CAREFUL_QUESTION = (
     "This PDF is not read yet: it has {count}, {kind}. No score_id exists for it yet.\n"
     "Question for the user, before any reading: \"Your PDF can be read in two ways. The careful reading is "
