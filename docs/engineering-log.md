@@ -5169,6 +5169,27 @@ The speed tests now count work, so they cannot flake on a slow machine. A new te
 
 **NOT RUN.** A real Claude Code session, Claude desktop or Cowork on this build (the repeated text is there for Claude Code; a raw client with its user agent stands in). A careful reading in Claude of a scan, or of more than one page. A Claude chat in which the user attaches the PDF to the chat first. Production as a control for the Claude chats. A free ChatGPT account (it has no staging app). Why the "RomanText download reads back" output check, which only writes to the log, failed on every drawing made from a quick PDF reading in this round.
 
+### 262. Key-signature labels and no labels on clefs in the kit's note-head strips (2026-12-01, branch `key-strip-labels`, nothing released)
+
+**Question.** Wave 5 of the 1 December plan asks whether a cheap vision model could read hard pages from the kit's labelled strips. A label names only the line or space (`G4`), so on a page in sharps or flats the reader has to add the key signature to most of them. Could the tool stamp it, and could it stop labelling clefs?
+
+**What was measured.** `kit/notetool.py label` on Dvořák Op. 8 no. 1 page 1 (four sharps, then five flats from the middle of system 2) and Medtner Op. 26 no. 1 page 1 (three flats), against their answer keys (`truth-27.n1` bars 0 to 16, `truth-28.n1` bars 0 to 14; the tool's bars match the printed bars one to one on both pages). A label counts as right when its pitch is among the notes of the same bar in the answer key, each note used once; so this checks pitch per bar, not the exact head. Filled heads only (the tool does not label hollow heads). Clef labels: the same pages, Grieg Op. 12 no. 2 pages 1 and 2, and the three committed Chopin Op. 67 scans.
+
+| Page | Filled heads in the key | Labels before → after | Labels not on a note before → after | Filled heads found | Labels already the written pitch: bare → `--key` |
+|---|---|---|---|---|---|
+| Dvořák 1 (`--key 4#,2@672=5b`) | 269 | 269 → 269 | 0 → 0 | 269 → 269 | 73 (27%) → 267 (99%) |
+| Medtner 1 (`--key 3b`) | 315 | 319 → 315 | 4 → 0 | 315 → 315 | 132 (42%) → 301 (96%) |
+
+The labels `--key` leaves wrong are the printed accidentals the key does not cover: Dvořák's B sharp (2), Medtner's naturals and mid-bar accidentals (A natural, E natural, C flat, G sharp, F sharp: 14). Those the reader must still read by eye, as before. Without `--key` every label is as before.
+
+**Clef labels.** Every label the tool put on a clef or a brace on these eight pages lay within 2.9 staff spaces of the system's left edge, and the nearest real note head at 5.3 or more. Labels in the first 3.5 staff spaces are now dropped: 0 on Dvořák, 4 on Medtner (2 of them blue, so "red only" would not do), 9 and 32 on Grieg 1 and 2, 22 to 46 per Chopin page (also the ones drawn on the brace left of the staff, which the bar lists never showed). Real heads lost on the two answer-key pages: 0. Looked at by eye on Medtner systems 1 to 3 and Chopin systems 1 and 3.
+
+**What changed.** `kit/notetool.py`: `label --key 4#` (or `2b`, `3s`, `2f`, `0`; changes as `SYSTEM@X=KEY`, in force until the next one, like `--change`) adds the key signature to each label, and the N1 check now uses the same key table; labels in the clef room are dropped. `tool.md` and `reader.md` are unchanged: they do not use `--key`, so a chat following them gets the old labels minus the clef ones. Two tests in `tests/test_careful_reading.py` (Chopin Prelude 4 in one sharp, with and without a key change; the Chopin Op. 67 scan's first bar without the clef labels); both fail on `main`'s tool.
+
+**Open.** A wrong key given to `--key` makes every label in that key wrong (the ChatGPT chat in entry 181 counted four flats for Medtner's three). One key for all staves: a staff with its own key signature (a clarinet) is not covered. The picture check (`engine/picture_check.py`) calls `find_heads` itself, so it still sees clef heads, some blue; not changed here.
+
+**NOT RUN.** The full suite; `test_awkward.py` (the kit is not on the server's reading path). Grieg recall (the tool finds 35 bars on Grieg page 1 against 36 printed, so the per-bar count above does not apply; only positions were checked there).
+
 ## Reproducing
 
 ```bash

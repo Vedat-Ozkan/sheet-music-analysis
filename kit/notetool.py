@@ -10,6 +10,7 @@ PAGE_WIDTH = 2480
 CLEF = {'G': 30, 'F': 18, 'C': 24, 'T': 22}
 SURE, DOUBT, GUIDE, MARK = (220, 80, 0), (0, 0, 255), (255, 190, 90), (0, 150, 0)
 FONT = cv2.FONT_HERSHEY_SIMPLEX
+CLEF_ROOM = 3.5
 SHEARS = np.arange(-0.05, 0.051, 0.005)
 WIDE_BOX = 'is much wider than most bars on this page: it may hold more than one bar, look in the picture for bar lines inside it'
 
@@ -250,9 +251,20 @@ def find_heads(R, bottoms):
     return sorted(heads, key=lambda h: h['x'])
 
 
-def pitch(step, clef):
+def pitch(step, clef, key={}):
     n = CLEF[clef] + step
-    return f"{'CDEFGAB'[n % 7]}{n // 7}"
+    letter = 'CDEFGAB'[n % 7]
+    return f"{letter}{key.get(letter, '')}{n // 7}"
+
+
+def key_accidentals(text):
+    m = re.fullmatch(r'0|([1-7])([#sbf])', text)
+    if not m:
+        raise SystemExit('write --key as the number of sharps or flats in the key signature, for example 3# or 2b, or 0 for none')
+    if text == '0':
+        return {}
+    sharp = m[2] in '#s'
+    return {l: '#' if sharp else 'b' for l in ('FCGDAEB' if sharp else 'BEADGCF')[:int(m[1])]}
 
 
 def overlay(R, draw):
@@ -281,6 +293,14 @@ def rulers(crop, xs, ys):
 def label(a):
     img, systems = analyse(a.image)
     clefs = a.clefs.split(',')
+    opening, *later = a.key.split(',')
+    keys = [(0, 0, key_accidentals(opening))]
+    for change in later:
+        m = re.fullmatch(r'(\d+)@(\d+)=(\w+)', change)
+        if not m:
+            raise SystemExit('write a key change as SYSTEM@X=KEY, for example --key 4#,2@672=5b')
+        keys.append((int(m[1]), int(m[2]), key_accidentals(m[3])))
+    keys.sort(key=lambda k: k[:2])
     changes = sorted((int(i), int(j), int(x), c) for i, j, x, c in re.findall(r'(\d+)\.(\d+)@(\d+)=(\w+)', a.change))
     if len(changes) != len(a.change.split(',')) - (not a.change) or ({c for *_, c in changes} | set(clefs)) - set(CLEF):
         raise SystemExit('clefs are G F C T; write changes as SYSTEM.STAFF@X=CLEF, for example 2.2@1450=G')
@@ -292,12 +312,13 @@ def label(a):
             continue
         pad = int(sy['sp'])
         R, xs, my, bottoms = rectify(img, sy, S, max(0, sy['x0'] - pad), min(img.shape[1], sy['x1'] + pad))
-        heads = find_heads(R, bottoms)
+        heads = [h for h in find_heads(R, bottoms) if xs[min(int(h['x']), len(xs) - 1)] >= sy['x0'] + CLEF_ROOM * sy['sp']]
         marks = [[(0, clefs[j])] + [(x, c) for ci, cj, x, c in changes if (ci, cj) == (i, j + 1)] for j in range(len(st))]
         clefs = [m[-1][1] for m in marks]
         for h in heads:
             h['src'] = int(xs[min(int(h['x']), len(xs) - 1)])
-            h['name'] = pitch(round(h['step']), [c for x, c in marks[h['staff']] if x <= h['src']][-1])
+            h['name'] = pitch(round(h['step']), [c for x, c in marks[h['staff']] if x <= h['src']][-1],
+                              [k for si, x, k in keys if (si, x) <= (i, h['src'])][-1])
 
         def draw(im):
             for j, b in enumerate(bottoms):
@@ -383,21 +404,18 @@ def check(a):
     if head:
         div = int(head[1])
 
-        def key(ks):
-            return {} if ks == '0' else {l: '#b'[ks[1] == 'f'] for l in ('FCGDAEB' if ks[1] == 's' else 'BEADGCF')[:int(ks[0])]}
-
         full, opening, bar = div * 4 * int(head[2]) // int(head[3]), head[4], None
-        keys, sig = {}, key(opening)
+        keys, sig = {}, key_accidentals(opening)
         for line in filter(None, map(str.strip, lines[1:])):
             if stated := note_rules.staff_key(line):
-                keys[stated[0]] = key(stated[1])
+                keys[stated[0]] = key_accidentals(stated[1])
                 continue
             m = re.fullmatch(r'(m\d+) len=(\d+)((?: (?:ts=[1-9]\d*/[1-9]\d*|ks=(?:0|[1-7][sf])|rep=\S+|ending=\S+))*)', line)
             if m:
                 bar, length = m[1], int(m[2])
                 for kind, value in re.findall(r'(ts|ks)=(\S+)', m[3]):
                     if kind == 'ks':
-                        sig = key(value)
+                        sig = key_accidentals(value)
                     else:
                         full = div * 4 * int(value.split('/')[0]) // int(value.split('/')[1])
                 if length != full:
@@ -436,6 +454,7 @@ if __name__ == '__main__':
         p.set_defaults(run=run)
     sub.choices['label'].add_argument('--clefs', required=True, help='one clef per staff of a system, top to bottom: G F C T, e.g. G,F')
     sub.choices['label'].add_argument('--change', default='', help='clef changes SYSTEM.STAFF@X=CLEF separated by commas, e.g. 2.2@1450=G,3.2@900=F')
+    sub.choices['label'].add_argument('--key', default='0', help='key signature added to the labels, e.g. 3# or 2b, then changes SYSTEM@X=KEY, e.g. 4#,2@672=5b')
     sub.choices['zoom'].add_argument('--clef', choices=list(CLEF))
     a = ap.parse_args()
     a.run(a)
