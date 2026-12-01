@@ -44,7 +44,9 @@ def piece(name: str) -> tuple[bytes, list[dict], tuple[int, int] | None]:
     if name == "mozart-k545":
         score = (DATA / "mozart-k545-1-simulated-scan-reading.musicxml").read_bytes()
         return score, json.loads((DATA / "analyses" / "mozart-k545-1-sonnet.json").read_text())["annotations"], (1, 12)
-    return every_bar(DATA / "movements" / "choral-songs-02-invalid-page-2.mxl", "1-8")
+    if name == "six-voices-and-piano":
+        return every_bar(DATA / "movements" / "choral-songs-02-invalid-page-2.mxl", "1-8")
+    raise ValueError(f"no marked piece named {name}")
 
 
 @pytest.mark.parametrize("name", [
