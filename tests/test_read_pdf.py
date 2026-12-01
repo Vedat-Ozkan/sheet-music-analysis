@@ -722,6 +722,6 @@ def test_music_after_the_pages_looked_at_is_left_for_the_user_to_send():
 
 
 def test_a_long_pdf_with_no_staves_on_the_pages_looked_at_is_not_read():
-    with pytest.raises(ReadError, match=f"No staves were found on the first {MUSIC_LOOKAHEAD} pages") as raised:
+    with pytest.raises(ReadError, match=f"No printed music was found on the first {MUSIC_LOOKAHEAD} pages") as raised:
         pages_to_read(pdf_of_pages([1] * MUSIC_LOOKAHEAD + [3]))
     assert raised.value.lasting

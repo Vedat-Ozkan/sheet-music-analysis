@@ -48,7 +48,7 @@ A4_DRAWN_PIXELS = 8_700_000
 READABLE_INTERLINE = 20
 SHARP_SCAN_INTERLINE = 11
 NOTHING_READ = "No music could be read from this PDF"
-NO_STAVES_FOUND = "No staves were found on the first {} pages of this PDF, so none of it was read"
+NO_STAVES_FOUND = "No printed music was found on the first {} pages of this PDF, so none of it was read"
 NEXT_STEP = (
     ". What may work instead: a PDF exported from notation software reads best; a scan "
     "should be straight, sharp and about 300 dpi; a long PDF can be sent a few pages at a time; a MusicXML file "
