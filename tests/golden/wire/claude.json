@@ -1,0 +1,1770 @@
+{
+ "calls": {
+  "choose_score": {
+   "_meta": [],
+   "content": [
+    "text"
+   ],
+   "isError": false,
+   "order_words": [],
+   "structuredContent": [
+    "message",
+    "upload_id"
+   ]
+  },
+  "draft_analysis": {
+   "_meta": [],
+   "content": [
+    "text"
+   ],
+   "isError": false,
+   "order_words": [
+    "call draws",
+    "must",
+    "never",
+    "only",
+    "tell the user"
+   ],
+   "structuredContent": []
+  },
+  "play": {
+   "_meta": [],
+   "content": [
+    "text"
+   ],
+   "isError": false,
+   "order_words": [],
+   "structuredContent": [
+    "measures",
+    "message",
+    "performance"
+   ]
+  },
+  "read": {
+   "_meta": [],
+   "content": [
+    "text"
+   ],
+   "isError": false,
+   "order_words": [],
+   "structuredContent": [
+    "message",
+    "status"
+   ]
+  },
+  "render_analysis": {
+   "_meta": [],
+   "content": [
+    "image",
+    "text"
+   ],
+   "isError": false,
+   "order_words": [],
+   "structuredContent": [
+    "caption",
+    "image_url",
+    "message",
+    "midi_url",
+    "musicxml_url",
+    "pdf_url",
+    "romantext_url",
+    "shaded_bars",
+    "worksheet_url"
+   ]
+  }
+ },
+ "initialize": {
+  "capabilities": {
+   "experimental": {},
+   "prompts": {
+    "listChanged": false
+   },
+   "resources": {
+    "listChanged": false,
+    "subscribe": false
+   },
+   "tools": {
+    "listChanged": false
+   }
+  },
+  "instructions": "Harmonic analysis of sheet music, drawn on the score. Usual sequence, in one turn: a score_id (PDFs: read_pdf or read_fetched_pdf first), draft_analysis, render_analysis. A PDF reading is analysed at once, unchecked by the user. No bars named: the whole piece, drawn in one call.\nResult labels: \"Note for the user\": passed on with the analysis. \"Warning for the user\": opens that reply. \"Question for the user\": asked before going on. \"Offer for the user\": made once, at the reply's end; acted on after a yes.\nscore_id and pdf_id are for tool calls only; replies do not show them to the user.\nGetting the score: in ChatGPT the user attaches it (MusicXML as draft_analysis's score_file, a PDF to read_pdf). In Claude, choose_score shows a card for choosing the file and fetch_score takes a link; files attached to a Claude chat do not reach this server. In Claude, play shows a small piano player for a passage.\nReading a PDF and analysing each take a minute or more and the user sees nothing meanwhile, so a short sentence before each says what is happening. A reading still in progress is picked up by calling the same tool again with the same file or pdf_id.\nOnce per conversation: the card's downloads, by the card's names; for a score with more than four staves, after the original is drawn, the offer of a piano reduction (piano=true).\nannotations.style is abrsm when the user mentions ABRSM, figured_bass when they ask for figured bass.\nCorrections: correct_bars shows the redrawn bars for the user to confirm against their copy; the new score_id is analysed after their yes, the old one stays in use after a no, and a correction the chat proposed is presented as its suggestion.",
+  "protocolVersion": "2025-06-18"
+ },
+ "instructions_order_words": [
+  "only"
+ ],
+ "resources": [
+  {
+   "_meta": {
+    "ui": {
+     "csp": {
+      "resourceDomains": [
+       "http://localhost:8080"
+      ]
+     },
+     "domain": "eeea2a1e8dae2be43a6c2146d435ba32.claudemcpcontent.com",
+     "prefersBorder": true
+    }
+   },
+   "mimeType": "text/html;profile=mcp-app",
+   "name": "Analysis card",
+   "uri": "ui://sheet-music-analysis/card-v3.html"
+  },
+  {
+   "_meta": {
+    "ui": {
+     "csp": {
+      "resourceDomains": [
+       "http://localhost:8080"
+      ]
+     },
+     "domain": "eeea2a1e8dae2be43a6c2146d435ba32.claudemcpcontent.com",
+     "prefersBorder": true
+    }
+   },
+   "mimeType": "text/html;profile=mcp-app",
+   "name": "PDF reading card",
+   "uri": "ui://sheet-music-analysis/pdf-card-v4.html"
+  },
+  {
+   "_meta": {
+    "ui": {
+     "csp": {
+      "resourceDomains": [
+       "http://localhost:8080"
+      ]
+     },
+     "domain": "eeea2a1e8dae2be43a6c2146d435ba32.claudemcpcontent.com",
+     "prefersBorder": true
+    }
+   },
+   "mimeType": "text/html;profile=mcp-app",
+   "name": "Analysis card",
+   "uri": "ui://sheet-music-analysis/card-v2.html"
+  },
+  {
+   "_meta": {
+    "ui": {
+     "csp": {
+      "resourceDomains": [
+       "http://localhost:8080"
+      ]
+     },
+     "domain": "eeea2a1e8dae2be43a6c2146d435ba32.claudemcpcontent.com",
+     "prefersBorder": true
+    }
+   },
+   "mimeType": "text/html;profile=mcp-app",
+   "name": "PDF reading card",
+   "uri": "ui://sheet-music-analysis/pdf-card-v2.html"
+  },
+  {
+   "_meta": {
+    "ui": {
+     "csp": {
+      "resourceDomains": [
+       "http://localhost:8080"
+      ]
+     },
+     "domain": "eeea2a1e8dae2be43a6c2146d435ba32.claudemcpcontent.com",
+     "prefersBorder": true
+    }
+   },
+   "mimeType": "text/html;profile=mcp-app",
+   "name": "PDF reading card",
+   "uri": "ui://sheet-music-analysis/pdf-card-v3.html"
+  },
+  {
+   "_meta": {
+    "ui": {
+     "csp": {
+      "connectDomains": [
+       "https://sheetmusicanalysis.com"
+      ]
+     },
+     "domain": "eeea2a1e8dae2be43a6c2146d435ba32.claudemcpcontent.com",
+     "prefersBorder": true
+    }
+   },
+   "mimeType": "text/html;profile=mcp-app",
+   "name": "Score player",
+   "uri": "ui://sheet-music-analysis/player-v3.html"
+  },
+  {
+   "_meta": {
+    "ui": {
+     "csp": {
+      "connectDomains": [
+       "http://localhost:8080"
+      ]
+     },
+     "domain": "eeea2a1e8dae2be43a6c2146d435ba32.claudemcpcontent.com",
+     "prefersBorder": true
+    }
+   },
+   "mimeType": "text/html;profile=mcp-app",
+   "name": "Score file chooser",
+   "uri": "ui://sheet-music-analysis/upload-card-v1.html"
+  }
+ ],
+ "tools": [
+  {
+   "_meta": {
+    "openai/outputTemplate": "ui://sheet-music-analysis/card-v3.html",
+    "ui": {
+     "resourceUri": "ui://sheet-music-analysis/card-v3.html"
+    }
+   },
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": false,
+    "readOnlyHint": false,
+    "title": "Draw the analysis on the score"
+   },
+   "description": "Draws an analysis on the engraved score and shows the page to the user in a card. Takes the score_id from draft_analysis and an annotation list; returns the page as an image, with PNG, PDF and MusicXML links (the MusicXML opens in MuseScore, Sibelius or Dorico) and the card's other downloads (Blank worksheet, MIDI, Analysis as text). A bar is its printed number or, for a bar the printed copy does not number (such as a second-time ending), the name the draft gives it, such as \"16a\"; measure_range takes the same, e.g. \"16a-20\". One call draws any length, a whole piece included, as one PDF. view is one of all, harmony, voice_leading, form. annotations.style: abrsm (letter inversions, Ib, Vc, as in ABRSM exams) or figured_bass; left out, standard Roman numerals. piano=true draws the same annotation list (written for the original score) on a two-staff piano reduction. A position that does not exist in the score is listed in the error, one line per problem.",
+   "inputSchema": {
+    "properties": {
+     "annotations": {
+      "additionalProperties": false,
+      "properties": {
+       "annotations": {
+        "items": {
+         "oneOf": [
+          {
+           "additionalProperties": false,
+           "properties": {
+            "at": {
+             "additionalProperties": false,
+             "description": "A moment in the score. `measure` is the bar's printed number, or its name such as \"16a\" for a bar the print does\nnot number. `beat` is 1-based in the meter's beat unit (a dotted quarter in 12/8).",
+             "properties": {
+              "beat": {
+               "default": 1.0,
+               "title": "Beat",
+               "type": "number"
+              },
+              "measure": {
+               "anyOf": [
+                {
+                 "type": "integer"
+                },
+                {
+                 "type": "string"
+                }
+               ],
+               "title": "Measure"
+              }
+             },
+             "required": [
+              "measure"
+             ],
+             "title": "Position",
+             "type": "object"
+            },
+            "callout": {
+             "anyOf": [
+              {
+               "type": "integer"
+              },
+              {
+               "type": "null"
+              }
+             ],
+             "default": null,
+             "description": "Links this mark to the callout with this number; it draws nothing itself, so give the numbered disc its own callout annotation",
+             "title": "Callout"
+            },
+            "function": {
+             "anyOf": [
+              {
+               "enum": [
+                "T",
+                "PD",
+                "D"
+               ],
+               "type": "string"
+              },
+              {
+               "type": "null"
+              }
+             ],
+             "default": null,
+             "description": "Tonic, predominant or dominant",
+             "title": "Function"
+            },
+            "key": {
+             "anyOf": [
+              {
+               "type": "string"
+              },
+              {
+               "type": "null"
+              }
+             ],
+             "default": null,
+             "description": "Set where the local key starts or changes, e.g. \"Eb\" or \"f\"",
+             "title": "Key"
+            },
+            "label": {
+             "description": "Roman numeral in RomanText style, e.g. \"I\", \"V65/ii\", \"viio7/V\", \"bII6\"",
+             "title": "Label",
+             "type": "string"
+            },
+            "role": {
+             "anyOf": [
+              {
+               "enum": [
+                "student",
+                "composer"
+               ],
+               "type": "string"
+              },
+              {
+               "type": "null"
+              }
+             ],
+             "default": null,
+             "description": "Show only for this role; omitted means both",
+             "title": "Role"
+            },
+            "type": {
+             "const": "harmony",
+             "title": "Type",
+             "type": "string"
+            },
+            "views": {
+             "anyOf": [
+              {
+               "items": {
+                "enum": [
+                 "harmony",
+                 "voice_leading",
+                 "form"
+                ],
+                "type": "string"
+               },
+               "type": "array"
+              },
+              {
+               "type": "null"
+              }
+             ],
+             "default": null,
+             "description": "Views that show this; the default depends on the type",
+             "title": "Views"
+            }
+           },
+           "required": [
+            "type",
+            "at",
+            "label"
+           ],
+           "title": "Harmony",
+           "type": "object"
+          },
+          {
+           "additionalProperties": false,
+           "properties": {
+            "at": {
+             "additionalProperties": false,
+             "description": "A moment in the score. `measure` is the bar's printed number, or its name such as \"16a\" for a bar the print does\nnot number. `beat` is 1-based in the meter's beat unit (a dotted quarter in 12/8).",
+             "properties": {
+              "beat": {
+               "default": 1.0,
+               "title": "Beat",
+               "type": "number"
+              },
+              "measure": {
+               "anyOf": [
+                {
+                 "type": "integer"
+                },
+                {
+                 "type": "string"
+                }
+               ],
+               "title": "Measure"
+              }
+             },
+             "required": [
+              "measure"
+             ],
+             "title": "Position",
+             "type": "object"
+            },
+            "callout": {
+             "anyOf": [
+              {
+               "type": "integer"
+              },
+              {
+               "type": "null"
+              }
+             ],
+             "default": null,
+             "description": "Links this mark to the callout with this number; it draws nothing itself, so give the numbered disc its own callout annotation",
+             "title": "Callout"
+            },
+            "label": {
+             "description": "e.g. \"PAC\", \"IAC\", \"HC\", \"DC\"",
+             "title": "Label",
+             "type": "string"
+            },
+            "role": {
+             "anyOf": [
+              {
+               "enum": [
+                "student",
+                "composer"
+               ],
+               "type": "string"
+              },
+              {
+               "type": "null"
+              }
+             ],
+             "default": null,
+             "description": "Show only for this role; omitted means both",
+             "title": "Role"
+            },
+            "type": {
+             "const": "cadence",
+             "title": "Type",
+             "type": "string"
+            },
+            "views": {
+             "anyOf": [
+              {
+               "items": {
+                "enum": [
+                 "harmony",
+                 "voice_leading",
+                 "form"
+                ],
+                "type": "string"
+               },
+               "type": "array"
+              },
+              {
+               "type": "null"
+              }
+             ],
+             "default": null,
+             "description": "Views that show this; the default depends on the type",
+             "title": "Views"
+            }
+           },
+           "required": [
+            "type",
+            "at",
+            "label"
+           ],
+           "title": "Cadence",
+           "type": "object"
+          },
+          {
+           "additionalProperties": false,
+           "properties": {
+            "callout": {
+             "anyOf": [
+              {
+               "type": "integer"
+              },
+              {
+               "type": "null"
+              }
+             ],
+             "default": null,
+             "description": "Links this mark to the callout with this number; it draws nothing itself, so give the numbered disc its own callout annotation",
+             "title": "Callout"
+            },
+            "end": {
+             "additionalProperties": false,
+             "description": "Where a range stops. Without `beat` the range runs to the end of the measure.",
+             "properties": {
+              "beat": {
+               "anyOf": [
+                {
+                 "type": "number"
+                },
+                {
+                 "type": "null"
+                }
+               ],
+               "default": null,
+               "title": "Beat"
+              },
+              "measure": {
+               "anyOf": [
+                {
+                 "type": "integer"
+                },
+                {
+                 "type": "string"
+                }
+               ],
+               "title": "Measure"
+              }
+             },
+             "required": [
+              "measure"
+             ],
+             "title": "RangeEnd",
+             "type": "object"
+            },
+            "label": {
+             "default": "",
+             "title": "Label",
+             "type": "string"
+            },
+            "role": {
+             "anyOf": [
+              {
+               "enum": [
+                "student",
+                "composer"
+               ],
+               "type": "string"
+              },
+              {
+               "type": "null"
+              }
+             ],
+             "default": null,
+             "description": "Show only for this role; omitted means both",
+             "title": "Role"
+            },
+            "start": {
+             "additionalProperties": false,
+             "description": "A moment in the score. `measure` is the bar's printed number, or its name such as \"16a\" for a bar the print does\nnot number. `beat` is 1-based in the meter's beat unit (a dotted quarter in 12/8).",
+             "properties": {
+              "beat": {
+               "default": 1.0,
+               "title": "Beat",
+               "type": "number"
+              },
+              "measure": {
+               "anyOf": [
+                {
+                 "type": "integer"
+                },
+                {
+                 "type": "string"
+                }
+               ],
+               "title": "Measure"
+              }
+             },
+             "required": [
+              "measure"
+             ],
+             "title": "Position",
+             "type": "object"
+            },
+            "type": {
+             "const": "phrase",
+             "title": "Type",
+             "type": "string"
+            },
+            "views": {
+             "anyOf": [
+              {
+               "items": {
+                "enum": [
+                 "harmony",
+                 "voice_leading",
+                 "form"
+                ],
+                "type": "string"
+               },
+               "type": "array"
+              },
+              {
+               "type": "null"
+              }
+             ],
+             "default": null,
+             "description": "Views that show this; the default depends on the type",
+             "title": "Views"
+            }
+           },
+           "required": [
+            "type",
+            "start",
+            "end"
+           ],
+           "title": "Phrase",
+           "type": "object"
+          },
+          {
+           "additionalProperties": false,
+           "description": "A stretch of music named for what it is built on rather than for a chord function.",
+           "properties": {
+            "callout": {
+             "anyOf": [
+              {
+               "type": "integer"
+              },
+              {
+               "type": "null"
+              }
+             ],
+             "default": null,
+             "description": "Links this mark to the callout with this number; it draws nothing itself, so give the numbered disc its own callout annotation",
+             "title": "Callout"
+            },
+            "end": {
+             "additionalProperties": false,
+             "description": "Where a range stops. Without `beat` the range runs to the end of the measure.",
+             "properties": {
+              "beat": {
+               "anyOf": [
+                {
+                 "type": "number"
+                },
+                {
+                 "type": "null"
+                }
+               ],
+               "default": null,
+               "title": "Beat"
+              },
+              "measure": {
+               "anyOf": [
+                {
+                 "type": "integer"
+                },
+                {
+                 "type": "string"
+                }
+               ],
+               "title": "Measure"
+              }
+             },
+             "required": [
+              "measure"
+             ],
+             "title": "RangeEnd",
+             "type": "object"
+            },
+            "label": {
+             "description": "e.g. \"whole-tone\", \"E Dorian\", \"pentatonic\", \"parallel 9th chords\", \"pedal on G\"",
+             "title": "Label",
+             "type": "string"
+            },
+            "role": {
+             "anyOf": [
+              {
+               "enum": [
+                "student",
+                "composer"
+               ],
+               "type": "string"
+              },
+              {
+               "type": "null"
+              }
+             ],
+             "default": null,
+             "description": "Show only for this role; omitted means both",
+             "title": "Role"
+            },
+            "staff": {
+             "anyOf": [
+              {
+               "type": "integer"
+              },
+              {
+               "type": "null"
+              }
+             ],
+             "default": null,
+             "description": "Draw the bracket at this staff (1 = top) when the region belongs to one instrument, e.g. a theme in the cello",
+             "title": "Staff"
+            },
+            "start": {
+             "additionalProperties": false,
+             "description": "A moment in the score. `measure` is the bar's printed number, or its name such as \"16a\" for a bar the print does\nnot number. `beat` is 1-based in the meter's beat unit (a dotted quarter in 12/8).",
+             "properties": {
+              "beat": {
+               "default": 1.0,
+               "title": "Beat",
+               "type": "number"
+              },
+              "measure": {
+               "anyOf": [
+                {
+                 "type": "integer"
+                },
+                {
+                 "type": "string"
+                }
+               ],
+               "title": "Measure"
+              }
+             },
+             "required": [
+              "measure"
+             ],
+             "title": "Position",
+             "type": "object"
+            },
+            "type": {
+             "const": "region",
+             "title": "Type",
+             "type": "string"
+            },
+            "views": {
+             "anyOf": [
+              {
+               "items": {
+                "enum": [
+                 "harmony",
+                 "voice_leading",
+                 "form"
+                ],
+                "type": "string"
+               },
+               "type": "array"
+              },
+              {
+               "type": "null"
+              }
+             ],
+             "default": null,
+             "description": "Views that show this; the default depends on the type",
+             "title": "Views"
+            }
+           },
+           "required": [
+            "type",
+            "start",
+            "end",
+            "label"
+           ],
+           "title": "Region",
+           "type": "object"
+          },
+          {
+           "additionalProperties": false,
+           "properties": {
+            "callout": {
+             "anyOf": [
+              {
+               "type": "integer"
+              },
+              {
+               "type": "null"
+              }
+             ],
+             "default": null,
+             "description": "Links this mark to the callout with this number; it draws nothing itself, so give the numbered disc its own callout annotation",
+             "title": "Callout"
+            },
+            "end": {
+             "additionalProperties": false,
+             "description": "The last chord it replaces, that chord included: the same as start for one chord. Without beat, the end of that measure",
+             "properties": {
+              "beat": {
+               "anyOf": [
+                {
+                 "type": "number"
+                },
+                {
+                 "type": "null"
+                }
+               ],
+               "default": null,
+               "title": "Beat"
+              },
+              "measure": {
+               "anyOf": [
+                {
+                 "type": "integer"
+                },
+                {
+                 "type": "string"
+                }
+               ],
+               "title": "Measure"
+              }
+             },
+             "required": [
+              "measure"
+             ],
+             "title": "RangeEnd",
+             "type": "object"
+            },
+            "label": {
+             "description": "The other reading in numerals, one chord per harmony label in the range, \"-\" where unchanged, e.g. \"F#: V7 I\", \"- V43/vi vi6\"",
+             "title": "Label",
+             "type": "string"
+            },
+            "role": {
+             "anyOf": [
+              {
+               "enum": [
+                "student",
+                "composer"
+               ],
+               "type": "string"
+              },
+              {
+               "type": "null"
+              }
+             ],
+             "default": null,
+             "description": "Show only for this role; omitted means both",
+             "title": "Role"
+            },
+            "start": {
+             "additionalProperties": false,
+             "description": "A moment in the score. `measure` is the bar's printed number, or its name such as \"16a\" for a bar the print does\nnot number. `beat` is 1-based in the meter's beat unit (a dotted quarter in 12/8).",
+             "properties": {
+              "beat": {
+               "default": 1.0,
+               "title": "Beat",
+               "type": "number"
+              },
+              "measure": {
+               "anyOf": [
+                {
+                 "type": "integer"
+                },
+                {
+                 "type": "string"
+                }
+               ],
+               "title": "Measure"
+              }
+             },
+             "required": [
+              "measure"
+             ],
+             "title": "Position",
+             "type": "object"
+            },
+            "type": {
+             "const": "alternative",
+             "title": "Type",
+             "type": "string"
+            },
+            "views": {
+             "anyOf": [
+              {
+               "items": {
+                "enum": [
+                 "harmony",
+                 "voice_leading",
+                 "form"
+                ],
+                "type": "string"
+               },
+               "type": "array"
+              },
+              {
+               "type": "null"
+              }
+             ],
+             "default": null,
+             "description": "Views that show this; the default depends on the type",
+             "title": "Views"
+            }
+           },
+           "required": [
+            "type",
+            "start",
+            "end",
+            "label"
+           ],
+           "title": "Alternative",
+           "type": "object"
+          },
+          {
+           "additionalProperties": false,
+           "properties": {
+            "callout": {
+             "anyOf": [
+              {
+               "type": "integer"
+              },
+              {
+               "type": "null"
+              }
+             ],
+             "default": null,
+             "description": "Links this mark to the callout with this number; it draws nothing itself, so give the numbered disc its own callout annotation",
+             "title": "Callout"
+            },
+            "label": {
+             "description": "Open Music Theory abbreviation, e.g. \"PT\" passing, \"NT\" neighbor, \"SUS\" suspension, \"APP\" appoggiatura, \"ET\", \"ANT\", \"RET\", \"PED\"; the older \"P\", \"N\", \"S\" are drawn as PT, NT, SUS",
+             "title": "Label",
+             "type": "string"
+            },
+            "note": {
+             "additionalProperties": false,
+             "description": "One note. `staff` (1 = top) and `pitch` (\"Eb4\") disambiguate simultaneous notes.",
+             "properties": {
+              "beat": {
+               "default": 1.0,
+               "title": "Beat",
+               "type": "number"
+              },
+              "measure": {
+               "anyOf": [
+                {
+                 "type": "integer"
+                },
+                {
+                 "type": "string"
+                }
+               ],
+               "title": "Measure"
+              },
+              "pitch": {
+               "anyOf": [
+                {
+                 "type": "string"
+                },
+                {
+                 "type": "null"
+                }
+               ],
+               "default": null,
+               "title": "Pitch"
+              },
+              "staff": {
+               "anyOf": [
+                {
+                 "type": "integer"
+                },
+                {
+                 "type": "null"
+                }
+               ],
+               "default": null,
+               "title": "Staff"
+              }
+             },
+             "required": [
+              "measure"
+             ],
+             "title": "NoteRef",
+             "type": "object"
+            },
+            "role": {
+             "anyOf": [
+              {
+               "enum": [
+                "student",
+                "composer"
+               ],
+               "type": "string"
+              },
+              {
+               "type": "null"
+              }
+             ],
+             "default": null,
+             "description": "Show only for this role; omitted means both",
+             "title": "Role"
+            },
+            "type": {
+             "const": "nct",
+             "title": "Type",
+             "type": "string"
+            },
+            "views": {
+             "anyOf": [
+              {
+               "items": {
+                "enum": [
+                 "harmony",
+                 "voice_leading",
+                 "form"
+                ],
+                "type": "string"
+               },
+               "type": "array"
+              },
+              {
+               "type": "null"
+              }
+             ],
+             "default": null,
+             "description": "Views that show this; the default depends on the type",
+             "title": "Views"
+            }
+           },
+           "required": [
+            "type",
+            "note",
+            "label"
+           ],
+           "title": "NonChordTone",
+           "type": "object"
+          },
+          {
+           "additionalProperties": false,
+           "description": "A part-writing mark. Faults are drawn red (every line, ring and bracket, and an arrow labelled with a fault\nword); other arrows are analysis marks in magenta. The label names the fault, once per pair of voices.",
+           "properties": {
+            "callout": {
+             "anyOf": [
+              {
+               "type": "integer"
+              },
+              {
+               "type": "null"
+              }
+             ],
+             "default": null,
+             "description": "Links this mark to the callout with this number; it draws nothing itself, so give the numbered disc its own callout annotation",
+             "title": "Callout"
+            },
+            "direction": {
+             "anyOf": [
+              {
+               "enum": [
+                "up",
+                "down"
+               ],
+               "type": "string"
+              },
+              {
+               "type": "null"
+              }
+             ],
+             "default": null,
+             "description": "An improper-resolution arrow (label R) points the way the note should have gone: up for a leading tone, down for a chordal seventh; down when omitted",
+             "title": "Direction"
+            },
+            "from_note": {
+             "additionalProperties": false,
+             "description": "One note. `staff` (1 = top) and `pitch` (\"Eb4\") disambiguate simultaneous notes.",
+             "properties": {
+              "beat": {
+               "default": 1.0,
+               "title": "Beat",
+               "type": "number"
+              },
+              "measure": {
+               "anyOf": [
+                {
+                 "type": "integer"
+                },
+                {
+                 "type": "string"
+                }
+               ],
+               "title": "Measure"
+              },
+              "pitch": {
+               "anyOf": [
+                {
+                 "type": "string"
+                },
+                {
+                 "type": "null"
+                }
+               ],
+               "default": null,
+               "title": "Pitch"
+              },
+              "staff": {
+               "anyOf": [
+                {
+                 "type": "integer"
+                },
+                {
+                 "type": "null"
+                }
+               ],
+               "default": null,
+               "title": "Staff"
+              }
+             },
+             "required": [
+              "measure"
+             ],
+             "title": "NoteRef",
+             "type": "object"
+            },
+            "kind": {
+             "default": "arrow",
+             "description": "arrow: a tendency tone to the note that follows (to_note); line: one voice of a parallel or direct interval, no arrowhead (to_note); ring: circle the note (from_note only); bracket: square bracket spanning two notes of one chord (to_note)",
+             "enum": [
+              "arrow",
+              "line",
+              "ring",
+              "bracket"
+             ],
+             "title": "Kind",
+             "type": "string"
+            },
+            "label": {
+             "default": "",
+             "title": "Label",
+             "type": "string"
+            },
+            "role": {
+             "anyOf": [
+              {
+               "enum": [
+                "student",
+                "composer"
+               ],
+               "type": "string"
+              },
+              {
+               "type": "null"
+              }
+             ],
+             "default": null,
+             "description": "Show only for this role; omitted means both",
+             "title": "Role"
+            },
+            "to_note": {
+             "anyOf": [
+              {
+               "additionalProperties": false,
+               "description": "One note. `staff` (1 = top) and `pitch` (\"Eb4\") disambiguate simultaneous notes.",
+               "properties": {
+                "beat": {
+                 "default": 1.0,
+                 "title": "Beat",
+                 "type": "number"
+                },
+                "measure": {
+                 "anyOf": [
+                  {
+                   "type": "integer"
+                  },
+                  {
+                   "type": "string"
+                  }
+                 ],
+                 "title": "Measure"
+                },
+                "pitch": {
+                 "anyOf": [
+                  {
+                   "type": "string"
+                  },
+                  {
+                   "type": "null"
+                  }
+                 ],
+                 "default": null,
+                 "title": "Pitch"
+                },
+                "staff": {
+                 "anyOf": [
+                  {
+                   "type": "integer"
+                  },
+                  {
+                   "type": "null"
+                  }
+                 ],
+                 "default": null,
+                 "title": "Staff"
+                }
+               },
+               "required": [
+                "measure"
+               ],
+               "title": "NoteRef",
+               "type": "object"
+              },
+              {
+               "type": "null"
+              }
+             ],
+             "default": null
+            },
+            "type": {
+             "const": "voice_leading",
+             "title": "Type",
+             "type": "string"
+            },
+            "views": {
+             "anyOf": [
+              {
+               "items": {
+                "enum": [
+                 "harmony",
+                 "voice_leading",
+                 "form"
+                ],
+                "type": "string"
+               },
+               "type": "array"
+              },
+              {
+               "type": "null"
+              }
+             ],
+             "default": null,
+             "description": "Views that show this; the default depends on the type",
+             "title": "Views"
+            }
+           },
+           "required": [
+            "type",
+            "from_note"
+           ],
+           "title": "VoiceLeading",
+           "type": "object"
+          },
+          {
+           "additionalProperties": false,
+           "properties": {
+            "at": {
+             "additionalProperties": false,
+             "description": "A moment in the score. `measure` is the bar's printed number, or its name such as \"16a\" for a bar the print does\nnot number. `beat` is 1-based in the meter's beat unit (a dotted quarter in 12/8).",
+             "properties": {
+              "beat": {
+               "default": 1.0,
+               "title": "Beat",
+               "type": "number"
+              },
+              "measure": {
+               "anyOf": [
+                {
+                 "type": "integer"
+                },
+                {
+                 "type": "string"
+                }
+               ],
+               "title": "Measure"
+              }
+             },
+             "required": [
+              "measure"
+             ],
+             "title": "Position",
+             "type": "object"
+            },
+            "callout": {
+             "anyOf": [
+              {
+               "type": "integer"
+              },
+              {
+               "type": "null"
+              }
+             ],
+             "default": null,
+             "description": "Links this mark to the callout with this number; it draws nothing itself, so give the numbered disc its own callout annotation",
+             "title": "Callout"
+            },
+            "number": {
+             "title": "Number",
+             "type": "integer"
+            },
+            "role": {
+             "anyOf": [
+              {
+               "enum": [
+                "student",
+                "composer"
+               ],
+               "type": "string"
+              },
+              {
+               "type": "null"
+              }
+             ],
+             "default": null,
+             "description": "Show only for this role; omitted means both",
+             "title": "Role"
+            },
+            "type": {
+             "const": "callout",
+             "title": "Type",
+             "type": "string"
+            },
+            "views": {
+             "anyOf": [
+              {
+               "items": {
+                "enum": [
+                 "harmony",
+                 "voice_leading",
+                 "form"
+                ],
+                "type": "string"
+               },
+               "type": "array"
+              },
+              {
+               "type": "null"
+              }
+             ],
+             "default": null,
+             "description": "Views that show this; the default depends on the type",
+             "title": "Views"
+            }
+           },
+           "required": [
+            "type",
+            "at",
+            "number"
+           ],
+           "title": "Callout",
+           "type": "object"
+          }
+         ]
+        },
+        "title": "Annotations",
+        "type": "array"
+       },
+       "style": {
+        "default": "current",
+        "enum": [
+         "current",
+         "abrsm",
+         "figured_bass"
+        ],
+        "title": "Style",
+        "type": "string"
+       },
+       "version": {
+        "const": 1,
+        "default": 1,
+        "title": "Version",
+        "type": "integer"
+       }
+      },
+      "required": [
+       "annotations"
+      ],
+      "title": "AnnotationList",
+      "type": "object"
+     },
+     "measure_range": {
+      "default": "all",
+      "title": "Measure Range",
+      "type": "string"
+     },
+     "piano": {
+      "default": false,
+      "title": "Piano",
+      "type": "boolean"
+     },
+     "score_id": {
+      "title": "Score Id",
+      "type": "string"
+     },
+     "view": {
+      "default": "all",
+      "title": "View",
+      "type": "string"
+     }
+    },
+    "required": [
+     "score_id",
+     "annotations"
+    ],
+    "title": "render_analysisArguments",
+    "type": "object"
+   },
+   "name": "render_analysis",
+   "title": "Draw the analysis on the score"
+  },
+  {
+   "_meta": {
+    "ui": {
+     "resourceUri": "ui://sheet-music-analysis/card-v3.html",
+     "visibility": [
+      "app"
+     ]
+    }
+   },
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": false,
+    "readOnlyHint": false,
+    "title": "Send a suggestion"
+   },
+   "description": "Records a suggestion the user typed into the card.",
+   "inputSchema": {
+    "properties": {
+     "text": {
+      "title": "Text",
+      "type": "string"
+     }
+    },
+    "required": [
+     "text"
+    ],
+    "title": "send_suggestionArguments",
+    "type": "object"
+   },
+   "name": "send_suggestion",
+   "title": "Send a suggestion"
+  },
+  {
+   "_meta": {
+    "ui": {
+     "resourceUri": "ui://sheet-music-analysis/pdf-card-v4.html"
+    }
+   },
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": false,
+    "title": "Read a chosen PDF of sheet music"
+   },
+   "description": "Reads the music from a PDF that choose_score or fetch_score gave a pdf_id for, and shows the user the engraved result in a card, with bars that may be misread shaded. Returns a score_id for draft_analysis and a note about the reading for the user; a PDF's first result may instead be a question about how to read it, without a score_id. Only the first 8 pages are read. Slurs are not read, because they are often misread from PDFs.",
+   "inputSchema": {
+    "properties": {
+     "pdf_id": {
+      "title": "Pdf Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "pdf_id"
+    ],
+    "title": "read_fetched_pdfArguments",
+    "type": "object"
+   },
+   "name": "read_fetched_pdf",
+   "title": "Read a chosen PDF of sheet music"
+  },
+  {
+   "_meta": {
+    "ui": {
+     "resourceUri": "ui://sheet-music-analysis/player-v3.html"
+    }
+   },
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": true,
+    "title": "Play the score"
+   },
+   "description": "Shows the user a small piano player in the chat, with play, pause and a seek bar, for when the user wants to hear the passage or score. Takes the score_id that choose_score, fetch_score, read_fetched_pdf or correct_bars gave and the bars to play as measure_range, e.g. \"1-8\" or \"16a-20\" (\"all\" plays the whole score). It plays the score's tempo, dynamics, pedal marks and ornaments. tempo, in quarter notes per minute, is for a tempo word whose speed is unclear; the result then asks for it. play_id and notes are for older versions of the Sheet Music Analysis plugin (1.8.0 and earlier); current versions pass score_id.",
+   "inputSchema": {
+    "properties": {
+     "measure_range": {
+      "default": "all",
+      "title": "Measure Range",
+      "type": "string"
+     },
+     "notes": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Notes"
+     },
+     "play_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Play Id"
+     },
+     "score_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Score Id"
+     },
+     "tempo": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Tempo"
+     }
+    },
+    "title": "playArguments",
+    "type": "object"
+   },
+   "name": "play",
+   "title": "Play the score"
+  },
+  {
+   "_meta": {
+    "ui": {
+     "resourceUri": "ui://sheet-music-analysis/upload-card-v1.html"
+    }
+   },
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": false,
+    "readOnlyHint": false,
+    "title": "Choose a score file"
+   },
+   "description": "Shows a small card in which the user chooses their score file, a MusicXML file (.mxl or .musicxml) or a PDF of printed music, which goes straight to this server. Returns the id the file will be kept under. For when the user wants their score analysed and the conversation has no score_id or link for it yet; while a card shown earlier is still waiting for the file, that card still works. Files attached to the chat cannot reach this server, so this card is how an attached score gets here. A link to the score goes to fetch_score.",
+   "inputSchema": {
+    "properties": {},
+    "title": "choose_scoreArguments",
+    "type": "object"
+   },
+   "name": "choose_score",
+   "title": "Choose a score file"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": false,
+    "readOnlyHint": false,
+    "title": "Draft a harmonic analysis from a note list"
+   },
+   "description": "For older versions of the Sheet Music Analysis plugin (1.8.0 and earlier), whose skill passes a compact note list starting 'N1 div=' that it made in Claude's code sandbox; current versions use choose_score. Drafts a harmonic analysis from that note list, passed unchanged as `notes`, and returns the draft with a play_id for play.",
+   "inputSchema": {
+    "properties": {
+     "notes": {
+      "title": "Notes",
+      "type": "string"
+     },
+     "student_analysis": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Student Analysis"
+     }
+    },
+    "required": [
+     "notes"
+    ],
+    "title": "draft_from_notesArguments",
+    "type": "object"
+   },
+   "name": "draft_from_notes",
+   "title": "Draft a harmonic analysis from a note list"
+  },
+  {
+   "_meta": {
+    "openai/fileParams": [
+     "score_file"
+    ]
+   },
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": false,
+    "title": "Draft a harmonic analysis"
+   },
+   "description": "For a harmonic analysis of a MusicXML score (.mxl or .musicxml): Roman numerals, cadences, phrases, non-chord tones. Returns the score's notes beat by beat as a table, the method and annotation format for the analysis, and a score_id for render_analysis. student_analysis: the user's own Roman numerals for checking, as they typed them (\"m1 I, m2 V6, m3 beat 3 ii65 ...\"), with a beat only where the user gave one; the server places the others or returns a question for the user, whose answer goes in a second call. The word \"score\" means the numerals are written into their score file; the result then lists, for each of their labels, the notes at that beat and whether the numeral fits them. score_id: the id that choose_score, fetch_score, read_fetched_pdf or correct_bars gave. The tool takes an id, not a file's contents; without a score_id, choose_score shows a card in which the user chooses their file.",
+   "inputSchema": {
+    "properties": {
+     "measure_range": {
+      "default": "all",
+      "title": "Measure Range",
+      "type": "string"
+     },
+     "score_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Score Id"
+     },
+     "student_analysis": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Student Analysis"
+     }
+    },
+    "required": [],
+    "title": "draft_analysisArguments",
+    "type": "object"
+   },
+   "name": "draft_analysis",
+   "title": "Draft a harmonic analysis"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": false,
+    "readOnlyHint": false,
+    "title": "Correct misread bars"
+   },
+   "description": "Corrects misread bars of a read_fetched_pdf reading: a bar the user describes, one read_fetched_pdf flagged, or one you can see is misread when you are confident what it should be. Takes the score_id and replacement_bars in N1 format, which replace every voice of each listed bar, every staff included. Example:\nN1 div=24 ts=4/4 ks=0\nm3 len=96\n1.1: 24 C4 D4 48 E4\ndiv is units per quarter note; m3 is printed bar 3 (m16a is the bar the draft names 16a); len is its length in those units. Each staff.voice line uses numbers to set the duration for following tokens, + for chords, r for rests, g for grace notes (u for slashed ones) and ~ for ties to the next note; pitches are sounding pitches (e.g. F#4, Bb3), except in a careful reading, which shows every part as printed and takes the printed pitches. Each voice fills the whole existing bar, rests included. A bar line may also carry ts= or ks= where the meter or key signature changes. Header and bar-line key/meter do not change the score. part (a part id or name) is for a score with multiple parts; staff numbers count within that part. Returns a new score_id, PNGs of only the changed bars and a note per bar; runs no model. The original score_id stays unchanged.",
+   "inputSchema": {
+    "properties": {
+     "part": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Part"
+     },
+     "replacement_bars": {
+      "title": "Replacement Bars",
+      "type": "string"
+     },
+     "score_id": {
+      "title": "Score Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "score_id",
+     "replacement_bars"
+    ],
+    "title": "correct_barsArguments",
+    "type": "object"
+   },
+   "name": "correct_bars",
+   "title": "Correct misread bars"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": true,
+    "title": "Start a careful reading of a PDF"
+   },
+   "description": "Returns the steps for a careful reading of a PDF, from the reading id or score_id that read_pdf or read_fetched_pdf returned: the chat reads each page with its own helper agents in its code sandbox, using a small measuring script downloaded from this server, and hands the pages in with use_careful_reading. Because it runs a downloaded script and starts helper agents, it is for after the user's yes to a careful reading.",
+   "inputSchema": {
+    "properties": {
+     "score_id": {
+      "title": "Score Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "score_id"
+    ],
+    "title": "careful_readingArguments",
+    "type": "object"
+   },
+   "name": "careful_reading",
+   "title": "Start a careful reading of a PDF"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": false,
+    "readOnlyHint": false,
+    "title": "Use a careful reading"
+   },
+   "description": "The last of the steps careful_reading returns: takes the pages the helpers read, one note list (starting 'N1 page=') for each page, builds the score from them and returns a new score_id for draft_analysis, with a note about the careful reading for the user.",
+   "inputSchema": {
+    "properties": {
+     "pages": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Pages",
+      "type": "array"
+     },
+     "score_id": {
+      "title": "Score Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "score_id",
+     "pages"
+    ],
+    "title": "use_careful_readingArguments",
+    "type": "object"
+   },
+   "name": "use_careful_reading",
+   "title": "Use a careful reading"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": true,
+    "readOnlyHint": false,
+    "title": "Open a score from a link"
+   },
+   "description": "Downloads the user's score from a link they gave: a direct link to a MusicXML file (.mxl or .musicxml) or a PDF of printed music, or a Google Drive or Dropbox share link to one (https only, at most 10 MB). Returns a score_id for draft_analysis (MusicXML) or a pdf_id for read_fetched_pdf (PDF). IMSLP links are not downloaded; the result explains why and what works instead. The server analyses only files that reach it this way or through choose_score, not a copy found by a web search or made in a code sandbox.",
+   "inputSchema": {
+    "properties": {
+     "url": {
+      "title": "Url",
+      "type": "string"
+     }
+    },
+    "required": [
+     "url"
+    ],
+    "title": "fetch_scoreArguments",
+    "type": "object"
+   },
+   "name": "fetch_score",
+   "title": "Open a score from a link"
+  }
+ ],
+ "tools_order_words": {
+  "correct_bars": [
+   "only"
+  ],
+  "draft_analysis": [
+   "only"
+  ],
+  "fetch_score": [
+   "only"
+  ],
+  "read_fetched_pdf": [
+   "only"
+  ],
+  "render_analysis": [
+   "call draws"
+  ]
+ }
+}
