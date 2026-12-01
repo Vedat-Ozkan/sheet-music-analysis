@@ -5169,6 +5169,18 @@ The speed tests now count work, so they cannot flake on a slow machine. A new te
 
 **NOT RUN.** A real Claude Code session, Claude desktop or Cowork on this build (the repeated text is there for Claude Code; a raw client with its user agent stands in). A careful reading in Claude of a scan, or of more than one page. A Claude chat in which the user attaches the PDF to the chat first. Production as a control for the Claude chats. A free ChatGPT account (it has no staging app). Why the "RomanText download reads back" output check, which only writes to the log, failed on every drawing made from a quick PDF reading in this round.
 
+### 251. A record of what each kind of caller is sent, so a change to it shows in the pull request (2026-12-01, branch `wire-contract-tests`)
+
+**Why.** The audit of the release process (Gemini, 1 December) found that the changes which stopped ChatGPT's ordinary route (entries 217, 235, 244) were changes to what the server sends, mixed in with engine work, and that no test said "what a caller receives changed here". Seven staging rounds were spent finding which of three such changes it was.
+
+**What changed.** `tests/test_wire_contract.py` and four records in `tests/golden/wire/`: ChatGPT's ordinary route, ChatGPT's agent route, Claude, and Claude Code (by its user agent). For each it records, with the careful reading switched on for both products as in the 30 November release: the `initialize` answer (protocol, capabilities, the server's instructions), the whole tool list, the list of cards (address, name, type, `_meta`; not the cards' pages, which are their own files in `server/`), and for `choose_score`, the first PDF read, `draft_analysis`, `render_analysis` and `play` the shape of the result: content types, the keys of `structuredContent` and `_meta`, and whether it is an error. Values that change from run to run (ids) are not recorded. It also records the order words of entry 217 (must, never, only, "tell the user", "call …", "in these words") found in the instructions, each tool description and each result's text, so a new one shows in the diff. A ChatGPT result with a `message` key fails outright (entry 244). A second test checks that every tool name in the published skill (`dist/…/SKILL.md`) is in the tool list Claude gets. To accept a meant change: `WIRE_GOLDEN=write .venv/bin/python -m pytest tests/test_wire_contract.py`, and plan a staging round for it.
+
+**What the first records show.** Nothing new to fix, two things to know. (1) The analysis material that `draft_analysis` returns holds "must", "never", "only", "tell the user" and "call draws" on every route, ChatGPT's included; entry 217 rewrote the tool descriptions and labelled results, not this text. It has not drawn the warning panel as far as the logs show; recorded, not changed. (2) The skill check passes on `main`.
+
+**Checks.** The test passes on `main` (5 passed). With `with_its_text` applied to every caller (the 28 November behaviour), both ChatGPT records fail and the Claude ones pass. `tests/test_structured_results.py` and `tests/test_skill_build.py` still pass (40 passed with the new file).
+
+**NOT RUN.** Anything with a real chat: these records say what the server sends, not how ChatGPT or Claude acts on it. The cards' pages are not in the records (a card change shows as a change to its `server/*.html` file).
+
 ## Reproducing
 
 ```bash
