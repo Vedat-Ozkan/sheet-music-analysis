@@ -79,7 +79,9 @@ def read(address, route, caller, pdf_url, width, polls):
         show(f"{name} ({turn})", result, width)
         if asked is None:
             asked = (result.get("structuredContent") or {}).get("status") == app.QUESTION_STATUS
-        if result.get("isError") or (score_id := score_id_of(result)):
+        if result.get("isError"):
+            return asked, None
+        if score_id := score_id_of(result):
             return asked, score_id
     return asked, None
 
