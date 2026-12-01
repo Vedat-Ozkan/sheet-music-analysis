@@ -114,13 +114,14 @@ class System:
         return min(box.y for box in self._between(x0, x1))
 
     def bottom(self, x0: float | None = None, x1: float | None = None) -> float:
-        return max(box.bottom for box in self._between(x0, x1))
+        return max(box.bottom for box in self._between(x0, x1, self.words))
 
-    def _between(self, x0: float | None, x1: float | None) -> list[Box]:
+    def _between(self, x0: float | None, x1: float | None, words: list[Box] = ()) -> list[Box]:
         staves = [box for measure in self.measures for box in measure.staves]
+        things = self.content + list(words)
         if x0 is None or x1 is None:
-            return self.content + staves
-        return [box for box in self.content if box.right >= x0 and box.x <= x1] + staves
+            return things + staves
+        return [box for box in things if box.right >= x0 and box.x <= x1] + staves
 
 
 @dataclass
