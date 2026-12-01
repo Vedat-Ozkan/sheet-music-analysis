@@ -5308,6 +5308,13 @@ The labels `--key` leaves wrong are the printed accidentals the key does not cov
 No model passed, so the second stage (more repeats and a Mozart control page) was not run. All of it cost $0.29 of the $1 allowed. The misses are reading errors: hollow notes left out, rhythms misread, printed accidentals ignored. On the same Chopin page our own reader found 95% of the notes, and a quick reading by Claude 68% (entry 181's table).
 
 **NOT RUN.** The full suite; `test_awkward.py` (the kit is not on the server's reading path). Grieg recall (the tool finds 35 bars on Grieg page 1 against 36 printed, so the per-bar count above does not apply; only positions were checked there).
+### 259. The drawing's log line counts its harmony marks and its bars (2026-12-01, branch `marks-per-bar-log`)
+
+**Why.** Audit 1, cases B1 and B7: ChatGPT drew pieces of 35 to 99 bars with 1 mark ("transcribed score") or 4 marks, and the log said `outcome: ok`. The log line held the number of marks but not what kind or how many bars, so a near-empty drawing looked like any other.
+
+**Change.** Logging only; nothing the user gets changes. The `render_analysis` line adds `harmony` (harmony marks actually drawn: shown in the view asked for and inside the drawn bars) and `bars` (bars drawn, an opening pickup not counted; one `ScoreIndex.bars_drawn` now gives this count to both the log and the drawing's layout, which counted the same way on its own). The owner's daily check (/home/kema/sheet-music-gate/daily/daily_check.py, outside the repo) lists every drawing with fewer than one harmony mark per four bars drawn, with its time, product, counts and view, and says how many drawings of the day came before these fields were logged.
+
+**Checks.** `test_a_drawing_logs_the_harmony_marks_it_draws_and_its_bars_without_the_pickup` (five cases: bars 1-4, the whole piece, 0-4, view form, harmony outside the range) fails on main in all five (no `harmony` field). A Gemini review found that the first version counted the pickup and counted harmony marks not drawn (view form, outside the range); four of the five cases fail on that version and all pass now. The daily check on 2026-11-30 (production, read only): "Drawings with fewer than one harmony mark per 4 bars drawn: 0 of 0 (11 more from before these were logged)". With one log line from this branch added (a Bach chorale drawn whole with one "transcribed score" phrase): "1 of 1", listed as "0 harmony marks of 1 drawn on 16 bars, view all". `tests/test_call_log.py`, `test_structured_results.py`, `test_annotate.py` and `test_score.py`: 84 passed. Full suite NOT RUN here (the coordinator runs it).
 
 ## Reproducing
 

@@ -173,3 +173,23 @@ def test_only_link_parsing_catches_a_bare_value_error_in_the_server():
                         isinstance(name, ast.Name) and name.id == "ValueError" for name in ast.walk(handler.type)):
                     catching.add(function.name)
     assert catching == ALLOWED_VALUE_ERROR_CATCHES
+
+
+@pytest.mark.parametrize("measure_range, view, harmony, bars", [
+    ("1-4", "all", 2, 4),
+    ("all", "all", 2, 16),
+    ("0-4", "all", 2, 4),
+    ("all", "form", 0, 16),
+    ("5-8", "all", 0, 4),
+])
+def test_a_drawing_logs_the_harmony_marks_it_draws_and_its_bars_without_the_pickup(local_store, capsys, measure_range, view,
+                                                                                   harmony, bars):
+    app.store.put("scores/CHORALE", CHORALE.read_bytes())
+    marks = [{"type": "phrase", "start": {"measure": 1, "beat": 1}, "end": {"measure": 4, "beat": 1}, "label": "transcribed score"},
+             {"type": "harmony", "at": {"measure": 1, "beat": 1}, "label": "I", "key": "C"},
+             {"type": "harmony", "at": {"measure": 2, "beat": 1}, "label": "V", "key": "C"}]
+    asyncio.run(call("render_analysis", {"score_id": "CHORALE", "annotations": {"annotations": marks},
+                                         "measure_range": measure_range, "view": view}))
+    line = next(json.loads(line) for line in capsys.readouterr().out.splitlines()
+                if line.startswith("{") and json.loads(line).get("tool") == "render_analysis")
+    assert (line["outcome"], line["harmony"], line["bars"]) == ("ok", harmony, bars)
