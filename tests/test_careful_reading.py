@@ -779,6 +779,32 @@ def test_the_kit_finds_the_printed_bars_or_marks_the_box_that_holds_two(tmp_path
             for box in re.findall(r"bar (\d+) is much wider", system)] == marked
 
 
+def test_the_kit_labels_carry_the_key_signature_until_it_changes(tmp_path):
+    run_kit("pages", DATA / "chopin-28-4-mutopia.pdf", tmp_path, needs="pypdfium2")
+
+    def systems(*key):
+        out = run_kit("label", tmp_path / "page1.png", tmp_path / "crops", "--clefs", "G,F", *key)
+        return [[line for line in system.splitlines() if line.startswith("  ")] for system in re.split(r"^system ", out, flags=re.M)[1:]]
+
+    def sharpened(lines):
+        return [re.sub(r"\bF(\d)", r"F#\1", line) for line in lines]
+
+    bare = systems()
+    assert not any("#" in line for system in bare for line in system)
+    assert systems("--key", "1#") == [sharpened(system) for system in bare]
+    assert any("F#" in line for line in sharpened(bare[0]))
+    assert systems("--key", "1#,2@0=0") == [sharpened(bare[0])] + bare[1:]
+    assert systems("--key", "0,2@0=1#") == [bare[0]] + [sharpened(system) for system in bare[1:]]
+    keys = run_kit("label", tmp_path / "page1.png", tmp_path / "crops", "--clefs", "G,F", "--key", "1#,1@600=3b,2@0=0")
+    assert re.findall(r"^system \d+: key ([^,]+),", keys, flags=re.M)[:3] == ["1# then 3b from x=600", "0", "0"]
+
+
+def test_the_kit_puts_no_labels_on_the_clef_and_brace(tmp_path):
+    run_kit("pages", DATA / "chopin-op67-joseffy-two-mazurkas-scan.pdf", tmp_path, needs="pypdfium2")
+    out = run_kit("label", tmp_path / "page1.png", tmp_path / "crops", "--clefs", "G,F")
+    assert "  1.1: x330 G3?(ledger)\n" in out
+
+
 def run_kit(*command, needs="cv2"):
     python = next((python for python in (sys.executable, shutil.which("python3")) if python and subprocess.run(
         [python, "-c", f"import cv2, scipy, {needs}"], capture_output=True).returncode == 0), None)

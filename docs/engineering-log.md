@@ -5275,6 +5275,39 @@ At 24, Cloud Run started no second instance for the burst, so every page queued 
 **Checks.** `tests/test_site_facts.py` and `tests/test_server_process.py` (the one test that quotes the warning): 69 passed. Both pages rendered in a headless browser at 1200 and 390 px wide, looked at, no sideways scroll. The three sample links answer 200 on the live site.
 
 **NOT RUN.** A real chat with the new warning (it reaches users only after a deploy). Whether Thinking on the lowest effort also takes the agent route (entry 215 tested Medium and High). Whether Claude's free plan can add the connector alone; the site keeps `docs.html`'s statement that the plugin needs a paid plan.
+### 262. Key-signature labels and no labels on clefs in the kit's note-head strips (2026-12-01, branch `key-strip-labels`, nothing released)
+
+**Question.** Wave 5 of the 1 December plan asks whether a cheap vision model could read hard pages from the kit's labelled strips. A label names only the line or space (`G4`), so on a page in sharps or flats the reader has to add the key signature to most of them. Could the tool stamp it, and could it stop labelling clefs?
+
+**What was measured.** `kit/notetool.py label` on Dvořák Op. 8 no. 1 page 1 (four sharps, then five flats from the middle of system 2) and Medtner Op. 26 no. 1 page 1 (three flats), against their answer keys (`truth-27.n1` bars 0 to 16, `truth-28.n1` bars 0 to 14; the tool's bars match the printed bars one to one on both pages). A label counts as right when its pitch is among the notes of the same bar in the answer key, each note used once; so this checks pitch per bar, not the exact head. Filled heads only (the tool does not label hollow heads). Clef labels: the same pages, Grieg Op. 12 no. 2 pages 1 and 2, and the three committed Chopin Op. 67 scans.
+
+| Page | Filled heads in the key | Labels before → after | Labels not on a note before → after | Filled heads found | Labels already the written pitch: bare → `--key` |
+|---|---|---|---|---|---|
+| Dvořák 1 (`--key 4#,2@672=5b`) | 269 | 269 → 269 | 0 → 0 | 269 → 269 | 73 (27%) → 267 (99%) |
+| Medtner 1 (`--key 3b`) | 315 | 319 → 315 | 4 → 0 | 315 → 315 | 132 (42%) → 301 (96%) |
+
+The labels `--key` leaves wrong are the printed accidentals the key does not cover: Dvořák's B sharp (2), Medtner's naturals and mid-bar accidentals (A natural, E natural, C flat, G sharp, F sharp: 14). Those the reader must still read by eye, as before. Without `--key` every label is as before.
+
+**Clef labels.** Every label the tool put on a clef or a brace on these eight pages lay within 2.9 staff spaces of the system's left edge. The next detection to the right, at 5.3, is a key-signature sharp on the Chopin scans (labelled G3), not a note; the nearest real note heads are further right (5.85 staff spaces on the Mozart K. 545 scan, in a review of all 20 committed PDFs). Labels in the first 3.5 staff spaces are now dropped: 0 on Dvořák, 4 on Medtner (2 of them blue, so "red only" would not do), 9 and 32 on Grieg 1 and 2, 22 to 46 per Chopin page (also the ones drawn on the brace left of the staff, which the bar lists never showed). Real heads lost on the two answer-key pages: 0. Looked at by eye on Medtner systems 1 to 3 and Chopin systems 1 and 3.
+
+**What changed.** `kit/notetool.py`: `label --key 4#` (or `2b`, `3s`, `2f`, `0`; changes as `SYSTEM@X=KEY`, in force until the next one, like `--change`) adds the key signature to each label, and the N1 check now uses the same key table; labels in the clef room are dropped. `kit/tool.md` tells the chat to pass the key signature with `--key` and no longer says the chat adds it to every label (draft text for the owner). `reader.md` is unchanged. Two tests in `tests/test_careful_reading.py` (Chopin Prelude 4 in one sharp, with and without a key change, both to no key and to one sharp; the Chopin Op. 67 scan's first bar without the clef labels); both fail on `main`'s tool.
+
+- Review fix (a second reviewer): each system's first printed line now starts with the key signature used, for example `system 1: key 1# then 3b from x=600, staff 1.1 clef G, …`, so the chat can compare it with the page; tested in `test_the_kit_labels_carry_the_key_signature_until_it_changes`. tool.md now says that on a staff with its own key signature the chat takes only the letter and octave from a label, then applies that staff's key signature (the owner's yes needed).
+
+**Open.** A wrong key given to `--key` makes every label in that key wrong (the ChatGPT chat in entry 181 counted four flats for Medtner's three). One key for all staves: a staff with its own key signature (a clarinet) is not covered. The picture check (`engine/picture_check.py`) calls `find_heads` itself, so it still sees clef heads, some blue; not changed here.
+
+**The paid test that followed (Wave 5 Part B, nothing in the repo).** Could a cheap vision model, called through OpenRouter with zero data retention, read a system from these `--key` strips? Only pages from editions printed before 1930 were sent, so not Dvořák (a 1955 edition) or Medtner: Chopin Prelude Op. 28 no. 4 (Schirmer, 1915; 6 systems, 604 notes, one sharp) and Clara Schumann Op. 23 no. 1 (Breitkopf & Härtel, plate 9202; 4 systems, 210 notes, three sharps, voice and piano), against their answer keys. Each system got one call with the crops, the tool's list and a short version of the reading instructions, plus one retry with the checker's complaints. The bar set in advance to go further was 75% of notes right and 75% of written notes right on both pages.
+
+| Model (provider) | Chopin: found / precision | Schumann: found / precision | Price |
+|---|---|---|---|
+| GPT-6 Luna (Azure) | 64.7% / 68.1% | 63.3% / 66.5% | $0.033 |
+| Haiku 5.5 (Bedrock) | 69.9% / 71.6% | 16.7% / 61.4% (ran out of room on 3 systems) | $0.048 |
+| Gemini 3.8 Flash (Vertex, US) | 51.7% / 68.3% | 63.8% / 64.1% | $0.142 |
+| Qwen 3.8 27B (DeepInfra) | 20.9% / 26.0% | 40.5% / 42.3% | $0.068 |
+
+No model passed, so the second stage (more repeats and a Mozart control page) was not run. All of it cost $0.29 of the $1 allowed. The misses are reading errors: hollow notes left out, rhythms misread, printed accidentals ignored. On the same Chopin page our own reader found 95% of the notes, and a quick reading by Claude 68% (entry 181's table).
+
+**NOT RUN.** The full suite; `test_awkward.py` (the kit is not on the server's reading path). Grieg recall (the tool finds 35 bars on Grieg page 1 against 36 printed, so the per-bar count above does not apply; only positions were checked there).
 
 ## Reproducing
 
