@@ -146,13 +146,12 @@ def test_each_drawing_check_fails_on_the_users_page_it_was_made_for(call, rules,
     assert {rule for rule, _ in drawn_failures(score, marks, caplog, measures)} == rules
 
 
-
 def test_numerals_under_a_staff_with_words_are_drawn_below_the_words(caplog):
     score, marks, measures = user_call("2026-11-23-053445")
     assert drawn_failures(score, marks, caplog, measures) == set()
 
 
-SUNG = [path for path in [*CORPUS, *sorted(DATA.glob("movements/*.mxl"))] if "<lyric" in musicxml_text(path.read_bytes())]
+SUNG = [path for path in [*CORPUS, *sorted(DATA.glob("movements/*.mxl")), *sorted(DATA.glob("lyrics/*.musicxml"))] if "<lyric" in musicxml_text(path.read_bytes())]
 
 
 @pytest.mark.parametrize("path", SUNG, ids=lambda path: path.stem)

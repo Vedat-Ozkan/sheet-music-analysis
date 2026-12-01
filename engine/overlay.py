@@ -116,9 +116,9 @@ class System:
     def bottom(self, x0: float | None = None, x1: float | None = None) -> float:
         return max(box.bottom for box in self._between(x0, x1, self.words))
 
-    def _between(self, x0: float | None, x1: float | None, words: list[Box] = ()) -> list[Box]:
+    def _between(self, x0: float | None, x1: float | None, words: list[Box] | None = None) -> list[Box]:
         staves = [box for measure in self.measures for box in measure.staves]
-        things = self.content + list(words)
+        things = self.content + (words or [])
         if x0 is None or x1 is None:
             return things + staves
         return [box for box in things if box.right >= x0 and box.x <= x1] + staves
