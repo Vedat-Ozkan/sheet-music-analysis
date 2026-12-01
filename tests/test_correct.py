@@ -129,3 +129,11 @@ def test_a_note_list_with_its_marks_lines_corrects_like_one_without():
     corrected = ScoreIndex(load_toolkit(correct.replace_bars(score, marked)).getMEI()).measure(2)
     original = ScoreIndex(load_toolkit(score).getMEI()).measure(2)
     assert [(e.onset, e.duration, e.pitch) for e in corrected.events] == [(e.onset, e.duration, e.pitch) for e in original.events]
+
+
+def test_a_correction_keeps_the_ornaments_of_the_notes_it_does_not_change():
+    score = (Path(__file__).parent / "data/chopin_nocturne_op9_no2.mxl").read_bytes()
+    corrected = correct.replace_bars(score, correct.bars_from_musicxml(score, 21).replace("2.5: 24 Eb2", "2.5: 24 F2"))
+    ornaments = [[(mark.offset, mark.value, mark.pitch) for mark in marked_index(version).bar("21").marks if mark.kind == "ornament"]
+                 for version in (score, corrected)]
+    assert ornaments[0] == ornaments[1] == [(5, "tr", "Eb5")]

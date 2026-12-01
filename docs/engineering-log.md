@@ -5169,6 +5169,39 @@ The speed tests now count work, so they cannot flake on a slow machine. A new te
 
 **NOT RUN.** A real Claude Code session, Claude desktop or Cowork on this build (the repeated text is there for Claude Code; a raw client with its user agent stands in). A careful reading in Claude of a scan, or of more than one page. A Claude chat in which the user attaches the PDF to the chat first. Production as a control for the Claude chats. A free ChatGPT account (it has no staging app). Why the "RomanText download reads back" output check, which only writes to the log, failed on every drawing made from a quick PDF reading in this round.
 
+### 258. A corrected or carefully read bar keeps its trills, and the reader kit says how to read a bar that looks like an earlier one (2026-12-01, branch `careful-c1`)
+
+**Why.** Audit 1, case C1: a ChatGPT agent-route careful reading of the Chopin op. 67 two-mazurkas scan on staging 00201-dcr (hand-in 2026-11-30 05:02 UTC, 57 bars, 0 shaded) wrote printed bars 10-12 like bars 2-4. The built score from the staging bucket (`scores/B9F4A588868607B2`) shows it: bar 10's treble is bar 2's note for note; in bars 11-12 three repeated bass quarters stand where the page prints grace notes into held notes; the three trills are missing. The hand-in text itself is not stored, only the built score. The same page's 28 November Medium hand-in (`tests/data/careful/picture/28nov-medium.n1`) also writes repeated bass quarters in bars 11-12, and bars 2-4 with bar 10's rhythm.
+
+**The dropped mark.** A trill sits on its note. `correct.replace_bars`, which writes every careful page and every correction, rewrote a bar's notes without their ornaments and skipped `x:` lines. So:
+- a correction lost every trill, mordent and turn in the bars it rewrote, also on notes it did not change (nocturne op. 9 no. 2 bar 21: correcting one bass note removed the trill on E-flat 5);
+- an `x: tr@...` line in a careful page passed the kit's check and was never drawn.
+
+No careful hand-in in the test data, the picture-check study or the careful-vs-reader trial has an `x:` line (0 files), and the kit does not ask for ornaments, so C1's missing trills are the kit's scope, not this bug.
+
+**Change.** A rewritten note gets the ornament stated for its place and pitch: from the bar's `x:` line when the list has one, else from the original bar's note at that place and pitch (the original MusicXML element, so accidental marks come along). A trill whose note is gone is left out.
+
+Corpus check, every single-part score in `tests/data` with ornaments (6 files), one note changed in each ornamented bar through the handed-out bar text: ornaments kept **0 of 28 on main, 28 of 28 on the branch**, none added. Not covered: 50 several-part files (the correction takes one part; NOT RUN), and `mozart-k545-1-homr-reading-clef-change.musicxml`, which crashes the engraver's ornament reading on main and branch alike. `tools/diff_check.py`: no area runs corrections or careful builds (NOT RUN). Drawn page looked at: the 28 November page with `x: tr` on bars 10 and 11 draws both trills on E5 and D5.
+
+**Reader kit.** `kit/reader.md` gains one rule, and `kit/tool.md` loses its shorter version ("When a bar looks like an earlier bar, still read it, then compare the two."):
+
+> A bar that looks like an earlier bar often differs from it in small things: the rhythm, a held note where the earlier bar repeats one, grace notes, rests. Such a bar is read from a zoom on its own notes, staff by staff, and compared with the earlier bar only after that.
+
+Its effect on a reader is not measured (NOT RUN: no reader trial).
+
+**A picture-check rule for copied bars: measured, not proposed.** On C1's page the check counts unexplained printed heads of 0, 1 and 1 in bars 10-12 (the rule needs 3) and written notes with no head of 2, 4 and 5. Candidate rules flag a bar whose staff repeats an earlier bar of the page note for note and whose picture disagrees:
+
+| Rule | C1 bars caught | Study readings 98%+ (70 pages, 1,814 bars) | Real users' hand-ins (49 judged pages) |
+|---|---|---|---|
+| repeat and 1+ unexplained head | 12 | 13 right bars flagged | 26 bars on 13 pages |
+| repeat and 2+ written notes with no head | 10, 12 | 0 | 99 bars on 37 pages |
+| repeat and 3+ either way | 12 | 0 | 86 bars on 31 pages |
+| repeat and 4+ written notes with no head | 12 | 0 | 59 bars on 22 pages |
+
+Bars that repeat an earlier one are common: 824 of 1,814 in the clean study readings. The real pages flagged include ones read right by eye (1de04b 262 of 262 notes, 879a31 55 of 55, bfebfc every printed head). Written notes without a head is entry 236's dropped reverse rule, and the copied bars differ from the page mostly in rhythm, grace notes and trills, which the check does not see.
+
+**Checks.** Two new tests fail on main and pass here (`test_a_correction_keeps_the_ornaments_of_the_notes_it_does_not_change`, `test_a_trill_on_a_pages_marks_line_is_drawn_on_its_note`). `tests/test_correct.py`, `test_correct_flow.py`, `test_correction_regressions.py`, `test_correction_review.py`, `test_correct_handed_out_bars.py`, `test_careful_reading.py`, `test_picture_check.py` and `test_awkward.py` together: 1,228 passed, 1 skipped, 2 expected failures. Full suite NOT RUN here (the coordinator runs it).
+
 ## Reproducing
 
 ```bash

@@ -18,6 +18,7 @@ import pytest
 
 from engine import correct, from_notes, notes
 from engine import read_pdf as pdf_reader
+from engine.performance import marked_index
 from engine.render import load_toolkit, musicxml_text
 from engine.score import ScoreIndex
 from kit import note_rules
@@ -1244,3 +1245,9 @@ def test_notes_under_an_optional_octave_line_are_written_where_they_are_printed(
     score = from_notes.hand_in(rules("octave-line-ad-lib-page2")).score
     assert [pitch for _, _, pitch in events_of(score)] == ["C5", "D5", "E5", "F5", "G5"]
     assert not list(ET.fromstring(score).iter("octave-shift"))
+
+
+def test_a_trill_on_a_pages_marks_line_is_drawn_on_its_note():
+    page = (DATA / "careful/picture/28nov-medium.n1").read_text().replace("\nm10 len=144\n", "\nm10 len=144\nx: tr@0:E5\n")
+    bar = marked_index(from_notes.score_from_pages([page])).bar("10")
+    assert [(mark.offset, mark.value, mark.pitch) for mark in bar.marks if mark.kind == "ornament"] == [(0, "tr", "E5")]
