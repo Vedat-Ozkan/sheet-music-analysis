@@ -1495,7 +1495,7 @@ async def read_pdf_card(data: bytes, digest: str, source: str, arrived: bool, pe
             if not refused and await room_left("pdf_page"):
                 try:
                     read, no_music = await anyio.to_thread.run_sync(pdf_reader.pages_to_read, data)
-                except pdf_reader.ReadError:
+                except Exception:
                     if arrived:
                         await give_back_score(person, source)
                     raise
