@@ -5237,6 +5237,16 @@ The speed tests now count work, so they cannot flake on a slow machine. A new te
 
 **NOT RUN.** A ChatGPT chat with the changed card. ChatGPT runs its stored copy of the card, so this needs one staging check (Refresh tools, a drawn reading and a failed one) before release; the owner decides when.
 
+### 264. An on-demand smoke run of each caller's sequence against a running server (2026-12-01, branch `host-smoke`)
+
+**Why.** Entry 244 found ChatGPT's stop only by capturing the raw protocol by hand from two builds. A text or tool change should be seen as each caller gets it before a staging chat round is spent on it.
+
+**What changed.** `tools/host_smoke.py` runs, against a server address, ChatGPT's agent sequence, ChatGPT's ordinary sequence and Claude's: initialize, tools/list, the PDF read (ChatGPT: `read_pdf` with the hosted sample attached by link; Claude: `choose_score`, the file sent to `/upload` as the card sends it, `read_fetched_pdf`), the read again after a question (a second call is the answer "quickly"), `draft_analysis` and `render_analysis` on bars 1 to 4. It prints each answer's text and its shape, as entry 251's records hold it. The callers, the shape, the mark and the sample come from `tests/test_server_process.py`, `tests/test_wire_contract.py` and `tests/test_read_in_own_request.py`; nothing new is invented. `--seed DATA_DIR` stores a finished quick reading of the sample in a local server's empty, throwaway folder, so no PDF is read, and refuses a folder that already holds one; `--token` sends an identity token for a server behind sign-in. Each call waits up to the server's longest read wait plus a minute (`STARTER_WAIT` + 60 s; `as_client` in `tests/test_server_process.py` takes a `timeout` for it). A route counts as drawn only when `render_analysis` returns an image without error; a JSON-RPC error stops that route and is printed. The summary and the exit code also check whether the first read was the careful-or-quick question: expected on the agent route and in Claude, not on the ordinary route. It stacks on entry 251's branch, which holds the test it imports.
+
+**Checks.** A local server (`python -m server.app`, `DATA_DIR` a new temporary folder, `CAREFUL_READING=chatgpt,claude`), seeded: all three sequences reached a drawn page, and the question came first exactly where expected (exit 0). Seeding the same folder again was refused (exit 1). Running the agent route again on that server within the hour gave `question first: no (expected yes)` and exit 1. `tests/test_server_process.py` and `tests/test_wire_contract.py`: 64 passed. The agent route and Claude were asked the careful-or-quick question first and got the score on the second read; the ordinary route got it at once. With the agent run after the ordinary one on the same file, the agent was not asked (the file was read already), so the agent runs first.
+
+**NOT RUN.** Staging (the `--token` path), and a real reading without `--seed`.
+
 ## Reproducing
 
 ```bash
