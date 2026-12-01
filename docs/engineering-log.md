@@ -5181,6 +5181,16 @@ The speed tests now count work, so they cannot flake on a slow machine. A new te
 
 **NOT RUN.** Anything with a real chat: these records say what the server sends, not how ChatGPT or Claude acts on it. The cards' pages are not in the records (a card change shows as a change to its `server/*.html` file).
 
+### 264. An on-demand smoke run of each caller's sequence against a running server (2026-12-01, branch `host-smoke`)
+
+**Why.** Entry 244 found ChatGPT's stop only by capturing the raw protocol by hand from two builds. A text or tool change should be seen as each caller gets it before a staging chat round is spent on it.
+
+**What changed.** `tools/host_smoke.py` runs, against a server address, ChatGPT's agent sequence, ChatGPT's ordinary sequence and Claude's: initialize, tools/list, the PDF read (ChatGPT: `read_pdf` with the hosted sample attached by link; Claude: `choose_score`, the file sent to `/upload` as the card sends it, `read_fetched_pdf`), the read again after a question (a second call is the answer "quickly"), `draft_analysis` and `render_analysis` on bars 1 to 4. It prints each answer's text and its shape, as entry 251's records hold it. The callers, the shape, the mark and the sample come from `tests/test_server_process.py`, `tests/test_wire_contract.py` and `tests/test_read_in_own_request.py`; nothing new is invented. `--seed DATA_DIR` stores a finished quick reading of the sample in a local server's folder, so no PDF is read; `--token` sends an identity token for a server behind sign-in. It stacks on entry 251's branch, which holds the test it imports.
+
+**Checks.** A local server (`python -m server.app`, `DATA_DIR` a new temporary folder, `CAREFUL_READING=chatgpt,claude`), seeded: all three sequences reached a drawn page (exit 0). The agent route and Claude were asked the careful-or-quick question first and got the score on the second read; the ordinary route got it at once. With the agent run after the ordinary one on the same file, the agent was not asked (the file was read already), so the agent runs first.
+
+**NOT RUN.** Staging (the `--token` path), and a real reading without `--seed`.
+
 ## Reproducing
 
 ```bash
