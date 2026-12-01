@@ -5169,6 +5169,19 @@ The speed tests now count work, so they cannot flake on a slow machine. A new te
 
 **NOT RUN.** A real Claude Code session, Claude desktop or Cowork on this build (the repeated text is there for Claude Code; a raw client with its user agent stands in). A careful reading in Claude of a scan, or of more than one page. A Claude chat in which the user attaches the PDF to the chat first. Production as a control for the Claude chats. A free ChatGPT account (it has no staging app). Why the "RomanText download reads back" output check, which only writes to the log, failed on every drawing made from a quick PDF reading in this round.
 
+### 250. The release gate ignores the two logs, a deploy checks that the kit is on GitHub, and a staging redeploy keeps staging open (2026-12-01, branch `ci-gate-logs`)
+
+**Why.** Three frictions from the outside audit of the release process (Gemini, 1 December). (1) `server/ci-passed.sh` asked for a full test run on a commit with exactly the same files as the one deployed. A release entry written in this log after the merge made `main` differ from every fully tested commit, so the deploy refused it and a full run (about 20 minutes) had to be started by hand. (2) The careful reading's kit is fetched by the chats from GitHub at the deployed commit (`KIT_ELSEWHERE`); a staging build from a commit not yet pushed gave the chats a missing file (entry 244: "I can't do the careful reading"). (3) Every staging deploy passed `--no-allow-unauthenticated`, which takes away the open access `open-staging.sh` gives; a background build closed staging in the middle of a test chat (entry 244, the void chat).
+
+**What changed.**
+- `server/ci-passed.sh` compares files with `git diff` leaving out `docs/engineering-log.md` and `CHANGELOG.md`, and also looks at earlier commits on the first-parent line while they differ from the deployed commit only in those two logs (at most 50). Any other difference, text included, still needs its own full run.
+- `server/deploy.sh`: with `CAREFUL_READING` set, `curl -sfI` on the kit's `notetool.py` at the deployed commit before anything is built; missing means stop with "push this commit first". A staging deploy names no access flag when the staging service already exists, so its access stays as it was; the first deploy still requires sign-in. Production is unchanged.
+- `docs/runbook.md` says all three.
+
+**Checks.** A scratch branch (pushed, gate run, deleted; no workflow runs on branch pushes) with two commits on top of 840b935: a log-only commit, old gate exit 1, new gate exit 0 naming 840b935's full run; a commit changing `engine/`, old and new gate exit 1. `840b935` itself: new gate exit 0. The kit check: `curl -sfI` finds `notetool.py` at 840b935 and not at a made-up commit. `bash -n` on both scripts.
+
+**NOT RUN.** A real staging or production deploy with the changed `deploy.sh` (it costs a build and was not asked for); the staging access rule is checked by reading only: `gcloud run deploy` on an existing service without an access flag leaves its IAM policy alone. Note: GitHub still served the kit at the scratch commit after its branch was deleted, so the kit check proves a commit was pushed once, not that it is on a branch now.
+
 ## Reproducing
 
 ```bash

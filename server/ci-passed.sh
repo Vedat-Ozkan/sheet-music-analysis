@@ -2,17 +2,25 @@
 set -euo pipefail
 commit=${1:-HEAD}
 sha=$(git rev-parse "$commit")
-tree=$(git rev-parse "$commit^{tree}")
+not_logs=(-- . ':!docs/engineering-log.md' ':!CHANGELOG.md')
 ask() {
   gh "$@" || { echo "cannot ask GitHub: gh $*" >&2; exit 2; }
 }
+same_files() {
+  git cat-file -e "$1^{commit}" 2>/dev/null || git fetch -q origin "$1"
+  git diff --quiet "$1" "$sha" "${not_logs[@]}"
+}
 repo=$(ask repo view --json nameWithOwner --jq .nameWithOwner)
-pulls=$(ask api "repos/$repo/commits/$sha/pulls" --jq '.[].head.sha')
-for candidate in $sha $pulls; do
+candidates=()
+for earlier in $(git rev-list --first-parent --max-count=50 "$sha"); do
+  same_files "$earlier" || break
+  candidates+=("$earlier" $(ask api "repos/$repo/commits/$earlier/pulls" --jq '.[].head.sha'))
+done
+for candidate in "${candidates[@]}"; do
   runs=$(ask run list --workflow tests --commit "$candidate" --status success --json databaseId,headSha --jq '.[] | "\(.databaseId) \(.headSha)"')
   while read -r run head; do
     [ -n "$run" ] || continue
-    [ "$(ask api "repos/$repo/commits/$head" --jq .commit.tree.sha)" = "$tree" ] || continue
+    same_files "$head" || continue
     [ "$(ask run view "$run" --json jobs --jq '[.jobs[] | select(.name | startswith("groups ("))] | length == 4 and all(.conclusion == "success")')" = true ] || continue
     echo "$head"
     exit 0
