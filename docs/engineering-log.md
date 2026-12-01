@@ -5169,6 +5169,30 @@ The speed tests now count work, so they cannot flake on a slow machine. A new te
 
 **NOT RUN.** A real Claude Code session, Claude desktop or Cowork on this build (the repeated text is there for Claude Code; a raw client with its user agent stands in). A careful reading in Claude of a scan, or of more than one page. A Claude chat in which the user attaches the PDF to the chat first. Production as a control for the Claude chats. A free ChatGPT account (it has no staging app). Why the "RomanText download reads back" output check, which only writes to the log, failed on every drawing made from a quick PDF reading in this round.
 
+### 255. A bracket over one staff no longer leaves the pickup alone on the first line and crushes the other bars into the second (2026-12-01, branch `pickup-systems`)
+
+**Problem.** Audit-1 case C5 (Claude, careful reading on staging 00203-m4p, Chopin Op. 28 No. 4, bars 0 to 8, 30 November): every note right, but the pickup bar was drawn alone across the whole first line and bars 1 to 8 were crushed into the second, the two staves far apart and the barlines broken. The call was logged `outcome: ok`.
+
+**How it was reproduced.** With the staging score itself (`scores/C8A82B7D72F1E1CA`) and the 16 marks the logs count for that call (the ten numerals of its stored text, the region "left hand slides down by half steps", SUS, an arrow, three callouts), the page comes out as on staging only when the region is tied to one staff (`staff` 1 or 2). With the region on no staff the page is right; that is why a first try without `staff` did not reproduce it.
+
+**Cause.** To keep room for a bracket over one staff, and for an alternative-reading bracket, `_reserve_bracket_room` puts a hidden text in every bar under the bracket. That text was the bracket's whole label. A label wider than a bar made the engraver make room for it in every bar: the hidden texts of neighbouring bars overlapped and were stacked down the page (the gap between the staves), and bars 1 to 8 were laid out as one line too wide for the page (30,527 units on a 20,000-unit line, the engraver's own warning) with the pickup left alone before it. `_balance_systems` then took that overfull line as its measure of a full line (34,794) and asked for a break before bar 4, which the engraver did not follow. The audit's lead, "hidden spacer inflating bar width in `_balance_systems`", is right about the spacer and wrong about where it is: it comes from `_reserve_bracket_room`; `_balance_systems` only inherits it.
+
+**A user's page had the same fault.** The page kept as the real case for the crushed-notes check (users/output-checks/2026-11-22-165543, 22 November, a 4-staff score with four staff-1 regions whose labels run to 40 characters, bars 1 to 52 asked for) was this defect: on `main` 30 bars sit crushed in one line over 3 pages; on the branch they spread over 5 pages, and the crushed-notes, label-off-the-page and system-off-the-page checks no longer fail. Only the missing-staff-lines check still fails there, a different defect. That test case now says so.
+
+**Fix.** The hidden text is two short lines, like the room kept for every other bracket: it keeps the bracket's height and takes no width (engine/annotate.py, one line). The label itself is still drawn once per line, as before.
+
+**Checks.**
+- New corpus test: each of the 43 test scores drawn with a staff-1 bracket with that label over its first 8 bars (from the pickup when there is one), card and print: no first line holding only the pickup, no crushed notes. On `main` 18 of 43 fail (17 of the 19 scores that start with a pickup leave it alone, and Mozart K. 545 is crushed); on the branch 43 pass.
+- The 43 scores with a bracket on staff 1, then on staff 2, plus an alternative-reading bracket (82 drawings) through all output checks: on `main` 6 drawings fail a check, on the branch 2 (the Ravel scan's missing staff lines, the same on both); no check newly fails.
+- `tools/diff_check.py --base origin/main all`: 3 changed of 385, all "render beethoven-59-1" (three numeral styles; a "theme" bracket on the cello staff). Looked at full size: same systems and bars, the space between viola and cello a little smaller (page 2,358 to 2,322 pixels tall), the bracket still clear.
+- `tests/test_awkward.py` with `tests/test_output_checks.py`: 539 passed, 2 expected failures, and the user-page case changed as above.
+- Pages looked at full size, card and print: the staging score (5 bars + 4 bars, gap between staves normal), the repo's reading of the same prelude, the user's 52 bars.
+- Drawing time, the longest test score (Chopin Ballade Op. 23, 262 bars, card and print, median of 3): with a staff-1 bracket over the whole piece 23.4 s on `main` (5 pages, every line crushed) and 21.9 s on the branch (27 pages); with numerals only, which this change does not touch, 14.9 and 14.1 s on `main` against 13.8 and 13.7 s, interleaved. No added compute.
+
+**Seen, not fixed.** A bracket for staff 2 of a piano is drawn above staff 1, where it can meet a slur: `_bracket_top` falls back to the top of the system. It was so on staging too.
+
+**NOT RUN.** Full suite, a staging round, a new careful reading in Claude.
+
 ## Reproducing
 
 ```bash
