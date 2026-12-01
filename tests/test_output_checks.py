@@ -74,7 +74,6 @@ def test_no_system_break_is_drawn_inside_an_ending(path, monkeypatch):
     assert laid_out and not re.search(r"<ending\b[^>]*>\s*<sb\b", laid_out[0])
 
 
-
 def drawn_layouts(score: bytes, marks: list[dict], measures: tuple[int, int], monkeypatch) -> dict[str, list]:
     drawn, check = {}, output_checks.check_drawing
 
@@ -172,7 +171,6 @@ def test_a_drawing_whose_view_hides_every_mark_says_no_analysis_was_drawn(caplog
 def test_each_drawing_check_fails_on_the_users_page_it_was_made_for(call, rules, caplog):
     score, marks, measures = user_call(call)
     assert {rule for rule, _ in drawn_failures(score, marks, caplog, measures)} == rules
-
 
 
 def test_brackets_over_one_staff_no_longer_crush_a_users_thirty_bars_into_one_line(caplog):
