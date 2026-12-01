@@ -11,13 +11,14 @@ from fractions import Fraction
 from pathlib import Path
 
 import pikepdf
+import pypdfium2
 import pytest
 from PIL import Image
 
 from engine import tint
 from engine.overlay import Box, PageLayout
 from engine.performance import marked_index
-from engine.read_pdf import MOST_DRAWN_PIXELS, drawn_pixels, enlarged_for_interline, file_facts, is_scan, page_width_height, without_oversize_pages, text_meaning, PREVIEW_OPTIONS, SETTINGS, AudiverisRun, RawReading, ReadError, ScanTooSmall, audiveris_facts, audiveris_options, audiveris_read, clean, join_movements, notice, number_bars, open_pdf, preview, problem_spots, _problem_spots, read_pdf, uses_leland, without_slurs
+from engine.read_pdf import MOST_DRAWN_PIXELS, has_staves, pages_to_read, unread_pages, drawn_pixels, enlarged_for_interline, file_facts, is_scan, page_width_height, without_oversize_pages, text_meaning, PREVIEW_OPTIONS, SETTINGS, AudiverisRun, RawReading, ReadError, ScanTooSmall, audiveris_facts, audiveris_options, audiveris_read, clean, join_movements, notice, number_bars, open_pdf, preview, problem_spots, _problem_spots, read_pdf, uses_leland, without_slurs
 from engine.render import engrave, load_toolkit, noteless_beams
 from engine.score import ScoreIndex
 from engine.triplets import infer_triplets
@@ -654,3 +655,38 @@ def test_a_small_scan_whose_enlarged_retry_fails_says_it_is_too_small():
 def test_reading_an_80_dpi_scan_warns_of_many_mistakes():
     reading = read_pdf((Path(__file__).parent / "data" / "chopin-op67-joseffy-80dpi-scan.pdf").read_bytes(), audiveris=AUDIVERIS)
     assert reading.low_resolution
+
+
+DATA = Path(__file__).parent / "data"
+PAGES_WITHOUT_MUSIC = {"users/padrino-classical-guitar.pdf": [1], "mozart-sonatas-peters-title-pages-scan.pdf": [1, 2]}
+
+
+@pytest.mark.parametrize("path", sorted(DATA.rglob("*.pdf", recurse_symlinks=True)), ids=lambda path: str(path.relative_to(DATA)))
+def test_only_pages_without_music_are_found_to_have_no_staves(path):
+    pdf = pypdfium2.PdfDocument(path.read_bytes())
+    found = [number for number in range(1, len(pdf) + 1) if not has_staves(pdf[number - 1])]
+    assert found == PAGES_WITHOUT_MUSIC.get(str(path.relative_to(DATA)), [])
+
+
+def test_title_pages_are_left_out_of_the_pages_read():
+    assert pages_to_read((DATA / "mozart-sonatas-peters-title-pages-scan.pdf").read_bytes()) == ([3, 4], [1, 2])
+
+
+def test_a_pdf_with_no_staves_found_is_read_from_its_first_pages():
+    pdf = pikepdf.new()
+    for _ in range(12):
+        pdf.add_blank_page()
+    out = io.BytesIO()
+    pdf.save(out)
+    assert pages_to_read(out.getvalue()) == (list(range(1, 9)), [])
+
+
+def test_the_pages_left_out_are_named():
+    assert unread_pages([3, 4], [1, 2], 4, 20) == " Only pages 3-4 of the 4 were read: pages 1-2 have no music."
+    assert unread_pages([2], [1], 2, 20) == " Only page 2 of the 2 was read: page 1 has no music."
+    assert unread_pages(list(range(4, 12)), [1, 2, 3], 20, 20) == (
+        " Only pages 4-11 of the 20 were read: pages 1-3 have no music, and the rest were left out to keep the wait "
+        "short; to analyse the rest, send those pages as a separate PDF, or ask for the careful reading if I offered it.")
+    assert unread_pages([7, 11, 12], [1, 2, 3, 4, 5, 6, 8, 9, 10], 12, 20) == (
+        " Only pages 7, 11-12 of the 12 were read: pages 1-6, 8-10 have no music.")
+    assert unread_pages([1, 2], [], 2, 20) == ""

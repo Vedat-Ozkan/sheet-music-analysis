@@ -1486,20 +1486,20 @@ async def read_pdf_card(data: bytes, digest: str, source: str, arrived: bool, pe
         reading = json.loads(cached)
     else:
         pages = len((await anyio.to_thread.run_sync(pdf_reader.open_pdf, data)).pages)
-        read = min(pages, pdf_reader.READ_PAGES)
-        if read < pages:
-            data = await anyio.to_thread.run_sync(pdf_reader.first_pages, data, read)
         if pdf_lock.locked():
             log("read_pdf_work", busy=True)
             return busy()
         async with pdf_lock:
+            read, no_music = await anyio.to_thread.run_sync(pdf_reader.pages_to_read, data)
+            if len(read) < pages:
+                data = await anyio.to_thread.run_sync(pdf_reader.only_pages, data, read)
             refused = await take_score(person, source) if arrived else None
-            if not refused and not await take("pdf_page", source, read):
+            if not refused and not await take("pdf_page", source, len(read)):
                 if arrived:
                     await give_back_score(person, source)
                 refused = "shared"
             if refused:
-                log("read_pdf_work", limit=refused, pages=read)
+                log("read_pdf_work", limit=refused, pages=len(read))
                 return error_result(PERSON_LIMIT_MESSAGE if refused == "person" else LIMIT_MESSAGE)
             log("read_pdf_work", **await anyio.to_thread.run_sync(pdf_reader.file_facts, data))
             try:
@@ -1513,7 +1513,8 @@ async def read_pdf_card(data: bytes, digest: str, source: str, arrived: bool, pe
                 raise
         passes = result.passes
         reading = {"score_id": secrets.token_hex(8).upper(), "pages": result.pages, "scan": result.scan,
-                   "skipped": result.skipped, "of_pages": pages, "low_resolution": result.low_resolution}
+                   "skipped": [read[page - 1] for page in result.skipped], "of_pages": pages,
+                   "low_resolution": result.low_resolution, "read_pages": read, "no_music": no_music}
         await anyio.to_thread.run_sync(store.put, f"scores/{reading['score_id']}", result.musicxml)
         await anyio.to_thread.run_sync(store.put, cache_key, json.dumps(reading).encode())
     score, _ = await fetch_given_score(None, reading["score_id"])
@@ -1528,7 +1529,7 @@ async def read_pdf_card(data: bytes, digest: str, source: str, arrived: bool, pe
         plain = render(score, AnnotationList(annotations=[]))
         output_checks.check_reading(score, reading["pages"], plain.page_count)
         return (pdf_reader.preview(score, spots=spots), plain,
-                pdf_reader.notice(score, reading["scan"], reading["skipped"], named, reading.get("low_resolution", False), opening=READING_SHOWN) + pdf_reader.unread_pages(reading["pages"], reading.get("of_pages", reading["pages"]), CAREFUL_PAGES),
+                pdf_reader.notice(score, reading["scan"], reading["skipped"], named, reading.get("low_resolution", False), opening=READING_SHOWN) + pdf_reader.unread_pages(reading.get("read_pages", list(range(1, reading["pages"] + 1))), reading.get("no_music", []), reading.get("of_pages", reading["pages"]), CAREFUL_PAGES),
                 index.name_span, len(index.measures), spots[0], named[0])
 
     with stage("render"):
@@ -1548,7 +1549,7 @@ async def read_pdf_card(data: bytes, digest: str, source: str, arrived: bool, pe
     with stage("publish"):
         image, pdf, pages = await in_turn(files)
         image_url, pdf_url = await in_turn(lambda: (publish(image, "png"), publish(pdf, "pdf")))
-    log("read_pdf_work", pages=reading["pages"], scan=reading["scan"], skipped=reading["skipped"], cached=bool(cached),
+    log("read_pdf_work", pages=reading["pages"], scan=reading["scan"], skipped=reading["skipped"], no_music=reading.get("no_music"), cached=bool(cached),
         passes=passes, bars=bars, bars_shaded=len(uneven))
     await anyio.to_thread.run_sync(store.put, reading_key(score_id), json.dumps({"pages": reading.get("of_pages", reading["pages"]), "pdf_digest": digest}).encode())
     return {"score_id": score_id, "pages": reading["pages"], "of_pages": reading.get("of_pages", reading["pages"]), "scan": reading["scan"], "measures": measures, "bars": bars, "notice": notice, "image_url": image_url,

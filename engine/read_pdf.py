@@ -40,6 +40,8 @@ AUDIVERIS = "/opt/audiveris/bin/Audiveris"
 TIMEOUT = 480
 SECOND_PASS_SECONDS = 400
 READ_PAGES = 8
+MUSIC_LOOKAHEAD = 20
+STAFF_CHECK_WIDTH = 1000
 READER_DPI = 300
 MOST_DRAWN_PIXELS = 19_900_000
 A4_DRAWN_PIXELS = 8_700_000
@@ -325,17 +327,71 @@ def open_pdf(data: bytes) -> pikepdf.Pdf:
         raise ReadError("This file could not be opened as a PDF", lasting=True) from error
 
 
-def unread_pages(read: int, total: int, careful: int) -> str:
-    if total <= read:
+def unread_pages(read: list[int], no_music: list[int], total: int, careful: int) -> str:
+    rest = total - len(read) - len(no_music)
+    if not no_music and not rest:
         return ""
+    text = f" Only {_pages(read)} of the {total} {'was' if len(read) == 1 else 'were'} read"
+    if no_music:
+        text += f": {_pages(no_music)} {'has' if len(no_music) == 1 else 'have'} no music"
+        if not rest:
+            return text + "."
+        text += ", and the rest were left out"
     reach = "" if total <= careful else f", which reads up to {careful} pages with music"
-    return (f" Only pages 1-{read} of the {total} were read, to keep the wait short; to analyse the rest, "
+    return (text + f"{'' if no_music else ','} to keep the wait short; to analyse the rest, "
             f"send those pages as a separate PDF, or ask for the careful reading if I offered it{reach}.")
 
 
-def first_pages(data: bytes, count: int) -> bytes:
+def _pages(numbers: list[int]) -> str:
+    runs = []
+    for number in numbers:
+        if runs and number == runs[-1][-1] + 1:
+            runs[-1].append(number)
+        else:
+            runs.append([number])
+    named = ", ".join(str(run[0]) if len(run) == 1 else f"{run[0]}-{run[-1]}" for run in runs)
+    return f"page{'s' if len(numbers) > 1 else ''} {named}"
+
+
+def pages_to_read(data: bytes) -> tuple[list[int], list[int]]:
+    import pypdfium2
+
+    pdf = pypdfium2.PdfDocument(data)
+    first = list(range(1, min(len(pdf), READ_PAGES) + 1))
+    if len(pdf) == 1:
+        return first, []
+    music, no_music = [], []
+    for number in range(1, min(len(pdf), MUSIC_LOOKAHEAD) + 1):
+        (music if has_staves(pdf[number - 1]) else no_music).append(number)
+        if len(music) == READ_PAGES:
+            break
+    return (music, no_music) if music else (first, [])
+
+
+def has_staves(page) -> bool:
+    from kit import notetool
+
+    grey = page.render(scale=STAFF_CHECK_WIDTH / page.get_width(), grayscale=True).to_numpy()
+    columns, lines, spacings = notetool.line_fives(notetool.flat(grey, grey.shape[1] // 20) < 0.7)
+    if len(set(columns.tolist())) >= 0.2 * grey.shape[1]:
+        return True
+    return _longest_straight_staff(columns.tolist(), lines[0].tolist(), spacings.tolist()) >= 1
+
+
+def _longest_straight_staff(columns: list[int], tops: list[float], spacings: list[float]) -> float:
+    lengths, longest = defaultdict(list), 0.0
+    for column, top, spacing in sorted(zip(columns, tops, spacings)):
+        length = 1 + max((before for other, before in lengths[column - 1] if abs(other - top) <= 1.5), default=0)
+        lengths[column].append((top, length))
+        longest = max(longest, length / spacing)
+    return longest
+
+
+def only_pages(data: bytes, numbers: list[int]) -> bytes:
     pdf = open_pdf(data)
-    del pdf.pages[count:]
+    for index in reversed(range(len(pdf.pages))):
+        if index + 1 not in numbers:
+            del pdf.pages[index]
     out = io.BytesIO()
     pdf.save(out)
     return out.getvalue()

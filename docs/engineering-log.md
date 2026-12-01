@@ -5169,6 +5169,26 @@ The speed tests now count work, so they cannot flake on a slow machine. A new te
 
 **NOT RUN.** A real Claude Code session, Claude desktop or Cowork on this build (the repeated text is there for Claude Code; a raw client with its user agent stands in). A careful reading in Claude of a scan, or of more than one page. A Claude chat in which the user attaches the PDF to the chat first. Production as a control for the Claude chats. A free ChatGPT account (it has no staging app). Why the "RomanText download reads back" output check, which only writes to the log, failed on every drawing made from a quick PDF reading in this round.
 
+### 260. Pages without staves are left out of the quick PDF reading and of the page count (2026-12-01, branch `skip-cover-pages`)
+
+**Why.** The quick reading took a PDF's first 8 pages, whatever was on them. A scan with title pages spent part of its 8 pages, and of the daily `pdf_page` count, on pages with no music (audit 1, case A2: a 24-page Peters scan with 2 title pages). The owner decided (master plan decision 4) to leave such pages out and not to count them.
+
+**What changed.**
+- `engine/read_pdf.py`: `pages_to_read` renders each page at 1000 px wide in grey and looks for staves with the kit's own staff-line finder (`notetool.flat` and `notetool.line_fives`). A page has staves when five evenly spaced lines are found in at least 20% of its columns, or when they run straight for at least one staff space. It is not run on a 1-page PDF, stops at the 8th page with staves, looks at no more than the first 20 pages, and when none of them has staves the first 8 pages are read as before. `only_pages` replaces `first_pages`. `unread_pages` names the pages read and the pages with no music.
+- `server/app.py`: the pages are chosen inside the PDF lock, before the counting; `pdf_page` is taken for the pages read only. Pages the reader could not read are named by their number in the whole PDF. The reading and its log line keep `no_music`. Nothing else about counting changed.
+- A new test file, `tests/data/mozart-sonatas-peters-title-pages-scan.pdf`: pages 5 to 8 of the public-domain Peters Mozart sonatas scan (Internet Archive, University of Toronto), a title page, a library-stamp page and two pages of music.
+
+**How the rule was chosen.** On 1,596 pages (the first 20 pages of 370 PDFs: `tests/data` with the users folder, 315 PDFs from the 26 November audit, 29 IMSLP scans) the share of columns with five lines is at most 0.044 on pages without music, except a table of contents with dotted leaders (0.124) and a publisher's catalogue (0.371). It is as low as 0.086 on music pages that hold one bar on the last page. The longest straight five-line run is at most 0.4 staff spaces on pages without music (the catalogue: 2.8) and at least 1.7 on every music page. Either measure alone would have little margin; a page is left out only when both are low.
+
+**Checks.**
+- Across those 1,596 pages, 51 pages are found to have no staves; I looked at each one: title pages, covers, blank and stamp pages, text pages, a table of contents. **No page with music is left out.** Pages with music on a title page (a thematic index, a first page under a large title) are kept.
+- `tests/test_read_pdf.py::test_only_pages_without_music_are_found_to_have_no_staves`, over every PDF in `tests/data` and `tests/data/users`: only padrino page 1 (a cover) and the new file's pages 1-2.
+- A real reading through the server's read path (Audiveris set), Clara Schumann Op. 23, a 20-page IMSLP scan whose pages 1-3 are title pages. Before (`main`): pages 1-8 read, 86 bars, and the notice said "Pages 1, 2, 3 could not be read, so that music is missing", which was wrong. After: pages 4-11 read, 131 bars, notice "Only pages 4-11 of the 20 were read: pages 1-3 have no music, and the rest were left out to keep the wait short; ...". The card's first page starts with page 4's first bar. The reading itself is as poor as before (106 of 131 bars shaded, two empty staves the reader made up); that is not changed here.
+- Added time per PDF on this PC (16 threads, the detector on one): 0.14 s on the largest file in `tests/data` (parry, 2 pages), 0.17 s on a 7-page typeset PDF, 0.40 s on the Clara Schumann scan, 0.48 s on a 424-page Beethoven volume, 2.8 s on the 302-page Peters scan (14 pages looked at) and 3.4 s on a 62-page Schirmer scan (17 pages looked at). The last two are Internet Archive scans with a hidden text layer, which is what makes drawing their pages slow. Cloud Run's CPU is slower; at the order of 100 PDF readings a month (an estimate from the 22 November usage count, not measured here) this adds a few minutes of CPU a month, small beside a reading's 1-2 minutes.
+- `tests/test_awkward.py`: 394 passed, 2 expected failures. `tools/diff_check.py --base origin/main pdfwarn`: 0 changed of 80.
+
+**Not changed, for the owner.** The `read_pdf` tool texts ("Only the first 8 pages are read") and the careful-question line "The quick reading takes only the first 8 pages." are still true of the pages with music; changing them would send the tool list back through OpenAI's checks.
+
 ## Reproducing
 
 ```bash

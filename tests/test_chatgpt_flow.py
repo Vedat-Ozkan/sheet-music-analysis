@@ -248,6 +248,24 @@ def test_a_long_pdf_reads_its_first_pages_and_says_which(server, monkeypatch):
     assert charged(server, "pdf_page") == pdf_reader.READ_PAGES
 
 
+def test_title_pages_are_left_out_of_the_reading_and_the_count(server, monkeypatch):
+    pages_read = []
+
+    def read(data):
+        pages_read.append(len(pdf_reader.open_pdf(data).pages))
+        return pdf_reader.PdfReading(READING, pages_read[-1], True, [], [])
+
+    async def download(url):
+        return (DATA / "mozart-sonatas-peters-title-pages-scan.pdf").read_bytes()
+
+    monkeypatch.setattr(app, "download", download)
+    monkeypatch.setattr(app.pdf_reader, "read_pdf", read)
+    result = call("read_pdf", ATTACHED)
+    assert pages_read == [2]
+    assert "Only pages 3-4 of the 4 were read: pages 1-2 have no music." in text_of(result)
+    assert charged(server, "pdf_page") == 2
+
+
 def test_a_whole_score_draft_shows_the_drawing_format_before_the_long_tables(server):
     score_id = score_id_of(call("read_pdf", ATTACHED))
     text = text_of(call("draft_analysis", {"score_id": score_id}))
