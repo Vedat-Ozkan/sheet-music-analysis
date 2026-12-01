@@ -5188,6 +5188,17 @@ The labels `--key` leaves wrong are the printed accidentals the key does not cov
 
 **Open.** A wrong key given to `--key` makes every label in that key wrong (the ChatGPT chat in entry 181 counted four flats for Medtner's three). One key for all staves: a staff with its own key signature (a clarinet) is not covered. The picture check (`engine/picture_check.py`) calls `find_heads` itself, so it still sees clef heads, some blue; not changed here.
 
+**The paid test that followed (Wave 5 Part B, nothing in the repo).** Could a cheap vision model, called through OpenRouter with zero data retention, read a system from these `--key` strips? Only pages from editions printed before 1930 were sent, so not Dvořák (a 1955 edition) or Medtner: Chopin Prelude Op. 28 no. 4 (Schirmer, 1915; 6 systems, 604 notes, one sharp) and Clara Schumann Op. 23 no. 1 (Breitkopf & Härtel, plate 9202; 4 systems, 210 notes, three sharps, voice and piano), against their answer keys. Each system got one call with the crops, the tool's list and a short version of the reading instructions, plus one retry with the checker's complaints. The bar set in advance to go further was 75% of notes right and 75% of written notes right on both pages.
+
+| Model (provider) | Chopin: found / precision | Schumann: found / precision | Price |
+|---|---|---|---|
+| GPT-6 Luna (Azure) | 64.7% / 68.1% | 63.3% / 66.5% | $0.033 |
+| Haiku 5.5 (Bedrock) | 69.9% / 71.6% | 16.7% / 61.4% (ran out of room on 3 systems) | $0.048 |
+| Gemini 3.8 Flash (Vertex, US) | 51.7% / 68.3% | 63.8% / 64.1% | $0.142 |
+| Qwen 3.8 27B (DeepInfra) | 20.9% / 26.0% | 40.5% / 42.3% | $0.068 |
+
+No model passed, so the second stage (more repeats and a Mozart control page) was not run. All of it cost $0.29 of the $1 allowed. The misses are reading errors: hollow notes left out, rhythms misread, printed accidentals ignored. On the same Chopin page our own reader found 95% of the notes, and a quick reading by Claude 68% (entry 181's table).
+
 **NOT RUN.** The full suite; `test_awkward.py` (the kit is not on the server's reading path). Grieg recall (the tool finds 35 bars on Grieg page 1 against 36 printed, so the per-bar count above does not apply; only positions were checked there).
 
 ## Reproducing
