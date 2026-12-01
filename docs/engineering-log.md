@@ -5403,6 +5403,24 @@ Bars that repeat an earlier one are common: 824 of 1,814 in the clean study read
 **Seen, not fixed.** A bracket for staff 2 of a piano is drawn above staff 1, where it can meet a slur: `_bracket_top` falls back to the top of the system. It was so on staging too.
 
 **NOT RUN.** Full suite, a staging round, a new careful reading in Claude.
+### 256. Numerals under a staff with sung words are drawn below the words, not on them (2026-12-01, branch `numerals-and-lyrics`)
+
+**Problem.** On a melody with words under it, or a lead sheet, our Roman numerals were drawn on top of the sung syllables (audit-1 case B5, the lead sheet "Misty" in Claude; entry 199 counted 15 of 17 numerals on one such piece). The user page of 23 November kept for the "no label overlaps another text" check (users/output-checks/2026-11-23-053445, a one-staff melody with words) shows it: every numeral of bars 1 to 8 sits on a syllable.
+
+**Cause.** The row of numerals is placed 170 units under `System.bottom()`, the lowest point of the system's staves and drawn marks. Sung words are kept apart in `System.words` and `bottom()` did not count them. With words under the lowest staff, the row landed on them. Under an upper staff (a vocal line above a piano, a chorale with words under the soprano) the lowest staff is below the words, so nothing collided. The audit's lead ("include `system.words` in `system.bottom()`") is right.
+
+**Fix.** `System.bottom()` counts the words as well (engine/overlay.py, +4 -3). Every user of `bottom()` gains from it: the numeral row, the student-label row of the check card, the cadence box with no numeral above it, the alternative-reading bracket under the music, and the output checks that measure how tall a system is. `top()` is unchanged. This takes "numerals below the words", one of the two layouts drawn for the owner in entry 199 (`/home/kema/sheet-music-gate/numerals-and-words/`); the other, numerals between the staff and the words, was not built.
+
+**Checks.**
+- The user page: on `main` "no label overlaps another text" fails on card and print; on the branch no check fails. Looked at full size: the numerals sit in a row under the words on all three lines, card and print.
+- New corpus test: every test score with words (33 in the corpus plus the three choral pages in `tests/data/movements`, six voices and piano), a numeral on each of 8 bars: no numeral meets a word, on `main` and on the branch. No other test score has words under its lowest staff, so a melody with words on one staff was written by hand for this check (`tests/data/lyrics/twinkle-melody-with-words.musicxml`, an 18th-century tune with words of 1806, both public domain): it fails on `main` and passes on the branch, so CI guards the fix without the git-ignored user page. No multi-staff vocal score with words under the lowest staff (open-score SATB with words under the bass) exists in `tests/data`, so that case is NOT RUN; the code path is the same.
+- Over the 46 scores, the height of the numeral row did not move in any of them (16 bars each).
+- `tools/diff_check.py --base origin/main all`: 0 changed of 385. `tests/test_awkward.py`: 394 passed, 2 expected failures. `tests/test_output_checks.py`: 139 passed.
+- Drawing time, the longest test score (Chopin Ballade Op. 23, 262 bars, a numeral on the first bar, card and print, median of 3): 15.1 s on `main`, 15.9 s on the branch, within the spread of runs on a shared machine (14.2 to 19.7 s); the change adds no layout pass.
+
+**Changed test.** The "numerals-on-lyrics" row is out of `test_each_drawing_check_fails_on_the_users_page_it_was_made_for`: that page no longer fails the check. The check itself is still shown failing on a real analysis by the Mozart K. 545 test.
+
+**NOT RUN.** Full suite, a staging round, the "Misty" lead sheet of case B5 itself (not in the test data).
 
 ## Reproducing
 

@@ -6,7 +6,7 @@ import pytest
 
 from engine import annotate, output_checks
 from engine.annotations import AnnotationList
-from engine.render import load_toolkit
+from engine.render import load_toolkit, musicxml_text
 from engine.score import ScoreIndex
 from server.app import CARD_PAGES
 from tests.test_awkward import SCORES
@@ -165,9 +165,8 @@ def test_a_drawing_whose_view_hides_every_mark_says_no_analysis_was_drawn(caplog
 @pytest.mark.parametrize("call, rules", [
     ("2026-11-19-152824", {output_checks.NO_JUNK_TEXT}),
     ("2026-11-26-004035", {output_checks.STAFF_LINES_IN_EVERY_BAR}),
-    ("2026-11-23-053445", {output_checks.TEXTS_APART}),
     ("2026-11-23-071311", {output_checks.PAGE_WITHIN_PAPER, output_checks.STAFF_LINES_IN_EVERY_BAR}),
-], ids=["junk-frets", "missing-staff-lines", "numerals-on-lyrics", "seven-sheet-card"])
+], ids=["junk-frets", "missing-staff-lines", "seven-sheet-card"])
 def test_each_drawing_check_fails_on_the_users_page_it_was_made_for(call, rules, caplog):
     score, marks, measures = user_call(call)
     assert {rule for rule, _ in drawn_failures(score, marks, caplog, measures)} == rules
@@ -176,6 +175,23 @@ def test_each_drawing_check_fails_on_the_users_page_it_was_made_for(call, rules,
 def test_brackets_over_one_staff_no_longer_crush_a_users_thirty_bars_into_one_line(caplog):
     score, marks, measures = user_call("2026-11-22-165543")
     assert {rule for rule, _ in drawn_failures(score, marks, caplog, measures)} == {output_checks.STAFF_LINES_IN_EVERY_BAR}
+
+
+def test_numerals_under_a_staff_with_words_are_drawn_below_the_words(caplog):
+    score, marks, measures = user_call("2026-11-23-053445")
+    assert drawn_failures(score, marks, caplog, measures) == set()
+
+
+SUNG = [path for path in [*CORPUS, *sorted(DATA.glob("movements/*.mxl")), *sorted(DATA.glob("lyrics/*.musicxml"))] if "<lyric" in musicxml_text(path.read_bytes())]
+
+
+@pytest.mark.parametrize("path", SUNG, ids=lambda path: path.stem)
+def test_numerals_on_every_bar_of_a_sung_score_meet_no_words(path, caplog):
+    score = path.read_bytes()
+    bars = [bar for bar in ScoreIndex(load_toolkit(score).getMEI()).measures if not bar.is_pickup][:8]
+    marks = [{"type": "harmony", "at": {"measure": bar.number}, "label": "V65/V", **({"key": "C"} if not number else {})}
+             for number, bar in enumerate(bars)]
+    assert output_checks.TEXTS_APART not in {rule for rule, _ in drawn_failures(score, marks, caplog, (bars[0].number, bars[-1].number))}
 
 
 def test_a_download_that_does_not_read_back_is_logged(caplog):
