@@ -14,7 +14,7 @@ MARK = re.compile(
     r"(?P<pedal>P[du])@(?P<at1>[\d.]+)"
     r"|q=(?P<tempo>[\d.]+|[a-z]+)@(?P<at2>[\d.]+)"
     r"|(?P<hairpin>[<>])@(?P<at3>[\d.]+)\+(?P<length>[\d.]+)"
-    r"|(?P<ornament>" + "|".join(ORNAMENTS) + r")@(?P<at4>[\d.]+):(?P<pitch>[^\s^_]+)(?:\^(?P<upper>[a-z]+))?(?:_(?P<lower>[a-z]+))?"
+    r"|(?P<ornament>" + "|".join(ORNAMENTS) + r")@(?P<at4>[\d.]+):(?P<pitch>[^\s^_]+)(?:\^(?P<upper>ss|ff|s|f|n|x))?(?:_(?P<lower>ss|ff|s|f|n|x))?"
     r"|(?P<dynamic>[a-z]+)@(?P<at5>[\d.]+)"
 )
 MAX_CHARS = 200_000

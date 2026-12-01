@@ -285,8 +285,10 @@ def replace_bars(score: bytes, corrected: str, *, part: str | None = None) -> by
         return ET.tostring(root, encoding="utf-8", xml_declaration=True)
 
     changed_numbers = set(replacements)
-    ornaments = {number: {(mark.offset, mark.pitch): _ornament(mark) for mark in marks if mark.kind == "ornament"}
-                 for number in replacements if (marks := decoded.bar(index.measure(number).name).marks)}
+    ornaments = {number: stated for number in replacements
+                 if (stated := [(None, None, mark.offset, mark.pitch, _ornament(mark))
+                                for mark in decoded.bar(index.measure(number).name).marks if mark.kind == "ornament"])}
+    stated_bars = set(ornaments)
     replacements = _segment_replacements(index, replacements)
     owners = {segment.index: m for m in index.measures for segment in m.segments}
     _drop_crossings(selected, set(replacements))
@@ -326,8 +328,7 @@ def replace_bars(score: bytes, corrected: str, *, part: str | None = None) -> by
         cursor = start = Fraction(0)
         owner = owners[number]
         segment_start = next(segment.start for segment in owner.segments if segment.index == number)
-        stated = owner.number in ornaments
-        printed = ornaments.setdefault(owner.number, {})
+        printed = ornaments.setdefault(owner.number, [])
         for element in bar:
             if element.tag in {"direction", "harmony"}:
                 offset = element.find("offset")
@@ -344,8 +345,10 @@ def replace_bars(score: bytes, corrected: str, *, part: str | None = None) -> by
                 if element.find("chord") is None:
                     start = cursor
                     cursor += Fraction(element.findtext("duration", "0"))
-                if not stated and element.find("pitch") is not None and (found := element.find("notations/ornaments")) is not None:
-                    printed.setdefault((segment_start + start / divisions, _pitch_name(element.find("pitch"))), found)
+                if (owner.number not in stated_bars and element.find("pitch") is not None
+                        and (found := element.find("notations/ornaments")) is not None):
+                    printed.append((int(element.findtext("staff", "1")), int(element.findtext("voice", "1")),
+                                    segment_start + start / divisions, _pitch_name(element.find("pitch")), found))
         for element in list(bar):
             if element.tag in {"note", "backup", "forward"}:
                 bar.remove(element)
@@ -361,6 +364,7 @@ def replace_bars(score: bytes, corrected: str, *, part: str | None = None) -> by
                 content.append(backup)
             previous_length = length
             pending = pending_voices.setdefault((owners[number].number, staff, voice), {})
+            written_voice = voice if (staff, voice) in written_voices else staff * 1000 + voice
             at = segment_start
             voice_notes = []
             expanded = []
@@ -407,7 +411,7 @@ def replace_bars(score: bytes, corrected: str, *, part: str | None = None) -> by
                         pending[pitch] = note
                     for kind in ties:
                         ET.SubElement(note, "tie", type=kind)
-                    ET.SubElement(note, "voice").text = str(voice if (staff, voice) in written_voices else staff * 1000 + voice)
+                    ET.SubElement(note, "voice").text = str(written_voice)
                     d = Duration(duration if not grace else Fraction(1, 2))
                     if d.type == "complex":
                         raise CorrectionError(f"Bar {owners[number].name}: duration {duration} needs tied notes")
@@ -422,7 +426,7 @@ def replace_bars(score: bytes, corrected: str, *, part: str | None = None) -> by
                         ET.SubElement(mod, "normal-type").text = t.durationNormal.type
                     ET.SubElement(note, "staff").text = str(staff)
                     marked = not chord and (group.slurs_opened or group.slurs_closed or group.staccato or group.accent)
-                    ornament = None if grace else printed.pop((at, pitch), None)
+                    ornament = None if grace else _taken(printed, staff, written_voice, at, pitch)
                     if ties or marked or ornament is not None:
                         notations = ET.SubElement(note, "notations")
                         for kind in ties:
@@ -554,6 +558,14 @@ def _ornament(mark: Mark) -> ET.Element:
         if accidental:
             ET.SubElement(written, "accidental-mark", placement=placement).text = ACCIDENTAL_MARKS[accidental]
     return written
+
+
+def _taken(ornaments: list, staff: int, voice: int, at: Fraction, pitch: str) -> ET.Element | None:
+    for position, (on_staff, in_voice, onset, name, element) in enumerate(ornaments):
+        if onset == at and name == pitch and on_staff in (None, staff) and in_voice in (None, voice):
+            del ornaments[position]
+            return element
+    return None
 
 
 def _pitch_name(pitch: ET.Element) -> str:

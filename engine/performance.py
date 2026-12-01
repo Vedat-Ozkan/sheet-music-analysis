@@ -114,7 +114,7 @@ def marked_index(score: bytes) -> ScoreIndex:
                 event = next(event for event in measure.events if event.id == note_id)
                 code = ORNAMENT_CODES[(tag, element.get("form", "upper"))]
                 measure.marks.append(Mark("ornament", event.onset, code, pitch=event.pitch,
-                                          upper=element.get("accidupper", ""), lower=element.get("accidlower", "")))
+                                          upper=_known(element.get("accidupper", "")), lower=_known(element.get("accidlower", ""))))
     if not any(mark.kind == "tempo" for measure in index.measures for mark in measure.marks):
         for measure, mark in worded:
             measure.marks.append(mark)
@@ -342,6 +342,10 @@ def _key_alterations(signature: str) -> dict[str, int]:
         for letter in (SHARP_ORDER if kind == "s" else FLAT_ORDER)[:count]:
             alterations[letter] = 1 if kind == "s" else -1
     return alterations
+
+
+def _known(accidental: str) -> str:
+    return accidental if accidental in ALTER else ""
 
 
 def _starts_ornaments_above(root: ET.Element) -> bool:

@@ -4,11 +4,12 @@ import xml.etree.ElementTree as ET
 
 import pytest
 
-from engine import correct, notes
+from engine import correct, from_notes, notes
 from engine.performance import marked_index
 from engine.read_pdf import clean, problem_spots, without_slurs
 from engine.render import engrave, load_toolkit
 from engine.score import ScoreIndex
+from kit import note_rules
 
 DATA = Path(__file__).parent / "data/chopin_prelude_op28_no4_audiveris.mxl"
 TRUTH = Path(__file__).parents[1] / "spike/omr/truth/chopin-prelude-4.mxl"
@@ -137,3 +138,36 @@ def test_a_correction_keeps_the_ornaments_of_the_notes_it_does_not_change():
     ornaments = [[(mark.offset, mark.value, mark.pitch) for mark in marked_index(version).bar("21").marks if mark.kind == "ornament"]
                  for version in (score, corrected)]
     assert ornaments[0] == ornaments[1] == [(5, "tr", "Eb5")]
+
+
+def nocturne_trills(score, bar="21"):
+    return [(mark.offset, mark.value, mark.pitch) for mark in marked_index(score).bar(bar).marks if mark.kind == "ornament"]
+
+
+def test_a_trill_whose_note_is_corrected_away_does_not_move_to_a_note_of_that_pitch_on_another_staff():
+    score = (Path(__file__).parent / "data/chopin_nocturne_op9_no2.mxl").read_bytes()
+    handed_out = correct.bars_from_musicxml(score, 21)
+    moved = handed_out.replace("Eb5 12 Eb5 F5 Eb5 D5", "Eb5 12 Eb5 F5 D5 D5").replace("D3 G3+Eb4", "D3 G3+Eb5")
+    assert nocturne_trills(correct.replace_bars(score, moved)) == []
+
+
+def test_a_marks_line_without_ornaments_keeps_the_bars_printed_ornaments():
+    score = (Path(__file__).parent / "data/chopin_nocturne_op9_no2.mxl").read_bytes()
+    handed_out = correct.bars_from_musicxml(score, 21).replace("2.5: 24 Eb2", "2.5: 24 F2")
+    with_dynamics = handed_out.replace("m21 len=288\n", "m21 len=288\nx: fp@0\n")
+    assert nocturne_trills(correct.replace_bars(score, with_dynamics)) == [(5, "tr", "Eb5")]
+
+
+def test_a_correction_keeps_a_trill_after_the_repeat_sign_that_splits_its_bar():
+    page = (Path(__file__).parent / "data/careful/rules/repeat-and-endings-page1.n1").read_text()
+    score = from_notes.score_from_pages([page.replace("m3 len=1\n", "m3 len=1\nx: tr@0:E5\n")])
+    corrected = correct.replace_bars(score, correct.bars_from_musicxml(score, 2).replace("D5", "C5"))
+    assert nocturne_trills(corrected, "2") == [(3, "tr", "E5")]
+
+
+@pytest.mark.parametrize("mark", ["tr@0:E5^sharp", "tr@0:C###4"])
+def test_an_ornament_the_builder_cannot_read_is_refused_by_the_rules_and_the_builder(mark):
+    page = f"N1 page=1 div=1 ts=4/4 ks=0\nm1 len=4\nx: {mark}\n1.1: clef=G 4 E5"
+    assert note_rules.problems(page)
+    with pytest.raises(notes.NotesError):
+        from_notes.score_from_pages([page])

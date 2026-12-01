@@ -29,7 +29,7 @@ MARK = re.compile(
     r"(?P<pedal>P[du])@(?P<at1>[\d.]+)"
     r"|q=(?P<tempo>[\d.]+|[a-z]+)@(?P<at2>[\d.]+)"
     r"|(?P<hairpin>[<>])@(?P<at3>[\d.]+)\+(?P<length>[\d.]+)"
-    r"|(?P<ornament>tr|mu|ml|tu|tl)@(?P<at4>[\d.]+):(?P<pitch>[A-G][#b]*\d)(?:\^(?P<upper>[a-z]+))?(?:_(?P<lower>[a-z]+))?"
+    r"|(?P<ornament>tr|mu|ml|tu|tl)@(?P<at4>[\d.]+):(?P<pitch>[A-G](?:##?|bb?)?[0-9])(?:\^(?P<upper>ss|ff|s|f|n|x))?(?:_(?P<lower>ss|ff|s|f|n|x))?"
     r"|(?P<dynamic>[a-z]+)@(?P<at5>[\d.]+)"
 )
 NOT_TEXT = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff￾￿]")
