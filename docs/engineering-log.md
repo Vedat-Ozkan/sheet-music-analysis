@@ -3178,13 +3178,13 @@ Each passage was drawn in all four views where the list had them: every held-out
 - One was a PDF glyph, confirmed missing from the PDF's own text layer.
 
 **Pages looked at (honest count).**
-- 580-px card images: NCARD of 251.
-- Full-size previews read tile by tile: NPREV of 251.
-- PDF pages: NPDF of 323. All 88 pages of the 13 multi-page PDFs were read. A one-page render's PDF is the same SVG page as its preview, so only NONE of those 235 PDFs were read separately.
+- 580-px card images: 251 of 251.
+- Full-size previews read tile by tile: 251 of 251.
+- PDF pages: 98 of 323. All 88 pages of the 13 multi-page PDFs were read. A one-page render's PDF is the same SVG page as its preview, so only 10 of those 235 PDFs were read separately.
 
-The last NLATE renders were read in a reduced pass (580-px card plus full-size preview page 1 only) after the usage limit. NOT LOOKED: NMISS renders.
+Some of the last renders were read in a reduced pass (580-px card plus full-size preview page 1 only) after the usage limit. How many is NOT RECORDED: the lists name every preview tile of all 251 renders, and one reviewer's helper wrote all of a render's preview tiles to its list in one step (18 renders), so for those the list does not show what was read. NOT LOOKED: 0 renders, by the same lists.
 
-Records: NREC defect lines, of which NBLOCK block reading, NUGLY ugly and NCOS cosmetic. These are per case, so one cause is counted many times. Everything is in `/home/kema/ux-review-2026-11-13/visual-qa/`:
+Records: 249 defect lines, of which 8 block reading, 110 ugly and 131 cosmetic. These are per case, so one cause is counted many times. Everything is in `/home/kema/ux-review-2026-11-13/visual-qa/`:
 - `defects.html`: every record, worst first, with its crop;
 - `index.html`: every 580-px card, captioned with piece, bars and view;
 - `findings/*.jsonl`: the raw records.
@@ -3201,17 +3201,17 @@ Records: NREC defect lines, of which NBLOCK block reading, NUGLY ugly and NCOS c
 4. *Cosmetic.* The dashed region sample is hard to recognise at 580 px.
 5. *Cosmetic.* In a long PDF the guide reads "pre-dominant (pre-dom., PD)". `overlay.py` picks words or letters for the function brackets per page (checked), so a document mixes both. This is older than the guide, which only exposes it.
 
-**Other defects, grouped by cause (causes are guesses unless marked checked).** All of these are older than the guide. The only drawing code the guide release changed apart from `page_key.py` is the alternative bracket's end and the `shown` bookkeeping (checked with `git diff prod-00064-tcs..main -- engine/`). Haydn and Grieg were also seen the same at `prod-00064-tcs`.
+**Other defects, grouped by cause (causes are guesses unless marked checked).** "Renders affected" counts distinct renders among the 249 records, each record sorted into a group by hand from its description (counted 2026-11-30); a record can fall into two groups, and records that fit no row are left out. All of these are older than the guide. The only drawing code the guide release changed apart from `page_key.py` is the alternative bracket's end and the `shown` bookkeeping (checked with `git diff prod-00064-tcs..main -- engine/`). Haydn and Grieg were also seen the same at `prod-00064-tcs`.
 
 | Group | Renders affected | Worst example | Severity | Guess |
 |---|---|---|---|---|
-| Region brackets ("pedal on X", "drone", "descending bass"): label struck by its own dashed line, slurs, accents, notes; line through tempo words | about GREG | Tchaikovsky June bars 84–85 "pedal on G" printed over noteheads and a beam, unreadable (`tchaikovsky-all--pedal-label-garbled-over-notes.png`); Debussy Clair de lune "Calmato" struck out | blocks reading / ugly | region bracket placed at a fixed height above the staff with no collision check against music or text |
-| Arrows across a system break, or between adjacent notes | about GARR1 | Haydn 104 piano bars 19–20: two arrows run to the page edge with no head; K. 545 bars 68–71: arrows reduced to an arrowhead on the barline | ugly | an arrow whose target is on the next system is clipped, not split; no minimum length |
-| Arrow labels and shafts on notes, staff lines, accidentals, clef changes | about GARR2 | Schubert Du bist die Ruh bar 40 "7–6" on its own shaft reads "7=6"; Debussy bars 6–7 arrow through a clef change | ugly / cosmetic | label placed beside the shaft without checking music |
-| Ring codes and small labels on lyrics, beams, dynamics | about GRING | Winterreise "Gefror'ne Tränen" bar 21: "NT" printed over the syllable "mei-", both unreadable (`winterreise-all--nt-label-over-lyric.png`); Der Atlas bar 19 "SUS" on a syllable; Beethoven Op. 10 No. 2 ii bar 38 "pp" on the numeral | blocks reading / ugly | code placed in the lyric band; numeral row does not avoid score dynamics below the staff |
-| Phrase brackets | about GPHR | Haydn 104 bars 17–24: the continuation of "antecedent" over the next system lands on the previous system's function row ("D antecedent T"); pickup phrases leave an unlabelled stub at a system end; "a″" and "c″" drawn smaller than "a′" (checked: `PHRASE_LETTER_SIZE` applies only to a letter with at most one prime) | ugly / cosmetic | no vertical room reserved for a continued bracket above a system |
-| Cadential "-7 / -3" figures with leading dashes after V6/4 | about GFIG | BWV 38.6 bar 10 | cosmetic | how continuation figures are written |
-| Views other than "all" keep the space of hidden marks | about GBAND | blank bands about 150 px under each system | cosmetic | layout reserves room for every mark before the view filters |
+| Region brackets ("pedal on X", "drone", "descending bass"): label struck by its own dashed line, slurs, accents, notes; line through tempo words | about 34 | Tchaikovsky June bars 84–85 "pedal on G" printed over noteheads and a beam, unreadable (`tchaikovsky-all--pedal-label-garbled-over-notes.png`); Debussy Clair de lune "Calmato" struck out | blocks reading / ugly | region bracket placed at a fixed height above the staff with no collision check against music or text |
+| Arrows across a system break, or between adjacent notes | about 30 | Haydn 104 piano bars 19–20: two arrows run to the page edge with no head; K. 545 bars 68–71: arrows reduced to an arrowhead on the barline | ugly | an arrow whose target is on the next system is clipped, not split; no minimum length |
+| Arrow labels and shafts on notes, staff lines, accidentals, clef changes | about 55 | Schubert Du bist die Ruh bar 40 "7–6" on its own shaft reads "7=6"; Debussy bars 6–7 arrow through a clef change | ugly / cosmetic | label placed beside the shaft without checking music |
+| Ring codes and small labels on lyrics, beams, dynamics | about 21 | Winterreise "Gefror'ne Tränen" bar 21: "NT" printed over the syllable "mei-", both unreadable (`winterreise-all--nt-label-over-lyric.png`); Der Atlas bar 19 "SUS" on a syllable; Beethoven Op. 10 No. 2 ii bar 38 "pp" on the numeral | blocks reading / ugly | code placed in the lyric band; numeral row does not avoid score dynamics below the staff |
+| Phrase brackets | about 24 | Haydn 104 bars 17–24: the continuation of "antecedent" over the next system lands on the previous system's function row ("D antecedent T"); pickup phrases leave an unlabelled stub at a system end; "a″" and "c″" drawn smaller than "a′" (checked: `PHRASE_LETTER_SIZE` applies only to a letter with at most one prime) | ugly / cosmetic | no vertical room reserved for a continued bracket above a system |
+| Cadential "-7 / -3" figures with leading dashes after V6/4 | about 27 | BWV 38.6 bar 10 | cosmetic | how continuation figures are written |
+| Views other than "all" keep the space of hidden marks | about 8 | blank bands about 150 px under each system | cosmetic | layout reserves room for every mark before the view filters |
 | PDF only: the note in "Andante très expressif ♩ = 60" is lost | 1 | Debussy Clair de lune, PDF page 1 (checked: missing from the PDF's text layer; the preview has it) | ugly | cairosvg lacks the music glyph inside a text run |
 
 **Input, not drawing.**
@@ -3233,7 +3233,7 @@ Records: NREC defect lines, of which NBLOCK block reading, NUGLY ugly and NCOS c
 **NOT RUN.**
 - The pytest suite (not asked; no code changed).
 - The cards in real Claude or ChatGPT chats.
-- PDFs of one-page renders, except NONE.
+- PDFs of one-page renders, except 10.
 - A second, independent read of the pages that the Sonnet reviewers alone looked at.
 
 ### 170. The upload card's device code leaves the web address; the privacy page names the note of a file already sent (2026-11-16, branch `privacy-page-sent-record`, nothing released)
