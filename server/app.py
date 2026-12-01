@@ -675,7 +675,7 @@ async def fetch_given_score(score_file: AttachedFile | None, score_id: str | Non
                     raise ScoreError(A_CAREFUL_READING_ID)
                 if "digest" in (pdf := await pdf_record(code)):
                     raise ScoreError(await pdf_id_answer(pdf))
-                raise ScoreError("No score has that id; scores are kept for 30 days")
+                raise ScoreError("No score has that id; scores are kept for 90 days")
             return data, "score_id"
     raise ScoreError(for_product(NO_SCORE_GIVEN, source))
 
@@ -1877,7 +1877,7 @@ async def read_fetched_pdf(ctx: Context, pdf_id: str) -> CallToolResult:
         if await anyio.to_thread.run_sync(store.get, f"scores/{code}") is not None:
             no_pdf = f"This score is a MusicXML file, not a PDF: score_id {code} is ready for draft_analysis."
         else:
-            no_pdf = "No PDF has that pdf_id; PDFs are kept for 30 days. choose_score lets the user choose the PDF again."
+            no_pdf = "No PDF has that pdf_id; PDFs are kept for 90 days. choose_score lets the user choose the PDF again."
         log("read_fetched_pdf", platform=source, error="ScoreError", reason=no_pdf)
         return error_result(no_pdf)
     return await read_pdf_data(data, source, chatgpt_route(*request_parts(ctx)), "read_fetched_pdf", code)
@@ -2023,7 +2023,7 @@ async def play(ctx: Context, score_id: str | None = None, measure_range: str = "
             if play_id and (stored := await anyio.to_thread.run_sync(store.get, f"scores/{clean_id(play_id)}.notes")):
                 notes = stored.decode()
             elif play_id and not notes:
-                return error_result(f"No passage has the play_id {play_id!r}; they are kept for 30 days. "
+                return error_result(f"No passage has the play_id {play_id!r}; they are kept for 90 days. "
                                     "draft_from_notes gives a new one, or the note list can be passed as notes.")
             if not notes or not notes.lstrip().startswith("N1"):
                 return error_result(NO_PLAY_NOTES)
@@ -2697,7 +2697,7 @@ async def files(request: Request) -> Response:
                     if data:
                         await anyio.to_thread.run_sync(store.put, f"files/{name}", data)
     if not data:
-        return Response("This file has expired; pages are kept for 30 days.", status_code=404)
+        return Response("This file has expired; pages are kept for 90 days.", status_code=404)
     media_types = {"png": "image/png", "pdf": "application/pdf", "musicxml": "application/vnd.recordare.musicxml+xml",
                    "mid": "audio/midi", "rntxt": "text/plain; charset=utf-8"}
     extension = name.rsplit(".", 1)[1]

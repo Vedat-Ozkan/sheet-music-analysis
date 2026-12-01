@@ -5169,6 +5169,23 @@ The speed tests now count work, so they cannot flake on a slow machine. A new te
 
 **NOT RUN.** A real Claude Code session, Claude desktop or Cowork on this build (the repeated text is there for Claude Code; a raw client with its user agent stands in). A careful reading in Claude of a scan, or of more than one page. A Claude chat in which the user attaches the PDF to the chat first. Production as a control for the Claude chats. A free ChatGPT account (it has no staging app). Why the "RomanText download reads back" output check, which only writes to the log, failed on every drawing made from a quick PDF reading in this round.
 
+### 253. Users' files are kept 90 days, everywhere they are kept, and the privacy page says what is stored since 30 November (2026-12-01, branch `retention-90-days`)
+
+**Why.** The privacy audit (Gemini, 1 December) found that copies of users' files kept to fix problems (`gs://sheet-music-analysis-user-tests`, and `tests/data/users` on this PC, as the repo's rule asks) had no deletion at all, while the privacy page says every score is deleted after 30 days; and that the page did not name what the 30 November release stores (page measurements, whether the careful-reading note was shown, failed PDFs), the ChatGPT details we read to tell its routes apart, or what Cloudflare keeps. The owner decided (1 December) on 90 days for both buckets and the local copies.
+
+**What changed.**
+- `server/deploy.sh`: the bucket's deletion rule for `scores/`, `files/`, `keys/`, `chats/` and `failed/` goes from 30 to 90 days. It takes effect at the next production deploy (the deploy sets it).
+- `tests/test_storage_lifecycle.py`: every folder name the server writes to (found in `server/*.py` by reading its code, not by running it) has a deletion rule in `deploy.sh`, or is one of the two kept on purpose and named on the privacy page (`usage/`, daily totals without identifiers; `users/`, the months a usage identifier was seen). Removing `chats/` from the rule fails it. Also: the rule's days equal the days the privacy page names, and no copy in `tests/data/users` is older than 90 days (by file date; skipped where the folder does not exist, as in CI).
+- Texts saying 30 days for stored files now say 90: `site/privacy.html`, `site/terms.html` (2), `site/docs.html` (download links), `docs/listing.md` (2), `plugin/README.md`, `README.md`, and four of the server's own answers for an id that has expired ("kept for 90 days"). Log retention stays 30 days (Cloud Logging) and the page says so as before.
+- `site/privacy.html`, further: the stored-files row names page measurements and whether the careful-reading note was shown; a new row for a copy of a file we could not read or that caused an error, kept privately to fix the problem, deleted after 90 days; ChatGPT's other details (language, rough location, time zone, browser) are named, with the one use we make of them (agent or ordinary turn); the 2-day counts get "deletion can take up to one more day"; Cloudflare keeps the 2-day upload counts and a 3-day note with no identifiers when our server was too busy. Last updated 1 December.
+- Outside the repo: `/home/kema/sheet-music-gate/retention-90/user-tests-bucket.sh` sets 90-day deletion and no soft delete (it is 7 days now) on the user-tests bucket. The owner runs it.
+
+**For the owner.** Every changed sentence is a draft for your yes. `docs/listing.md` is the OpenAI listing text and reaches users only with a new listing version. `dist/sheet-music-analysis/README.md` (the published Claude plugin) still says 30 days; it changes only with a plugin release, which is paused. Not decided and not written: whether the page should say that users' files may be looked at with an AI model's help when fixing a problem (the audit's open question).
+
+**Checks.** `tests/test_storage_lifecycle.py` 3 passed, `tests/test_site_facts.py` passed (13 passed together). The rule check fails with `chats/` taken out of the rule.
+
+**NOT RUN.** The bucket rule on production (next production deploy) and the user-tests script (the owner's). The local-copies check rests on file dates; a copy made with a fresh date counts from the copy.
+
 ## Reproducing
 
 ```bash
