@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
 commit=${1:-HEAD}
 sha=$(git rev-parse "$commit")
 not_logs=(-- . ':!docs/engineering-log.md' ':!CHANGELOG.md')
@@ -7,7 +8,7 @@ ask() {
   gh "$@" || { echo "cannot ask GitHub: gh $*" >&2; exit 2; }
 }
 same_files() {
-  git cat-file -e "$1^{commit}" 2>/dev/null || git fetch -q origin "$1"
+  git cat-file -e "$1^{commit}" 2>/dev/null || git fetch -q origin "$1" 2>/dev/null || return 1
   git diff --quiet "$1" "$sha" "${not_logs[@]}"
 }
 repo=$(ask repo view --json nameWithOwner --jq .nameWithOwner)

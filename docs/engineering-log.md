@@ -5180,6 +5180,8 @@ The speed tests now count work, so they cannot flake on a slow machine. A new te
 
 **Checks.** A scratch branch (pushed, gate run, deleted; no workflow runs on branch pushes) with two commits on top of 840b935: a log-only commit, old gate exit 1, new gate exit 0 naming 840b935's full run; a commit changing `engine/`, old and new gate exit 1. `840b935` itself: new gate exit 0. The kit check: `curl -sfI` finds `notetool.py` at 840b935 and not at a made-up commit. `bash -n` on both scripts.
 
+**After Gemini's audit** (same day), two fixes. (1) The file comparison used `.`, which git reads as the current folder: run from `server/`, a commit that changed only `engine/` counted as the same files (shown with a local commit: from `server/` "same", from the top "differs"). The script now starts with `cd` to the top of the repository. `deploy.sh` already did that, so no deploy was affected. (2) A commit that cannot be fetched now counts as different instead of falling through to `git diff` ("bad object"). Also: the kit check's `curl` gives up after 15 seconds. Known gap: the kit check runs only at deploy time, so switching the careful reading on later with `gcloud run services update` is not checked.
+
 **NOT RUN.** A real staging or production deploy with the changed `deploy.sh` (it costs a build and was not asked for); the staging access rule is checked by reading only: `gcloud run deploy` on an existing service without an access flag leaves its IAM policy alone. Note: GitHub still served the kit at the scratch commit after its branch was deleted, so the kit check proves a commit was pushed once, not that it is on a branch now.
 
 ## Reproducing

@@ -46,7 +46,7 @@ if [ "$STAGE" = staging ] && gcloud run services describe "$RUN_SERVICE" --regio
   ACCESS=()
 fi
 KIT_ELSEWHERE=https://raw.githubusercontent.com/Vedat-Ozkan/sheet-music-analysis/$(git rev-parse HEAD)/kit
-if [ -n "${CAREFUL_READING:-}" ] && ! curl -sfI "$KIT_ELSEWHERE/notetool.py" >/dev/null; then
+if [ -n "${CAREFUL_READING:-}" ] && ! curl -sfI --max-time 15 "$KIT_ELSEWHERE/notetool.py" >/dev/null; then
   echo "the careful reading's kit is not on GitHub at $(git rev-parse --short HEAD): push this commit first ($KIT_ELSEWHERE)" >&2
   exit 1
 fi
