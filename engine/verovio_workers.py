@@ -75,23 +75,28 @@ class Request:
         self.worker: _Worker | None = None
         self.handles: list[int] = []
         self.claiming = threading.Lock()
+        self.released = False
 
     def claim(self) -> _Worker:
         with self.claiming:
+            if self.released:
+                raise RuntimeError("A drawing worker was asked for after its request had ended")
             if self.worker is None:
                 self.worker = pool.take(self.wait)
             return self.worker
 
     def release(self) -> None:
-        if self.worker is None:
+        with self.claiming:
+            self.released = True
+            worker, self.worker = self.worker, None
+        if worker is None:
             return
         try:
-            self.worker.call(None, "drop", tuple(self.handles))
+            worker.call(None, "drop", tuple(self.handles))
         except VerovioFailed:
             pass
         finally:
-            pool.give_back(self.worker)
-            self.worker = None
+            pool.give_back(worker)
 
 
 current: ContextVar[Request | None] = ContextVar("verovio_request", default=None)

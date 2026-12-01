@@ -23,6 +23,10 @@ elif [ "$STAGE" != production ]; then
   echo "unknown stage: $STAGE" >&2
   exit 1
 else
+  if [ -z "${CAREFUL_READING+set}" ]; then
+    echo "production deploys name where the careful reading is offered: CAREFUL_READING=chatgpt,claude server/deploy.sh $PROJECT (CAREFUL_READING= offers it nowhere)" >&2
+    exit 1
+  fi
   git fetch -q origin main
   if [ -n "$(git status --porcelain -- Dockerfile Dockerfile.base cloudbuild.yaml pyproject.toml uv.lock engine server skill kit)" ] \
     || [ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ]; then
