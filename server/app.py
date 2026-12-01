@@ -365,8 +365,12 @@ def without_event_stream(app):
 def stage(name: str):
     started = time.perf_counter()
     try:
-        with tracer.start_as_current_span(name):
-            yield
+        with tracer.start_as_current_span(name, record_exception=False, set_status_on_exception=False) as span:
+            try:
+                yield
+            except Exception as error:
+                span.set_status(StatusCode.ERROR, type(error).__name__)
+                raise
     finally:
         draft.add_timing(name, time.perf_counter() - started)
 
@@ -404,7 +408,7 @@ def observed(fn):
         started = time.perf_counter()
         result = None
         try:
-            with trace.use_span(span, end_on_exit=False):
+            with trace.use_span(span, end_on_exit=False, record_exception=False, set_status_on_exception=False):
                 async with verovio_request(DRAWING_WAIT):
                     result = await fn(ctx, *args, **kwargs)
         except verovio_workers.WorkersBusy:
