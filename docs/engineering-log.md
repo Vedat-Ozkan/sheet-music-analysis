@@ -5169,6 +5169,20 @@ The speed tests now count work, so they cannot flake on a slow machine. A new te
 
 **NOT RUN.** A real Claude Code session, Claude desktop or Cowork on this build (the repeated text is there for Claude Code; a raw client with its user agent stands in). A careful reading in Claude of a scan, or of more than one page. A Claude chat in which the user attaches the PDF to the chat first. Production as a control for the Claude chats. A free ChatGPT account (it has no staging app). Why the "RomanText download reads back" output check, which only writes to the log, failed on every drawing made from a quick PDF reading in this round.
 
+### 248. A link download connects to the address it checked, only on port 443; a redirect without a target is the link's own answer; `/read-work` takes at most 10 MB (2026-11-30, branch `download-guard`)
+
+**Why.** An outside audit of `main` (840b935) found four gaps around `download` and `/read-work` in `server/app.py`. (1) `is_public_https` resolved the link's name and checked every address, and then httpx resolved the name a second time to connect, so a name whose answer changes between the two lookups could reach a private address. (2) Any port was allowed. (3) `response.is_redirect` is true for every 3xx in httpx 0.28, so a 3xx without a `Location` header raised `KeyError`, which reached the caller as our error. (4) `/read-work` read its whole body with `request.body()`, with no limit.
+
+**Change.**
+- `is_public_https` now checks only the address itself: https, a host, and port 443 or none. A new `public_address` resolves the name once and returns one of its addresses only when all of them are public. `download` sends each request to that address, with the name as `Host` and as the TLS server name (httpx's `sni_hostname`), so the certificate is still checked against the name; every redirect hop is checked the same way. Connections are not kept for reuse, since a reused connection to the same address could carry a request for another name.
+- A redirect is followed only when it has a `Location` (`has_redirect_location`); otherwise the answer goes to `raise_for_status`, and the callers' existing messages for an HTTP status apply ("The link answered with an error (HTTP 302)…" for a link, the attachment message with its status for a ChatGPT attachment), so no new sentence.
+- `/upload` and `/read-work` read their body through one function, `body_within_limit`, which stops at `MAX_SCORE_BYTES` (10 MB). `/read-work` answers 413 over it; the PDFs it is sent come from uploads, links and attachments that are all limited to 10 MB already. `/upload` answers as before; its "too slow" log line no longer carries the bytes received so far (nothing reads that field).
+- Not in this entry: whether a failed download should count against the daily limit (the owner's decision).
+
+**Checks.** New tests, all failing on `main` (9 failed there) and passing on the branch: a 302 without `Location` gives `HTTPStatusError` 302; a download connects to the checked address and never looks the name up again (the second lookup raises in the test); ports 8443 and 99999 and plain http are refused, 443 and none allowed; a name with a private or link-local address is refused; `/read-work` answers 413 to 10 MB + 1 through a real local server with the route switched on, and nothing is read. `tests/test_untrusted_input.py`, `tests/test_score_links.py`, `tests/test_read_in_own_request.py` and `tests/test_call_log.py`: 76 passed. On the real internet: the project's test file downloaded through `github.com/…/raw/…`, which redirects to `raw.githubusercontent.com`, 6,261 bytes as in the repo; `https://github.com:8443/`, `https://localhost/` and `https://169.254.169.254/` refused.
+
+**NOT RUN.** Staging (it refuses the server's call to itself, so it cannot exercise `/read-work`). A real chat with a Google Drive or Dropbox link on this build.
+
 ## Reproducing
 
 ```bash

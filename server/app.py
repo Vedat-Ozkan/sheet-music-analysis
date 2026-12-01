@@ -25,7 +25,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import parse_qs, urlencode, urlparse
+from urllib.parse import parse_qs, urlencode, urljoin, urlparse
 
 import anyio
 import httpx
@@ -549,14 +549,25 @@ class AttachedFile(BaseModel):
 
 
 def is_public_https(url: str) -> bool:
-    parsed = urlparse(url)
-    if parsed.scheme != "https" or not parsed.hostname:
-        return False
     try:
-        addresses = {info[4][0] for info in socket.getaddrinfo(parsed.hostname, 443)}
-    except (socket.gaierror, UnicodeError, ValueError):
+        parsed = urlparse(url)
+        return parsed.scheme == "https" and bool(parsed.hostname) and parsed.port in (None, 443)
+    except ValueError:
         return False
-    return all(ipaddress.ip_address(address).is_global for address in addresses)
+
+
+def public_address(host: str) -> str | None:
+    try:
+        addresses = {info[4][0] for info in socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)}
+    except (socket.gaierror, UnicodeError, ValueError):
+        return None
+    if not addresses or not all(ipaddress.ip_address(address).is_global for address in addresses):
+        return None
+    return min(addresses)
+
+
+def in_brackets_if_ipv6(host: str) -> str:
+    return f"[{host}]" if ":" in host else host
 
 
 IMSLP_REFUSED = (
@@ -598,15 +609,20 @@ def direct_link(url: str) -> str:
 async def download(url: str) -> bytes:
     try:
         with anyio.fail_after(DOWNLOAD_SECONDS):
-            async with httpx.AsyncClient(timeout=20) as client:
+            async with httpx.AsyncClient(timeout=20, limits=httpx.Limits(max_keepalive_connections=0)) as client:
                 for _ in range(MAX_REDIRECTS + 1):
                     if is_imslp(urlparse(url).hostname or ""):
                         raise ScoreError(IMSLP_REFUSED)
-                    if not await anyio.to_thread.run_sync(is_public_https, url):
+                    parsed = urlparse(url)
+                    address = await anyio.to_thread.run_sync(public_address, parsed.hostname) if is_public_https(url) else None
+                    if address is None:
                         raise ScoreError("The file's link is not a public https URL")
-                    async with client.stream("GET", url) as response:
-                        if response.is_redirect:
-                            url = str(response.url.join(response.headers["location"]))
+                    port = f":{parsed.port}" if parsed.port else ""
+                    checked = parsed._replace(netloc=in_brackets_if_ipv6(address) + port).geturl()
+                    async with client.stream("GET", checked, headers={"Host": in_brackets_if_ipv6(parsed.hostname) + port},
+                                             extensions={"sni_hostname": parsed.hostname}) as response:
+                        if response.has_redirect_location:
+                            url = urljoin(url, response.headers["location"])
                             continue
                         response.raise_for_status()
                         data = bytearray()
@@ -2722,6 +2738,18 @@ UPLOAD_HEADERS = {"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Meth
                   "Access-Control-Allow-Headers": "content-type, x-device"}
 
 
+async def body_within_limit(request: Request) -> bytes | None:
+    announced = request.headers.get("content-length") or ""
+    if announced.isdigit() and int(announced) > MAX_SCORE_BYTES:
+        return None
+    data = bytearray()
+    async for chunk in request.stream():
+        data += chunk
+        if len(data) > MAX_SCORE_BYTES:
+            return None
+    return bytes(data)
+
+
 def upload_refused(message: str, status: int) -> JSONResponse:
     return JSONResponse({"error": message}, status_code=status, headers=UPLOAD_HEADERS)
 
@@ -2731,22 +2759,15 @@ async def upload(request: Request) -> Response:
     if request.method == "OPTIONS":
         return Response(status_code=204, headers=UPLOAD_HEADERS)
     source = "claude" if (request.headers.get("origin") or "").endswith(".claudemcpcontent.com") else "other"
-    too_large = upload_refused("This file is larger than 10 MB. Choose a smaller one.", 413)
-    announced = request.headers.get("content-length") or ""
-    if announced.isdigit() and int(announced) > MAX_SCORE_BYTES:
-        log("upload", platform=source, error="too large")
-        return too_large
-    data = bytearray()
     try:
         with anyio.fail_after(DOWNLOAD_SECONDS):
-            async for chunk in request.stream():
-                data += chunk
-                if len(data) > MAX_SCORE_BYTES:
-                    log("upload", platform=source, error="too large")
-                    return too_large
+            data = await body_within_limit(request)
     except TimeoutError:
-        log("upload", platform=source, error="too slow", score_bytes=len(data))
+        log("upload", platform=source, error="too slow")
         return upload_refused(f"The file took longer than {DOWNLOAD_SECONDS} seconds to arrive. Choose it again.", 408)
+    if data is None:
+        log("upload", platform=source, error="too large")
+        return upload_refused("This file is larger than 10 MB. Choose a smaller one.", 413)
     code = clean_id(request.query_params.get("id", ""))
     if not code or await anyio.to_thread.run_sync(store.get, f"scores/{code}.waiting") is None:
         log("upload", platform=source, error="no card")
@@ -2773,9 +2794,12 @@ async def upload(request: Request) -> Response:
 
 @mcp.custom_route("/read-work", methods=["POST"])
 async def read_work(request: Request) -> Response:
-    data, asked = await request.body(), request.headers
+    asked = request.headers
     if asked.get("x-read-machine", MACHINE) != MACHINE:
         return Response(status_code=ANOTHER_MACHINE)
+    data = await body_within_limit(request)
+    if data is None:
+        return Response(status_code=413)
     digest = hashlib.sha256(data).hexdigest()
     card_key = card_of(digest)
     held = json.loads(await anyio.to_thread.run_sync(store.get, marker_of(card_key)) or b"{}")

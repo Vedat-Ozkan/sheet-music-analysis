@@ -160,7 +160,7 @@ def test_the_log_holds_the_sentence_of_an_error_only_when_nothing_in_it_comes_fr
     assert not any(text in json.dumps(lines) for text in ("Moonlight", "la la la", "My Waltz"))
 
 
-ALLOWED_VALUE_ERROR_CATCHES = {"is_public_https", "link_host", "fetch_score"}
+ALLOWED_VALUE_ERROR_CATCHES = {"is_public_https", "public_address", "link_host", "fetch_score"}
 
 
 def test_only_link_parsing_catches_a_bare_value_error_in_the_server():
