@@ -425,7 +425,7 @@ def _reserve_bracket_room(toolkit, index: ScoreIndex, annotations: AnnotationLis
             for segment in measure.segments:
                 if first <= segment.index <= last:
                     added.setdefault(segment.id, []).append(
-                        f'<dir staff="{staff}" tstamp="1" place="{place}" type="analysis-room">{escape(region.label or "-")}<lb/>-</dir>'
+                        f'<dir staff="{staff}" tstamp="1" place="{place}" type="analysis-room">-<lb/>-</dir>'
                     )
     above, below = set(), set()
     for mark in annotations.annotations:
