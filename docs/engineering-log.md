@@ -5438,6 +5438,14 @@ Bars that repeat an earlier one are common: 824 of 1,814 in the clean study read
 
 **NOT RUN.** Full suite.
 
+### 266. The shared daily limit on PDF pages read goes from 150 to 75 (2026-12-01, branch `bundle-2026-12-01`)
+
+**Why.** The owner chose 75 (1 December) after the cost study (master plan Wave 3). From 1 October to 30 November no day reached 50 pages; the busiest were 50 (31 October), 49 (26 November) and 48 (9 November), so 75 leaves about half again over the peak. At 32 s of Cloud Run time a page, a month of full days costs about $7.60 at 75 against $15.30 at 150. Nothing is saved at today's traffic; the limit caps a burst, a loop or growth. Since entry 260, pages without music are no longer counted, so the same readings now use fewer of the 75.
+
+**Changed.** `DAILY_LIMITS["pdf_page"]` in `server/app.py`. Staging still runs without limits (`deploy.sh`).
+
+**Not covered.** The careful reading takes no `pdf_page` units for its own work (W3-COST.md); unchanged.
+
 ## Reproducing
 
 ```bash

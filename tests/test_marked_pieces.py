@@ -6,7 +6,7 @@ import pytest
 from engine import output_checks
 from engine.render import load_toolkit, parse_measures
 from engine.score import ScoreIndex
-from tests.test_output_checks import drawn_failures, user_call
+from tests.test_output_checks import drawn_failures
 
 DATA = Path(__file__).parent / "data"
 CHOPIN_MARKS = [
@@ -37,7 +37,7 @@ def piece(name: str) -> tuple[bytes, list[dict], tuple[int, int] | None]:
         score = (DATA / "chopin_prelude_op28_no4_reading.musicxml").read_bytes()
         return score, CHOPIN_MARKS, ScoreIndex(load_toolkit(score).getMEI()).numbers(("0", "8"))
     if name == "song-with-words":
-        return user_call("2026-11-23-053445")
+        return every_bar(DATA / "lyrics" / "twinkle-melody-with-words.musicxml", "1-8")
     if name == "chorale":
         score = (DATA / "part_writing_bwv404.musicxml").read_bytes()
         return score, json.loads((DATA / "check_display" / "bach-reviewed.json").read_text())["annotations"], None
@@ -50,8 +50,8 @@ def piece(name: str) -> tuple[bytes, list[dict], tuple[int, int] | None]:
 
 
 @pytest.mark.parametrize("name", [
-    pytest.param("pickup-slice", marks=pytest.mark.xfail(strict=True, reason="fixed on branch pickup-systems (entry 255)")),
-    pytest.param("song-with-words", marks=pytest.mark.xfail(strict=True, reason="fixed on branch numerals-and-lyrics (entry 256)")),
+    "pickup-slice",
+    "song-with-words",
     "chorale",
     pytest.param("mozart-k545", marks=pytest.mark.xfail(
         strict=True, reason="a function name meets a phrase label on the card and the top bracket runs off the second printed page")),
