@@ -25,7 +25,7 @@ def line_fives(ink):
     t = np.diff(np.pad(ink.T.astype(np.int8), ((0, 0), (1, 1))), axis=1)
     col, s = np.nonzero(t == 1)
     e = np.nonzero(t == -1)[1]
-    mid, n = (s + e - 1) / 2, len(col) - 4
+    mid, n = (s + e - 1) / 2, max(len(col) - 4, 0)
     m = np.stack([mid[i:n + i] for i in range(5)])
     d = np.diff(m, axis=0)
     sp = d.mean(0)
