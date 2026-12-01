@@ -74,6 +74,34 @@ def test_no_system_break_is_drawn_inside_an_ending(path, monkeypatch):
     assert laid_out and not re.search(r"<ending\b[^>]*>\s*<sb\b", laid_out[0])
 
 
+def drawn_layouts(score: bytes, marks: list[dict], measures: tuple[int, int], monkeypatch) -> dict[str, list]:
+    drawn, check = {}, output_checks.check_drawing
+
+    def keep(layouts, output, analysed):
+        drawn[output] = layouts
+        check(layouts, output, analysed)
+
+    monkeypatch.setattr(output_checks, "check_drawing", keep)
+    given = AnnotationList.model_validate({"annotations": marks})
+    annotate.render(score, given, measures=measures, key=True, preview_pages=CARD_PAGES).print_pages()
+    return drawn
+
+
+@pytest.mark.parametrize("path", CORPUS, ids=lambda path: path.stem)
+def test_a_bracket_over_one_staff_leaves_no_bar_alone_and_no_bars_crushed(path, monkeypatch):
+    score = path.read_bytes()
+    bars = ScoreIndex(load_toolkit(score).getMEI()).measures[:9]
+    start = next(bar for bar in bars if not bar.is_pickup)
+    marks = [{"type": "region", "start": {"measure": start.number}, "end": {"measure": bars[-1].number}, "staff": 1,
+              "label": "left hand slides down by half steps"}]
+    pickup = {segment.id for segment in bars[0].segments} if bars[0].is_pickup else set()
+    for output, layouts in drawn_layouts(score, marks, (bars[0].number, bars[-1].number), monkeypatch).items():
+        systems = [system for layout in layouts for system in layout.systems]
+        lone_pickup = len(systems) > 1 and {measure.id for measure in systems[0].measures} <= pickup
+        crushed = [gap for layout in layouts for gap in output_checks.note_spacing(layout) if gap < output_checks.CRUSHED_GAP]
+        assert (output, lone_pickup, crushed) == (output, False, [])
+
+
 USERS = DATA / "users" / "output-checks"
 
 
@@ -139,12 +167,15 @@ def test_a_drawing_whose_view_hides_every_mark_says_no_analysis_was_drawn(caplog
     ("2026-11-26-004035", {output_checks.STAFF_LINES_IN_EVERY_BAR}),
     ("2026-11-23-053445", {output_checks.TEXTS_APART}),
     ("2026-11-23-071311", {output_checks.PAGE_WITHIN_PAPER, output_checks.STAFF_LINES_IN_EVERY_BAR}),
-    ("2026-11-22-165543", {output_checks.NOTES_NOT_CRUSHED, output_checks.STAFF_LINES_IN_EVERY_BAR, output_checks.LABEL_INSIDE_PAGE,
-                           output_checks.SYSTEM_INSIDE_PAGE}),
-], ids=["junk-frets", "missing-staff-lines", "numerals-on-lyrics", "seven-sheet-card", "thirty-bars-in-a-line"])
+], ids=["junk-frets", "missing-staff-lines", "numerals-on-lyrics", "seven-sheet-card"])
 def test_each_drawing_check_fails_on_the_users_page_it_was_made_for(call, rules, caplog):
     score, marks, measures = user_call(call)
     assert {rule for rule, _ in drawn_failures(score, marks, caplog, measures)} == rules
+
+
+def test_brackets_over_one_staff_no_longer_crush_a_users_thirty_bars_into_one_line(caplog):
+    score, marks, measures = user_call("2026-11-22-165543")
+    assert {rule for rule, _ in drawn_failures(score, marks, caplog, measures)} == {output_checks.STAFF_LINES_IN_EVERY_BAR}
 
 
 def test_a_download_that_does_not_read_back_is_logged(caplog):
