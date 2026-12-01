@@ -795,6 +795,8 @@ def test_the_kit_labels_carry_the_key_signature_until_it_changes(tmp_path):
     assert any("F#" in line for line in sharpened(bare[0]))
     assert systems("--key", "1#,2@0=0") == [sharpened(bare[0])] + bare[1:]
     assert systems("--key", "0,2@0=1#") == [bare[0]] + [sharpened(system) for system in bare[1:]]
+    keys = run_kit("label", tmp_path / "page1.png", tmp_path / "crops", "--clefs", "G,F", "--key", "1#,1@600=3b,2@0=0")
+    assert re.findall(r"^system \d+: key ([^,]+),", keys, flags=re.M)[:3] == ["1# then 3b from x=600", "0", "0"]
 
 
 def test_the_kit_puts_no_labels_on_the_clef_and_brace(tmp_path):

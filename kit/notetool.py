@@ -267,6 +267,10 @@ def key_accidentals(text):
     return {l: '#' if sharp else 'b' for l in ('FCGDAEB' if sharp else 'BEADGCF')[:int(m[1])]}
 
 
+def key_name(accidentals):
+    return f"{len(accidentals)}{next(iter(accidentals.values()))}" if accidentals else '0'
+
+
 def overlay(R, draw):
     base = cv2.cvtColor((R * 255).astype(np.uint8), cv2.COLOR_GRAY2BGR)
     top = base.copy()
@@ -337,7 +341,9 @@ def label(a):
             at = (int(h['x'] + 0.4 * S), int(h['y'] - 0.45 * S))
             cv2.putText(full, h['name'], at, FONT, 0.65, (255, 255, 255), 5)
             cv2.putText(full, h['name'], at, FONT, 0.65, DOUBT if h['doubt'] else SURE, 2)
-        print(f"system {i}: " + ', '.join(f"staff {i}.{j + 1} clef " + ' then '.join(c if not x else f'{c} from x={x}' for x, c in m) for j, m in enumerate(marks)))
+        opening_key = [k for si, x, k in keys if (si, x) <= (i, 0)][-1]
+        in_force = [key_name(opening_key)] + [f'{key_name(k)} from x={x}' for si, x, k in keys if si == i and x]
+        print(f"system {i}: key {' then '.join(in_force)}, " + ', '.join(f"staff {i}.{j + 1} clef " + ' then '.join(c if not x else f'{c} from x={x}' for x, c in m) for j, m in enumerate(marks)))
         wide, parts = 1700 * sy['sp'] / S, []
         for n, (p, q) in enumerate(sy['bars'], 1):
             cuts = np.linspace(p, q, int(np.ceil((q - p) / wide)) + 1)
