@@ -5169,6 +5169,23 @@ The speed tests now count work, so they cannot flake on a slow machine. A new te
 
 **NOT RUN.** A real Claude Code session, Claude desktop or Cowork on this build (the repeated text is there for Claude Code; a raw client with its user agent stands in). A careful reading in Claude of a scan, or of more than one page. A Claude chat in which the user attaches the PDF to the chat first. Production as a control for the Claude chats. A free ChatGPT account (it has no staging app). Why the "RomanText download reads back" output check, which only writes to the log, failed on every drawing made from a quick PDF reading in this round.
 
+### 257. Five marked pieces drawn as card and print in one test (2026-12-01, branch `marked-corpus-test`)
+
+**Why.** Audit-1 found drawing defects only by looking at pages, all logged `outcome: ok`. The master plan asked for one test over five real marked pieces, card and print: the C5 pickup slice, a vocal score with words, a chorale, Mozart K. 545 and a 6-staff choral score.
+
+**What it checks.** `tests/test_marked_pieces.py` draws each piece with key and preview as the server does, prints it, and asks the existing output checks (`engine/output_checks.py`; no new picture rules) for no failure on card or print, plus no empty line and no first line holding a single bar. The pieces, all from `tests/data`:
+- pickup slice: `chopin_prelude_op28_no4_reading.musicxml`, bars 0 to 8, with the marks of case C5 (the staff-2 region and the ten numerals); the arrow of C5 is left out by the server's own rule, as this reading has no D♯4 at that beat;
+- vocal score with words: the user's one-staff melody with words of 23 November (`users/output-checks/2026-11-23-053445`, git-ignored, skipped when absent); `tests/data` holds no committed score with words under its lowest staff;
+- chorale: `part_writing_bwv404.musicxml` with the reviewed analysis `check_display/bach-reviewed.json`;
+- Mozart K. 545: `mozart-k545-1-simulated-scan-reading.musicxml`, bars 1 to 12, with `analyses/mozart-k545-1-sonnet.json`;
+- 6-staff choral score: `movements/choral-songs-02-invalid-page-2.mxl` (six voices and piano, 8 staves), bars 1 to 8, a numeral on each bar and a phrase bracket; no stored analysis exists for it.
+
+**Results.** On `main`: chorale and choral score pass; the pickup slice fails (crushed notes, a label on a label) and so does the song (numerals on the words), both marked as expected failures that entries 255 and 256 fix: with both branches applied the two pass. Mozart K. 545 fails on every branch: on the card the function name "tonic" meets the phrase label "transition" between lines 3 and 4, and in print the "transition" bracket runs off the top of page 2 (the defect the stored-analysis test already logs); it is an expected failure until fixed. The expected-failure marks are strict, so a fix that lands makes the test say so.
+
+**Pages.** Card and print of all five, before and after, in `/home/kema/sheet-music-gate/master-plan-2026-12-01/w2-layout/` (`<piece>-before-*.png` on `main`, `<piece>-after-*.png` with entries 255 and 256), looked at full size.
+
+**NOT RUN.** Full suite.
+
 ## Reproducing
 
 ```bash
