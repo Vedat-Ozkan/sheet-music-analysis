@@ -5246,6 +5246,26 @@ The speed tests now count work, so they cannot flake on a slow machine. A new te
 **Checks.** A local server (`python -m server.app`, `DATA_DIR` a new temporary folder, `CAREFUL_READING=chatgpt,claude`), seeded: all three sequences reached a drawn page, and the question came first exactly where expected (exit 0). Seeding the same folder again was refused (exit 1). Running the agent route again on that server within the hour gave `question first: no (expected yes)` and exit 1. `tests/test_server_process.py` and `tests/test_wire_contract.py`: 64 passed. The agent route and Claude were asked the careful-or-quick question first and got the score on the second read; the ordinary route got it at once. With the agent run after the ordinary one on the same file, the agent was not asked (the file was read already), so the agent runs first.
 
 **NOT RUN.** Staging (the `--token` path), and a real reading without `--seed`.
+### 265. Twelve calls at once per instance instead of two (2026-12-01, branch `twelve-per-machine`, owner's decision)
+
+**Why.** The load gate for pull request 58 (the careful reading in Claude without the sandbox, item 5 of the audit plan of 1 December) sent 8, then 20, `look_at_page` calls at once to staging, with one ordinary call beside them. Production allows 2 instances with 2 calls each. At that setting an ordinary call was refused by Cloud Run in 2 of 3 fresh 8-page runs ("aborted after waiting too long for an available instance", 429 or 500), and a 20-page run had 10 of its 20 calls refused. A page call waits in the measuring line holding its slot, using almost no processor or memory: peak memory was 6 to 8% of 4 GiB, peak CPU about 17 to 23%.
+
+**Comparison** (staging, same image, a new revision per setting, traffic sent to it, fresh pages each run; `/home/kema/sheet-music-gate/agreed-plan-2026-12-01/item5/compare.log`):
+
+| Per instance | 20-page runs | Refused | Pages per instance | Ordinary call |
+|---|---|---|---|---|
+| 6 | 1 | 4 | not counted | 0.3 s |
+| 12 | 3 | 0 | 16/4, 12/8, 12/8 | 0.2 s |
+| 16 | 2 | 0 | 16/4, 16/4 | 0.2 s |
+| 24 | 2 | 0 | 19/0, 19/0 | 0.2 s |
+
+At 24, Cloud Run started no second instance for the burst, so every page queued on one instance's measuring line; 12 is the lowest setting with no refusal and the best spread.
+
+**Cost.** None added: Cloud Run bills an instance's time while it serves at least one call, once however many calls share it, and the processors and memory are paid whether used or not. Production's billed time over the last 30 days was 39,278 instance-seconds (about $1.70 a month at the last 7 days' rate). The maximum of 2 instances is unchanged.
+
+**Change.** `server/deploy.sh` `--concurrency=2` to `12`; README and `docs/runbook.md` say so.
+
+**NOT RUN.** A production deploy (it goes with the next release). Pull request 58's second measuring process, which this setting was chosen with, is tested on staging separately.
 
 ## Reproducing
 

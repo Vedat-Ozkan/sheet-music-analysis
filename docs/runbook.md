@@ -94,7 +94,7 @@ Cloud Run itself refuses a request when no instance slot frees up in time: it wa
 
 ## Instance limits
 
-`server/deploy.sh` sets the revision's limits (`--max-instances=2 --concurrency=2 --min-instances=0`). The production service also carries a service-level annotation `run.googleapis.com/maxScale=3`, which `server/deploy.sh` neither sets nor removes; see it with `gcloud run services describe sheet-music-analysis --region us-central1 --project sheet-music-analysis --format='value(metadata.annotations)'`.
+`server/deploy.sh` sets the revision's limits (`--max-instances=2 --concurrency=12 --min-instances=0`). Twelve calls at once per instance (since entry 265): a careful reading's page calls mostly wait in line and hold a slot without using processor or memory, and at 2 per instance a 20-page reading in Claude made Cloud Run refuse other users' calls. Fewer than 12 refused calls in the load test, and more made Cloud Run put a whole burst on one instance. A setting changed with `gcloud run services update` makes a new revision, but where traffic is pinned to a revision (staging is), it moves only with `gcloud run services update-traffic`. The production service also carries a service-level annotation `run.googleapis.com/maxScale=3`, which `server/deploy.sh` neither sets nor removes; see it with `gcloud run services describe sheet-music-analysis --region us-central1 --project sheet-music-analysis --format='value(metadata.annotations)'`.
 
 ## Release history
 
