@@ -153,7 +153,7 @@ def test_the_log_holds_the_sentence_of_an_error_only_when_nothing_in_it_comes_fr
     lines = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.startswith("{")]
     no_score, no_bar, bad_page, unknown_pdf = (line for line in lines if "tool" in line)
     assert no_score["error"] == unknown_pdf["error"] == "ScoreError"
-    assert no_score["reason"] == unknown.content[0].text == "No score has that id; scores are kept for 30 days"
+    assert no_score["reason"] == unknown.content[0].text == "No score has that id; scores are kept for 90 days"
     assert unknown_pdf["reason"] == no_pdf.content[0].text and unknown_pdf["reason"].startswith("No PDF has that pdf_id")
     assert "900" in beyond.content[0].text and no_bar["error"] == "PositionError" and "reason" not in no_bar
     assert "la la la" in misread.content[0].text and bad_page["error"] == "NotesError" and "reason" not in bad_page
