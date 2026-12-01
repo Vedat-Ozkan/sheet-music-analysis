@@ -16,6 +16,8 @@ import anyio
 
 from engine import picture_check
 
+PROCESSES = 2
+PAGES_REMEMBERED = 8
 WAIT_SECONDS = 60
 JOB_SECONDS = 120
 KEPT_BYTES = 32_000_000
@@ -39,41 +41,48 @@ class Done:
 
 
 class Turn:
-    def __init__(self):
-        self.busy = False
-        self.first: deque[asyncio.Future] = deque()
-        self.later: deque[asyncio.Future] = deque()
+    def __init__(self, places: int):
+        self.free = places
+        self.first: deque[tuple[asyncio.Future, int]] = deque()
+        self.later: deque[tuple[asyncio.Future, int]] = deque()
 
-    async def take(self, first: bool) -> None:
-        if not self.busy:
-            self.busy = True
+    async def take(self, first: bool, places: int = 1) -> None:
+        if self.free >= places and not self.first and not self.later:
+            self.free -= places
             return
         waiting = asyncio.get_running_loop().create_future()
-        (self.first if first else self.later).append(waiting)
+        queue = self.first if first else self.later
+        queue.append((waiting, places))
         try:
             await waiting
         except asyncio.CancelledError:
-            queue = self.first if first else self.later
             if waiting.done() and not waiting.cancelled():
-                self.give()
-            elif waiting in queue:
-                queue.remove(waiting)
+                self.give(places)
+            elif (waiting, places) in queue:
+                queue.remove((waiting, places))
+                self.give(0)
             raise
 
-    def give(self) -> None:
+    def give(self, places: int = 1) -> None:
+        self.free += places
         for queue in (self.first, self.later):
             while queue:
-                waiting = queue.popleft()
-                if not waiting.done():
-                    waiting.set_result(None)
+                waiting, wanted = queue[0]
+                if waiting.done():
+                    queue.popleft()
+                    continue
+                if wanted > self.free:
                     return
-        self.busy = False
+                queue.popleft()
+                self.free -= wanted
+                waiting.set_result(None)
 
 
 class Worker:
     def __init__(self):
         self.process: subprocess.Popen | None = None
         self.connection: Connection | None = None
+        self.recent: deque[tuple] = deque(maxlen=PAGES_REMEMBERED)
 
     def alive(self) -> bool:
         return self.process is not None and self.process.poll() is None
@@ -98,6 +107,7 @@ class Worker:
         self.connection = Connection(ours.detach())
 
     def stop(self) -> None:
+        self.recent.clear()
         if self.process is not None:
             self.process.kill()
             self.process.wait()
@@ -107,17 +117,32 @@ class Worker:
 
 
 class Measuring:
-    def __init__(self):
-        self.turn = Turn()
-        self.worker = Worker()
+    def __init__(self, processes: int = PROCESSES):
+        self.turn = Turn(processes)
+        self.workers = [Worker() for _ in range(processes)]
+        self.idle = list(self.workers)
         self.kept: OrderedDict[tuple, tuple[str, list]] = OrderedDict()
         self.running: dict[tuple, asyncio.Task] = {}
         self.estimates: dict[str, float] = {}
         self.queued: dict[tuple, float] = {}
-        self.ends_about = 0.0
+        self.ends_about: dict[tuple, float] = {}
 
     def ahead(self) -> float:
-        return max(0.0, self.ends_about - time.monotonic()) + sum(self.queued.values())
+        now = time.monotonic()
+        return (sum(max(0.0, end - now) for end in self.ends_about.values()) + sum(self.queued.values())) / len(self.workers)
+
+    def stop(self) -> None:
+        for worker in self.workers:
+            worker.stop()
+
+    def _worker_for(self, page: tuple) -> Worker:
+        worker = next((worker for worker in self.idle if page in worker.recent), self.idle[0])
+        self.idle.remove(worker)
+        if page in worker.recent:
+            worker.recent.remove(page)
+        if page is not None:
+            worker.recent.append(page)
+        return worker
 
     def estimate(self, step: str) -> float:
         return self.estimates.get(step, FIRST_ESTIMATE)
@@ -143,14 +168,16 @@ class Measuring:
         finally:
             del self.queued[key]
         started = time.monotonic()
-        self.ends_about = started + self.estimate(job["step"])
+        self.ends_about[key] = started + self.estimate(job["step"])
+        worker = self._worker_for(job.get("key"))
         try:
-            if not self.worker.alive():
-                self.worker.start()
-            made = await anyio.to_thread.run_sync(self.worker.run, job)
+            if not worker.alive():
+                worker.start()
+            made = await anyio.to_thread.run_sync(worker.run, job)
         finally:
+            self.idle.append(worker)
             self.turn.give()
-            self.ends_about = 0.0
+            del self.ends_about[key]
             del self.running[key]
         ended = time.monotonic()
         self.estimates[job["step"]] = 0.7 * self.estimates.get(job["step"], ended - started) + 0.3 * (ended - started)
@@ -161,11 +188,11 @@ class Measuring:
         return Done(made, started, ended)
 
     async def first(self, work, *args):
-        await self.turn.take(first=True)
+        await self.turn.take(first=True, places=len(self.workers))
         try:
             return await anyio.to_thread.run_sync(work, *args)
         finally:
-            self.turn.give()
+            self.turn.give(len(self.workers))
 
 
 def size(made: tuple[str, list]) -> int:
