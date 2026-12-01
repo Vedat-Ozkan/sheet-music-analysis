@@ -86,7 +86,9 @@ def test_what_each_caller_is_sent_matches_its_golden_record(served, monkeypatch,
 def test_every_tool_the_published_skill_names_is_offered_to_claude(served, monkeypatch):  # noqa: F811
     address, _, _ = served
     monkeypatch.setattr(app, "CAREFUL_PLATFORMS", {"chatgpt", "claude"})
-    offered = {tool["name"] for tool in rpc(address, CLAUDE_CALL, "tools/list", {})["tools"]}
-    every_tool = {tool.name for tool in app.mcp._tool_manager.list_tools()}
-    named = set(re.findall(r"\w+", SKILL.read_text())) & every_tool
-    assert named and named <= offered, named - offered
+    tools = rpc(address, CLAUDE_CALL, "tools/list", {})["tools"]
+    offered = {tool["name"] for tool in tools}
+    schemas = json.dumps([tool["inputSchema"] for tool in tools])
+    named = set(re.findall(r"\b[a-z]+(?:_[a-z]+)+\b", SKILL.read_text()))
+    unknown = {name for name in named - offered if f'"{name}"' not in schemas}
+    assert named & offered and not unknown, unknown
