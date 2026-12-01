@@ -413,6 +413,29 @@ def test_a_crash_while_reading_a_pdf_gives_back_the_score_and_keeps_the_pages_an
     assert after_unreadable[:2] == (1, 1) and after_unreadable[2] > after_crash[2]
 
 
+def test_a_pdf_past_a_limit_is_refused_before_its_pages_are_looked_at_and_one_without_music_is_not_charged(server, monkeypatch):
+    person = "0123456789abcdef"
+    monkeypatch.setattr(app, "caller", lambda: person)
+
+    def looked_at(data):
+        raise AssertionError("pages looked at")
+
+    monkeypatch.setattr(app.pdf_reader, "pages_to_read", looked_at)
+    monkeypatch.setitem(app.DAILY_LIMITS, "pdf_page", 0)
+    assert app.LIMIT_MESSAGE in text_of(call("read_pdf", ATTACHED))
+    monkeypatch.setitem(app.DAILY_LIMITS, "pdf_page", 75)
+    monkeypatch.setattr(app, "PERSON_SCORE_LIMIT", 0)
+    assert app.PERSON_LIMIT_MESSAGE in text_of(call("read_pdf", ATTACHED))
+    monkeypatch.setattr(app, "PERSON_SCORE_LIMIT", 5)
+
+    def no_music(data):
+        raise pdf_reader.ReadError("No staves", lasting=True)
+
+    monkeypatch.setattr(app.pdf_reader, "pages_to_read", no_music)
+    assert "No staves" in text_of(call("read_pdf", ATTACHED))
+    assert (charged(server, "score"), counted_for(server, person), charged(server, "pdf_page")) == (0, 0, 0)
+
+
 def test_a_score_file_sent_again_by_the_same_account_keeps_its_score_id_and_is_not_charged_again(server, monkeypatch):
     async def nocturne(url):
         return NOCTURNE

@@ -1490,17 +1490,24 @@ async def read_pdf_card(data: bytes, digest: str, source: str, arrived: bool, pe
             log("read_pdf_work", busy=True)
             return busy()
         async with pdf_lock:
-            read, no_music = await anyio.to_thread.run_sync(pdf_reader.pages_to_read, data)
-            if len(read) < pages:
-                data = await anyio.to_thread.run_sync(pdf_reader.only_pages, data, read)
             refused = await take_score(person, source) if arrived else None
-            if not refused and not await take("pdf_page", source, len(read)):
+            read = []
+            if not refused and await room_left("pdf_page"):
+                try:
+                    read, no_music = await anyio.to_thread.run_sync(pdf_reader.pages_to_read, data)
+                except pdf_reader.ReadError:
+                    if arrived:
+                        await give_back_score(person, source)
+                    raise
+            if not refused and not (read and await take("pdf_page", source, len(read))):
                 if arrived:
                     await give_back_score(person, source)
                 refused = "shared"
             if refused:
                 log("read_pdf_work", limit=refused, pages=len(read))
                 return error_result(PERSON_LIMIT_MESSAGE if refused == "person" else LIMIT_MESSAGE)
+            if len(read) < pages:
+                data = await anyio.to_thread.run_sync(pdf_reader.only_pages, data, read)
             log("read_pdf_work", **await anyio.to_thread.run_sync(pdf_reader.file_facts, data))
             try:
                 with stage("omr"):

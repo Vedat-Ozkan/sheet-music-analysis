@@ -366,7 +366,10 @@ def _pages(numbers: list[int]) -> str:
 def pages_to_read(data: bytes) -> tuple[list[int], list[int]]:
     import pypdfium2
 
-    pdf = pypdfium2.PdfDocument(data)
+    try:
+        pdf = pypdfium2.PdfDocument(data)
+    except pypdfium2.PdfiumError as error:
+        raise ReadError("This file could not be opened as a PDF", lasting=True) from error
     first = list(range(1, min(len(pdf), READ_PAGES) + 1))
     if len(pdf) == 1:
         return first, []
@@ -383,7 +386,7 @@ def pages_to_read(data: bytes) -> tuple[list[int], list[int]]:
 
 
 def has_staves(page) -> bool:
-    return any(_staves_at(page, width) for width in STAFF_CHECK_WIDTHS)
+    return page.get_width() > 0 and any(_staves_at(page, width) for width in STAFF_CHECK_WIDTHS)
 
 
 def _staves_at(page, width: int) -> bool:
