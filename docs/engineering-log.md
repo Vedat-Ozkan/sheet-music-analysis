@@ -5169,6 +5169,14 @@ The speed tests now count work, so they cannot flake on a slow machine. A new te
 
 **NOT RUN.** A real Claude Code session, Claude desktop or Cowork on this build (the repeated text is there for Claude Code; a raw client with its user agent stands in). A careful reading in Claude of a scan, or of more than one page. A Claude chat in which the user attaches the PDF to the chat first. Production as a control for the Claude chats. A free ChatGPT account (it has no staging app). Why the "RomanText download reads back" output check, which only writes to the log, failed on every drawing made from a quick PDF reading in this round.
 
+### 259. The drawing's log line counts its harmony marks and its bars (2026-12-01, branch `marks-per-bar-log`)
+
+**Why.** Audit 1, cases B1 and B7: ChatGPT drew pieces of 35 to 99 bars with 1 mark ("transcribed score") or 4 marks, and the log said `outcome: ok`. The log line held the number of marks but not what kind or how many bars, so a near-empty drawing looked like any other.
+
+**Change.** Logging only; nothing the user gets changes. The `render_analysis` line adds `harmony` (harmony marks drawn, after any left out) and `bars` (bars in the drawn range, pickup not counted). The owner's daily check (/home/kema/sheet-music-gate/daily/daily_check.py, outside the repo) lists every drawing with fewer than one harmony mark per four bars drawn, with its time, product, counts and view, and says how many drawings of the day came before these fields were logged.
+
+**Checks.** `test_a_drawing_logs_its_harmony_marks_and_the_bars_it_draws` fails on main (no `harmony` field) and passes here. The daily check on 2026-11-30 (production, read only): "Drawings with fewer than one harmony mark per 4 bars drawn: 0 of 0 (11 more from before these were logged)". With one log line from this branch added (a Bach chorale drawn whole with one "transcribed score" phrase): "1 of 1", listed as "0 harmony marks of 1 drawn on 17 bars, view all". `tests/test_call_log.py` and `tests/test_structured_results.py`: 45 passed. Full suite NOT RUN here (the coordinator runs it).
+
 ## Reproducing
 
 ```bash

@@ -984,7 +984,8 @@ async def render_analysis(
     more_pages = (f"\nThe card shows the first {CARD_PAGES} of the {engraving.page_count} pages; the PDF has them all."
                   if engraving.page_count > CARD_PAGES else "")
     log("render_analysis", platform=source, annotations=len(annotations.annotations), png_bytes=len(png), piano=piano,
-        view=view, measure_range=measure_range, left_out=asked - len(annotations.annotations) or None)
+        view=view, measure_range=measure_range, left_out=asked - len(annotations.annotations) or None,
+        harmony=sum(annotation.type == "harmony" for annotation in annotations.annotations), bars=len(chosen))
     shaded = [index.measure(bar).printed for bar in shaded]
     structured_content = {**links, "caption": card_caption(drawn, view, piano), "shaded_bars": shaded}
     left_out.append(callouts_text(engraving.callouts))

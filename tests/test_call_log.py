@@ -173,3 +173,14 @@ def test_only_link_parsing_catches_a_bare_value_error_in_the_server():
                         isinstance(name, ast.Name) and name.id == "ValueError" for name in ast.walk(handler.type)):
                     catching.add(function.name)
     assert catching == ALLOWED_VALUE_ERROR_CATCHES
+
+
+def test_a_drawing_logs_its_harmony_marks_and_the_bars_it_draws(local_store, capsys):
+    app.store.put("scores/CHORALE", CHORALE.read_bytes())
+    marks = [{"type": "phrase", "start": {"measure": 1, "beat": 1}, "end": {"measure": 4, "beat": 1}, "label": "transcribed score"},
+             {"type": "harmony", "at": {"measure": 1, "beat": 1}, "label": "I", "key": "C"},
+             {"type": "harmony", "at": {"measure": 2, "beat": 1}, "label": "V", "key": "C"}]
+    asyncio.run(call("render_analysis", {"score_id": "CHORALE", "annotations": {"annotations": marks}, "measure_range": "1-4"}))
+    line = next(json.loads(line) for line in capsys.readouterr().out.splitlines()
+                if line.startswith("{") and json.loads(line).get("tool") == "render_analysis")
+    assert (line["outcome"], line["annotations"], line["harmony"], line["bars"]) == ("ok", 3, 2, 4)
