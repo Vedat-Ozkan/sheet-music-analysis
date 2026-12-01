@@ -115,3 +115,49 @@ test("a streamed answer is handed on as it comes", async () => {
   push.close();
   assert.equal((await reader.read()).done, true);
 });
+
+for (const path of ["/read-work", "/read%2Dwork", "/read-work/"]) {
+  test(`the server's own read route is refused at the proxy and never reaches the server (${path})`, async () => {
+    const seen = origin();
+    const response = await worker.fetch(new Request(`https://mcp.sheetmusicanalysis.com${path}`, { method: "POST", body: "%PDF-" }), env());
+    assert.equal(response.status, 404);
+    assert.equal(seen.length, 0);
+  });
+}
+
+const LIMIT = 10 * 1024 * 1024;
+const upload = (body, headers = {}) =>
+  new Request("https://mcp.sheetmusicanalysis.com/upload?id=abc", { method: "POST", body, headers, duplex: "half" });
+
+test("a body announced over the server's 10 MB limit is refused with the server's own answer before it is read", async () => {
+  const seen = origin();
+  const response = await worker.fetch(upload("x", { "content-length": String(LIMIT + 1) }), env());
+  assert.equal(response.status, 413);
+  assert.deepEqual(await response.json(), { error: "This file is larger than 10 MB. Choose a smaller one." });
+  assert.equal(seen.length, 0);
+});
+
+test("a body that grows past the limit without announcing its length is refused and never sent on", async () => {
+  const seen = origin();
+  const chunk = new Uint8Array(1024 * 1024);
+  let sent = 0;
+  const stream = new ReadableStream({ pull(controller) { sent += 1; sent > 11 ? controller.close() : controller.enqueue(chunk); } });
+  const response = await worker.fetch(upload(stream), env());
+  assert.equal(response.status, 413);
+  assert.equal(seen.length, 0);
+});
+
+test("a body of exactly the limit is sent on whole", async () => {
+  const seen = origin(() => new Response("{}", { status: 200, headers: OURS }));
+  assert.equal((await worker.fetch(upload("x".repeat(LIMIT)), env())).status, 200);
+  assert.deepEqual(seen.map((s) => s.body.length), [LIMIT]);
+});
+
+test("the proxy's own answers allow the card's device header, as the server's do", async () => {
+  origin();
+  const settings = env();
+  settings.UPLOADS.get = async () => "30";
+  const response = await worker.fetch(upload("x"), settings);
+  assert.equal(response.status, 429);
+  assert.equal(response.headers.get("access-control-allow-headers"), "content-type, x-device");
+});

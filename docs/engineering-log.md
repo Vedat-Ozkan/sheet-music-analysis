@@ -5169,6 +5169,16 @@ The speed tests now count work, so they cannot flake on a slow machine. A new te
 
 **NOT RUN.** A real Claude Code session, Claude desktop or Cowork on this build (the repeated text is there for Claude Code; a raw client with its user agent stands in). A careful reading in Claude of a scan, or of more than one page. A Claude chat in which the user attaches the PDF to the chat first. Production as a control for the Claude chats. A free ChatGPT account (it has no staging app). Why the "RomanText download reads back" output check, which only writes to the log, failed on every drawing made from a quick PDF reading in this round.
 
+### 247. The proxy refuses the server's own read route and bodies over the server's 10 MB limit (2026-11-30, branch `proxy-guard`, not deployed)
+
+**Why.** An outside audit of `main` (840b935) found three gaps in `proxy/worker.js`. (1) It forwarded `/read-work`, the route the server calls on its own run.app address so that a PDF is read inside a request of its own (entry 173). Through mcp.sheetmusicanalysis.com anyone could reach it with the proxy's key added; it then answers 403 without the read's token, but only after reading the whole body. (2) It read every request body whole with `request.arrayBuffer()` before forwarding, with no size limit, while the server accepts at most 10 MB (`MAX_SCORE_BYTES`, the upload limit; no other route takes a larger body). (3) Its own 429 for "too many files from this connection" allowed only the `content-type` header, while the server's upload answers also allow `x-device`, which the card sends.
+
+**Change.** The Worker answers 404 to `/read-work`, matched after decoding the path and dropping a trailing slash, as the server matches it (so `/read%2Dwork` is refused too). A body announced over 10 MB is refused before it is read, and a body that grows past 10 MB while it is read is refused at that point. Both get the server's own answer to an upload over the limit: 413 with `{"error": "This file is larger than 10 MB. Choose a smaller one."}`, so the card shows what it shows today; that sentence is now written in the Worker as well as in `server/app.py`. `x-device` is added to the Worker's allowed headers. The retry after Cloud Run's 429 and 500 is unchanged (entry 219).
+
+**Checks.** `node --test proxy/worker.test.mjs`: 17 passed on the branch. The same test file against `main`'s Worker: 11 passed, 6 failed (the three spellings of the read route, the announced and the unannounced oversize body, the allowed header); the body of exactly 10 MB passes on both.
+
+**NOT RUN.** Any run of the Worker in Cloudflare: staging has no proxy in front of it, so the first real run is production, after the owner deploys it with `npx wrangler@4 deploy -c proxy/wrangler.jsonc`. Afterwards, in the Worker's logs (3 days) and Cloud Run's: `cloud_run_refused` lines still appear when Cloud Run refuses a call; uploads in the Claude card still arrive (`upload` lines with `kind=`); no 413 or 404 answers from the Worker to ordinary calls.
+
 ## Reproducing
 
 ```bash
