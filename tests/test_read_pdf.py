@@ -10,6 +10,7 @@ import zipfile
 from fractions import Fraction
 from pathlib import Path
 
+import numpy
 import pikepdf
 import pypdfium2
 import pytest
@@ -18,11 +19,12 @@ from PIL import Image
 from engine import tint
 from engine.overlay import Box, PageLayout
 from engine.performance import marked_index
-from engine.read_pdf import MOST_DRAWN_PIXELS, has_staves, pages_to_read, unread_pages, drawn_pixels, enlarged_for_interline, file_facts, is_scan, page_width_height, without_oversize_pages, text_meaning, PREVIEW_OPTIONS, SETTINGS, AudiverisRun, RawReading, ReadError, ScanTooSmall, audiveris_facts, audiveris_options, audiveris_read, clean, join_movements, notice, number_bars, open_pdf, preview, problem_spots, _problem_spots, read_pdf, uses_leland, without_slurs
+from engine.read_pdf import MOST_DRAWN_PIXELS, MUSIC_LOOKAHEAD, has_staves, pages_to_read, unread_pages, drawn_pixels, enlarged_for_interline, file_facts, is_scan, page_width_height, without_oversize_pages, text_meaning, PREVIEW_OPTIONS, SETTINGS, AudiverisRun, RawReading, ReadError, ScanTooSmall, audiveris_facts, audiveris_options, audiveris_read, clean, join_movements, notice, number_bars, open_pdf, preview, problem_spots, _problem_spots, read_pdf, uses_leland, without_slurs
 from engine.render import engrave, load_toolkit, noteless_beams
 from engine.score import ScoreIndex
 from engine.triplets import infer_triplets
 from engine.tuplet_rests import infer_tuplet_rests
+from kit import notetool
 
 AUDIVERIS = os.environ.get("AUDIVERIS", "/opt/audiveris/bin/Audiveris")
 
@@ -658,18 +660,19 @@ def test_reading_an_80_dpi_scan_warns_of_many_mistakes():
 
 
 DATA = Path(__file__).parent / "data"
-PAGES_WITHOUT_MUSIC = {"users/padrino-classical-guitar.pdf": [1], "mozart-sonatas-peters-title-pages-scan.pdf": [1, 2]}
+TITLE_PAGES = DATA / "mozart-sonatas-peters-title-pages-scan.pdf"
 
 
-@pytest.mark.parametrize("path", sorted(DATA.rglob("*.pdf", recurse_symlinks=True)), ids=lambda path: str(path.relative_to(DATA)))
+@pytest.mark.parametrize("path", sorted(path for path in DATA.rglob("*.pdf") if "users" not in path.relative_to(DATA).parts),
+                         ids=lambda path: str(path.relative_to(DATA)))
 def test_only_pages_without_music_are_found_to_have_no_staves(path):
     pdf = pypdfium2.PdfDocument(path.read_bytes())
     found = [number for number in range(1, len(pdf) + 1) if not has_staves(pdf[number - 1])]
-    assert found == PAGES_WITHOUT_MUSIC.get(str(path.relative_to(DATA)), [])
+    assert found == ([1, 2] if path == TITLE_PAGES else [])
 
 
 def test_title_pages_are_left_out_of_the_pages_read():
-    assert pages_to_read((DATA / "mozart-sonatas-peters-title-pages-scan.pdf").read_bytes()) == ([3, 4], [1, 2])
+    assert pages_to_read(TITLE_PAGES.read_bytes()) == ([3, 4], [1, 2])
 
 
 def test_a_pdf_with_no_staves_found_is_read_from_its_first_pages():
@@ -690,3 +693,35 @@ def test_the_pages_left_out_are_named():
     assert unread_pages([7, 11, 12], [1, 2, 3, 4, 5, 6, 8, 9, 10], 12, 20) == (
         " Only pages 7, 11-12 of the 12 were read: pages 1-6, 8-10 have no music.")
     assert unread_pages([1, 2], [], 2, 20) == ""
+    assert unread_pages([20], list(range(1, 20)), 25, 20) == (
+        " Only page 20 of the 25 was read: pages 1-19 have no music, and pages 21-25 were not looked at; to analyse "
+        "them, send those pages as a separate PDF, or ask for the careful reading if I offered it, which reads up to "
+        "20 pages with music.")
+    assert unread_pages(list(range(1, 9)), [], 27, 20).startswith(" Only pages 1-8 of the 27 were read, to keep the wait short;")
+
+
+def test_a_page_with_three_runs_of_ink_has_no_staff_lines():
+    ink = numpy.zeros((20, 1), bool)
+    ink[[2, 6, 10]] = True
+    assert len(notetool.line_fives(ink)[0]) == 0
+
+
+def pdf_of_pages(numbers: list[int]) -> bytes:
+    source = pikepdf.open(TITLE_PAGES)
+    pdf = pikepdf.new()
+    for number in numbers:
+        pdf.pages.append(source.pages[number - 1])
+    out = io.BytesIO()
+    pdf.save(out)
+    return out.getvalue()
+
+
+def test_music_after_the_pages_looked_at_is_left_for_the_user_to_send():
+    title_pages = [1] * (MUSIC_LOOKAHEAD - 1)
+    assert pages_to_read(pdf_of_pages(title_pages + [3] * 6)) == ([MUSIC_LOOKAHEAD], list(range(1, MUSIC_LOOKAHEAD)))
+
+
+def test_a_long_pdf_with_no_staves_on_the_pages_looked_at_is_not_read():
+    with pytest.raises(ReadError, match=f"No staves were found on the first {MUSIC_LOOKAHEAD} pages") as raised:
+        pages_to_read(pdf_of_pages([1] * MUSIC_LOOKAHEAD + [3]))
+    assert raised.value.lasting

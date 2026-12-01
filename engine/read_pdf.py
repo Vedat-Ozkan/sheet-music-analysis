@@ -41,13 +41,14 @@ TIMEOUT = 480
 SECOND_PASS_SECONDS = 400
 READ_PAGES = 8
 MUSIC_LOOKAHEAD = 20
-STAFF_CHECK_WIDTH = 1000
+STAFF_CHECK_WIDTHS = (1000, 1500)
 READER_DPI = 300
 MOST_DRAWN_PIXELS = 19_900_000
 A4_DRAWN_PIXELS = 8_700_000
 READABLE_INTERLINE = 20
 SHARP_SCAN_INTERLINE = 11
 NOTHING_READ = "No music could be read from this PDF"
+NO_STAVES_FOUND = "No staves were found on the first {} pages of this PDF, so none of it was read"
 NEXT_STEP = (
     ". What may work instead: a PDF exported from notation software reads best; a scan "
     "should be straight, sharp and about 300 dpi; a long PDF can be sent a few pages at a time; a MusicXML file "
@@ -328,18 +329,27 @@ def open_pdf(data: bytes) -> pikepdf.Pdf:
 
 
 def unread_pages(read: list[int], no_music: list[int], total: int, careful: int) -> str:
-    rest = total - len(read) - len(no_music)
-    if not no_music and not rest:
-        return ""
-    text = f" Only {_pages(read)} of the {total} {'was' if len(read) == 1 else 'were'} read"
-    if no_music:
-        text += f": {_pages(no_music)} {'has' if len(no_music) == 1 else 'have'} no music"
-        if not rest:
-            return text + "."
-        text += ", and the rest were left out"
+    looked = len(read) + len(no_music)
+    if looked == total:
+        if not no_music:
+            return ""
+        return f"{_only(read, total)}: {_without_music(no_music)}."
     reach = "" if total <= careful else f", which reads up to {careful} pages with music"
-    return (text + f"{'' if no_music else ','} to keep the wait short; to analyse the rest, "
-            f"send those pages as a separate PDF, or ask for the careful reading if I offered it{reach}.")
+    offer = f"send those pages as a separate PDF, or ask for the careful reading if I offered it{reach}."
+    if len(read) < READ_PAGES:
+        return (f"{_only(read, total)}: {_without_music(no_music)}, and {_pages(list(range(looked + 1, total + 1)))} "
+                f"{'was' if looked + 1 == total else 'were'} not looked at; to analyse them, {offer}")
+    if no_music:
+        return f"{_only(read, total)}: {_without_music(no_music)}, and the rest were left out to keep the wait short; to analyse the rest, {offer}"
+    return f"{_only(read, total)}, to keep the wait short; to analyse the rest, {offer}"
+
+
+def _only(read: list[int], total: int) -> str:
+    return f" Only {_pages(read)} of the {total} {'was' if len(read) == 1 else 'were'} read"
+
+
+def _without_music(no_music: list[int]) -> str:
+    return f"{_pages(no_music)} {'has' if len(no_music) == 1 else 'have'} no music"
 
 
 def _pages(numbers: list[int]) -> str:
@@ -365,13 +375,21 @@ def pages_to_read(data: bytes) -> tuple[list[int], list[int]]:
         (music if has_staves(pdf[number - 1]) else no_music).append(number)
         if len(music) == READ_PAGES:
             break
-    return (music, no_music) if music else (first, [])
+    if music:
+        return music, no_music
+    if len(pdf) > MUSIC_LOOKAHEAD:
+        raise ReadError(NO_STAVES_FOUND.format(MUSIC_LOOKAHEAD), lasting=True)
+    return first, []
 
 
 def has_staves(page) -> bool:
+    return any(_staves_at(page, width) for width in STAFF_CHECK_WIDTHS)
+
+
+def _staves_at(page, width: int) -> bool:
     from kit import notetool
 
-    grey = page.render(scale=STAFF_CHECK_WIDTH / page.get_width(), grayscale=True).to_numpy()
+    grey = page.render(scale=width / page.get_width(), grayscale=True).to_numpy()
     columns, lines, spacings = notetool.line_fives(notetool.flat(grey, grey.shape[1] // 20) < 0.7)
     if len(set(columns.tolist())) >= 0.2 * grey.shape[1]:
         return True

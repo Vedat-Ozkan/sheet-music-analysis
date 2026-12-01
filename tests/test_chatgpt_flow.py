@@ -228,11 +228,10 @@ def test_a_long_pdf_reads_its_first_pages_and_says_which(server, monkeypatch):
         return pdf_reader.PdfReading(READING, pages_read[-1], False, [], [])
 
     def pdf_of(count):
-        import io
-        import pikepdf
+        source = pikepdf.open(DATA / "mozart-sonatas-peters-title-pages-scan.pdf")
         pdf = pikepdf.new()
         for _ in range(count):
-            pdf.add_blank_page()
+            pdf.pages.append(source.pages[2])
         out = io.BytesIO()
         pdf.save(out)
         return out.getvalue()
@@ -642,3 +641,12 @@ def test_a_corrected_bar_is_no_longer_shaded(server):
     corrected = call("correct_bars", {"score_id": score_id, "replacement_bars": bar})
     assert not corrected.is_error and "score_id: " in text_of(corrected), text_of(corrected)
     assert json.loads(server.get(f"scores/{score_id_of(corrected)}.shaded")) == []
+
+
+def test_a_page_the_reader_skipped_after_title_pages_is_named_by_its_page_in_the_pdf(server, monkeypatch):
+    async def download(url):
+        return (DATA / "mozart-sonatas-peters-title-pages-scan.pdf").read_bytes()
+
+    monkeypatch.setattr(app, "download", download)
+    monkeypatch.setattr(app.pdf_reader, "read_pdf", lambda data: pdf_reader.PdfReading(READING, 2, True, [2], []))
+    assert "Page 4 could not be read, so that music is missing." in text_of(call("read_pdf", ATTACHED))
