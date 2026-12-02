@@ -4236,7 +4236,7 @@ Of the 213 ranges 127 are written identically and 86 differ: 58 because a bar is
 
 **Joined.** `careful-reading` is merged onto the line. The careful note writer (accidentals, slurs, dots, accents, clefs, sung words) and the correction rules of entry 196 both survive: there is now one reader of a voice line, used both for what a bar was handed out as and for what comes back, so "left as handed out" also compares the marks.
 
-**The setting.** `CAREFUL_READING` names the platforms that get the offer on a scan's result: unset (the default) for none, `chatgpt`, `claude`, or both. Every deploy sets it again, so a deploy without it switches the offer off.
+**The setting.** `CAREFUL_READING` names the platforms that get the offer on a scan's result: unset (the default) for none, `chatgpt`, `claude`, or both. Every deploy sets it again, so a deploy without it switches the offer off. (Since entry 249, a production deploy with it unset is refused, and `CAREFUL_READING=` switches the offer off.)
 - Claude, not named: the two tools are also left out of Claude's tool list.
 - ChatGPT: the two tools are always listed and always work, because OpenAI's reviewer has to see them work before approving them, and ChatGPT users cannot reach unapproved tools. The order for a release is: deploy with the setting unset, submit, set it after approval. A first version made the tools refuse where the setting was off; that would have left the reviewer with two tools that refuse, or forced the offer on before approval.
 - Where the offer was not sent, the answer of `careful_reading` itself begins with the owner's usage warning, word for word, and tells the chat to wait for the user's yes. Without this, in the time between approval and switching the offer on, only a line in the tool's description stood between a chat and a careful reading nobody had agreed to.
@@ -5542,6 +5542,22 @@ The Claude wire records (`tests/golden/wire/claude.json`, `claude-code.json`, #6
 **Checks.** New tests, all failing on `main` (9 failed there) and passing on the branch: a 302 without `Location` gives `HTTPStatusError` 302; a download connects to the checked address and never looks the name up again (the second lookup raises in the test); ports 8443 and 99999 and plain http are refused, 443 and none allowed; a name with a private or link-local address is refused; `/read-work` answers 413 to 10 MB + 1 through a real local server with the route switched on, and nothing is read. `tests/test_untrusted_input.py`, `tests/test_score_links.py`, `tests/test_read_in_own_request.py` and `tests/test_call_log.py`: 76 passed. On the real internet: the project's test file downloaded through `github.com/…/raw/…`, which redirects to `raw.githubusercontent.com`, 6,261 bytes as in the repo; `https://github.com:8443/`, `https://localhost/` and `https://169.254.169.254/` refused.
 
 **NOT RUN.** Staging (it refuses the server's call to itself, so it cannot exercise `/read-work`). A real chat with a Google Drive or Dropbox link on this build.
+
+### 249. A drawing worker is always given back; a production deploy must name where the careful reading is offered (2026-11-30, branch `leaks-and-deploy-guard`)
+
+**Why.** An outside audit of `main` (840b935) found two faults and a question.
+- `engine/verovio_workers.py`: `Request.release` read `self.worker` without the `claiming` lock. A release that ran while `claim()` was still waiting for a free process returned at once; the claim then got a process that nobody gave back, and the server had one drawing process fewer until it restarted. A claim after the release did the same.
+- `server/deploy.sh` set `CAREFUL_READING=${CAREFUL_READING:-}`, so a production deploy run without the variable switched the careful reading off on every platform without a word (entry 197).
+- Why `in_turn` (`server/app.py`) claims a drawing process before every job, also jobs that never draw.
+
+**Change.**
+- `release` marks the request ended and takes the process under the same lock as `claim`, then gives it back; a `claim` after that raises instead of taking a process.
+- `server/deploy.sh` refuses a production deploy when `CAREFUL_READING` is unset, before anything runs. Set and empty (`CAREFUL_READING=`) still switches the offer off on purpose; staging is unchanged. The release scripts already pass it. `docs/runbook.md` and entry 197 say so.
+- `in_turn`: unchanged. Entry 192 made the claim come first on purpose: a request takes its process before the single score-work slot, so a request holding that slot never waits for a process while everyone else waits for the slot. A request claims one process for its whole length, so the claim costs something only for a call that never draws at all (entry 192 already lists `play` among these, left for the owner).
+
+**Not changed, against the audit.** The audit asked that `started_read` free the read marker when the server's own `/read-work` request fails with an error other than `ReadNotTaken`. Entry 173 decided the opposite after review: such an error (most often a timeout) can come while the other instance is still reading, and freeing the marker then lets a second read start and count the file twice; the marker runs out after 15 minutes instead. `test_a_read_lost_after_it_was_taken_is_our_error_until_its_marker_runs_out` pins it. Left for the owner and the auditor.
+
+**Checks.** New tests: a request ended while its claim waits gives that process back; a claim after the end is refused and takes nothing (`tests/test_verovio_workers.py`); a production deploy with `CAREFUL_READING` unset stops before running any command, and one with it set and empty goes on (`tests/test_deploy_guard.py`, with `git` and `gcloud` replaced by stubs that only record and fail, so nothing can deploy). The three that should fail on `main` do; all four pass here. `tests/test_verovio_workers.py`, `tests/test_deploy_guard.py`, `tests/test_read_in_own_request.py` and `tests/test_site_facts.py` with the reader set: 44 passed. **NOT RUN:** the full suite on this PC (CI runs it on the pull request); a real deploy.
 
 ## Reproducing
 

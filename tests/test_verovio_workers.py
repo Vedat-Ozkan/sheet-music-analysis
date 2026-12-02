@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import subprocess
+import threading
 import time
 import urllib.request
 from contextlib import contextmanager
@@ -328,4 +329,29 @@ def test_a_crash_and_a_drawing_method_error_are_one_failure_and_the_next_request
     assert type(failed.value) is verovio_workers.VerovioFailed and failed.value.reason
     with drawing_request():
         assert render.engrave(CHORALE).page_count
+    assert len(pool.free) == 2
+
+
+def test_a_request_ended_while_its_claim_waits_for_a_worker_gives_that_worker_back(pool):
+    taken = [pool.take(1), pool.take(1)]
+    request = verovio_workers.Request(5)
+    claiming = threading.Thread(target=request.claim)
+    claiming.start()
+    while not pool.queue:
+        time.sleep(0.01)
+    ending = threading.Thread(target=request.release)
+    ending.start()
+    time.sleep(0.2)
+    pool.give_back(taken.pop())
+    claiming.join(5)
+    ending.join(5)
+    pool.give_back(taken.pop())
+    assert len(pool.free) == 2
+
+
+def test_a_worker_asked_for_after_its_request_ended_is_refused_and_none_is_taken(pool):
+    request = verovio_workers.Request(1)
+    request.release()
+    with pytest.raises(RuntimeError):
+        request.claim()
     assert len(pool.free) == 2
