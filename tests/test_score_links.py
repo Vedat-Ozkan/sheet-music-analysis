@@ -55,6 +55,7 @@ def server(monkeypatch, tmp_path):
 
     monkeypatch.setattr(app, "store", app.LocalStore(tmp_path))
     monkeypatch.setattr(app, "is_public_https", lambda url: "/public/" in url)
+    monkeypatch.setattr(app, "public_address", lambda host: host)
     monkeypatch.setattr(app.pdf_reader, "read_pdf", read)
     return app.store
 
