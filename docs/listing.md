@@ -87,9 +87,9 @@ OpenAI now takes a plugin ZIP rather than a form: the text below lives in `opena
 Package version 1.6.0.
 
 - **Name** (30 characters): Sheet Music Analysis (20).
-- **Description** (2,255 characters): the shared description above, with the last sentence of its first paragraph ("A PDF is read first, …") replaced by:
+- **Description** (2,306 characters): the shared description above, with the last sentence of its first paragraph ("A PDF is read first, …") replaced by:
 
-  > Before a PDF is read, you are asked whether to read it carefully, which is recommended: the chat reads each page itself, slower and on your own plan's usage, with fewer mistakes. To use the careful reading in ChatGPT, type @Sheet Music Analysis, choose the app, and send your PDF. A quick reading shades the bars that may be misread so you can check them.
+  > Before a PDF is read, you are asked whether to read it carefully, which is recommended: the chat reads each page itself, slower and on your own plan's usage, with fewer mistakes. To use the careful reading in ChatGPT, switch from Chat to Work at the top of a new chat, attach your PDF and name Sheet Music Analysis in your message. A quick reading shades the bars that may be misread so you can check them.
 
 - **Test files for reviewers:** https://sheetmusicanalysis.com/samples/chopin-nocturne-op9-no2.mxl (cases 1–5), https://sheetmusicanalysis.com/samples/chopin-prelude-op28-no4.pdf (cases 6, 7 and 10), https://sheetmusicanalysis.com/samples/kinkel-trennung-scan.pdf (cases 8 and 9)
 
@@ -100,11 +100,11 @@ Package version 1.6.0.
 3. [same chat] "What happens in bars 9–16?" → `draft_analysis`, then `render_analysis` → bars 9–16 annotated, with a commentary.
 4. [same chat] "Show the phrase structure of bars 1–16." → `render_analysis` with view `form` → phrase brackets and cadences.
 5. [same chat] "How do the voices move in bars 5-8?" → `render_analysis` with view `voice_leading` → bars 5–8 with arrows for the resolutions that matter.
-6. [new chat, a Thinking setting, attach the printed PDF] "Can you analyse the harmony of this piece?" → `read_pdf` → nothing is read yet; the card says so, and the reply asks whether to read it carefully (recommended, more accurate, slower, on the user's own plan's usage) or quickly (more mistakes).
+6. [new chat, Work mode, attach the printed PDF] "Can you analyse the harmony of this piece?" → `read_pdf` → nothing is read yet; the card says so, and the reply asks whether to read it carefully (recommended, more accurate, slower, on the user's own plan's usage) or quickly (more mistakes).
 7. [same chat] "Read it quickly." → `read_pdf`, `draft_analysis`, `render_analysis` → a card with the music read from the PDF, doubtful bars shaded, and an Analyse this score button; then, without waiting, a second card with the analysis, the same bars still shaded. If the reply stops after the reading, the button posts "Please analyse this score now." and the analysis follows.
-8. [new chat, the Instant setting, the app not picked, attach the scan] "Can you analyse the harmony of this piece?" → `read_pdf`, `draft_analysis`, `render_analysis` → no question first: the quick reading and its analysis, and the reply says how to start the careful reading (type @Sheet Music Analysis, choose the app, and ask for it).
-9. [same chat as 8, app still not picked] "Please read this scan carefully." → `careful_reading` (or `read_pdf` again) → the careful reading does not start; the reply says how to start it.
-10. [same chat as 7, a Thinking setting] "Now do the careful reading of the same PDF." → `careful_reading`, `use_careful_reading`, `draft_analysis`, `render_analysis` → ChatGPT may first ask whether to go ahead, since the careful reading downloads and runs a small measuring tool from Sheet Music Analysis in the chat; over about 2 to 4 minutes it reads the page itself, and a card shows the analysis drawn on that careful reading.
+8. [new chat, Chat mode, attach the scan] "Can you analyse the harmony of this piece?" → `read_pdf`, `draft_analysis`, `render_analysis` → no question first: the quick reading and its analysis, and the reply says how to start the careful reading (open a new chat, switch from Chat to Work at the top, attach the PDF and ask Sheet Music Analysis for it).
+9. [same chat as 8, still Chat mode] "Please read this scan carefully." → `careful_reading` (or `read_pdf` again) → the careful reading does not start; the reply says how to start it.
+10. [same chat as 7, Work mode] "Now do the careful reading of the same PDF." → `careful_reading`, `use_careful_reading`, `draft_analysis`, `render_analysis` → ChatGPT may first ask whether to go ahead, since the careful reading downloads and runs a small measuring tool from Sheet Music Analysis in the chat; over about 2 to 4 minutes it reads the page itself, and a card shows the analysis drawn on that careful reading.
 
 **Should not use the app:**
 

@@ -28,7 +28,7 @@
       "interface": {
         "displayName": "Sheet Music Analysis",
         "shortDescription": "Harmony analysis on the score",
-        "longDescription": "Sheet Music Analysis marks up a piece of music the way a theory teacher would pencil it in. Attach a score as a MusicXML file (.mxl or .musicxml, which MuseScore, Sibelius, Finale and Dorico can all export) or a PDF of printed music, and ask what is happening in the music. Before a PDF is read, you are asked whether to read it carefully, which is recommended: the chat reads each page itself, slower and on your own plan's usage, with fewer mistakes. To use the careful reading in ChatGPT, type @Sheet Music Analysis, choose the app, and send your PDF. A quick reading shades the bars that may be misread so you can check them.\n\nYou get the engraved score back, as an image and a PDF, with:\n- every chord labelled with a Roman numeral, and a labelled bracket showing its job: home (tonic), moving away (predominant) or pulling back home (dominant);\n- cadences, the musical commas and full stops, boxed, and brackets showing where each phrase begins and ends;\n- melody notes that don't belong to the chord circled and named;\n- arrows where the way one note moves to the next matters;\n- numbered circles that match a short written explanation in the chat.\n\nThe chat model analyses the music from a beat-by-beat table of its notes, our software checks how the parts move in music for two to four parts, and the analysis is drawn on the engraved score. It agrees with an expert 99% as often as experts agree with each other. We tested it chord by chord on 36 pieces, each analysed by two experts: for every chord an expert wrote, we checked whether our analysis named the same chord, in the same key, with the same note in the bass. It matched 69% of an expert's chords, and one expert matched 70% of the other's. This was measured with one chat model writing the analysis; others have not been tested the same way and may do less well. Treat it as a well-read study partner, not an answer key: it is least reliable where experts also disagree, such as music in a major key that briefly borrows chords from the minor, and music like Debussy's that doesn't follow the usual chord patterns.\n\nAsk for one layer at a time (harmony, voice leading or form) when a page gets busy. Ask for a whole piece and you get it back as one PDF. No account or sign-in needed.",
+        "longDescription": "Sheet Music Analysis marks up a piece of music the way a theory teacher would pencil it in. Attach a score as a MusicXML file (.mxl or .musicxml, which MuseScore, Sibelius, Finale and Dorico can all export) or a PDF of printed music, and ask what is happening in the music. Before a PDF is read, you are asked whether to read it carefully, which is recommended: the chat reads each page itself, slower and on your own plan's usage, with fewer mistakes. To use the careful reading in ChatGPT, switch from Chat to Work at the top of a new chat, attach your PDF and name Sheet Music Analysis in your message. A quick reading shades the bars that may be misread so you can check them.\n\nYou get the engraved score back, as an image and a PDF, with:\n- every chord labelled with a Roman numeral, and a labelled bracket showing its job: home (tonic), moving away (predominant) or pulling back home (dominant);\n- cadences, the musical commas and full stops, boxed, and brackets showing where each phrase begins and ends;\n- melody notes that don't belong to the chord circled and named;\n- arrows where the way one note moves to the next matters;\n- numbered circles that match a short written explanation in the chat.\n\nThe chat model analyses the music from a beat-by-beat table of its notes, our software checks how the parts move in music for two to four parts, and the analysis is drawn on the engraved score. It agrees with an expert 99% as often as experts agree with each other. We tested it chord by chord on 36 pieces, each analysed by two experts: for every chord an expert wrote, we checked whether our analysis named the same chord, in the same key, with the same note in the bass. It matched 69% of an expert's chords, and one expert matched 70% of the other's. This was measured with one chat model writing the analysis; others have not been tested the same way and may do less well. Treat it as a well-read study partner, not an answer key: it is least reliable where experts also disagree, such as music in a major key that briefly borrows chords from the minor, and music like Debussy's that doesn't follow the usual chord patterns.\n\nAsk for one layer at a time (harmony, voice leading or form) when a page gets busy. Ask for a whole piece and you get it back as one PDF. No account or sign-in needed.",
         "developerName": "Sheet Music Analysis",
         "category": "Education & Research",
         "capabilities": [
@@ -96,7 +96,7 @@
               ]
             },
             {
-              "description": "Attaching a PDF of printed music: the question before reading (new chat, a Thinking setting)",
+              "description": "Attaching a PDF of printed music: the question before reading (new chat, Work mode)",
               "prompt": "Can you analyse the harmony of this piece?",
               "tools_triggered": "read_pdf",
               "expected_behavior": "Nothing is read yet. The card says the PDF is not read yet, and the reply asks whether to read it carefully or quickly: the careful reading is recommended and more accurate but slower and on the user's own plan's usage; the quick one makes more mistakes. ChatGPT may word the question itself or show it as buttons.",
@@ -114,25 +114,25 @@
               ]
             },
             {
-              "description": "A scanned PDF on the Instant setting, without picking the app in the message (new chat)",
+              "description": "A scanned PDF in Chat mode (new chat)",
               "prompt": "Can you analyse the harmony of this piece?",
               "tools_triggered": "read_pdf, draft_analysis, render_analysis",
-              "expected_behavior": "No question first: a card shows the music read from the two scanned pages, with bars that may be misread shaded, and a second card shows the analysis drawn on that quick reading. The reply says it was the quick reading and how to start the careful one: type @Sheet Music Analysis, choose the app from the list, and ask for it.",
+              "expected_behavior": "No question first: a card shows the music read from the two scanned pages, with bars that may be misread shaded, and a second card shows the analysis drawn on that quick reading. The reply says it was the quick reading and how to start the careful one: open a new chat, switch from Chat to Work at the top, attach the PDF and ask Sheet Music Analysis for it.",
               "file_attachment_urls": [
                 "https://sheetmusicanalysis.com/samples/kinkel-trennung-scan.pdf"
               ]
             },
             {
-              "description": "Asking for the careful reading on the Instant setting without picking the app, same chat as the scanned PDF",
+              "description": "Asking for the careful reading in Chat mode, same chat as the scanned PDF",
               "prompt": "Please read this scan carefully.",
               "tools_triggered": "careful_reading",
-              "expected_behavior": "The careful reading does not start. The reply says how to start it: type @Sheet Music Analysis, choose the app from the list, and ask again. ChatGPT may call read_pdf again instead of careful_reading; both answers say how to start.",
+              "expected_behavior": "The careful reading does not start. The reply says how to start it: open a new chat, switch from Chat to Work at the top, attach the PDF again and ask Sheet Music Analysis for it. ChatGPT may call read_pdf again instead of careful_reading; both answers say how to start.",
               "file_attachment_urls": [
                 "https://sheetmusicanalysis.com/samples/kinkel-trennung-scan.pdf"
               ]
             },
             {
-              "description": "The careful reading itself, same chat as the quick reading of the printed PDF (a Thinking setting)",
+              "description": "The careful reading itself, same chat as the quick reading of the printed PDF (Work mode)",
               "prompt": "Now do the careful reading of the same PDF.",
               "tools_triggered": "careful_reading, use_careful_reading, draft_analysis, render_analysis",
               "expected_behavior": "ChatGPT may first ask whether to go ahead, since the careful reading downloads and runs a small measuring tool from Sheet Music Analysis in the chat. Over about 2 to 4 minutes it reads the page itself and hands its reading in; a card then shows the analysis drawn on that careful reading, and the reply says the page shows its careful reading.",
@@ -160,7 +160,7 @@
         "commerce": false
       },
       "publication": {
-        "release_notes": "The card that shows what was read from your PDF has a button, Analyse this score, for when the analysis has not started by itself.\nBefore a PDF is read, you are asked whether to read it carefully (recommended: the chat reads each page itself, up to 20 pages with music, slower and on your own plan's usage) or quickly (about a minute a page or less, only the first 8 pages, more mistakes).\nOn the Instant setting, a message without the app picked gets the quick reading at once, and the reply says how to start the careful reading: type @Sheet Music Analysis, choose the app from the list, and ask for it.\nA file with no notes in it is answered with a plain message instead of an empty analysis.\nA page with no marks on it is no longer shown as an analysis."
+        "release_notes": "The card that shows what was read from your PDF has a button, Analyse this score, for when the analysis has not started by itself.\nBefore a PDF is read, you are asked whether to read it carefully (recommended: the chat reads each page itself, up to 20 pages with music, slower and on your own plan's usage) or quickly (about a minute a page or less, only the first 8 pages, more mistakes).\nIn Chat mode a PDF gets the quick reading at once, and the reply says how to start the careful reading: open a new chat, switch from Chat to Work at the top, attach the PDF and ask Sheet Music Analysis for it.\nA file with no notes in it is answered with a plain message instead of an empty analysis.\nA page with no marks on it is no longer shown as an analysis."
       }
     }
   }

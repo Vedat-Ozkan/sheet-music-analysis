@@ -5446,6 +5446,14 @@ Bars that repeat an earlier one are common: 824 of 1,814 in the clean study read
 
 **Not covered.** The careful reading takes no `pdf_page` units for its own work (W3-COST.md); unchanged.
 
+### 267. ChatGPT's Chat | Work switch: the careful reading is reached by Work mode, and the texts say so (2026-12-02, branch `bundle-2026-12-01`)
+
+**Why.** In the staging round of 1 December (PR #79), ChatGPT showed a new "Chat | Work" switch at the top of a new chat. Chat mode, at Instant or Medium, with or without the app picked by @, came by the ordinary route in 4 of 4 chats plus one follow-up, so no careful reading could start; Work mode came by the agent route in 3 of 3. In Work mode "@" opens a file picker, not the app list. So the site's tip (entry 263: "choose Thinking at a medium or higher setting") and the server's note ("type @Sheet Music Analysis, choose the app from the list") were wrong: one user did as the note said and ChatGPT pointed out the app was already picked. On 2 December the free ChatGPT account showed no Chat | Work switch on the web, only the Think toggle, as earlier free-account tests found every call on the ordinary route.
+
+**Changed.** The three notes in `server/app.py` (after a quick reading in an ordinary turn, `careful_reading` in an ordinary turn, and the second time) now say: open a new chat, switch from Chat to Work at the top, attach the PDF and ask Sheet Music Analysis for the careful reading; the second says it runs only in Work mode, which can depend on the plan. `site/docs.html`'s tip and its two careful-reading paragraphs say the same and that the free plan had no Work mode in our tests. The ChatGPT listing description, the reviewers' test cases and the release notes in `openai-plugin/plugin.json` and `docs/listing.md` name Chat mode and Work mode instead of Instant, Thinking and picking the app. The failure card for an unread PDF says its scan advice applies "if it has printed music", since a PDF with none got scan advice. Wording approved by the owner on 2 December.
+
+**NOT RUN.** A real chat with the new notes.
+
 ## Reproducing
 
 ```bash

@@ -608,11 +608,12 @@ def test_an_ordinary_chatgpt_turn_is_told_how_to_start_the_careful_reading_and_t
             call = {"name": "careful_reading", "arguments": {"score_id": "QUICK1N"}, "_meta": meta}
             answers[name] = json.loads(as_client(url, agent, "tools/call", call))["result"]["content"][0]["text"]
     for name in ("agent", "unknown", "claude"):
-        assert "kit/reader.md" in answers[name] and "@Sheet Music Analysis" not in answers[name], name
+        assert "kit/reader.md" in answers[name] and "switch from Chat to Work" not in answers[name], name
     ordinary = answers["ordinary"]
     assert "kit/" not in ordinary and "curl" not in ordinary
-    assert ('Note for the user: "I can\'t start the careful reading from this message. To start it, type '
-            '@Sheet Music Analysis, choose the app from the list, and say yes again."') in ordinary
+    assert ('Note for the user: "I can\'t start the careful reading in this chat. To start it, open a new chat, '
+            'switch from Chat to Work at the top, attach your PDF again and ask Sheet Music Analysis for the careful '
+            'reading."') in ordinary
     assert "thinking" not in ordinary
     assert "QUICK1N" not in ordinary
     assert ordinary.endswith("Meanwhile the quick reading stays as it is, and its analysis goes ahead now if it is not drawn yet.")
@@ -623,7 +624,7 @@ def test_an_ordinary_chatgpt_turn_is_told_how_to_start_the_careful_reading_and_t
     with running_server(tmp_path, CAREFUL_READING="chatgpt", CHATGPT_APP_NAME="sheet-music-staging") as (url, _):
         call = {"name": "careful_reading", "arguments": {"score_id": "QUICK1N"}, "_meta": SOMEONE_ELSE[1]}
         on_staging = json.loads(as_client(url, ORDINARY_TURN[0], "tools/call", call))["result"]["content"][0]["text"]
-    assert "To start it, type @sheet-music-staging, choose the app from the list" in on_staging
+    assert "attach your PDF again and ask sheet-music-staging for the careful reading" in on_staging
 
 
 def called(server, caller, name, **arguments):
@@ -638,11 +639,11 @@ def test_a_second_ordinary_turn_is_told_the_careful_reading_cannot_run_in_this_c
             called(url, caller, "careful_reading", score_id="QUICK1N")["content"][0]["text"]
             for caller in (ORDINARY_TURN, ORDINARY_TURN, SOMEONE_ELSE, AGENT_TURN))
     for told_how in (first, someone_else):
-        assert "To start it, type @Sheet Music Analysis" in told_how
-    assert "@Sheet Music Analysis" not in second and "kit/" not in second
-    assert ('Note for the user: "The careful reading did not start again. It starts only when the app is chosen with '
-            '@ in your message. If you did that and it still did not start, it is not available in this chat, which '
-            'can depend on your ChatGPT plan, and the quick reading is what I can give you here."') in second
+        assert "To start it, open a new chat, switch from Chat to Work at the top" in told_how
+    assert "To start it" not in second and "kit/" not in second
+    assert ('Note for the user: "The careful reading runs only in ChatGPT\'s Work mode. If a new chat has no Chat | '
+            'Work switch at the top, which can depend on your ChatGPT plan, the quick reading is what I can give you '
+            'here."') in second
     assert second.endswith("Meanwhile the quick reading stays as it is, and its analysis goes ahead now if it is not drawn yet.")
     assert "kit/reader.md" in with_the_agent
     assert [line["answer"] for line in logged_lines(tmp_path, "careful_reading")] == [
@@ -658,8 +659,8 @@ HOW_TO_START_AFTER_THE_ANALYSIS = (
     '\nNote for the user: "This analysis rests on the quick reading of your PDF, which makes more mistakes, and not all '
     'of them are shaded. The careful reading is more accurate: the chat reads each page itself. A careful reading of this '
     'piece\'s 1 page is slower than the quick one, uses your own plan\'s usage, and downloads and runs a small measuring tool from '
-    'Sheet Music Analysis in this chat. To start it, type @Sheet Music Analysis, choose the app from the list, and ask '
-    'for the careful reading."')
+    'Sheet Music Analysis in this chat. To start it, open a new chat, switch from Chat to Work at the top, attach your '
+    'PDF and ask Sheet Music Analysis for the careful reading."')
 
 
 def store_pdfs_per_route(tmp_path, kind):

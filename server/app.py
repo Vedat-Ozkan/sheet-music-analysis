@@ -513,8 +513,8 @@ OUR_ERROR_MESSAGE = (
 )
 OUR_ERROR_FOR_CARD = "Something went wrong on our side, not with your score."
 UNREAD_PDF_FOR_CARD = (
-    "The music in this PDF could not be read. A PDF exported from notation software reads best; a scan should be "
-    "straight and sharp. A MusicXML file needs no reading at all."
+    "The music in this PDF could not be read. If it has printed music, a PDF exported from notation software reads "
+    "best, and a scan should be straight and sharp. A MusicXML file needs no reading at all."
 )
 FAILED_CALL = "This call failed and produced nothing, so there is no result to describe. "
 UNREAD_PDF = "This call failed: no music was read, so there is no score_id and nothing to analyse. "
@@ -1595,8 +1595,8 @@ READ_CAREFULLY = ("This PDF has been read carefully already: score_id {score_id}
 READ_CAREFULLY_STATUS = "Your PDF has already been read carefully."
 CAREFUL_HOW_TO_START = (
     "Note for the user: \"This analysis rests on the quick reading of your PDF, which makes more mistakes, and not all of them are "
-    "shaded. The careful reading is more accurate: the chat reads each page itself. {warning} To start it, type @{app}, "
-    "choose the app from the list, and ask for the careful reading.\""
+    "shaded. The careful reading is more accurate: the chat reads each page itself. {warning} To start it, open a new "
+    "chat, switch from Chat to Work at the top, attach your PDF and ask {app} for the careful reading.\""
 )
 PDF_NOT_READ_YET = ("This id names a PDF that is not read yet, not a score: careful_reading takes it after the user's "
                     "yes to the careful reading; otherwise {again} reads it and returns a score_id.")
@@ -1659,8 +1659,8 @@ CHATGPT_APP_NAME = os.environ.get("CHATGPT_APP_NAME") or "Sheet Music Analysis"
 NEEDS_THE_AGENT = (
     "This ChatGPT turn cannot run the careful reading: it needs ChatGPT's agent, whose code sandbox reaches the "
     "internet and can start helper agents, and this turn's sandbox can do neither. No steps are given.\n"
-    "Note for the user: \"I can't start the careful reading from this message. To start it, type @{app}, choose the "
-    "app from the list, and say yes again.\"\n"
+    "Note for the user: \"I can't start the careful reading in this chat. To start it, open a new chat, switch from "
+    "Chat to Work at the top, attach your PDF again and ask {app} for the careful reading.\"\n"
     "Meanwhile {meanwhile}."
 )
 TOLD_HOW_TO_START = "told"
@@ -1668,9 +1668,8 @@ TOLD_AFTER_THE_ANALYSIS = "told-after-the-analysis"
 NOT_IN_THIS_CHAT = (
     "This ChatGPT turn cannot run the careful reading either, and this person was already given the note on how to "
     "start it. No steps are given.\n"
-    "Note for the user: \"The careful reading did not start again. It starts only when the app is chosen with @ in "
-    "your message. If you did that and it still did not start, it is not available in this chat, which can depend on "
-    "your ChatGPT plan, and the quick reading is what I can give you here.\"\n"
+    "Note for the user: \"The careful reading runs only in ChatGPT's Work mode. If a new chat has no Chat | Work "
+    "switch at the top, which can depend on your ChatGPT plan, the quick reading is what I can give you here.\"\n"
     "Meanwhile {meanwhile}."
 )
 
