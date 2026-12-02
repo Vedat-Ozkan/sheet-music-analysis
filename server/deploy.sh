@@ -9,20 +9,24 @@ SERVICE=sheet-music-analysis
 BUCKET=$PROJECT-data
 IMAGE=$REGION-docker.pkg.dev/$PROJECT/$SERVICE/server
 RUN_SERVICE=$SERVICE
-ACCESS=--allow-unauthenticated
+ACCESS=(--allow-unauthenticated)
 LIMITS=""
 APP_NAME=""
 if [ "$STAGE" = staging ]; then
   BUCKET=$PROJECT-staging-data
   IMAGE=$IMAGE:staging
   RUN_SERVICE=$SERVICE-staging
-  ACCESS=--no-allow-unauthenticated
+  ACCESS=(--no-allow-unauthenticated)
   LIMITS='@DAILY_LIMITS={"score": 100000, "draft": 100000, "render": 100000, "pdf_page": 100000}@PERSON_SCORE_LIMIT=100000'
   APP_NAME=@CHATGPT_APP_NAME=sheet-music-staging
 elif [ "$STAGE" != production ]; then
   echo "unknown stage: $STAGE" >&2
   exit 1
 else
+  if [ -z "${CAREFUL_READING+set}" ]; then
+    echo "production deploys name where the careful reading is offered: CAREFUL_READING=chatgpt,claude server/deploy.sh $PROJECT (CAREFUL_READING= offers it nowhere)" >&2
+    exit 1
+  fi
   git fetch -q origin main
   if [ -n "$(git status --porcelain -- Dockerfile Dockerfile.base cloudbuild.yaml pyproject.toml uv.lock engine server skill kit)" ] \
     || [ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ]; then
@@ -42,6 +46,14 @@ ACCOUNT=$RUN_SERVICE@$PROJECT.iam.gserviceaccount.com
 PROXY_KEY=()
 
 gcloud config set project "$PROJECT"
+if [ "$STAGE" = staging ] && gcloud run services describe "$RUN_SERVICE" --region="$REGION" >/dev/null 2>&1; then
+  ACCESS=()
+fi
+KIT_ELSEWHERE=https://raw.githubusercontent.com/Vedat-Ozkan/sheet-music-analysis/$(git rev-parse HEAD)/kit
+if [ -n "${CAREFUL_READING:-}" ] && ! curl -sfI --max-time 15 "$KIT_ELSEWHERE/notetool.py" >/dev/null; then
+  echo "the careful reading's kit is not on GitHub at $(git rev-parse --short HEAD): push this commit first ($KIT_ELSEWHERE)" >&2
+  exit 1
+fi
 if [ "$STAGE" = production ]; then
   KEY_VERSION=$(gcloud secrets versions list proxy-key --filter=state:enabled --sort-by=~createTime --limit=1 --format='value(name)' 2>/dev/null || true)
   if [ -z "$KEY_VERSION" ]; then
@@ -56,7 +68,7 @@ if ! gcloud storage buckets describe "gs://$BUCKET" >/dev/null 2>&1; then
   gcloud storage buckets create "gs://$BUCKET" --location="$REGION" --uniform-bucket-level-access
 fi
 cat > /tmp/$SERVICE-lifecycle.json <<'EOF'
-{"rule": [{"action": {"type": "Delete"}, "condition": {"age": 30, "matchesPrefix": ["scores/", "files/", "keys/", "chats/", "failed/"]}}, {"action": {"type": "Delete"}, "condition": {"age": 2, "matchesPrefix": ["limits/"]}}]}
+{"rule": [{"action": {"type": "Delete"}, "condition": {"age": 90, "matchesPrefix": ["scores/", "files/", "keys/", "chats/", "failed/"]}}, {"action": {"type": "Delete"}, "condition": {"age": 2, "matchesPrefix": ["limits/"]}}]}
 EOF
 gcloud storage buckets update "gs://$BUCKET" --lifecycle-file=/tmp/$SERVICE-lifecycle.json --clear-soft-delete
 
@@ -97,10 +109,9 @@ if [ "$STAGE" = staging ]; then
   PUBLIC_BASE_URL=${PUBLIC_BASE_URL:-$OWN_ADDRESS}
 fi
 PUBLIC_BASE_URL=${PUBLIC_BASE_URL:-https://mcp.sheetmusicanalysis.com}
-KIT_ELSEWHERE=https://raw.githubusercontent.com/Vedat-Ozkan/sheet-music-analysis/$(git rev-parse HEAD)/kit
 gcloud run deploy "$RUN_SERVICE" --image="$DIGEST" --region="$REGION" \
-  --service-account="$ACCOUNT" "$ACCESS" "${PROXY_KEY[@]}" \
-  --execution-environment=gen2 --cpu=4 --memory=4Gi --concurrency=2 --min-instances=0 --max-instances=2 --timeout=900 \
+  --service-account="$ACCOUNT" "${ACCESS[@]}" "${PROXY_KEY[@]}" \
+  --execution-environment=gen2 --cpu=4 --memory=4Gi --concurrency=12 --min-instances=0 --max-instances=2 --timeout=900 \
   --startup-probe=tcpSocket.port=8080,timeoutSeconds=240,periodSeconds=240,failureThreshold=3 \
   --set-env-vars="^@^BUCKET=$BUCKET@PUBLIC_BASE_URL=$PUBLIC_BASE_URL@CONNECTOR_URL=${CONNECTOR_URL:-$PUBLIC_BASE_URL/mcp}@KIT_ELSEWHERE=$KIT_ELSEWHERE@CAREFUL_READING=${CAREFUL_READING:-}@OWN_ADDRESS=$OWN_ADDRESS$LIMITS$APP_NAME"
 if [ "$STAGE" = production ]; then

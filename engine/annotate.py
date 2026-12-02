@@ -179,7 +179,7 @@ def render(
         toolkit.select({"measureRange": index.measure_range(*measures)})
     toolkit.redoLayout()
     _balance_systems(toolkit, index, measures, annotations)
-    bars = sum(1 for measure in index.select(*(measures or (None, None))) if not measure.is_pickup)
+    bars = index.bars_drawn(measures)
     if not measures or bars > ONE_PAGE_BARS:
         toolkit.setOptions({"pageHeight": VEROVIO_OPTIONS["pageHeight"]})
         toolkit.redoLayout()
@@ -425,7 +425,7 @@ def _reserve_bracket_room(toolkit, index: ScoreIndex, annotations: AnnotationLis
             for segment in measure.segments:
                 if first <= segment.index <= last:
                     added.setdefault(segment.id, []).append(
-                        f'<dir staff="{staff}" tstamp="1" place="{place}" type="analysis-room">{escape(region.label or "-")}<lb/>-</dir>'
+                        f'<dir staff="{staff}" tstamp="1" place="{place}" type="analysis-room">-<lb/>-</dir>'
                     )
     above, below = set(), set()
     for mark in annotations.annotations:

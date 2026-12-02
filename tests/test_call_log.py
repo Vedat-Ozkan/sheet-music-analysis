@@ -153,14 +153,14 @@ def test_the_log_holds_the_sentence_of_an_error_only_when_nothing_in_it_comes_fr
     lines = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.startswith("{")]
     no_score, no_bar, bad_page, unknown_pdf = (line for line in lines if "tool" in line)
     assert no_score["error"] == unknown_pdf["error"] == "ScoreError"
-    assert no_score["reason"] == unknown.content[0].text == "No score has that id; scores are kept for 30 days"
+    assert no_score["reason"] == unknown.content[0].text == "No score has that id; scores are kept for 90 days"
     assert unknown_pdf["reason"] == no_pdf.content[0].text and unknown_pdf["reason"].startswith("No PDF has that pdf_id")
     assert "900" in beyond.content[0].text and no_bar["error"] == "PositionError" and "reason" not in no_bar
     assert "la la la" in misread.content[0].text and bad_page["error"] == "NotesError" and "reason" not in bad_page
     assert not any(text in json.dumps(lines) for text in ("Moonlight", "la la la", "My Waltz"))
 
 
-ALLOWED_VALUE_ERROR_CATCHES = {"is_public_https", "link_host", "fetch_score"}
+ALLOWED_VALUE_ERROR_CATCHES = {"is_public_https", "public_address", "link_host", "fetch_score"}
 
 
 def test_only_link_parsing_catches_a_bare_value_error_in_the_server():
@@ -173,3 +173,23 @@ def test_only_link_parsing_catches_a_bare_value_error_in_the_server():
                         isinstance(name, ast.Name) and name.id == "ValueError" for name in ast.walk(handler.type)):
                     catching.add(function.name)
     assert catching == ALLOWED_VALUE_ERROR_CATCHES
+
+
+@pytest.mark.parametrize("measure_range, view, harmony, bars", [
+    ("1-4", "all", 2, 4),
+    ("all", "all", 2, 16),
+    ("0-4", "all", 2, 4),
+    ("all", "form", 0, 16),
+    ("5-8", "all", 0, 4),
+])
+def test_a_drawing_logs_the_harmony_marks_it_draws_and_its_bars_without_the_pickup(local_store, capsys, measure_range, view,
+                                                                                   harmony, bars):
+    app.store.put("scores/CHORALE", CHORALE.read_bytes())
+    marks = [{"type": "phrase", "start": {"measure": 1, "beat": 1}, "end": {"measure": 4, "beat": 1}, "label": "transcribed score"},
+             {"type": "harmony", "at": {"measure": 1, "beat": 1}, "label": "I", "key": "C"},
+             {"type": "harmony", "at": {"measure": 2, "beat": 1}, "label": "V", "key": "C"}]
+    asyncio.run(call("render_analysis", {"score_id": "CHORALE", "annotations": {"annotations": marks},
+                                         "measure_range": measure_range, "view": view}))
+    line = next(json.loads(line) for line in capsys.readouterr().out.splitlines()
+                if line.startswith("{") and json.loads(line).get("tool") == "render_analysis")
+    assert (line["outcome"], line["harmony"], line["bars"]) == ("ok", harmony, bars)

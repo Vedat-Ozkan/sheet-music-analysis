@@ -235,3 +235,12 @@ def test_the_reading_request_serves_only_the_holder_of_the_read_marker(monkeypat
         tokenless = httpx.post(f"{address}/read-work", headers={"x-read-source": "other", "x-read-arrived": "1"}, content=PDF)
     assert [unmarked.status_code, marked.status_code, tokenless.status_code] == [403, 403, 403]
     assert reads == []
+
+
+def test_the_reading_request_refuses_a_body_over_the_score_limit_before_reading_it(monkeypatch, tmp_path):
+    with serving(READ_WORK) as (address, _):
+        reads = reader(monkeypatch, tmp_path, reading=READING)
+        asked = {"x-read-source": "other", "x-read-arrived": "1", "x-read-token": "any"}
+        answer = httpx.post(f"{address}/read-work", headers=asked, content=b"x" * (app.MAX_SCORE_BYTES + 1))
+    assert answer.status_code == 413
+    assert reads == []

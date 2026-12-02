@@ -578,6 +578,9 @@ class ScoreIndex:
             start = 0
         return self.measures[start : end + 1]
 
+    def bars_drawn(self, measures: tuple[int, int] | None) -> int:
+        return sum(not measure.is_pickup for measure in self.select(*(measures or (None, None))))
+
     def measure_range(self, first: int, last: int, *, include_pickup: bool = True) -> str:
         chosen = self.select(first, last, include_pickup=include_pickup)
         return f"{self._drawn_position[chosen[0].index]}-{self._drawn_position[chosen[-1].last_index]}"

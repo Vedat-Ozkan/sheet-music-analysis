@@ -228,11 +228,10 @@ def test_a_long_pdf_reads_its_first_pages_and_says_which(server, monkeypatch):
         return pdf_reader.PdfReading(READING, pages_read[-1], False, [], [])
 
     def pdf_of(count):
-        import io
-        import pikepdf
+        source = pikepdf.open(DATA / "mozart-sonatas-peters-title-pages-scan.pdf")
         pdf = pikepdf.new()
         for _ in range(count):
-            pdf.add_blank_page()
+            pdf.pages.append(source.pages[2])
         out = io.BytesIO()
         pdf.save(out)
         return out.getvalue()
@@ -246,6 +245,24 @@ def test_a_long_pdf_reads_its_first_pages_and_says_which(server, monkeypatch):
     assert pages_read == [pdf_reader.READ_PAGES]
     assert f"Only pages 1-{pdf_reader.READ_PAGES} of the 27 were read" in text_of(result)
     assert charged(server, "pdf_page") == pdf_reader.READ_PAGES
+
+
+def test_title_pages_are_left_out_of_the_reading_and_the_count(server, monkeypatch):
+    pages_read = []
+
+    def read(data):
+        pages_read.append(len(pdf_reader.open_pdf(data).pages))
+        return pdf_reader.PdfReading(READING, pages_read[-1], True, [], [])
+
+    async def download(url):
+        return (DATA / "mozart-sonatas-peters-title-pages-scan.pdf").read_bytes()
+
+    monkeypatch.setattr(app, "download", download)
+    monkeypatch.setattr(app.pdf_reader, "read_pdf", read)
+    result = call("read_pdf", ATTACHED)
+    assert pages_read == [2]
+    assert "Only pages 3-4 of the 4 were read: pages 1-2 have no music." in text_of(result)
+    assert charged(server, "pdf_page") == 2
 
 
 def test_a_whole_score_draft_shows_the_drawing_format_before_the_long_tables(server):
@@ -396,6 +413,29 @@ def test_a_crash_while_reading_a_pdf_gives_back_the_score_and_keeps_the_pages_an
     assert after_unreadable[:2] == (1, 1) and after_unreadable[2] > after_crash[2]
 
 
+def test_a_pdf_past_a_limit_is_refused_before_its_pages_are_looked_at_and_one_without_music_is_not_charged(server, monkeypatch):
+    person = "0123456789abcdef"
+    monkeypatch.setattr(app, "caller", lambda: person)
+
+    def looked_at(data):
+        raise AssertionError("pages looked at")
+
+    monkeypatch.setattr(app.pdf_reader, "pages_to_read", looked_at)
+    monkeypatch.setitem(app.DAILY_LIMITS, "pdf_page", 0)
+    assert app.LIMIT_MESSAGE in text_of(call("read_pdf", ATTACHED))
+    monkeypatch.setitem(app.DAILY_LIMITS, "pdf_page", 75)
+    monkeypatch.setattr(app, "PERSON_SCORE_LIMIT", 0)
+    assert app.PERSON_LIMIT_MESSAGE in text_of(call("read_pdf", ATTACHED))
+    monkeypatch.setattr(app, "PERSON_SCORE_LIMIT", 5)
+
+    def no_music(data):
+        raise pdf_reader.ReadError("No staves", lasting=True)
+
+    monkeypatch.setattr(app.pdf_reader, "pages_to_read", no_music)
+    assert "No staves" in text_of(call("read_pdf", ATTACHED))
+    assert (charged(server, "score"), counted_for(server, person), charged(server, "pdf_page")) == (0, 0, 0)
+
+
 def test_a_score_file_sent_again_by_the_same_account_keeps_its_score_id_and_is_not_charged_again(server, monkeypatch):
     async def nocturne(url):
         return NOCTURNE
@@ -513,10 +553,10 @@ def test_limits_and_mistakes_the_model_can_fix_offer_no_report(server, monkeypat
 
 def test_only_the_tools_that_store_nothing_are_announced_as_read_only():
     tools = anyio.run(app.mcp.list_tools)
-    assert {tool.name for tool in tools if tool.annotations.read_only_hint} == {"play", "careful_reading"}
+    assert {tool.name for tool in tools if tool.annotations.read_only_hint} == {"play", "careful_reading", "look_at_page"}
     assert {tool.name for tool in tools if tool.annotations.open_world_hint} == {"fetch_score"}
     assert {tool.name for tool in tools if tool.annotations.idempotent_hint} == {
-        "play", "careful_reading", "read_pdf", "read_fetched_pdf", "draft_analysis"}
+        "play", "careful_reading", "look_at_page", "read_pdf", "read_fetched_pdf", "draft_analysis"}
     assert not any(tool.annotations.destructive_hint for tool in tools)
 
 
@@ -624,3 +664,12 @@ def test_a_corrected_bar_is_no_longer_shaded(server):
     corrected = call("correct_bars", {"score_id": score_id, "replacement_bars": bar})
     assert not corrected.is_error and "score_id: " in text_of(corrected), text_of(corrected)
     assert json.loads(server.get(f"scores/{score_id_of(corrected)}.shaded")) == []
+
+
+def test_a_page_the_reader_skipped_after_title_pages_is_named_by_its_page_in_the_pdf(server, monkeypatch):
+    async def download(url):
+        return (DATA / "mozart-sonatas-peters-title-pages-scan.pdf").read_bytes()
+
+    monkeypatch.setattr(app, "download", download)
+    monkeypatch.setattr(app.pdf_reader, "read_pdf", lambda data: pdf_reader.PdfReading(READING, 2, True, [2], []))
+    assert "Page 4 could not be read, so that music is missing." in text_of(call("read_pdf", ATTACHED))

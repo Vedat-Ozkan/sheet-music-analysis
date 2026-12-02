@@ -15,9 +15,11 @@ View `overview.png`. Staves are traced in blue and named SYSTEM.STAFF (`2.1` is 
 
 ## 2. Labels
 
-    python3 kit/notetool.py label IMAGE crops --clefs G,F --change 2.2@1450=G,3.2@900=F
+    python3 kit/notetool.py label IMAGE crops --clefs G,F --key 2# --change 2.2@1450=G,3.2@900=F
 
 `--clefs` names the clef of each staff of a system from top to bottom: `G` treble, `F` bass, `C` alto, `T` tenor. For a clef with a small 8 or 15, give the plain clef: the labels name the printed line or space, and the 8 goes into the note list as its own sign (`clef=G_8`). `--change SYSTEM.STAFF@X=CLEF` switches a staff to another clef from that x on. A change stays in force in the following systems until the next change, as in print. The first printed line of each system shows the clefs used: compare them with the clef printed at the start of that system.
+
+`--key` gives the key signature you counted at the start of the page, as the number of sharps or flats: `--key 2#`, `--key 3b`, `--key 0`. Where the key signature changes, add `SYSTEM@X=KEY` with the x where the new one is printed: `--key 4#,2@672=5b`. The labels then carry the key signature: with two sharps, `F#4`. A staff that prints a key signature of its own (a clarinet, a horn) gets the same labels: on that staff, take only the letter and octave from a label, then apply that staff's own key signature. The first printed line of each system shows the key signature used: compare it with the one printed at the start of that system.
 
 The tool writes enlarged crops (`crops/s1_1.png`, …) and prints, for each bar and staff, the filled note heads from left to right, for example `x1242 D4+D5 | x1356 E4?(touching)+E5`. Heads joined by `+` are at the same x (a chord, or two voices). `x` is the position in the original image. On the crops, faint blue lines mark the ledger positions.
 
@@ -28,7 +30,7 @@ If the tool prints `system N: SKIPPED`, it traced the wrong number of staves in 
 ## 3. What to trust
 
 - A blue label is a measured line or space. Take its letter and octave as they are.
-- A label is never more than the line or space. You add the key signature and accidentals yourself: with two sharps a label `F4` is written `F#4`.
+- A label is the line or space with the key signature from `--key`. You add the accidentals printed in the bar yourself: a natural before a note takes the key signature off (`F#4` becomes `F4`).
 - A blue label outside the staff was counted against the printed ledger lines and is as good as one inside.
 
 ## 4. What never to trust
@@ -55,10 +57,9 @@ Rules that settle doubtful heads:
 
 ## 6. Write and check
 
-- Pitch: label, then key signature (it applies in every octave), then any accidental printed earlier in the same bar on the same line or space (it lasts to the bar line and only in that octave). A natural sign cancels the key signature.
+- Pitch: label (key signature included), then any accidental printed before the note or earlier in the same bar on the same line or space (it lasts to the bar line and only in that octave). A natural sign cancels the key signature.
 - Rhythm: read it from the crop (stems, flags, beams, dots, rests). With div=12: quarter 12, eighth 6, sixteenth 3, dotted quarter 18, triplet eighth 4. Each voice line must add up to the bar's `len`.
 - A tie joins two heads of the same pitch and is written `~`. An arc between different pitches is a slur: `(` before its first note and `)` after its last.
-- When a bar looks like an earlier bar, still read it, then compare the two.
 
 After every system:
 

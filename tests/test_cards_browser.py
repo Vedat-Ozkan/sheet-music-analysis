@@ -748,3 +748,36 @@ def test_a_reading_the_server_does_not_offer_shows_no_analyse_button(page, serve
     expect(card.locator("#open-page")).to_be_visible()
     expect(card.locator("#analyse")).to_be_hidden()
     expect(card.get_by_text("If the analysis has not started by itself, tap here.")).to_be_hidden()
+
+
+EMPTY_GLOBALS_STORM = """(wrapper) => {
+    for (let burst = 0; burst < 10; burst++) {
+        window.openai.toolOutput = {};
+        window.openai.toolResponseMetadata = wrapper;
+        window.dispatchEvent(new CustomEvent("openai:set_globals", { detail: { globals: { toolOutput: {} } } }));
+    }
+}"""
+
+
+@pytest.mark.parametrize("structured, meta, kept", [
+    ("reading", READING, ("#open-page", "#analyse", "#suggest")),
+    ({}, REPORT, ("#report", "#suggest")),
+])
+def test_a_card_keeps_what_it_shows_through_a_storm_of_empty_chatgpt_results(page, server, structured, meta, kept):
+    card = open_card(page, server, "card.html", openai=True)
+    deliver(page, reading(server) if structured == "reading" else structured, meta)
+    for element in kept:
+        expect(card.locator(element)).to_be_visible()
+    loads = card_frame(page).evaluate("performance.getEntriesByType('resource').filter((e) => e.name.endsWith('/page.png')).length")
+    card_frame(page).evaluate(EMPTY_GLOBALS_STORM, CHATGPT_WRAPPER)
+    page.wait_for_timeout(300)
+    for element in kept:
+        expect(card.locator(element)).to_be_visible()
+    assert card_frame(page).evaluate(
+        "performance.getEntriesByType('resource').filter((e) => e.name.endsWith('/page.png')).length") == loads
+
+
+def test_a_problem_report_chatgpt_opens_the_card_with_shows_though_its_result_is_empty(page, server):
+    page.add_init_script("if (window !== window.top) window.openai = { toolOutput: {}, toolResponseMetadata: %s };" % json.dumps(REPORT))
+    card = open_card(page, server, "card.html")
+    expect(card.get_by_text(REPORT["report"]["text"])).to_be_visible()

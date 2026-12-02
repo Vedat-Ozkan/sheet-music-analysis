@@ -21,7 +21,7 @@
 <main class="wrap narrow">
   <section class="hero">
     <h1>Privacy policy</h1>
-    <p class="muted">Last updated 23 November 2026</p>
+    <p class="muted">Last updated 1 December 2026</p>
   </section>
 
   <p>This policy explains what data Sheet Music Analysis ("we") receives, why we use it and how long we keep it. The service has no user accounts and no advertising.</p>
@@ -32,17 +32,18 @@
   <h3>In ChatGPT</h3>
   <p>The score you attach is sent to our server. We use it to read the music (for a PDF), list its notes for the chat model to analyse and draw the annotated pages. We store the score, the music read from a PDF and the drawn pages so the conversation can refer back to them.</p>
   <h3>What we do not receive</h3>
-  <p>We do not receive your chat messages, name, email address or account details. With each request ChatGPT also sends an anonymous user ID, an anonymous conversation ID and your language setting. We do not store any of these as sent. From the two IDs we make the pseudonymous identifiers described below; we do not use the language setting.</p>
+  <p>We do not receive your chat messages, name, email address or account details. With each request ChatGPT also sends an anonymous user ID, an anonymous conversation ID, and technical details such as your language, rough location, time zone and browser. We do not store any of these as sent. From the two IDs we make the pseudonymous identifiers described below. From the other details we only check whether the request came from ChatGPT's agent or from an ordinary chat turn; we do not use the rest.</p>
   <p>A pseudonymous identifier is a code made from ChatGPT's ID with a secret key held on our server. The same ID always gives the same code. Without the key the code cannot be turned back into the ID, and we have no way to link it to your name or account.</p>
 
   <h2>What we keep, and for how long</h2>
-  <p>Every score you send us is kept for 30 days, then deleted automatically.</p>
+  <p>Every score you send us is kept for 90 days, then deleted automatically.</p>
   <div class="table-scroll"><table>
     <tr><th>Data</th><th>Kept for</th></tr>
-    <tr><td>Your score files, the music we read from them, the pages we draw, and a note of which usage identifier (ChatGPT) or device (Claude) sent each file, so that sending it again is not counted and one person's PDFs are read one at a time</td><td>Deleted automatically 30 days after they are stored; deletion can take up to one more day.</td></tr>
+    <tr><td>Your score files, the music we read from them, the pages we draw, measurements of each PDF page, whether we have already shown you the note about the careful reading, and a note of which usage identifier (ChatGPT) or device (Claude) sent each file, so that sending it again is not counted and one person's PDFs are read one at a time</td><td>Deleted automatically 90 days after they are stored; deletion can take up to one more day.</td></tr>
+    <tr><td>A copy of a file we could not read, or that caused an error, kept privately so we can find and fix the problem</td><td>Deleted 90 days after it was sent.</td></tr>
     <tr><td>Usage identifier (ChatGPT): a pseudonymous identifier made from your ChatGPT user ID, with the calendar months in which it was used. Used to count unique and returning users.</td><td>As long as the service operates.</td></tr>
-    <tr><td>Conversation identifier (ChatGPT): a pseudonymous identifier made from the conversation ID, with the number of analyses drawn in that conversation. Used to ask "Was this analysis helpful?" only once per conversation.</td><td>Deleted automatically 30 days after the conversation's last analysis; deletion can take up to one more day.</td></tr>
-    <tr><td>Daily counts that keep the free service fair: how many new scores each usage identifier (ChatGPT) or device sent today, and how many files were sent today from each internet connection. A device is a random code the upload card in Claude keeps in your browser; an internet connection is counted by Cloudflare under a form of its address scrambled with a secret key, never the address itself.</td><td>Deleted automatically after 2 days.</td></tr>
+    <tr><td>Conversation identifier (ChatGPT): a pseudonymous identifier made from the conversation ID, with the number of analyses drawn in that conversation. Used to ask "Was this analysis helpful?" only once per conversation.</td><td>Deleted automatically 90 days after the conversation's last analysis; deletion can take up to one more day.</td></tr>
+    <tr><td>Daily counts that keep the free service fair: how many new scores each usage identifier (ChatGPT) or device sent today, and how many files were sent today from each internet connection. A device is a random code the upload card in Claude keeps in your browser; an internet connection is counted by Cloudflare under a form of its address scrambled with a secret key, never the address itself.</td><td>Deleted automatically after 2 days; deletion can take up to one more day.</td></tr>
     <tr><td>Server logs: which tool ran, when, file sizes, timings, errors and the usage identifier. No score content or chat text.</td><td>30 days.</td></tr>
     <tr><td>Your answer to "Was this analysis helpful?", if you give one, with the usage identifier</td><td>30 days, in the server logs.</td></tr>
     <tr><td>A problem report, if you press "Send this problem to us" (ChatGPT): the problem's reference number, with the usage identifier. Nothing from your chat is sent.</td><td>30 days, in the server logs.</td></tr>
@@ -53,11 +54,13 @@
 
   <h2>How we use it</h2>
   <p>We use this data only to provide the service, keep it within its capacity, fix problems and measure usage. We do not sell it, share it with anyone other than the service providers below, use it for advertising, or use it to train models.</p>
+  <p>To fix a problem, we sometimes look at a file that caused it, and at the pages we drew from it, with the help of an AI model (Claude, made by Anthropic, or Gemini, made by Google). We do this only to find and fix the problem.</p>
 
   <h2>Service providers</h2>
   <ul>
     <li><strong>Google Cloud</strong> (United States) runs the analysis server and stores the files and logs above.</li>
-    <li><strong>Cloudflare</strong> hosts this website and our domain, and forwards requests to the analysis server without storing them. This website sets no cookies and uses no analytics.</li>
+    <li><strong>Anthropic</strong> and <strong>Google</strong> (United States) provide the AI models we sometimes use to look into a problem, as described above.</li>
+    <li><strong>Cloudflare</strong> hosts this website and our domain, and forwards requests to the analysis server. It keeps only the daily counts of uploads per internet connection described above, and, when our server was too busy to answer, a short note of that request with no identifiers, kept 3 days. This website sets no cookies and uses no analytics.</li>
   </ul>
 
   <h2>Your rights</h2>

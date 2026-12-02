@@ -7,7 +7,7 @@ Google Cloud project `sheet-music-analysis`, region `us-central1`.
 | | Cloud Run service | Address |
 |---|---|---|
 | Production | `sheet-music-analysis` | `https://mcp.sheetmusicanalysis.com/mcp` (the `proxy/` Worker in front of Cloud Run) |
-| Staging | `sheet-music-analysis-staging` | its run.app address, sign-in required |
+| Staging | `sheet-music-analysis-staging` | its run.app address, sign-in required (a redeploy keeps staging open or closed as it was; only its first deploy sets sign-in) |
 
 The revision serving traffic, and the last few:
 
@@ -25,13 +25,13 @@ server/deploy.sh sheet-music-analysis            # production
 server/deploy.sh sheet-music-analysis staging    # staging
 ```
 
-- Production deploys only from a clean checkout of `origin/main` that CI has passed; the script refuses anything else. "Passed" means a successful full run of the `tests` workflow (all four test groups ran; a text-only run does not count) on any commit with the same files as the commit being deployed (`server/ci-passed.sh`), so the pull request's run counts when `main` holds exactly what it tested. If `main` differs from the last fully tested files only in text, start the workflow by hand (GitHub, Actions, tests, Run workflow) on `main`; a manual run is always the full suite. Staging may run a branch.
+- Production deploys only from a clean checkout of `origin/main` that CI has passed; the script refuses anything else. "Passed" means a successful full run of the `tests` workflow (all four test groups ran; a text-only run does not count) on any commit with the same files as the commit being deployed, leaving out `docs/engineering-log.md` and `CHANGELOG.md` (`server/ci-passed.sh`). So the pull request's run counts when `main` holds exactly what it tested, and so does the run of an earlier commit on `main` when only those two logs changed since. If `main` differs from the last fully tested files in any other text, start the workflow by hand (GitHub, Actions, tests, Run workflow) on `main`; a manual run is always the full suite. Staging may run a branch.
 - Measure and quote any change that adds Cloud Run compute first. Never raise max instances or the daily limits without asking.
 - A change to `Dockerfile.base`, `pyproject.toml` or `uv.lock` rebuilds the base image first (a few minutes longer).
-- The careful reading of PDFs is offered only on the platforms the deploy names: `CAREFUL_READING=chatgpt`, `CAREFUL_READING=claude` or `CAREFUL_READING=chatgpt,claude` before `server/deploy.sh`. Every deploy sets it again, so a deploy without it switches the offer off everywhere.
+- The careful reading of PDFs is offered only on the platforms the deploy names: `CAREFUL_READING=chatgpt`, `CAREFUL_READING=claude` or `CAREFUL_READING=chatgpt,claude` before `server/deploy.sh`. Every deploy sets it again. A production deploy with it unset is refused; `CAREFUL_READING=` (set, empty) switches the offer off everywhere. On staging, unset still means off. When it names a platform, the deploy first checks that the kit is on GitHub at the commit being deployed (the chats fetch it from there) and stops if it is not: push the commit first.
   - A platform not named gets no question before a PDF is read and no note about it in the reading result. Claude, not named, is not shown `careful_reading` and `use_careful_reading` at all. ChatGPT always lists both tools and they always work, so OpenAI's reviewer can run them; on every platform the steps `careful_reading` returns begin with the usage warning and a wait for the user's yes, unless the user has already said yes to a careful reading in that chat.
   - For ChatGPT the order is: deploy without `chatgpt` in `CAREFUL_READING`, wait until the plugin's MCPs tab at platform.openai.com/plugins lists `careful_reading` and `use_careful_reading` as published (OpenAI scans the server itself, or press "Rescan" there), and only then add `chatgpt`.
-- `CHATGPT_APP_NAME` is the app's name as ChatGPT lists it, used in the notes that tell a user in an ordinary turn to pick the app with @ (at the end of the first drawn page of a quick reading, and after a yes to `careful_reading`); it defaults to Sheet Music Analysis, and `server/deploy.sh` sets sheet-music-staging on staging.
+- `CHATGPT_APP_NAME` is the app's name as ChatGPT lists it, used in the notes that tell a user in an ordinary turn to start the careful reading in a new chat in Work mode (at the end of the first drawn page of a quick reading, and after a yes to `careful_reading`); it defaults to Sheet Music Analysis, and `server/deploy.sh` sets sheet-music-staging on staging.
 
 ## Roll back
 
@@ -94,7 +94,7 @@ Cloud Run itself refuses a request when no instance slot frees up in time: it wa
 
 ## Instance limits
 
-`server/deploy.sh` sets the revision's limits (`--max-instances=2 --concurrency=2 --min-instances=0`). The production service also carries a service-level annotation `run.googleapis.com/maxScale=3`, which `server/deploy.sh` neither sets nor removes; see it with `gcloud run services describe sheet-music-analysis --region us-central1 --project sheet-music-analysis --format='value(metadata.annotations)'`.
+`server/deploy.sh` sets the revision's limits (`--max-instances=2 --concurrency=12 --min-instances=0`). Twelve calls at once per instance (since entry 265): a careful reading's page calls mostly wait in line and hold a slot without using processor or memory, and at 2 per instance a 20-page reading in Claude made Cloud Run refuse other users' calls. Fewer than 12 refused calls in the load test, and more made Cloud Run put a whole burst on one instance. A setting changed with `gcloud run services update` makes a new revision, but where traffic is pinned to a revision (staging is), it moves only with `gcloud run services update-traffic`. The production service also carries a service-level annotation `run.googleapis.com/maxScale=3`, which `server/deploy.sh` neither sets nor removes; see it with `gcloud run services describe sheet-music-analysis --region us-central1 --project sheet-music-analysis --format='value(metadata.annotations)'`.
 
 ## Release history
 

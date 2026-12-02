@@ -117,6 +117,7 @@ NO_NOTES = ("This file has no notes in it, only empty bars. Export it again from
             "of the score.")
 SCORE_ROOT = re.compile(r"<score-(?:partwise|timewise)\b")
 SOUNDING_NOTE = re.compile(r"<(?:pitch|unpitched)[\s/>]")
+SOUNDING_IN_MEI = re.compile(r"<note\b")
 
 
 def parse_measures(measure_range: str | None) -> tuple[str, str] | None:
@@ -260,7 +261,63 @@ def load_toolkit(score: bytes, options: dict | None = None, *, keep_pedals: bool
     if len(set(re.findall(r'<staffDef\b[^>]*\bn="(\d+)"', toolkit.getMEI()))) <= LARGE_SCORE_STAVES:
         toolkit.setOptions({"systemDivider": "none"})
         toolkit.redoLayout()
+    mei = toolkit.getMEI()
+    bars = [(bar.group(1), not SOUNDING_IN_MEI.search(bar.group(0))) for bar in re.finditer(r'<measure\b[^>]*xml:id="([^"]+)".*?</measure>', mei, flags=re.S)]
+    if 'optimize="true"' in mei and any(silent for _, silent in bars):
+        return SilentSystemsShown(toolkit, bars)
     return toolkit
+
+
+class SilentSystemsShown:
+    def __init__(self, toolkit: verovio.toolkit, bars: list[tuple[str, bool]]):
+        self._toolkit = toolkit
+        self._bars = bars
+        self._selected: str | None = None
+        self._drawn: dict[int, str] = {}
+        self._show_staves_if_a_system_is_silent()
+
+    def __getattr__(self, name: str):
+        return getattr(self._toolkit, name)
+
+    def setOptions(self, options: dict) -> bool:
+        self._drawn.clear()
+        return self._toolkit.setOptions(options)
+
+    def select(self, selection: dict) -> bool:
+        self._drawn.clear()
+        self._selected = selection.get("measureRange", "") if selection else None
+        return self._toolkit.select(selection)
+
+    def loadData(self, data: str) -> bool:
+        self._toolkit.setOptions({"condense": VEROVIO_OPTIONS["condense"]})
+        self._selected = None
+        loaded = self._toolkit.loadData(data)
+        self._show_staves_if_a_system_is_silent()
+        return loaded
+
+    def redoLayout(self, *options) -> None:
+        self._toolkit.setOptions({"condense": VEROVIO_OPTIONS["condense"]})
+        self._toolkit.redoLayout(*options)
+        self._show_staves_if_a_system_is_silent()
+
+    def renderToSVG(self, page: int = 1) -> str:
+        return self._drawn.pop(page, None) or self._toolkit.renderToSVG(page)
+
+    def _show_staves_if_a_system_is_silent(self) -> None:
+        self._drawn.clear()
+        if self._a_system_is_silent():
+            self._drawn.clear()
+            self._toolkit.setOptions({"condense": "none"})
+            self._toolkit.redoLayout()
+
+    def _a_system_is_silent(self) -> bool:
+        if self._selected is None:
+            return any(not SOUNDING_IN_MEI.search(system) for system in re.split(r"<system\b", self._toolkit.getMEI({"scoreBased": False}))[1:])
+        first, _, last = self._selected.partition("-")
+        selected = self._bars[int(first) - 1:int(last)] if first.isdigit() and last.isdigit() else self._bars
+        for page in sorted({self._toolkit.getPageWithElement(id) for id, silent in selected if silent} - {0}):
+            self._drawn[page] = self._toolkit.renderToSVG(page)
+        return any('class="staff' not in system for svg in self._drawn.values() for system in svg.split('class="system"')[1:])
 
 
 def _tidy(toolkit: verovio.toolkit, musicxml: str, names: dict[str, str], keep_pedals: bool, labelled_bars: Collection[int],

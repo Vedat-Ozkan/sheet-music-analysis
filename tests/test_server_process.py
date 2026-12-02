@@ -18,7 +18,7 @@ from pathlib import Path
 import pytest
 from mcp.client.client import Client
 
-from engine import correct
+from engine import correct, page_pictures
 from engine import read_pdf as pdf_reader
 from server import app
 from tests.test_chord_symbols import PRINTED
@@ -111,12 +111,12 @@ def test_tool_inputs_spell_out_every_field(server):
         assert "$ref" not in json.dumps(schema), name
 
 
-def as_client(server, agent, method, params, **headers):
+def as_client(server, agent, method, params, timeout=120, **headers):
     request = urllib.request.Request(
         f"{server}/mcp", method="POST",
         data=json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode(),
         headers={"User-Agent": agent, "Content-Type": "application/json", "Accept": "application/json, text/event-stream", **headers})
-    body = urllib.request.urlopen(request, timeout=120).read().decode()
+    body = urllib.request.urlopen(request, timeout=timeout).read().decode()
     return next(line[5:] for line in body.splitlines() if line.startswith("data:"))
 
 
@@ -608,11 +608,12 @@ def test_an_ordinary_chatgpt_turn_is_told_how_to_start_the_careful_reading_and_t
             call = {"name": "careful_reading", "arguments": {"score_id": "QUICK1N"}, "_meta": meta}
             answers[name] = json.loads(as_client(url, agent, "tools/call", call))["result"]["content"][0]["text"]
     for name in ("agent", "unknown", "claude"):
-        assert "kit/reader.md" in answers[name] and "@Sheet Music Analysis" not in answers[name], name
+        assert ("look_at_page" if name == "claude" else "kit/reader.md") in answers[name] and "switch from Chat to Work" not in answers[name], name
     ordinary = answers["ordinary"]
     assert "kit/" not in ordinary and "curl" not in ordinary
-    assert ('Note for the user: "I can\'t start the careful reading from this message. To start it, type '
-            '@Sheet Music Analysis, choose the app from the list, and say yes again."') in ordinary
+    assert ('Note for the user: "I can\'t start the careful reading in this chat. To start it, open a new chat, '
+            'switch from Chat to Work at the top, attach your PDF again and ask Sheet Music Analysis for the careful '
+            'reading."') in ordinary
     assert "thinking" not in ordinary
     assert "QUICK1N" not in ordinary
     assert ordinary.endswith("Meanwhile the quick reading stays as it is, and its analysis goes ahead now if it is not drawn yet.")
@@ -623,7 +624,7 @@ def test_an_ordinary_chatgpt_turn_is_told_how_to_start_the_careful_reading_and_t
     with running_server(tmp_path, CAREFUL_READING="chatgpt", CHATGPT_APP_NAME="sheet-music-staging") as (url, _):
         call = {"name": "careful_reading", "arguments": {"score_id": "QUICK1N"}, "_meta": SOMEONE_ELSE[1]}
         on_staging = json.loads(as_client(url, ORDINARY_TURN[0], "tools/call", call))["result"]["content"][0]["text"]
-    assert "To start it, type @sheet-music-staging, choose the app from the list" in on_staging
+    assert "attach your PDF again and ask sheet-music-staging for the careful reading" in on_staging
 
 
 def called(server, caller, name, **arguments):
@@ -638,11 +639,11 @@ def test_a_second_ordinary_turn_is_told_the_careful_reading_cannot_run_in_this_c
             called(url, caller, "careful_reading", score_id="QUICK1N")["content"][0]["text"]
             for caller in (ORDINARY_TURN, ORDINARY_TURN, SOMEONE_ELSE, AGENT_TURN))
     for told_how in (first, someone_else):
-        assert "To start it, type @Sheet Music Analysis" in told_how
-    assert "@Sheet Music Analysis" not in second and "kit/" not in second
-    assert ('Note for the user: "The careful reading did not start again. It starts only when the app is chosen with '
-            '@ in your message. If you did that and it still did not start, it is not available in this chat, which '
-            'can depend on your ChatGPT plan, and the quick reading is what I can give you here."') in second
+        assert "To start it, open a new chat, switch from Chat to Work at the top" in told_how
+    assert "To start it" not in second and "kit/" not in second
+    assert ('Note for the user: "The careful reading runs only in ChatGPT\'s Work mode. If a new chat has no Chat | '
+            'Work switch at the top, which can depend on your ChatGPT plan, the quick reading is what I can give you '
+            'here."') in second
     assert second.endswith("Meanwhile the quick reading stays as it is, and its analysis goes ahead now if it is not drawn yet.")
     assert "kit/reader.md" in with_the_agent
     assert [line["answer"] for line in logged_lines(tmp_path, "careful_reading")] == [
@@ -657,9 +658,9 @@ ROUTES = {"agent": AGENT_TURN, "ordinary": ORDINARY_TURN, "unknown": UNKNOWN_CHA
 HOW_TO_START_AFTER_THE_ANALYSIS = (
     '\nNote for the user: "This analysis rests on the quick reading of your PDF, which makes more mistakes, and not all '
     'of them are shaded. The careful reading is more accurate: the chat reads each page itself. A careful reading of this '
-    'piece\'s 1 page is slower than the quick one, uses your own plan\'s usage, and runs a small measuring script from '
-    'Sheet Music Analysis in this chat. To start it, type @Sheet Music Analysis, choose the app from the list, and ask '
-    'for the careful reading."')
+    'piece\'s 1 page is slower than the quick one, uses your own plan\'s usage, and downloads and runs a small measuring tool from '
+    'Sheet Music Analysis in this chat. To start it, open a new chat, switch from Chat to Work at the top, attach your '
+    'PDF and ask Sheet Music Analysis for the careful reading."')
 
 
 def store_pdfs_per_route(tmp_path, kind):
@@ -782,3 +783,131 @@ def test_every_route_that_can_read_carefully_asks_before_any_reading_and_a_yes_o
     waits = [line["timings_ms"]["total"] for line in lines if line.get("tool") == "read_fetched_pdf" and line.get("careful") == "asked"]
     print(f"{kind}: time to the question, ms: {waits}")
     assert max(waits) < 2000
+
+
+def test_a_claude_helper_gets_every_picture_of_a_page_inside_its_result_and_chatgpt_is_not_offered_the_tool(tmp_path):
+    pdf = (NOCTURNE.parent / "mozart-k545-1-scan.pdf").read_bytes()
+    digest = hashlib.sha256(pdf).hexdigest()
+    (tmp_path / "scores").mkdir()
+    (tmp_path / "scores" / f"pdf-{digest}.pdf").write_bytes(pdf)
+    (tmp_path / "scores" / "MOZART1.reading").write_text(json.dumps({"pages": 2, "pdf_digest": digest}))
+    with running_server(tmp_path, CAREFUL_READING="chatgpt,claude") as (url, _):
+        assert "look_at_page" in listed_tools(url, CLAUDE) and "look_at_page" not in listed_tools(url, CHATGPT)
+        steps = careful_call(url, CLAUDE, "careful_reading", score_id="MOZART1")["content"][0]["text"]
+        own = re.search(r"own score_id \((\w+)\)", steps)[1]
+        asked = {"layout": {}, "labels": {"clefs": "G,F"}, "zoom": {"area": [1300, 1700, 300, 600], "clef": "G"}}
+        for step, arguments in asked.items():
+            first = careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step=step, **arguments)
+            count = int(re.search(r"picture 1 of (\d+)", first["content"][-1]["text"])[1])
+            for number in range(1, count + 1):
+                result = careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step=step, picture=number, **arguments)
+                [image] = [part for part in result["content"] if part["type"] == "image"]
+                assert not result.get("isError") and image["mimeType"] == "image/webp", (step, number)
+                assert len(json.dumps(result, separators=(",", ":"))) <= app.CLAUDE_RESULT_CHARS, (step, number)
+            assert count > 10 if step == "labels" else count >= 1
+        layout = careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step="layout")["content"][-1]["text"]
+    assert "bar lines" in layout and "system 1:" in layout
+
+
+def test_a_claude_caller_reads_a_page_carefully_with_tool_calls_only_and_chatgpt_keeps_its_kit_steps(tmp_path):
+    pdf = (NOCTURNE.parent / "chopin-28-4-mutopia.pdf").read_bytes()
+    digest = hashlib.sha256(pdf).hexdigest()
+    (tmp_path / "scores").mkdir()
+    (tmp_path / "scores" / f"pdf-{digest}.pdf").write_bytes(pdf)
+    (tmp_path / "scores" / "PRELUDE1.reading").write_text(json.dumps({"pages": 1, "pdf_digest": digest}))
+    page = (NOCTURNE.parent / "careful/picture/chopin-28-4.n1").read_text()
+    with running_server(tmp_path, CAREFUL_READING="chatgpt,claude") as (url, _):
+        listed = {agent: {tool["name"]: tool for tool in json.loads(as_client(url, agent, "tools/list", {}))["result"]["tools"]}
+                  for agent in (CLAUDE, CHATGPT)}
+        steps = {agent: careful_call(url, agent, "careful_reading", score_id="PRELUDE1")["content"][0]["text"]
+                 for agent in (CLAUDE, CHATGPT)}
+        own = re.search(r"own score_id \((\w+)\)", steps[CLAUDE])[1]
+        brief = re.search(r'Each helper\'s brief: "([^"]+)"', steps[CLAUDE])[1].replace("page N", "page 1")
+        instructions = careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step="instructions")["content"][0]["text"]
+        seen = [careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, **asked)["content"]
+                for asked in ({"step": "layout"}, {"step": "labels", "clefs": "G,F"}, {"step": "zoom", "area": [400, 800, 400, 700]})]
+        checked = careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step="check", notes=page)["content"][0]["text"]
+        handed_in = careful_call(url, CLAUDE, "use_careful_reading", score_id=own, pages=[page])
+        kit_reader = urllib.request.urlopen(f"{url}/kit/tool.md", timeout=30).read().decode()
+    assert f"Call look_at_page with score_id {own}, page 1 and step instructions" in brief and len(brief.split(". ")) <= 3
+    for said in (steps[CLAUDE], listed[CLAUDE]["careful_reading"]["description"]):
+        assert not re.search(r"curl|kit/|python|downloaded script|code sandbox\.|in the chat's code sandbox", said), said
+    assert '"A careful reading of this piece\'s 1 page' in steps[CLAUDE] and "uses a small measuring tool from Sheet Music Analysis." in steps[CLAUDE]
+    assert not re.search(r"python|notetool|kit/|\.md\b|\.n1\b|sandbox|download|file you were told", instructions)
+    for rule in ("## The N1 format", "## 3. What to trust", "## 4. What never to trust", "# Reading notes with look_at_page",
+                 "look_at_page: step labels, clefs G,F"):
+        assert rule in instructions, rule
+    assert all(content[0]["type"] == "image" for content in seen)
+    assert checked.endswith("0 errors, 92 pitches outside the key signature")
+    assert not handed_in.get("isError") and handed_in["content"][0]["text"].startswith("score_id: ")
+    assert "in the chat's code sandbox" in steps[CHATGPT] and "curl -fsSL" in steps[CHATGPT] and "kit/reader.md" in steps[CHATGPT]
+    assert "downloads and runs a small measuring tool from Sheet Music Analysis in this chat" in steps[CHATGPT]
+    assert "look_at_page" not in listed[CHATGPT] and "downloaded script" in listed[CHATGPT]["careful_reading"]["description"]
+    assert "python3 kit/notetool.py layout IMAGE overview.png" in kit_reader
+
+
+def store_careful_pdf(tmp_path, path, reading):
+    pdf = path.read_bytes()
+    digest = hashlib.sha256(pdf).hexdigest()
+    (tmp_path / "scores").mkdir(exist_ok=True)
+    (tmp_path / "scores" / f"pdf-{digest}.pdf").write_bytes(pdf)
+    (tmp_path / "scores" / f"{reading}.reading").write_text(json.dumps({"pages": 1, "pdf_digest": digest}))
+
+
+def test_look_at_page_answers_only_claude_with_the_careful_reading_on_and_says_what_is_wrong_with_a_request(tmp_path):
+    store_careful_pdf(tmp_path, NOCTURNE.parent / "chopin-28-4-mutopia.pdf", "PRELUDE1")
+    with running_server(tmp_path, CAREFUL_READING="chatgpt,claude") as (url, _):
+        own = re.search(r"own score_id \((\w+)\)", careful_call(url, CLAUDE, "careful_reading", score_id="PRELUDE1")["content"][0]["text"])[1]
+        refused = careful_call(url, CHATGPT, "look_at_page", score_id=own, page=1, step="instructions")
+
+        def look(**arguments):
+            result = careful_call(url, CLAUDE, "look_at_page", score_id=own, **{"page": 1, **arguments})
+            return bool(result.get("isError")), result["content"][-1]["text"]
+
+        answers = {
+            "page 0": look(page=0, step="layout"), "page 2": look(page=2, step="layout"),
+            "X0 above X1": look(step="zoom", area=[800, 500, 100, 300]), "empty area": look(step="zoom", area=[500, 500, 100, 300]),
+            "three numbers": look(step="zoom", area=[500, 800, 100]), "outside the page": look(step="zoom", area=[0, 9000, 0, 300]),
+            "clefs with a space": look(step="labels", clefs="G, F"), "a bad change": look(step="labels", clefs="G,F", clef_changes="1.2=G"),
+            "a key in words": look(step="labels", clefs="G,F", key="E minor"),
+            "notes too long": look(step="check", notes="m1 len=4\n" * 20_000), "no notes": look(step="check"),
+            "picture 0": look(step="layout", picture=0), "picture 99": look(step="layout", picture=99),
+        }
+        checked = look(step="check", notes=(NOCTURNE.parent / "careful/picture/chopin-28-4.n1").read_text())
+        labels = look(step="labels", clefs="G,F", key="1#")
+        zoom = look(step="zoom", area=[400, 800, 400, 700])
+        above_the_staves = look(step="zoom", area=[400, 800, 0, 40])
+    with running_server(tmp_path, CAREFUL_READING="chatgpt") as (url, _):
+        switched_off = careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step="instructions")
+    for result in (refused, switched_off):
+        assert result.get("isError") and result["content"][0]["text"] == app.NOT_HERE
+    for name, (error, text) in answers.items():
+        assert "calling again" not in text and "Traceback" not in text, name
+        assert error or name == "outside the page", name
+    assert answers["outside the page"][1] == "area [X0, X1, Y0, Y1] must lie inside the page, which is 2480 pixels wide and 3508 pixels high."
+    assert answers["notes too long"][1] == app.CHECK_NEEDS.format(most=app.NOTES_MOST) and answers["X0 above X1"][1] == app.ZOOM_NEEDS
+    assert answers["clefs with a space"][1] == answers["a bad change"][1] == answers["a key in words"][1] == app.LABELS_NEED
+    assert re.fullmatch(r"This step of page 1 has (\d+) picture\(s\); picture takes a number from 1 to \1\.", answers["picture 99"][1])
+    assert not checked[0] and checked[1].endswith("0 errors, 92 pitches outside the key signature")
+    assert above_the_staves == (False, page_pictures.ZOOM_NOT_MADE)
+    for _, text in (labels, zoom):
+        assert ".png" not in text and "--" not in text
+    assert re.search(r"\bF#\d", labels[1]) and not re.search(r"\bF\d", labels[1])
+    assert "picture 1 of 24, crop s1_1." in labels[1] and " crop s1_2: bars" in labels[1]
+    lines = [json.loads(line) for line in (tmp_path / "server-log.jsonl").read_text().splitlines() if line.startswith("{")]
+    measured = [line for line in lines if line.get("event") == "look_at_page" and "worked" in line]
+    assert measured and all({"waited", "worked"} <= set(line) for line in measured)
+
+
+def test_a_page_without_staves_is_answered_in_plain_words_with_the_page_itself(tmp_path):
+    users = NOCTURNE.parent / "users"
+    if not users.exists():
+        pytest.skip(f"{users} holds users' files kept out of the repository")
+    store_careful_pdf(tmp_path, users / "padrino-classical-guitar.pdf", "TITLE1")
+    with running_server(tmp_path, CAREFUL_READING="claude") as (url, _):
+        own = re.search(r"own score_id \((\w+)\)", careful_call(url, CLAUDE, "careful_reading", score_id="TITLE1")["content"][0]["text"])[1]
+        results = [careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, **arguments)
+                   for arguments in ({"step": "layout"}, {"step": "labels", "clefs": "G"}, {"step": "zoom", "area": [100, 400, 100, 400]})]
+    for result in results:
+        assert not result.get("isError") and result["content"][0]["type"] == "image"
+        assert result["content"][-1]["text"].endswith(page_pictures.UNMEASURABLE) and ".png" not in result["content"][-1]["text"]
