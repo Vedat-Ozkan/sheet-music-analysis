@@ -5512,6 +5512,23 @@ The Claude wire records (`tests/golden/wire/claude.json`, `claude-code.json`, #6
 
 **NOT RUN.** Any run of the Worker in Cloudflare: staging has no proxy in front of it, so the first real run is production, after the owner deploys it with `npx wrangler@4 deploy -c proxy/wrangler.jsonc`. Afterwards, in the Worker's logs (3 days) and Cloud Run's: `cloud_run_refused` lines still appear when Cloud Run refuses a call; uploads in the Claude card still arrive (`upload` lines with `kind=`); no 413 or 404 answers from the Worker to ordinary calls.
 
+### 246. A system in which no part plays is drawn with its staves instead of crashing the drawing (2026-11-30, branch `silent-systems`)
+
+**Fault.** Above five staves the engraver hides the staves that are empty in each system (`optimize`, set in `render._tidy`). A system made only of bars in which no part has a note loses every staff, and `overlay.System.staff_top` raises `ValueError` on the first mark. Seen on a real seven-part score (stored as `tests/data/users/tall/7tcqtg-silent-middle.musicxml`, bars 13 to 32 silent): the whole piece and bars 13 to 32 fail on `main`; the user's own call drew bars 1 to 12 and did not fail. The plain engraving does not crash but draws empty systems.
+
+**What was tried.** No element keeps one staff in the engraver without side effects: a `scoreDef optimize="false"` before the silent bars is ignored; an invisible clef keeps the staff but takes the clef off every later system of that staff (found on `source-staff-hiding`, 94d42eb); an invisible note keeps it but would be read as a note by the analysis. The guard on `source-staff-hiding` drew every page once more after each layout (353 bars: about 10 s to 15 s) and, once tripped by a throwaway layout, kept hiding off for the rest of the drawing.
+
+**Change.** `load_toolkit` returns the toolkit inside `SilentSystemsShown` only when the score hides staves and has at least one bar with no note in any part. After every layout (`loadData`, `redoLayout`) it switches hiding back on, lays out, and checks whether a system holds only silent bars; if one does, that layout alone is redone with hiding off, so the drawing shows every staff as the source did. Without a bar range the check reads the engraver's page-by-page MEI (9 ms for 353 bars, against 273 ms to draw every page); the engraver refuses that while a range is selected, so then it draws only the pages that hold a selected silent bar, skips the check when the range holds none, and hands each page it drew to the next request for that page.
+
+**Checks.**
+- Corpus check (the 127 real and test scores of the staff-hiding harness, each drawn with its stored analysis for its call range and whole, plus the plain engraving), `main` against the branch: drawings that crash 2 to 0 (7TcqtG bars 13 to 32 and whole); plain engravings with a system without a staff 4 to 0; page counts and output-check results of the other 163 drawings unchanged; plain engravings of the crashed score 2 to 5 pages. 17 of the 127 scores take the new check.
+- `tests/test_output_checks.py`: a new test draws the stored score whole and bars 13 to 32, card, PDF and plain engraving, and asks for a staff in every system; both fail on `main` with the `ValueError`.
+- `tools/diff_check.py --base origin/main render export`: 28 and 6 inputs, 0 changed. `tests/test_awkward.py` with `tests/test_output_checks.py`: 499 passed, 2 expected failures. Worker, correction, export, annotate, host-render, piano and overlay tests: 263 passed, 5 skipped (reader not installed, no ring codes).
+- Drawing time on the longest score (AaKZ, 353 bars, 7 parts, three silent bars), alone, three rounds each: whole piece 10.6 to 13.4 s on both; a range without a silent bar the same (about 5.3 s); the two ranges that hold silent bars about 5.6 s on `main` and 5.9 to 6.8 s on the branch.
+- Looked at full size: the whole score's PDF pages 2 and 3 and the card of bars 13 to 32. The silent bars read as whole rests on every staff. Where the file itself marks a staff as not printed (bars 7, 13, 22 and 31 of some parts), that staff now shows no lines in those bars: the output check "every bar has its staff lines" fails on these pages, and the card of bars 13 to 32 is taller than its limit. This is the source-hiding fault that the parked branch `source-staff-hiding` works on; with hiding on, those staves had been hidden.
+
+**NOT RUN.** The full suite with the reader set (run after the report, see the pull request). Cloud Run timing.
+
 ## Reproducing
 
 ```bash
