@@ -470,18 +470,24 @@ async def give_back_score(person: str | None, source: str) -> None:
     await take("score", source, -1)
 
 
-def sent_key(person: str, data: bytes) -> str:
-    return f"scores/sent-{pseudonym(f'{person}/{hashlib.sha256(data).hexdigest()}')}"
+async def music_of(score: bytes) -> bytes:
+    if score_kind(score) == "pdf":
+        return score
+    return (await in_turn(lambda: note_list.encode(marked_index(score)))).encode()
 
 
-async def sent_before(person: str | None, data: bytes) -> str | None:
-    kept = person and await anyio.to_thread.run_sync(store.get, sent_key(person, data))
+def sent_key(person: str, music: bytes) -> str:
+    return f"scores/sent-{pseudonym(f'{person}/{hashlib.sha256(music).hexdigest()}')}"
+
+
+async def sent_before(person: str | None, music: bytes) -> str | None:
+    kept = person and await anyio.to_thread.run_sync(store.get, sent_key(person, music))
     return kept.decode() if kept else None
 
 
-async def remember_sent(person: str | None, data: bytes, code: str) -> None:
+async def remember_sent(person: str | None, music: bytes, code: str) -> None:
     if person:
-        await anyio.to_thread.run_sync(store.put, sent_key(person, data), code.encode())
+        await anyio.to_thread.run_sync(store.put, sent_key(person, music), code.encode())
 
 
 def caller() -> str | None:
@@ -2292,13 +2298,14 @@ async def draft_analysis(
             code = clean_id(score_id)
         else:
             person = caller()
-            if not (code := await sent_before(person, score)):
+            music = await music_of(score)
+            if not (code := await sent_before(person, music)):
                 if refused := await take_score(person, source):
                     await take("draft", source, -1)
                     log("limit", tool="draft_analysis", platform=source, per=refused)
                     return error_result(PERSON_LIMIT_MESSAGE if refused == "person" else LIMIT_MESSAGE)
                 code = secrets.token_hex(8).upper()
-                await remember_sent(person, score, code)
+                await remember_sent(person, music, code)
             await anyio.to_thread.run_sync(store.put, f"scores/{code}", score)
         text = await in_turn(make_draft, score, code, named, student_analysis)
     except check_analysis.ClarificationNeeded as error:
@@ -2942,11 +2949,16 @@ async def upload(request: Request) -> Response:
         return upload_refused("This is not a MusicXML file or a PDF. Choose a .mxl, .musicxml or .pdf file.", 415)
     device = request.headers.get("x-device") or request.query_params.get("device", "")
     person = f"device:{device}" if re.fullmatch(r"[0-9a-f]{32}", device) else None
-    if not await sent_before(person, bytes(data)):
+    try:
+        music = await music_of(bytes(data))
+    except ScoreError as error:
+        log("upload", platform=source, error="not readable", score_bytes=len(data))
+        return upload_refused(str(error), 415)
+    if not await sent_before(person, music):
         if refused := await take_score(person, source):
             log("upload", platform=source, error=f"{refused} limit")
             return upload_refused(UPLOAD_PERSON_MESSAGE if refused == "person" else UPLOAD_LIMIT_MESSAGE, 429)
-        await remember_sent(person, bytes(data), code)
+        await remember_sent(person, music, code)
     await keep_score(bytes(data), kind, code)
     log("upload", platform=source, kind=kind, score_bytes=len(data))
     return JSONResponse({"kind": kind}, headers=UPLOAD_HEADERS)

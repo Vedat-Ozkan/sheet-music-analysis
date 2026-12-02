@@ -5454,6 +5454,16 @@ Bars that repeat an earlier one are common: 824 of 1,814 in the clean study read
 
 **Measured in real chats** (staging revision 00217-smh, paid ChatGPT account, 2 December). Chat mode at Medium, the app picked with @, the Kinkel scan: quick reading, analysis drawn, ordinary route; ChatGPT said a careful reading was advisable but left out how to start it (the note after the analysis was dropped, as notes often are). "Please read this scan carefully." in the same chat: `careful_reading` answered `needs_the_agent`, and ChatGPT passed the new note on as four steps (new chat, Work at the top, attach the PDF again, ask for the careful reading). Doing exactly that in a new chat came by the agent route: `read_pdf` asked, `careful_reading` gave the steps, three helpers read the two pages, the hand-in was sent back once and accepted the second time (14 bars) in 4 min 28 s. One chat of each, not two.
 
+### 268. A score sent again counts once even when the file is rewritten (2026-12-02, branch `resend-free`, owner's decision)
+
+**Why.** On 2026-12-01 one ChatGPT user worked through a whole cello suite in four hours. Their chat sent three movements a second time with only beam marks added and the part name dropped. The server knew a score sent again only by the file's exact bytes, so each re-send counted as a new score. With them the user reached the limit of 10 new scores a day and two drafts were refused. The owner decided that sending the same piece again does not count against that limit.
+
+**Change.** `server/app.py`: a score sent again is now known by its music, the note list of the whole score (`engine/notes.encode`), not by the file's bytes. A PDF is still known by its bytes. This applies to the attached file of `draft_analysis` and to the Claude upload card. The card now refuses a MusicXML file whose music cannot be read when it arrives, with the same message the draft gave later.
+
+**Measured.** On that user's files the three re-sends got the same key as the first sends, and every other movement got a different one. Working out the key took 0.03-0.25 s per file (the 104-bar Prelude took longest), once per file sent.
+
+**Checks.** `tests/test_chatgpt_flow.py`: the re-send test also sends the same score unzipped and without beam marks. It keeps its score_id and is not counted again. This test fails on `main`. `tests/test_chatgpt_flow.py` and `tests/test_score_links.py`: 79 passed. **NOT RUN:** the full suite (CI runs it on the pull request); staging.
+
 ### 245. The careful reading in Claude without the code sandbox: the measuring tool runs on our server (2026-11-30, branch `careful-without-sandbox`, stages 1 to 4)
 
 **Why.** The careful reading in claude.ai meets three stops (entry 244, seventh round): the PDF chosen in the card is not in the chat's sandbox, the sandbox cannot reach our server, and Claude's permission check refuses the downloaded script. Helpers in claude.ai can call our connector's tools, so for Claude the kit's three picture steps run on the server and reach the helper through tool calls. ChatGPT keeps the kit in its own sandbox.

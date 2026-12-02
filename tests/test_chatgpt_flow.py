@@ -2,6 +2,8 @@ import base64
 import hashlib
 import io
 import json
+import re
+import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -436,7 +438,7 @@ def test_a_pdf_past_a_limit_is_refused_before_its_pages_are_looked_at_and_one_wi
     assert (charged(server, "score"), counted_for(server, person), charged(server, "pdf_page")) == (0, 0, 0)
 
 
-def test_a_score_file_sent_again_by_the_same_account_keeps_its_score_id_and_is_not_charged_again(server, monkeypatch):
+def test_a_score_sent_again_by_the_same_account_even_as_a_rewritten_file_keeps_its_score_id_and_is_not_charged_again(server, monkeypatch):
     async def nocturne(url):
         return NOCTURNE
 
@@ -447,6 +449,17 @@ def test_a_score_file_sent_again_by_the_same_account_keeps_its_score_id_and_is_n
     assert not first.is_error and not again.is_error
     assert score_id_of(again) == score_id_of(first)
     assert charged(server, "score") == 1
+
+    async def nocturne_unzipped_without_beams(url):
+        with zipfile.ZipFile(io.BytesIO(NOCTURNE)) as archive:
+            score = next(archive.read(name) for name in archive.namelist() if not name.startswith("META-INF"))
+        return re.sub(rb"<beam[^>]*>[^<]*</beam>", b"", score)
+
+    monkeypatch.setattr(app, "download", nocturne_unzipped_without_beams)
+    rewritten = call("draft_analysis", {"score_file": ATTACHED["pdf_file"], "measure_range": "1-2"})
+    assert score_id_of(rewritten) == score_id_of(first)
+    assert charged(server, "score") == 1
+    monkeypatch.setattr(app, "download", nocturne)
     monkeypatch.setattr(app, "caller", lambda: "fedcba9876543210")
     other = call("draft_analysis", {"score_file": ATTACHED["pdf_file"], "measure_range": "1-2"})
     assert score_id_of(other) != score_id_of(first)
