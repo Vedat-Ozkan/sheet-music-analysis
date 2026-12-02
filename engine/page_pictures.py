@@ -29,7 +29,7 @@ NOT_MADE = "The tool could not make this {step} ({why})."
 ZOOM_NOT_MADE = ("The tool could not make a close-up of this area: it lies outside the stretch around the staves the tool "
                  "traced. Ask for an area over a staff, with its X and Y read from the rulers on a crop.")
 MORE_LINES = "... and {count} more lines."
-PRINTED_FOR_THE_TOOL_ROUTE = ((re.compile(r"crops/(\S+?)\.png"), r"\1"), (re.compile(r"--clefs"), "clefs"),
+PRINTED_FOR_THE_TOOL_ROUTE = ((re.compile(r"crops/(\S+?)\.png"), r"\1"), (re.compile(r"--clefs"), "clefs"), (re.compile(r"--key"), "key"),
                               (re.compile(r"^zoom\.png: ", re.M), ""))
 
 
@@ -90,7 +90,7 @@ def outside(step: str, area: list[int], shape: tuple[int, int]) -> str | None:
     return None
 
 
-def step_pictures(pages: OrderedDict, key: tuple, pdf: bytes, number: int, step: str, clefs: str, changes: str,
+def step_pictures(pages: OrderedDict, key: tuple, pdf: bytes, number: int, step: str, clefs: str, key_signature: str, changes: str,
                   area: list[int], clef: str | None, room: int) -> tuple[str, list[tuple[str, bytes]]]:
     import cv2
     from engine import picture_check
@@ -117,7 +117,7 @@ def step_pictures(pages: OrderedDict, key: tuple, pdf: bytes, number: int, step:
                 if step == "layout":
                     notetool.layout(Namespace(image="page", out="overview.png"))
                 elif step == "labels":
-                    notetool.label(Namespace(image="page", outdir="crops", clefs=clefs, change=changes))
+                    notetool.label(Namespace(image="page", outdir="crops", clefs=clefs, key=key_signature, change=changes))
                 else:
                     notetool.zoom(Namespace(image="page", x0=area[0], x1=area[1], y0=area[2], y1=area[3], out="zoom.png", clef=clef))
         except SystemExit as stop:
@@ -226,8 +226,14 @@ TOOL_ROUTE = (
      "Follow the steps in order, one picture at a time."),
     ("    python3 kit/notetool.py layout IMAGE overview.png\n\nView `overview.png`.",
      "    look_at_page: step layout\n\nLook at every picture of the overview (a tall page comes in parts, from the top down)."),
-    ("    python3 kit/notetool.py label IMAGE crops --clefs G,F --change 2.2@1450=G,3.2@900=F\n\n`--clefs` names",
-     "    look_at_page: step labels, clefs G,F, clef_changes 2.2@1450=G,3.2@900=F\n\n`clefs` names"),
+    ("    python3 kit/notetool.py label IMAGE crops --clefs G,F --key 2# --change 2.2@1450=G,3.2@900=F\n\n`--clefs` names",
+     "    look_at_page: step labels, clefs G,F, key 2#, clef_changes 2.2@1450=G,3.2@900=F\n\n`clefs` names"),
+    ("`--key` gives the key signature you counted at the start of the page, as the number of sharps or flats: `--key 2#`, "
+     "`--key 3b`, `--key 0`. Where the key signature changes, add `SYSTEM@X=KEY` with the x where the new one is printed: "
+     "`--key 4#,2@672=5b`.",
+     "`key` gives the key signature you counted at the start of the page, as the number of sharps or flats: `2#`, `3b`, "
+     "`0`. Where the key signature changes, add `SYSTEM@X=KEY` with the x where the new one is printed: `4#,2@672=5b`."),
+    ("with the key signature from `--key`.", "with the key signature from `key`."),
     ("`--change SYSTEM.STAFF@X=CLEF` switches", "`clef_changes` SYSTEM.STAFF@X=CLEF switches"),
     ("The tool writes enlarged crops (`crops/s1_1.png`, …) and prints, for each bar and staff,",
      "The tool gives enlarged crops (`s1_1`, …), one picture each, and prints with picture 1, for each bar and staff,"),

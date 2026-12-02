@@ -14,7 +14,7 @@ PAGES = [(DATA / name).read_bytes() for name in ("mozart-k545-1-scan.pdf", "chop
 def job(pdf: bytes, step: str = "layout", area=None) -> tuple[tuple, dict]:
     digest = hashlib.sha256(pdf).hexdigest()
     return (digest, 1, step, *(area or ())), {"key": (digest, 1), "pdf": pdf, "number": 1, "step": step, "clefs": "G,F",
-                                              "changes": "", "area": area, "clef": None, "room": app.PICTURE_ROOM}
+                                              "key_signature": "0", "changes": "", "area": area, "clef": None, "room": app.PICTURE_ROOM}
 
 
 def test_the_same_step_asked_twice_at_once_is_measured_once_and_waiting_calls_hold_no_thread():

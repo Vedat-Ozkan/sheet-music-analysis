@@ -2476,7 +2476,8 @@ measuring = Measuring()
 NOT_HERE = "look_at_page belongs to a careful reading in Claude; it does not run here."
 NO_SUCH_PAGE = "This PDF has {pages}; page takes a number from 1 to {count}."
 LABELS_NEED = ("labels needs clefs: one clef for each staff of a system, from the top, each G, F, C or T, separated by "
-               "commas (G,F); and clef_changes, if any, as SYSTEM.STAFF@X=CLEF separated by commas (2.2@1450=G).")
+               "commas (G,F); key, the key signature as the number of sharps or flats (2#, 3b or 0), then any change as SYSTEM@X=KEY "
+               "(4#,2@672=5b); and clef_changes, if any, as SYSTEM.STAFF@X=CLEF separated by commas (2.2@1450=G).")
 ZOOM_NEEDS = ("zoom needs area: four whole numbers [X0, X1, Y0, Y1] in pixels of the page, read from the rulers on a "
               "picture, with X0 below X1, Y0 below Y1, and none below 0.")
 CHECK_NEEDS = "check needs notes: the note list written so far, at most {most:,} characters."
@@ -2487,10 +2488,11 @@ PRINTED_LIST_PART = "Printed list, part {number} of {count}:"
 PRINTED_ELSEWHERE = "The printed list of this step comes with {pictures}."
 CLEFS = re.compile(r"[GFCT](,[GFCT])*")
 CLEF_CHANGES = re.compile(r"(\d+\.\d+@\d+=[GFCT](,\d+\.\d+@\d+=[GFCT])*)?")
+KEY_SIGNATURES = re.compile(r"(0|[1-7][#b])(,\d+@\d+=(0|[1-7][#b]))*")
 
 
-def wrong_arguments(step: str, clefs: str, clef_changes: str, area: list[int] | None, notes: str) -> str | None:
-    if step == "labels" and not (CLEFS.fullmatch(clefs) and CLEF_CHANGES.fullmatch(clef_changes)):
+def wrong_arguments(step: str, clefs: str, key: str, clef_changes: str, area: list[int] | None, notes: str) -> str | None:
+    if step == "labels" and not (CLEFS.fullmatch(clefs) and KEY_SIGNATURES.fullmatch(key) and CLEF_CHANGES.fullmatch(clef_changes)):
         return LABELS_NEED
     if step == "zoom" and not (area and len(area) == 4 and 0 <= area[0] < area[1] and 0 <= area[2] < area[3]):
         return ZOOM_NEEDS
@@ -2535,7 +2537,8 @@ def look_result(page: int, step: str, number: int, text: str, pictures: list[tup
         "Measures one page of the PDF of a careful reading and returns its pictures, one picture per call, for a helper "
         "reading that page. step instructions: how to read the page, for the helper, first. step layout: the page with "
         "staves and bar lines traced, and the printed list. step labels: an enlarged crop per box with labelled note heads "
-        "(clefs names the clef of each staff of a system from top to bottom, G F C or T, e.g. G,F; clef_changes as "
+        "(clefs names the clef of each staff of a system from top to bottom, G F C or T, e.g. G,F; key the key signature "
+        "as the number of sharps or flats, e.g. 2#, 3b or 0, then changes as SYSTEM@X=KEY; clef_changes as "
         "SYSTEM.STAFF@X=CLEF separated by commas). step zoom: a close look at area [X0, X1, Y0, Y1] in pixels of the page, "
         "with the lines named in clef when given. Picture 1 carries the printed list of the step; each result says how "
         "many pictures the step has. step check: checks the note list given as notes against the rules the hand-in uses."
@@ -2545,7 +2548,7 @@ def look_result(page: int, step: str, number: int, text: str, pictures: list[tup
 @observed
 async def look_at_page(ctx: Context, score_id: str, page: int,
                        step: Literal["instructions", "layout", "labels", "zoom", "check"], picture: int = 1,
-                       clefs: str = "", clef_changes: str = "", area: list[int] | None = None,
+                       clefs: str = "", key: str = "0", clef_changes: str = "", area: list[int] | None = None,
                        clef: Literal["G", "F", "C", "T"] | None = None, notes: str = "") -> CallToolResult:
     source = platform(ctx)
     if source != "claude" or "claude" not in CAREFUL_PLATFORMS:
@@ -2563,12 +2566,12 @@ async def look_at_page(ctx: Context, score_id: str, page: int,
     if step == "instructions":
         log("look_at_page", platform=source, step=step, page=page)
         return CallToolResult(content=[TextContent(type="text", text=HELPER_INSTRUCTIONS)])
-    if wrong := wrong_arguments(step, clefs, clef_changes, area, notes):
+    if wrong := wrong_arguments(step, clefs, key, clef_changes, area, notes):
         log("look_at_page", platform=source, step=step, page=page, error="ScoreError", reason=wrong)
         return error_result(wrong)
-    arguments = {"layout": (), "labels": (clefs, clef_changes), "zoom": (*(area or ()), clef), "check": (notes,)}[step]
+    arguments = {"layout": (), "labels": (clefs, key, clef_changes), "zoom": (*(area or ()), clef), "check": (notes,)}[step]
     job = {"step": "check", "notes": notes} if step == "check" else {
-        "key": (digest, page), "pdf": data, "number": page, "step": step, "clefs": clefs, "changes": clef_changes,
+        "key": (digest, page), "pdf": data, "number": page, "step": step, "clefs": clefs, "key_signature": key, "changes": clef_changes,
         "area": area, "clef": clef, "room": PICTURE_ROOM}
     asked = time.monotonic()
     try:

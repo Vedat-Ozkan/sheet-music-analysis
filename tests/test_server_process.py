@@ -841,7 +841,7 @@ def test_a_claude_caller_reads_a_page_carefully_with_tool_calls_only_and_chatgpt
     assert checked.endswith("0 errors, 92 pitches outside the key signature")
     assert not handed_in.get("isError") and handed_in["content"][0]["text"].startswith("score_id: ")
     assert "in the chat's code sandbox" in steps[CHATGPT] and "curl -fsSL" in steps[CHATGPT] and "kit/reader.md" in steps[CHATGPT]
-    assert "runs a small measuring script from Sheet Music Analysis in this chat" in steps[CHATGPT]
+    assert "downloads and runs a small measuring tool from Sheet Music Analysis in this chat" in steps[CHATGPT]
     assert "look_at_page" not in listed[CHATGPT] and "downloaded script" in listed[CHATGPT]["careful_reading"]["description"]
     assert "python3 kit/notetool.py layout IMAGE overview.png" in kit_reader
 
@@ -869,11 +869,12 @@ def test_look_at_page_answers_only_claude_with_the_careful_reading_on_and_says_w
             "X0 above X1": look(step="zoom", area=[800, 500, 100, 300]), "empty area": look(step="zoom", area=[500, 500, 100, 300]),
             "three numbers": look(step="zoom", area=[500, 800, 100]), "outside the page": look(step="zoom", area=[0, 9000, 0, 300]),
             "clefs with a space": look(step="labels", clefs="G, F"), "a bad change": look(step="labels", clefs="G,F", clef_changes="1.2=G"),
+            "a key in words": look(step="labels", clefs="G,F", key="E minor"),
             "notes too long": look(step="check", notes="m1 len=4\n" * 20_000), "no notes": look(step="check"),
             "picture 0": look(step="layout", picture=0), "picture 99": look(step="layout", picture=99),
         }
         checked = look(step="check", notes=(NOCTURNE.parent / "careful/picture/chopin-28-4.n1").read_text())
-        labels = look(step="labels", clefs="G,F")
+        labels = look(step="labels", clefs="G,F", key="1#")
         zoom = look(step="zoom", area=[400, 800, 400, 700])
         above_the_staves = look(step="zoom", area=[400, 800, 0, 40])
     with running_server(tmp_path, CAREFUL_READING="chatgpt") as (url, _):
@@ -885,12 +886,13 @@ def test_look_at_page_answers_only_claude_with_the_careful_reading_on_and_says_w
         assert error or name == "outside the page", name
     assert answers["outside the page"][1] == "area [X0, X1, Y0, Y1] must lie inside the page, which is 2480 pixels wide and 3508 pixels high."
     assert answers["notes too long"][1] == app.CHECK_NEEDS.format(most=app.NOTES_MOST) and answers["X0 above X1"][1] == app.ZOOM_NEEDS
-    assert answers["clefs with a space"][1] == answers["a bad change"][1] == app.LABELS_NEED
+    assert answers["clefs with a space"][1] == answers["a bad change"][1] == answers["a key in words"][1] == app.LABELS_NEED
     assert re.fullmatch(r"This step of page 1 has (\d+) picture\(s\); picture takes a number from 1 to \1\.", answers["picture 99"][1])
     assert not checked[0] and checked[1].endswith("0 errors, 92 pitches outside the key signature")
     assert above_the_staves == (False, page_pictures.ZOOM_NOT_MADE)
     for _, text in (labels, zoom):
         assert ".png" not in text and "--" not in text
+    assert re.search(r"\bF#\d", labels[1]) and not re.search(r"\bF\d", labels[1])
     assert "picture 1 of 24, crop s1_1." in labels[1] and " crop s1_2: bars" in labels[1]
     lines = [json.loads(line) for line in (tmp_path / "server-log.jsonl").read_text().splitlines() if line.startswith("{")]
     measured = [line for line in lines if line.get("event") == "look_at_page" and "worked" in line]
