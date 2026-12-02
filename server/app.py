@@ -470,24 +470,23 @@ async def give_back_score(person: str | None, source: str) -> None:
     await take("score", source, -1)
 
 
-async def music_of(score: bytes) -> bytes:
-    if score_kind(score) == "pdf":
-        return score
-    return (await in_turn(lambda: note_list.encode(marked_index(score)))).encode()
+def music_of(score: bytes) -> bytes:
+    require_notes(score)
+    return note_list.encode(marked_index(score)).encode()
 
 
-def sent_key(person: str, music: bytes) -> str:
-    return f"scores/sent-{pseudonym(f'{person}/{hashlib.sha256(music).hexdigest()}')}"
+def sent_key(person: str, data: bytes) -> str:
+    return f"scores/sent-{pseudonym(f'{person}/{hashlib.sha256(data).hexdigest()}')}"
 
 
-async def sent_before(person: str | None, music: bytes) -> str | None:
-    kept = person and await anyio.to_thread.run_sync(store.get, sent_key(person, music))
+async def sent_before(person: str | None, data: bytes) -> str | None:
+    kept = person and await anyio.to_thread.run_sync(store.get, sent_key(person, data))
     return kept.decode() if kept else None
 
 
-async def remember_sent(person: str | None, music: bytes, code: str) -> None:
+async def remember_sent(person: str | None, data: bytes, code: str) -> None:
     if person:
-        await anyio.to_thread.run_sync(store.put, sent_key(person, music), code.encode())
+        await anyio.to_thread.run_sync(store.put, sent_key(person, data), code.encode())
 
 
 def caller() -> str | None:
@@ -2298,7 +2297,7 @@ async def draft_analysis(
             code = clean_id(score_id)
         else:
             person = caller()
-            music = await music_of(score)
+            music = await in_turn(music_of, score) if person else b""
             if not (code := await sent_before(person, music)):
                 if refused := await take_score(person, source):
                     await take("draft", source, -1)
@@ -2949,16 +2948,11 @@ async def upload(request: Request) -> Response:
         return upload_refused("This is not a MusicXML file or a PDF. Choose a .mxl, .musicxml or .pdf file.", 415)
     device = request.headers.get("x-device") or request.query_params.get("device", "")
     person = f"device:{device}" if re.fullmatch(r"[0-9a-f]{32}", device) else None
-    try:
-        music = await music_of(bytes(data))
-    except ScoreError as error:
-        log("upload", platform=source, error="not readable", score_bytes=len(data))
-        return upload_refused(str(error), 415)
-    if not await sent_before(person, music):
+    if not await sent_before(person, bytes(data)):
         if refused := await take_score(person, source):
             log("upload", platform=source, error=f"{refused} limit")
             return upload_refused(UPLOAD_PERSON_MESSAGE if refused == "person" else UPLOAD_LIMIT_MESSAGE, 429)
-        await remember_sent(person, music, code)
+        await remember_sent(person, bytes(data), code)
     await keep_score(bytes(data), kind, code)
     log("upload", platform=source, kind=kind, score_bytes=len(data))
     return JSONResponse({"kind": kind}, headers=UPLOAD_HEADERS)
