@@ -1,7 +1,10 @@
 const ORIGIN = "sheet-music-analysis-cx6osvvmya-uc.a.run.app";
 const UPLOADS_PER_ADDRESS = 30;
+const MAX_BODY_BYTES = 10 * 1024 * 1024;
+const TOO_LARGE = "This file is larger than 10 MB. Choose a smaller one.";
+const SERVER_ONLY = "/read-work";
 const UPLOAD_HEADERS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "POST, OPTIONS",
-                         "Access-Control-Allow-Headers": "content-type", "Content-Type": "application/json" };
+                         "Access-Control-Allow-Headers": "content-type, x-device", "Content-Type": "application/json" };
 const ANSWERED_HERE = "x-answered-by";
 const REFUSALS = [429, 500];
 
@@ -12,6 +15,26 @@ async function addressKey(request, env) {
   return day + ":" + Array.from(digest.slice(0, 12), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+async function bodyWithinLimit(request) {
+  if (Number(request.headers.get("content-length")) > MAX_BODY_BYTES) return null;
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of request.body ?? []) {
+    size += chunk.byteLength;
+    if (size > MAX_BODY_BYTES) return null;
+    chunks.push(chunk);
+  }
+  return new Blob(chunks).arrayBuffer();
+}
+
+function serverOnly(url) {
+  try {
+    return decodeURIComponent(url.pathname).replace(/\/+$/, "") === SERVER_ONLY;
+  } catch {
+    return true;
+  }
+}
+
 function refusedByCloudRun(response) {
   return REFUSALS.includes(response.status) && !response.headers.has(ANSWERED_HERE);
 }
@@ -19,6 +42,9 @@ function refusedByCloudRun(response) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (serverOnly(url)) {
+      return new Response(null, { status: 404 });
+    }
     const upload = request.method === "POST" && url.pathname === "/upload";
     const key = upload ? await addressKey(request, env) : null;
     const sent = key ? await env.UPLOADS.get(key).catch(() => null) : null;
@@ -28,7 +54,11 @@ export default {
     }
     url.protocol = "https:";
     url.host = env.ORIGIN || ORIGIN;
-    const body = ["GET", "HEAD"].includes(request.method) ? null : await request.arrayBuffer();
+    const bodied = !["GET", "HEAD"].includes(request.method);
+    const body = bodied ? await bodyWithinLimit(request) : null;
+    if (bodied && body === null) {
+      return new Response(JSON.stringify({ error: TOO_LARGE }), { status: 413, headers: UPLOAD_HEADERS });
+    }
     const forward = () => {
       const forwarded = new Request(url, { method: request.method, headers: request.headers, body, redirect: "manual" });
       forwarded.headers.set("x-proxy-key", env.PROXY_KEY);
