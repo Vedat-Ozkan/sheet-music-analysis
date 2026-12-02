@@ -4,6 +4,7 @@ What changed for users, newest first. Numbers in brackets are entries in `docs/e
 
 ## Unreleased
 
+- Not released yet: a score in which no part plays for a whole line of music (every staff resting) is drawn with its staves instead of the drawing failing [246]. A link download goes only to the address that was checked, on the secure port [248].
 - Not released yet: in Claude the careful reading no longer uses the chat's code sandbox, which never received the PDF chosen in the card. Each page's helper looks at its page through a new tool, `look_at_page`, that measures the page on our server; each instance takes 12 calls at once and measures with two processes [245, 265].
 - Not released yet: ChatGPT now has a Chat | Work switch, and only Work mode can run the careful reading. The notes in the chat, the How to use page and the ChatGPT listing say to open a new chat, switch to Work and ask for the careful reading, instead of picking the app with @ or choosing Thinking. A failed reading's card gives its scan advice only for a PDF that has printed music [267].
 - Not released yet: ChatGPT is no longer sent each result's text a second time inside the structured data; with that copy, made on 28 November for Claude Code, ChatGPT stopped before the drawing in 4 of 5 staging chats on its ordinary route, and without it 8 of 10 drew; the cause is not proven. Claude still gets it. The server's instructions are the ones production sends [244].
