@@ -4,25 +4,44 @@ What changed for users, newest first. Numbers in brackets are entries in `docs/e
 
 ## Unreleased
 
-- Not released yet: a score in which no part plays for a whole line of music (every staff resting) is drawn with its staves instead of the drawing failing [246]. A link download goes only to the address that was checked, on the secure port [248].
-- Not released yet: in Claude the careful reading no longer uses the chat's code sandbox, which never received the PDF chosen in the card. Each page's helper looks at its page through a new tool, `look_at_page`, that measures the page on our server; each instance takes 12 calls at once and measures with two processes [245, 265].
-- Not released yet: ChatGPT now has a Chat | Work switch, and only Work mode can run the careful reading. The notes in the chat, the How to use page and the ChatGPT listing say to open a new chat, switch to Work and ask for the careful reading, instead of picking the app with @ or choosing Thinking. A failed reading's card gives its scan advice only for a PDF that has printed music [267].
-- Not released yet: ChatGPT is no longer sent each result's text a second time inside the structured data; with that copy, made on 28 November for Claude Code, ChatGPT stopped before the drawing in 4 of 5 staging chats on its ordinary route, and without it 8 of 10 drew; the cause is not proven. Claude still gets it. The server's instructions are the ones production sends [244].
-- Not released yet: in an ordinary ChatGPT turn the note on how to start the careful reading comes once, at the end of the first drawn page, instead of with the PDF's quick reading, where it made ChatGPT stop and ask instead of analysing in 4 of 5 staging chats [243].
-- Not released yet: a PDF's first result is a question, read it carefully (recommended) or quickly, instead of an offer after the analysis. The How to use page and ChatGPT package 1.6.0 say so.
-- Not released yet: what the server's tools say to a chat is written as statements instead of orders, after ChatGPT stopped some calls with a "Suspicious Instruction" warning that quoted our texts. The order of calls is in the server's instructions, results carry labelled lines for the user, and the next-step sentences of [208] are gone. In real ChatGPT chats on staging the warning did not come back [217].
-- Not released yet: ChatGPT calls the server in two ways and only one of them can run a careful reading. A yes that arrives the other way is answered with how to start it (type @Sheet Music Analysis, choose the app, say yes again) instead of steps the chat cannot follow [215].
-- Not released yet: the reading of a scanned PDF no longer mentions the careful reading; the offer comes once, with the first drawn page [217].
-- Not released yet: a drawing with no marks is refused instead of shown as a bare score, and a careful reading handed in for part of a scan says how many of its pages it holds [218].
-- Not released yet: the proxy sends a request once more when Cloud Run refused it before our server saw it; the server marks its own answers so the proxy can tell [219]. The server is released before the proxy.
-- Not released yet: when a careful reading still cannot start after the note on how to start it, as on a free ChatGPT plan, the chat is told so once instead of being given the same note again [237].
-- Tried and not kept: running the careful reading's measuring tool on our server did not let ChatGPT's ordinary turns read a scan [216].
+- Not released yet: in the careful reading, a note tied from the bar before keeps its sharp or flat; the reading kit's own check had told the reader to drop it (Chopin's Prelude op. 28 no. 4, bar 9) [269].
+- Not released yet: the picture check of a careful reading places a staff with no clef written as the score is built (a bass staff at the bottom of a piano page), instead of sending back bars the reader had right [270].
+- Not released yet: a score sent again counts once against the daily limit even when the file is rewritten [268] (#80).
 - Not merged yet (branch `go-on-wording`): the note on a scan's reading says the analysis may be wrong where the reading is, instead of asking the user to check carefully [208].
-- Not released yet: in ChatGPT the card that shows what was read from a PDF has a button, "Analyse this score", for when the analysis has not started by itself; Claude does not show it [210, 211].
-- Not released yet: the offer of a careful reading says what it costs in the product the user is in: in Claude it names its helpers (one per page, on Sonnet at medium effort) and the usage allowance, in ChatGPT only the time [212]. ChatGPT package 1.5.1 corrects the same sentence in its texts.
-- Not released yet: a score file with no notes in it is answered with one plain sentence instead of an empty analysis job [213].
-- Not released yet: a careful reading of a scan keeps the chord symbols printed in the score; before, a lead sheet read carefully lost them [214].
-- Not merged yet (branch `faster-ci`): the tests on GitHub run as four parallel jobs, a text-only change runs only the tests that read texts, and a deploy accepts the pull request's full test run when main holds exactly what it tested, and never a text-only run [209].
+
+## 2026-12-02: server 00073-97r
+
+Claude plugin unchanged (1.10.3). ChatGPT app unchanged (1.5.0); package 1.6.0 built, not uploaded.
+
+- A score in which no part plays for a whole line of music (every staff resting) is drawn with its staves instead of the drawing failing [246]. A link download goes only to the address that was checked, on the secure port [248].
+- In Claude the careful reading no longer uses the chat's code sandbox, which never received the PDF chosen in the card. Each page's helper looks at its page through a new tool, `look_at_page`, that measures the page on our server; each instance takes 12 calls at once and measures with two processes [245, 265].
+- ChatGPT now has a Chat | Work switch, and only Work mode can run the careful reading. The notes in the chat, the How to use page and the ChatGPT listing say to open a new chat, switch to Work and ask for the careful reading, instead of picking the app with @ or choosing Thinking. A failed reading's card gives its scan advice only for a PDF that has printed music [267].
+- The shared daily limit on PDF pages read goes from 150 to 75 [266].
+
+## 2026-11-30: server 00072-2x9
+
+Claude plugin unchanged (1.10.3). ChatGPT app unchanged (1.5.0); package 1.6.0 built, not uploaded.
+
+- A PDF's first result is a question, read it carefully (recommended) or quickly, instead of an offer after the analysis. The How to use page and ChatGPT package 1.6.0 say so.
+- ChatGPT is no longer sent each result's text a second time inside the structured data; with that copy, made on 28 November for Claude Code, ChatGPT stopped before the drawing in 4 of 5 staging chats on its ordinary route, and without it 8 of 10 drew; the cause is not proven. Claude still gets it. The server's instructions are the ones production sends [244].
+- In an ordinary ChatGPT turn the note on how to start the careful reading comes once, at the end of the first drawn page, instead of with the PDF's quick reading, where it made ChatGPT stop and ask instead of analysing in 4 of 5 staging chats [243].
+- When a careful reading still cannot start after the note on how to start it, as on a free ChatGPT plan, the chat is told so once instead of being given the same note again [237].
+
+## 2026-11-26: server 00071-8q6
+
+Claude plugin unchanged (1.10.3). ChatGPT app unchanged (1.5.0); package 1.5.1 built, not uploaded.
+
+- What the server's tools say to a chat is written as statements instead of orders, after ChatGPT stopped some calls with a "Suspicious Instruction" warning that quoted our texts. The order of calls is in the server's instructions, results carry labelled lines for the user, and the next-step sentences of [208] are gone. In real ChatGPT chats on staging the warning did not come back [217].
+- ChatGPT calls the server in two ways and only one of them can run a careful reading. A yes that arrives the other way is answered with how to start it (type @Sheet Music Analysis, choose the app, say yes again) instead of steps the chat cannot follow [215].
+- The reading of a scanned PDF no longer mentions the careful reading; the offer comes once, with the first drawn page [217].
+- A drawing with no marks is refused instead of shown as a bare score, and a careful reading handed in for part of a scan says how many of its pages it holds [218].
+- The proxy sends a request once more when Cloud Run refused it before our server saw it; the server marks its own answers so the proxy can tell [219]. The server is released before the proxy.
+- Tried and not kept: running the careful reading's measuring tool on our server did not let ChatGPT's ordinary turns read a scan [216].
+- In ChatGPT the card that shows what was read from a PDF has a button, "Analyse this score", for when the analysis has not started by itself; Claude does not show it [210, 211].
+- The offer of a careful reading says what it costs in the product the user is in: in Claude it names its helpers (one per page, on Sonnet at medium effort) and the usage allowance, in ChatGPT only the time [212]. ChatGPT package 1.5.1 corrects the same sentence in its texts.
+- A score file with no notes in it is answered with one plain sentence instead of an empty analysis job [213].
+- A careful reading of a scan keeps the chord symbols printed in the score; before, a lead sheet read carefully lost them [214].
+- The tests on GitHub run as four parallel jobs, a text-only change runs only the tests that read texts, and a deploy accepts the pull request's full test run when main holds exactly what it tested, and never a text-only run [209].
 
 ## 2026-11-25: server 00070-555
 

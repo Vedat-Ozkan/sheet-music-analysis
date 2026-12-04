@@ -47,6 +47,19 @@ class HandIn:
     written: dict[int, list[int]]
 
 
+def opening_clefs(page: str) -> dict[int, str]:
+    clefs: dict[int, str] = {}
+    for part in ET.fromstring(hand_in([page]).score).iter("part"):
+        first = part.find("measure")
+        signs: dict[int, str] = {}
+        for clef in first.iter("clef"):
+            signs.setdefault(int(clef.get("number", "1")), clef.findtext("sign"))
+        start = len(clefs)
+        for staff in range(1, int(first.findtext("attributes/staves") or 1) + 1):
+            clefs[start + staff] = signs.get(staff, "G")
+    return clefs
+
+
 def score_from_pages(pages: list[str]) -> bytes:
     return hand_in(pages).score
 

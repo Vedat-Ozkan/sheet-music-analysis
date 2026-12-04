@@ -176,3 +176,10 @@ def spawned_by(entry: Path, parent: int) -> bool:
         return int((entry / "stat").read_text().rsplit(")", 1)[1].split()[1]) == parent and b"spawn_main" in (entry / "cmdline").read_bytes()
     except OSError:
         return False
+
+
+@pytest.mark.parametrize("number", [1, 2, 3])
+def test_a_page_that_names_no_clefs_is_placed_as_the_score_is_built(number):
+    unstated = (DATA / f"careful/dvorak-silhouette-1-page{number}.n1").read_text()
+    stated = re.sub(r"^(1\.1:)", r"\1 clef=G", re.sub(r"^(2\.1:)", r"\1 clef=F", unstated, count=1, flags=re.M), count=1, flags=re.M)
+    assert picture_check.read_page(unstated).bars == picture_check.read_page(stated).bars
