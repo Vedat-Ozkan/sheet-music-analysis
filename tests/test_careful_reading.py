@@ -760,7 +760,9 @@ def test_a_tuplet_the_engraver_cannot_write_is_refused_by_the_rules(count):
      "0 errors, 0 pitches outside the key signature"),
     ((RULES / "clarinet-own-key-page1.n1").read_text(), "0 errors, 0 pitches outside the key signature"),
     ((RULES / "clarinet-key-change-unstated-page1.n1").read_text(), "0 errors, 0 pitches outside the key signature"),
-], ids=["bad", "good", "a-staff-in-its-own-key", "its-own-key-changes", "its-own-key-stays-when-the-page-key-changes"])
+    ((RULES / "tie-carries-the-sharp-page1.n1").read_text(), "0 errors, 7 pitches outside the key signature"),
+], ids=["bad", "good", "a-staff-in-its-own-key", "its-own-key-changes", "its-own-key-stays-when-the-page-key-changes",
+        "a-tie-carries-the-sharp-into-the-next-bar"])
 def test_the_kit_check_reports_what_the_builder_would_refuse(tmp_path, text, reported):
     page = tmp_path / "page1.n1"
     page.write_text(text)
