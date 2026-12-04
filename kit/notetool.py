@@ -411,7 +411,7 @@ def check(a):
         div = int(head[1])
 
         full, opening, bar = div * 4 * int(head[2]) // int(head[3]), head[4], None
-        keys, sig = {}, key_accidentals(opening)
+        keys, sig, tied = {}, key_accidentals(opening), {}
         for line in filter(None, map(str.strip, lines[1:])):
             if stated := note_rules.staff_key(line):
                 keys[stated[0]] = key_accidentals(stated[1])
@@ -432,10 +432,15 @@ def check(a):
                 continue
             staff_sig = keys.get(int(m[1].split('.')[0]), sig)
             for t in m[2].split():
-                for letter, acc, octave in re.findall(r'([A-G])(##?|bb?)?(\d)', t):
-                    if acc != staff_sig.get(letter, ''):
-                        print(f'{bar} {m[1]}: {letter}{acc}{octave} departs from the key signature: find its printed accidental')
+                pitches = re.findall(r'(([A-G])(##?|bb?)?\d)(~?)', t)
+                for name, letter, acc, _ in pitches:
+                    if acc != staff_sig.get(letter, '') and name not in tied.get(m[1], ()):
+                        print(f'{bar} {m[1]}: {name} departs from the key signature: find its printed accidental')
                         notes += 1
+                if t.strip('().>') == 'r':
+                    tied[m[1]] = set()
+                elif pitches and not t.lstrip('(').startswith(('g', 'u')):
+                    tied[m[1]] = {name for name, _, _, held in pitches if held}
     print(f'{len(found)} errors, {notes} pitches outside the key signature')
 
 

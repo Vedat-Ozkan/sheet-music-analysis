@@ -57,7 +57,7 @@ Rules that settle doubtful heads:
 
 ## 6. Write and check
 
-- Pitch: label (key signature included), then any accidental printed before the note or earlier in the same bar on the same line or space (it lasts to the bar line and only in that octave). A natural sign cancels the key signature.
+- Pitch: label (key signature included), then any accidental printed before the note or earlier in the same bar on the same line or space (it lasts to the bar line and only in that octave). A natural sign cancels the key signature. A note tied from the bar before keeps that note's pitch, accidental included, though none is printed again.
 - Rhythm: read it from the crop (stems, flags, beams, dots, rests). With div=12: quarter 12, eighth 6, sixteenth 3, dotted quarter 18, triplet eighth 4. Each voice line must add up to the bar's `len`.
 - A tie joins two heads of the same pitch and is written `~`. An arc between different pitches is a slur: `(` before its first note and `)` after its last.
 
@@ -69,6 +69,6 @@ The check uses the same rules as the server that builds the score from your file
 
 - `adds up to`: the voice does not fill its bar. Read the rhythm again. Never change `len` to make it fit.
 - `NOTE len=…`: allowed only for a pickup bar, the two parts of a bar that a repeat sign splits, and a bar that the page turn splits (at the end or the start of your page).
-- `departs from the key signature`: point to the printed accidental for each one (on the note or earlier in the bar). Each staff is compared with its own key signature, the one its latest `t:` line gives or else `ks=`. If there is no accidental, the pitch is wrong, or the staff prints another key signature and needs its `t:` line (reader.md).
+- `departs from the key signature`: point to the printed accidental for each one (on the note or earlier in the bar). A note tied from the note before is not listed: it keeps that note's pitch. Each staff is compared with its own key signature, the one its latest `t:` line gives or else `ks=`. If there is no accidental, the pitch is wrong, or the staff prints another key signature and needs its `t:` line (reader.md).
 - `entries for … sung notes`: the words line does not have one entry for each sung note of its voice. Count again.
 - `cannot be written as one note`: no single printed note has that length. Read the note value again; a note held across a beat is written as tied notes.
