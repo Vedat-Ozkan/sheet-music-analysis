@@ -433,13 +433,14 @@ def check(a):
             staff_sig = keys.get(int(m[1].split('.')[0]), sig)
             for t in m[2].split():
                 pitches = re.findall(r'(([A-G])(##?|bb?)?\d)(~?)', t)
+                grace = t.lstrip('(').startswith(('g', 'u'))
                 for name, letter, acc, _ in pitches:
-                    if acc != staff_sig.get(letter, '') and name not in tied.get(m[1], ()):
+                    if acc != staff_sig.get(letter, '') and (grace or name not in tied.get(m[1], ())):
                         print(f'{bar} {m[1]}: {name} departs from the key signature: find its printed accidental')
                         notes += 1
                 if t.strip('().>') == 'r':
                     tied[m[1]] = set()
-                elif pitches and not t.lstrip('(').startswith(('g', 'u')):
+                elif pitches and not grace:
                     tied[m[1]] = {name for name, _, _, held in pitches if held}
     print(f'{len(found)} errors, {notes} pitches outside the key signature')
 
