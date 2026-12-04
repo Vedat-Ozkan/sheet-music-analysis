@@ -596,7 +596,7 @@ def _empty_score(measures: list[Measure], marks: list[dict[str, str]], staves: i
             if part[0] is bar:
                 ET.SubElement(attributes, "staves").text = str(staves)
                 for staff in range(1, staves + 1):
-                    sign, line, octave = notes.CLEFS[clefs.get(staff, "F" if staff == staves > 1 else "G")]
+                    sign, line, octave = notes.CLEFS[clefs.get(staff, note_rules.unstated_clef(staff, staves))]
                     clef = ET.SubElement(attributes, "clef", number=str(staff))
                     ET.SubElement(clef, "sign").text, ET.SubElement(clef, "line").text = sign, str(line)
                     if octave:
