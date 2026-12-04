@@ -193,6 +193,10 @@ def fifths(key: str) -> int:
     return 0 if key in ("0", "") else int(key[:-1]) * (1 if key.endswith("s") else -1)
 
 
+def unstated_clef(staff: int, staves: int) -> str:
+    return "F" if staff == staves > 1 else "G"
+
+
 def clef_octaves(clef: re.Match) -> int:
     return 0 if not clef[2] else (1 if clef[3] == "8" else 2) * (1 if clef[2] == "^" else -1)
 
