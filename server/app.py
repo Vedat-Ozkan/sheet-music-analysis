@@ -470,6 +470,11 @@ async def give_back_score(person: str | None, source: str) -> None:
     await take("score", source, -1)
 
 
+def music_of(score: bytes) -> bytes:
+    require_notes(score)
+    return note_list.encode(marked_index(score)).encode()
+
+
 def sent_key(person: str, data: bytes) -> str:
     return f"scores/sent-{pseudonym(f'{person}/{hashlib.sha256(data).hexdigest()}')}"
 
@@ -2292,13 +2297,14 @@ async def draft_analysis(
             code = clean_id(score_id)
         else:
             person = caller()
-            if not (code := await sent_before(person, score)):
+            music = await in_turn(music_of, score) if person else b""
+            if not (code := await sent_before(person, music)):
                 if refused := await take_score(person, source):
                     await take("draft", source, -1)
                     log("limit", tool="draft_analysis", platform=source, per=refused)
                     return error_result(PERSON_LIMIT_MESSAGE if refused == "person" else LIMIT_MESSAGE)
                 code = secrets.token_hex(8).upper()
-                await remember_sent(person, score, code)
+                await remember_sent(person, music, code)
             await anyio.to_thread.run_sync(store.put, f"scores/{code}", score)
         text = await in_turn(make_draft, score, code, named, student_analysis)
     except check_analysis.ClarificationNeeded as error:
