@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
 
+from engine import from_notes
 from kit import note_rules
 
 HEADS_NOT_WRITTEN = "every sure note head on the page is in the list"
@@ -61,8 +62,7 @@ def kit_version() -> str:
 
 def read_page(text: str) -> Page:
     names, bars, opening, unjudged, div, staves = [], [], [], None, 1, set()
-    labels = [int(voice[1]) for line in text.splitlines() if (voice := note_rules.VOICE_LABEL.fullmatch(line.partition(":")[0].strip()))]
-    clefs = {staff: note_rules.unstated_clef(staff, max(labels)) for staff in set(labels)}
+    clefs = from_notes.opening_clefs(text)
     for line in filter(None, map(str.strip, text.splitlines())):
         if head := note_rules.HEADER.fullmatch(line):
             div = int(head[2])
@@ -79,7 +79,7 @@ def read_page(text: str) -> Page:
             continue
         staff, duration = int(label.split(".")[0]), 0
         staves.add(staff)
-        opening[-1].setdefault(staff, CLEF_STEPS.get(clefs[staff], CLEF_STEPS["G"]))
+        opening[-1].setdefault(staff, CLEF_STEPS.get(clefs.get(staff, "G"), CLEF_STEPS["G"]))
         for token in body.split():
             if clef := note_rules.CLEF.fullmatch(token):
                 clefs[staff] = clef[1]
@@ -94,7 +94,7 @@ def read_page(text: str) -> Page:
                 grace = sounding.startswith(("g", "u"))
                 for pitch in note_rules.NAMED_PITCH.finditer(sounding[1:] if grace else sounding):
                     tone = 7 * int(pitch[2]) + "CDEFGAB".index(pitch[1][0])
-                    bars[-1].append(Note(staff, tone, tone - CLEF_STEPS.get(clefs[staff], CLEF_STEPS["G"]),
+                    bars[-1].append(Note(staff, tone, tone - CLEF_STEPS.get(clefs.get(staff, "G"), CLEF_STEPS["G"]),
                                          duration < 2 * div, grace))
     pitched = {note.staff for bar in bars for note in bar}
     if staves - pitched:
