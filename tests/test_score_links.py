@@ -115,6 +115,8 @@ def test_a_pdf_chosen_in_the_card_is_read_and_its_pages_counted_like_an_attached
     assert misrouted.is_error and "read_fetched_pdf with pdf_id CARD reads it" in text_of(misrouted)
     assert not read.is_error and "The score has measures 0 to 24" in text_of(read)
     assert charged(server, "pdf_page") == 1 and charged(server, "score") == 1
+    after_reading = call("draft_analysis", {"score_id": "CARD"})
+    assert after_reading.is_error and f"its quick reading is score_id {id_of(read, 'score_id')}" in text_of(after_reading)
 
 
 def test_a_card_whose_file_is_not_chosen_yet_is_a_plain_answer_not_an_error(server, capsys):
