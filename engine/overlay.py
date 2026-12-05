@@ -219,6 +219,8 @@ class PageLayout:
             elif child.tag == f"{S}text":
                 boxes = list(filter(None, (self._rect_box(rect) for rect in child.iter(f"{S}rect"))))
                 system.content.extend(boxes) if boxes else system.words.extend(self._text_boxes(child))
+            elif child.tag == f"{S}rect" and "syl" in classes and (line := self._rect_box(child)):
+                system.words.append(line)
 
     def _read_stem(self, group: ET.Element) -> list[Box]:
         for child in group:
@@ -328,7 +330,7 @@ class PageLayout:
 
     @staticmethod
     def _obstacles(system: System) -> list[Box]:
-        return system.content + [box for measure in system.measures for box in measure.lines]
+        return system.content + system.words + [box for measure in system.measures for box in measure.lines]
 
     @staticmethod
     def _reserve(system: System, box: Box, pad: float = LABEL_PAD) -> None:
@@ -905,10 +907,11 @@ class PageLayout:
         ]
 
     def _draw_parallel_pair(self, group: list) -> None:
-        centres, system, labels, staves = [], None, [], []
+        centres, system, labels, staves, events = [], None, [], [], []
         for mark, own in group:
             system_a, a, event = self.note_box(mark.from_note)
             staves.append(event.staff)
+            events.append(event)
             system_b, b, _ = self.note_box(mark.to_note)
             shafts = self._shafts(system_a, a, system_b, b)
             for number, (shaft_system, x0, y0, x1, y1) in enumerate(shafts):
@@ -925,7 +928,14 @@ class PageLayout:
         for label in labels:
             width = text.width(label, LABEL_SIZE)
             cx, cy = self._place_label(system, middle, width, LABEL_SIZE, below=True, limit=self._numeral_top(system))
+            self._ask_room_if_crowded(system, cx, cy, width, LABEL_SIZE, min(events, key=lambda event: event.staff))
             self._error_text(system, cx, cy, label, width, LABEL_SIZE)
+
+    def _ask_room_if_crowded(self, system: System, cx: float, cy: float, width: float, height: float, event: Event) -> None:
+        box = Box(cx - width / 2 - LABEL_PAD, cy - height / 2 - LABEL_PAD, width + 2 * LABEL_PAD, height + 2 * LABEL_PAD)
+        if not self._is_free(system, box):
+            lines = math.ceil(box.height / ROOM_LINE)
+            self.code_room.append((event, "below", lines, lines))
 
     def _numeral_top(self, system: System) -> float | None:
         return self.numeral_tops.get(system.index)
@@ -955,6 +965,7 @@ class PageLayout:
             system, x0, y0, x1, y1 = shafts[0]
             middle = Box((x0 + x1) / 2 - 20, (y0 + y1) / 2 - 20, 40, 40)
             cx, cy = self._place_label(system, middle, width, height, below=True, limit=self._numeral_top(system))
+            self._ask_room_if_crowded(system, cx, cy, width, height, self.note_box(line.from_note)[2])
             self._error_text(system, cx, cy, label, width, height)
 
     def _draw_unresolved(self, mark: VoiceLeading, system: System, note: Box) -> None:

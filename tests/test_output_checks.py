@@ -1,3 +1,4 @@
+import itertools
 import json
 import re
 from pathlib import Path
@@ -231,3 +232,33 @@ def test_a_check_that_cannot_read_its_input_is_logged_and_stops_nothing(caplog):
     caplog.set_level("WARNING", logger="engine.output_checks")
     output_checks.check_reading((Path(__file__).parent / "data" / "chopin_nocturne_op9_no2.mxl").read_bytes(), 1, 1)
     assert caplog.messages == ["output check not run: check_reading (ParseError)"]
+
+
+def a_fault_line_in_every_bar(score: bytes, bars: int) -> tuple[list[dict], tuple[int, int]]:
+    from engine import part_writing
+
+    index = ScoreIndex(load_toolkit(score).getMEI())
+    table = part_writing._chorale(index)
+    pairs = list(itertools.combinations(table.voices, 2))
+    numbers = [bar.number for bar in index.measures if not bar.is_pickup][:bars]
+    marks = []
+    for bar in numbers:
+        upper, lower = pairs[bar % len(pairs)]
+        moments = [(place, row) for place, row in table.rows if place[0] == bar and row[upper] and row[lower]][:2]
+        if len(moments) < 2:
+            continue
+        for number, voice in enumerate((upper, lower)):
+            ends = [{"measure": bar, "beat": place[1], "staff": voice[0], "pitch": row[voice][0].pitch} for place, row in moments]
+            marks.append({"type": "voice_leading", "kind": "line", "from_note": ends[0], "to_note": ends[1], **({"label": "P5"} if number else {})})
+    return marks, (numbers[0], numbers[-1])
+
+
+CHORALES = sorted(DATA.glob("part_writing_bwv*.musicxml"))
+
+
+@pytest.mark.parametrize("path", CHORALES, ids=lambda path: path.stem)
+def test_part_writing_labels_on_a_sung_chorale_meet_no_words(path, caplog):
+    score = path.read_bytes()
+    marks, measures = a_fault_line_in_every_bar(score, 8)
+    failures = drawn_failures(score, marks, caplog, measures, view="voice_leading")
+    assert output_checks.TEXTS_APART not in {rule for rule, _ in failures}
