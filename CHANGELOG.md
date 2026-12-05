@@ -4,6 +4,7 @@ What changed for users, newest first. Numbers in brackets are entries in `docs/e
 
 ## Unreleased
 
+- Not released yet (staging test): in ChatGPT's ordinary chat, a PDF of up to 3 pages can be read carefully in the chat itself, page by page through `look_at_page`, instead of the note to open Work mode; longer PDFs still get that note [271].
 - Not released yet: in the careful reading, a note tied from the bar before keeps its sharp or flat; the reading kit's own check had told the reader to drop it (Chopin's Prelude op. 28 no. 4, bar 9) [269].
 - Not released yet: the picture check of a careful reading places a staff with no clef written as the score is built (a bass staff at the bottom of a piano page), instead of sending back bars the reader had right [270].
 - Not released yet: a score sent again counts once against the daily limit even when the file is rewritten [268] (#80).

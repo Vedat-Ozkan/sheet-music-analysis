@@ -158,13 +158,13 @@ def listed_tools(server, agent):
     return {tool["name"] for tool in json.loads(as_client(server, agent, "tools/list", {}))["result"]["tools"]}
 
 
-def store_a_read_scan(tmp_path):
+def store_a_read_scan(tmp_path, pages=3):
     pdf = (NOCTURNE.parent / "chopin-28-4-mutopia.pdf").read_bytes()
     scores = tmp_path / "scores"
     scores.mkdir()
     (scores / "SCAN1.pdf").write_bytes(pdf)
     (scores / "QUICK1N").write_bytes((NOCTURNE.parent / "chopin_prelude_op28_no4_reading.musicxml").read_bytes())
-    (scores / "QUICK1N.reading").write_text(json.dumps({"pages": 3}))
+    (scores / "QUICK1N.reading").write_text(json.dumps({"pages": pages}))
     card = {"score_id": "QUICK1N", "pages": 3, "of_pages": 3, "scan": True, "measures": "1 to 25", "bars": 25, "notice": "", "image_url": "",
             "pdf_url": "", "page_images": []}
     (scores / f"pdf-card-{pdf_reader.READER}-{hashlib.sha256(pdf).hexdigest()}.json").write_text(json.dumps(card))
@@ -234,7 +234,7 @@ def test_the_chord_symbols_of_pages_handed_in_reach_the_table_of_notes(tmp_path)
 def test_chatgpt_keeps_its_tools_and_attachment_arguments(server):
     listed = {tool["name"]: tool for tool in json.loads(as_client(server, "openai-mcp/1.0.0", "tools/list", {}))["result"]["tools"]}
     assert set(listed) == {"draft_analysis", "render_analysis", "correct_bars", "read_pdf", "rate_analysis", "report_problem", "send_suggestion",
-                           "asked_to_analyse", "careful_reading", "use_careful_reading"}
+                           "asked_to_analyse", "careful_reading", "use_careful_reading", "look_at_page"}
     assert "pdf_file" in listed["read_pdf"]["inputSchema"]["properties"]
     assert "score_file" in listed["draft_analysis"]["inputSchema"]["properties"]
 
@@ -599,8 +599,8 @@ def logged_lines(store, tool):
     return [line for line in lines if line.get("tool") == tool]
 
 
-def test_an_ordinary_chatgpt_turn_is_told_how_to_start_the_careful_reading_and_the_others_get_the_steps(tmp_path):
-    store_a_read_scan(tmp_path)
+def test_an_ordinary_chatgpt_turn_with_over_three_pages_is_told_how_to_start_the_careful_reading_and_the_others_get_the_steps(tmp_path):
+    store_a_read_scan(tmp_path, pages=4)
     with running_server(tmp_path, CAREFUL_READING="chatgpt,claude") as (url, _):
         answers = {}
         for name, (agent, meta) in {"agent": AGENT_TURN, "ordinary": ORDINARY_TURN, "unknown": UNKNOWN_CHATGPT,
@@ -633,7 +633,7 @@ def called(server, caller, name, **arguments):
 
 
 def test_a_second_ordinary_turn_is_told_the_careful_reading_cannot_run_in_this_chat_and_the_agent_still_gets_the_steps(tmp_path):
-    store_a_read_scan(tmp_path)
+    store_a_read_scan(tmp_path, pages=4)
     with running_server(tmp_path, CAREFUL_READING="chatgpt,claude") as (url, _):
         first, second, someone_else, with_the_agent = (
             called(url, caller, "careful_reading", score_id="QUICK1N")["content"][0]["text"]
@@ -663,12 +663,12 @@ HOW_TO_START_AFTER_THE_ANALYSIS = (
     'PDF and ask Sheet Music Analysis for the careful reading."')
 
 
-def store_pdfs_per_route(tmp_path, kind):
+def store_pdfs_per_route(tmp_path, kind, path=None):
     scores = tmp_path / "scores"
     scores.mkdir()
     for number, route in enumerate(ROUTES, 1):
         for answer, extra in (("yes", b"\n" * number), ("no", b" " * number)):
-            pdf = PDFS[kind].read_bytes() + extra
+            pdf = (path or PDFS[kind]).read_bytes() + extra
             (scores / f"{route.upper()}{answer.upper()}.pdf").write_bytes(pdf)
             if answer == "no":
                 code = f"QUICK{route.upper()}N"
@@ -679,7 +679,7 @@ def store_pdfs_per_route(tmp_path, kind):
 
 
 def test_an_ordinary_turn_after_the_question_is_told_of_a_quick_reading_only_once_there_is_one(tmp_path):
-    store_pdfs_per_route(tmp_path, "scan")
+    store_pdfs_per_route(tmp_path, "scan", NOCTURNE.parent / "mozart-k545-1-scan.pdf")
     with running_server(tmp_path, CAREFUL_READING="chatgpt") as (url, _):
         question = called(url, AGENT_TURN, "read_fetched_pdf", pdf_id="AGENTNO")["content"][-1]["text"]
         reading = re.search(r"careful_reading with the reading id (\w+)\.", question)[1]
@@ -785,14 +785,14 @@ def test_every_route_that_can_read_carefully_asks_before_any_reading_and_a_yes_o
     assert max(waits) < 2000
 
 
-def test_a_claude_helper_gets_every_picture_of_a_page_inside_its_result_and_chatgpt_is_not_offered_the_tool(tmp_path):
+def test_a_claude_helper_gets_every_picture_of_a_page_inside_its_result(tmp_path):
     pdf = (NOCTURNE.parent / "mozart-k545-1-scan.pdf").read_bytes()
     digest = hashlib.sha256(pdf).hexdigest()
     (tmp_path / "scores").mkdir()
     (tmp_path / "scores" / f"pdf-{digest}.pdf").write_bytes(pdf)
     (tmp_path / "scores" / "MOZART1.reading").write_text(json.dumps({"pages": 2, "pdf_digest": digest}))
     with running_server(tmp_path, CAREFUL_READING="chatgpt,claude") as (url, _):
-        assert "look_at_page" in listed_tools(url, CLAUDE) and "look_at_page" not in listed_tools(url, CHATGPT)
+        assert "look_at_page" in listed_tools(url, CLAUDE)
         steps = careful_call(url, CLAUDE, "careful_reading", score_id="MOZART1")["content"][0]["text"]
         own = re.search(r"own score_id \((\w+)\)", steps)[1]
         asked = {"layout": {}, "labels": {"clefs": "G,F"}, "zoom": {"area": [1300, 1700, 300, 600], "clef": "G"}}
@@ -842,8 +842,39 @@ def test_a_claude_caller_reads_a_page_carefully_with_tool_calls_only_and_chatgpt
     assert not handed_in.get("isError") and handed_in["content"][0]["text"].startswith("score_id: ")
     assert "in the chat's code sandbox" in steps[CHATGPT] and "curl -fsSL" in steps[CHATGPT] and "kit/reader.md" in steps[CHATGPT]
     assert "downloads and runs a small measuring tool from Sheet Music Analysis in this chat" in steps[CHATGPT]
-    assert "look_at_page" not in listed[CHATGPT] and "downloaded script" in listed[CHATGPT]["careful_reading"]["description"]
+    assert "look_at_page" in listed[CHATGPT] and "downloaded from this server" in listed[CHATGPT]["careful_reading"]["description"]
     assert "python3 kit/notetool.py layout IMAGE overview.png" in kit_reader
+
+
+def test_an_ordinary_chatgpt_turn_reads_a_short_pdf_carefully_in_the_chat_with_look_at_page(tmp_path):
+    pdf = (NOCTURNE.parent / "chopin-28-4-mutopia.pdf").read_bytes()
+    digest = hashlib.sha256(pdf).hexdigest()
+    (tmp_path / "scores").mkdir()
+    (tmp_path / "scores" / f"pdf-{digest}.pdf").write_bytes(pdf)
+    (tmp_path / "scores" / "PRELUDE1.reading").write_text(json.dumps({"pages": 1, "pdf_digest": digest}))
+    page = (NOCTURNE.parent / "careful/picture/chopin-28-4.n1").read_text()
+    with running_server(tmp_path, CAREFUL_READING="chatgpt") as (url, _):
+        listed = {tool["name"]: tool for tool in json.loads(as_client(url, CHATGPT, "tools/list", {}))["result"]["tools"]}
+        steps, with_the_agent = (called(url, caller, "careful_reading", score_id="PRELUDE1")["content"][0]["text"]
+                                 for caller in (ORDINARY_TURN, AGENT_TURN))
+        own = re.search(r"own score_id \((\w+)\)", steps)[1]
+        instructions = called(url, ORDINARY_TURN, "look_at_page", score_id=own, page=1, step="instructions")["content"][0]["text"]
+        seen = called(url, ORDINARY_TURN, "look_at_page", score_id=own, page=1, step="layout")["content"]
+        handed_in = called(url, ORDINARY_TURN, "use_careful_reading", score_id=own, pages=[page])
+    assert "look_at_page" in listed and "for a helper" not in listed["look_at_page"]["description"]
+    assert steps.startswith("Only if look_at_page is not among this chat's tools: these steps cannot run here")
+    assert "switch from Chat to Work at the top, attach your PDF again and ask Sheet Music Analysis" in steps
+    assert "Meanwhile the quick reading stays as it is, and its analysis goes ahead now if it is not drawn yet.\n" in steps
+    assert f'"{app.careful_warning(1, "chatgpt", in_the_chat=True)} Shall I go ahead?"' in steps
+    assert "uses a small measuring tool from Sheet Music Analysis." in steps and "is slower than the quick one" in steps
+    assert f"call look_at_page with score_id {own}, page N and step instructions" in steps
+    assert not re.search(r"curl|kit/|helper|subagent|downloads", steps), steps
+    assert "kit/reader.md" in with_the_agent and "look_at_page" not in with_the_agent
+    assert "# Reading notes with look_at_page" in instructions
+    assert seen[0]["type"] == "image" and seen[0]["mimeType"] == "image/webp"
+    assert not handed_in.get("isError") and handed_in["content"][0]["text"].startswith("score_id: ")
+    answers = [line["answer"] for line in logged_lines(tmp_path, "careful_reading")]
+    assert answers == ["steps_in_the_chat", "steps"]
 
 
 def store_careful_pdf(tmp_path, path, reading):
@@ -854,11 +885,11 @@ def store_careful_pdf(tmp_path, path, reading):
     (tmp_path / "scores" / f"{reading}.reading").write_text(json.dumps({"pages": 1, "pdf_digest": digest}))
 
 
-def test_look_at_page_answers_only_claude_with_the_careful_reading_on_and_says_what_is_wrong_with_a_request(tmp_path):
+def test_look_at_page_answers_only_where_the_careful_reading_is_on_and_says_what_is_wrong_with_a_request(tmp_path):
     store_careful_pdf(tmp_path, NOCTURNE.parent / "chopin-28-4-mutopia.pdf", "PRELUDE1")
     with running_server(tmp_path, CAREFUL_READING="chatgpt,claude") as (url, _):
         own = re.search(r"own score_id \((\w+)\)", careful_call(url, CLAUDE, "careful_reading", score_id="PRELUDE1")["content"][0]["text"])[1]
-        refused = careful_call(url, CHATGPT, "look_at_page", score_id=own, page=1, step="instructions")
+        refused = careful_call(url, "curl/8.5", "look_at_page", score_id=own, page=1, step="instructions")
 
         def look(**arguments):
             result = careful_call(url, CLAUDE, "look_at_page", score_id=own, **{"page": 1, **arguments})
@@ -879,7 +910,9 @@ def test_look_at_page_answers_only_claude_with_the_careful_reading_on_and_says_w
         above_the_staves = look(step="zoom", area=[400, 800, 0, 40])
     with running_server(tmp_path, CAREFUL_READING="chatgpt") as (url, _):
         switched_off = careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step="instructions")
-    for result in (refused, switched_off):
+    with running_server(tmp_path, CAREFUL_READING="claude") as (url, _):
+        off_for_chatgpt = careful_call(url, CHATGPT, "look_at_page", score_id=own, page=1, step="instructions")
+    for result in (refused, switched_off, off_for_chatgpt):
         assert result.get("isError") and result["content"][0]["text"] == app.NOT_HERE
     for name, (error, text) in answers.items():
         assert "calling again" not in text and "Traceback" not in text, name

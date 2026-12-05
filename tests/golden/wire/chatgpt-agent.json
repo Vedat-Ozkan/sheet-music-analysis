@@ -1727,7 +1727,7 @@
     "readOnlyHint": true,
     "title": "Start a careful reading of a PDF"
    },
-   "description": "Returns the steps for a careful reading of a PDF, from the reading id or score_id that read_pdf or read_fetched_pdf returned: the chat reads each page with its own helper agents in its code sandbox, using a small measuring script downloaded from this server, and hands the pages in with use_careful_reading. Because it runs a downloaded script and starts helper agents, it is for after the user's yes to a careful reading.",
+   "description": "Returns the steps for a careful reading of a PDF, from the reading id or score_id that read_pdf or read_fetched_pdf returned: the chat reads each page, either through look_at_page or with its own helper agents in its code sandbox and a small measuring script downloaded from this server, and hands the pages in with use_careful_reading. Because it reads every page closely, it is for after the user's yes to a careful reading.",
    "inputSchema": {
     "properties": {
      "score_id": {
@@ -1743,6 +1743,106 @@
    },
    "name": "careful_reading",
    "title": "Start a careful reading of a PDF"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": true,
+    "title": "Look closely at a page of your score"
+   },
+   "description": "Measures one page of the PDF of a careful reading and returns its pictures, one picture per call, for whoever reads that page, a helper or the chat itself. step instructions: how to read the page, first. step layout: the page with staves and bar lines traced, and the printed list. step labels: an enlarged crop per box with labelled note heads (clefs names the clef of each staff of a system from top to bottom, G F C or T, e.g. G,F; key the key signature as the number of sharps or flats, e.g. 2#, 3b or 0, then changes as SYSTEM@X=KEY; clef_changes as SYSTEM.STAFF@X=CLEF separated by commas). step zoom: a close look at area [X0, X1, Y0, Y1] in pixels of the page, with the lines named in clef when given. Picture 1 carries the printed list of the step; each result says how many pictures the step has. step check: checks the note list given as notes against the rules the hand-in uses.",
+   "inputSchema": {
+    "properties": {
+     "area": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "integer"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Area"
+     },
+     "clef": {
+      "anyOf": [
+       {
+        "enum": [
+         "G",
+         "F",
+         "C",
+         "T"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Clef"
+     },
+     "clef_changes": {
+      "default": "",
+      "title": "Clef Changes",
+      "type": "string"
+     },
+     "clefs": {
+      "default": "",
+      "title": "Clefs",
+      "type": "string"
+     },
+     "key": {
+      "default": "0",
+      "title": "Key",
+      "type": "string"
+     },
+     "notes": {
+      "default": "",
+      "title": "Notes",
+      "type": "string"
+     },
+     "page": {
+      "title": "Page",
+      "type": "integer"
+     },
+     "picture": {
+      "default": 1,
+      "title": "Picture",
+      "type": "integer"
+     },
+     "score_id": {
+      "title": "Score Id",
+      "type": "string"
+     },
+     "step": {
+      "enum": [
+       "instructions",
+       "layout",
+       "labels",
+       "zoom",
+       "check"
+      ],
+      "title": "Step",
+      "type": "string"
+     }
+    },
+    "required": [
+     "score_id",
+     "page",
+     "step"
+    ],
+    "title": "look_at_pageArguments",
+    "type": "object"
+   },
+   "name": "look_at_page",
+   "title": "Look closely at a page of your score"
   },
   {
    "annotations": {

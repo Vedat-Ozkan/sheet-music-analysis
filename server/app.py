@@ -1600,8 +1600,8 @@ CAREFUL_COST = {"claude": "takes about {minutes} minutes with one helper per pag
                 "other": "is slower than the quick one, uses your own plan's usage,"}
 CAREFUL_PAGES = 20
 CAREFUL_MINUTES = ((3, 10), (10, 20), (CAREFUL_PAGES, 35))
-CAREFUL_WARNING = {"claude": "A careful reading of {pages} {cost} and uses a small measuring tool from Sheet Music Analysis.",
-                   "other": "A careful reading of {pages} {cost} and downloads and runs a small measuring tool from Sheet Music Analysis in this chat."}
+CAREFUL_WARNING = {"tools": "A careful reading of {pages} {cost} and uses a small measuring tool from Sheet Music Analysis.",
+                   "kit": "A careful reading of {pages} {cost} and downloads and runs a small measuring tool from Sheet Music Analysis in this chat."}
 CAREFUL_QUESTION = (
     "This PDF is not read yet: it has {count}, {kind}. No score_id exists for it yet.\n"
     "Question for the user, before any reading: \"Your PDF can be read in two ways. The careful reading is "
@@ -1645,6 +1645,17 @@ CAREFUL_STEPS_WITH_TOOLS = (
     "({score_id}) and, as pages, each helper's answer in full, unchanged, without any page whose helper answered NO "
     "MUSIC. It returns a new score_id for the careful reading."
 )
+CAREFUL_STEPS_IN_THE_CHAT = (
+    "Steps for the careful reading of the user's PDF ({pages}), in order, with this app's look_at_page tool; no code "
+    "sandbox, download or script is needed.\n"
+    "1. The pages are read in this chat itself, one at a time. For each page N: call look_at_page with score_id "
+    "{score_id}, page N and step instructions, and do exactly what its answer says; page N is page N of the PDF's "
+    "{pages}, and its result is its note list. Only what is printed counts: the reading uses neither a web search for "
+    "the piece nor a remembered version of it.\n"
+    "2. Hand in: when every page is read, use_careful_reading takes this careful reading's own score_id ({score_id}) "
+    "and, as pages, each page's note list in full, unchanged, without any page read as NO MUSIC. It returns a new "
+    "score_id for the careful reading."
+)
 CAREFUL_STEPS = (
     "Steps for the careful reading of the user's PDF ({pages}), in order, in the chat's code sandbox.\n"
     "1. The file: the user's PDF in the sandbox. A PDF attached to this chat is already there; if it is not, the "
@@ -1684,7 +1695,11 @@ ASK_BEFORE_THE_STEPS = {
     "other": ("These steps are for after the user's yes to this question (unless they have already said yes to a careful "
               "reading in this chat), since they download and run a script and start helper agents: \"{warning} Shall I go "
               "ahead?\" If they say no, {otherwise}.\n"),
+    "chat": ("These steps are for after the user's yes to this question (unless they have already said yes to a careful "
+             "reading in this chat), since they read every page here, one tool call after another: \"{warning} Shall I go "
+             "ahead?\" If they say no, {otherwise}.\n"),
 }
+PAGES_READ_IN_THE_CHAT = 3
 QUICK_STAYS, QUICK_FOLLOWS = ("the quick reading stays: score_id {score_id} is ready for draft_analysis",
                               "the quick reading follows: {again} reads the PDF")
 NO_QUICK_READING = "there is no quick reading to use yet: {again} gives it"
@@ -1696,13 +1711,18 @@ NOT_A_PDF_READING = ("A careful reading is possible only for a PDF that has been
 A_CAREFUL_READING_ID = ("This id names a careful reading in progress, not a score: use_careful_reading takes it with the "
                         "pages the helpers read and returns the careful reading's score_id for analysis.")
 CHATGPT_APP_NAME = os.environ.get("CHATGPT_APP_NAME") or "Sheet Music Analysis"
-NEEDS_THE_AGENT = (
-    "This ChatGPT turn cannot run the careful reading: it needs ChatGPT's agent, whose code sandbox reaches the "
-    "internet and can start helper agents, and this turn's sandbox can do neither. No steps are given.\n"
+START_IN_WORK_MODE = (
     "Note for the user: \"I can't start the careful reading in this chat. To start it, open a new chat, switch from "
     "Chat to Work at the top, attach your PDF again and ask {app} for the careful reading.\"\n"
     "Meanwhile {meanwhile}."
 )
+NEEDS_THE_AGENT = (
+    "This ChatGPT turn cannot run the careful reading: it needs ChatGPT's agent, whose code sandbox reaches the "
+    "internet and can start helper agents, and this turn's sandbox can do neither. No steps are given.\n"
+    + START_IN_WORK_MODE
+)
+WITHOUT_LOOK_AT_PAGE = ("Only if look_at_page is not among this chat's tools: these steps cannot run here, and no "
+                        "question is asked.\n" + START_IN_WORK_MODE + "\n")
 TOLD_HOW_TO_START = "told"
 TOLD_AFTER_THE_ANALYSIS = "told-after-the-analysis"
 NOT_IN_THIS_CHAT = (
@@ -1869,11 +1889,12 @@ def page_count(pages: int) -> str:
     return "1 page" if pages == 1 else f"{pages} pages"
 
 
-def careful_warning(pages: int, source: str) -> str:
+def careful_warning(pages: int, source: str, in_the_chat: bool = False) -> str:
     read = (f"the first {CAREFUL_PAGES} pages with music of this piece's {page_count(pages)}" if pages > CAREFUL_PAGES
             else f"this piece's {page_count(pages)}")
     minutes = next(minutes for most, minutes in CAREFUL_MINUTES if min(pages, CAREFUL_PAGES) <= most)
-    return for_product(CAREFUL_WARNING, source).format(pages=read, cost=for_product(CAREFUL_COST, source).format(minutes=minutes))
+    warning = CAREFUL_WARNING["tools" if source == "claude" or in_the_chat else "kit"]
+    return warning.format(pages=read, cost=for_product(CAREFUL_COST, source).format(minutes=minutes))
 
 
 def doubtful_reading(card: dict) -> str:
@@ -1941,7 +1962,7 @@ async def read_fetched_pdf(ctx: Context, pdf_id: str) -> CallToolResult:
 
 CLAUDE_TOOLS = {"choose_score", "fetch_score", "read_fetched_pdf", "draft_analysis", "correct_bars", "render_analysis", "play",
                 "draft_from_notes", "send_suggestion", "careful_reading", "use_careful_reading", "look_at_page"}
-CLAUDE_ONLY_TOOLS = {"choose_score", "fetch_score", "read_fetched_pdf", "play", "draft_from_notes", "look_at_page"}
+CLAUDE_ONLY_TOOLS = {"choose_score", "fetch_score", "read_fetched_pdf", "play", "draft_from_notes"}
 NO_NOTE_LIST = (
     "No note list: draft_from_notes needs the compact note list (starting 'N1 div=') that the Sheet Music Analysis "
     "plugin's skill makes from the user's score file. Without the plugin, choose_score shows a card in which the "
@@ -2435,9 +2456,9 @@ async def correct_bars(
     title="Start a careful reading of a PDF",
     description=(
         "Returns the steps for a careful reading of a PDF, from the reading id or score_id that read_pdf or "
-        "read_fetched_pdf returned: the chat reads each page with its own helper agents in its code sandbox, using a small measuring "
-        "script downloaded from this server, and hands the pages in with use_careful_reading. Because it runs a "
-        "downloaded script and starts helper agents, it is for after the user's yes to a careful reading."
+        "read_fetched_pdf returned: the chat reads each page, either through look_at_page or with its own helper agents "
+        "in its code sandbox and a small measuring script downloaded from this server, and hands the pages in with "
+        "use_careful_reading. Because it reads every page closely, it is for after the user's yes to a careful reading."
     ),
     annotations=read_only("Start a careful reading of a PDF"),
 )
@@ -2459,14 +2480,16 @@ async def careful_reading(ctx: Context, score_id: str) -> CallToolResult:
             else CAREFUL_STAYS.format(score_id=pdf["careful"]) if "careful" in pdf else None)
     if not kept and await failed_for_good(card_of(pdf["digest"])):
         kept = NO_QUICK_AT_ALL
-    if chatgpt_route(*request_parts(ctx)) == "ordinary":
+    route = chatgpt_route(*request_parts(ctx))
+    in_the_chat = route == "ordinary" and pages <= PAGES_READ_IN_THE_CHAT
+    meanwhile = kept or NO_QUICK_READING.format(again=pdf["again"]) if "digest" in pdf else QUICK_AS_IT_IS
+    if quick_id:
+        meanwhile += QUICK_ANALYSIS_GOES_AHEAD
+    if route == "ordinary" and not in_the_chat:
         told = fact_key(clean_id(score_id), f"{TOLD_HOW_TO_START}-{caller() or ''}")
         again = await anyio.to_thread.run_sync(store.get, told) is not None
         log("careful_reading", platform=source, pages=pages, answer="not_in_this_chat" if again else "needs_the_agent")
         await anyio.to_thread.run_sync(store.put, told, b"")
-        meanwhile = kept or NO_QUICK_READING.format(again=pdf["again"]) if "digest" in pdf else QUICK_AS_IT_IS
-        if quick_id:
-            meanwhile += QUICK_ANALYSIS_GOES_AHEAD
         answer = NOT_IN_THIS_CHAT if again else NEEDS_THE_AGENT
         return CallToolResult(content=[TextContent(type="text", text=answer.format(app=CHATGPT_APP_NAME, meanwhile=meanwhile))])
     if not await room_left("draft"):
@@ -2478,10 +2501,12 @@ async def careful_reading(ctx: Context, score_id: str) -> CallToolResult:
     addresses = [f"{PUBLIC_BASE_URL}/kit", *([KIT_ELSEWHERE] if KIT_ELSEWHERE else [])]
     reading = secrets.token_hex(8).upper()
     await anyio.to_thread.run_sync(store.put, careful_key(reading), json.dumps({"pdf": clean_id(score_id)}).encode())
-    log("careful_reading", platform=source, pages=pages, answer="steps")
-    ask = for_product(ASK_BEFORE_THE_STEPS, source).format(warning=careful_warning(pages, source),
-                                      otherwise=kept or QUICK_FOLLOWS.format(again=pdf["again"]))
-    steps = for_product({"claude": CAREFUL_STEPS_WITH_TOOLS, "other": CAREFUL_STEPS}, source)
+    log("careful_reading", platform=source, pages=pages, answer="steps_in_the_chat" if in_the_chat else "steps")
+    ask = (ASK_BEFORE_THE_STEPS["chat"] if in_the_chat else for_product(ASK_BEFORE_THE_STEPS, source)).format(
+        warning=careful_warning(pages, source, in_the_chat), otherwise=kept or QUICK_FOLLOWS.format(again=pdf["again"]))
+    if in_the_chat:
+        ask = WITHOUT_LOOK_AT_PAGE.format(app=CHATGPT_APP_NAME, meanwhile=meanwhile) + ask
+    steps = CAREFUL_STEPS_IN_THE_CHAT if in_the_chat else for_product({"claude": CAREFUL_STEPS_WITH_TOOLS, "other": CAREFUL_STEPS}, source)
     return CallToolResult(content=[TextContent(type="text", text=ask + steps.format(
         pages=page_count(pages), limit=FIRST_PAGES_WITH_MUSIC.format(count=CAREFUL_PAGES) if pages > CAREFUL_PAGES else "", score_id=reading, files=" ".join(KIT_FILES),
         download=" || ".join(f"curl -fsSL {address}/$f -o kit/$f" for address in addresses),
@@ -2495,7 +2520,7 @@ PICTURE_ROOM = CLAUDE_RESULT_CHARS - PICTURE_ENVELOPE - TEXT_ROOM
 NOTES_MOST = 100_000
 HELPER_INSTRUCTIONS = page_pictures.instructions()
 measuring = Measuring()
-NOT_HERE = "look_at_page belongs to a careful reading in Claude; it does not run here."
+NOT_HERE = "look_at_page belongs to a careful reading in Claude or ChatGPT; it does not run here."
 NO_SUCH_PAGE = "This PDF has {pages}; page takes a number from 1 to {count}."
 LABELS_NEED = ("labels needs clefs: one clef for each staff of a system, from the top, each G, F, C or T, separated by "
                "commas (G,F); key, the key signature as the number of sharps or flats (2#, 3b or 0), then any change as SYSTEM@X=KEY "
@@ -2556,8 +2581,8 @@ def look_result(page: int, step: str, number: int, text: str, pictures: list[tup
 @mcp.tool(
     title=LOOKING_TITLE,
     description=(
-        "Measures one page of the PDF of a careful reading and returns its pictures, one picture per call, for a helper "
-        "reading that page. step instructions: how to read the page, for the helper, first. step layout: the page with "
+        "Measures one page of the PDF of a careful reading and returns its pictures, one picture per call, for whoever "
+        "reads that page, a helper or the chat itself. step instructions: how to read the page, first. step layout: the page with "
         "staves and bar lines traced, and the printed list. step labels: an enlarged crop per box with labelled note heads "
         "(clefs names the clef of each staff of a system from top to bottom, G F C or T, e.g. G,F; key the key signature "
         "as the number of sharps or flats, e.g. 2#, 3b or 0, then changes as SYSTEM@X=KEY; clef_changes as "
@@ -2573,7 +2598,7 @@ async def look_at_page(ctx: Context, score_id: str, page: int,
                        clefs: str = "", key: str = "0", clef_changes: str = "", area: list[int] | None = None,
                        clef: Literal["G", "F", "C", "T"] | None = None, notes: str = "") -> CallToolResult:
     source = platform(ctx)
-    if source != "claude" or "claude" not in CAREFUL_PLATFORMS:
+    if source == "other" or source not in CAREFUL_PLATFORMS:
         log("look_at_page", platform=source, error="ScoreError", reason=NOT_HERE)
         return error_result(NOT_HERE)
     record = json.loads(await anyio.to_thread.run_sync(store.get, careful_key(score_id)) or b"{}")
