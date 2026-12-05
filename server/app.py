@@ -1650,8 +1650,9 @@ CAREFUL_STEPS_IN_THE_CHAT = (
     "sandbox, download or script is needed.\n"
     "1. The pages are read in this chat itself, one at a time. For each page N: call look_at_page with score_id "
     "{score_id}, page N and step instructions, and do exactly what its answer says; page N is page N of the PDF's "
-    "{pages}, and its result is its note list. Only what is printed counts: the reading uses neither a web search for "
-    "the piece nor a remembered version of it.\n"
+    "{pages}. Where those instructions say \"your answer\", here that is the page's note list, kept for the hand-in and "
+    "not shown to the user; the chat goes straight on to the next page without stopping. Only what is printed counts: "
+    "the reading uses neither a web search for the piece nor a remembered version of it.\n"
     "2. Hand in: when every page is read, use_careful_reading takes this careful reading's own score_id ({score_id}) "
     "and, as pages, each page's note list in full, unchanged, without any page read as NO MUSIC. It returns a new "
     "score_id for the careful reading."
@@ -1709,7 +1710,7 @@ QUICK_ANALYSIS_GOES_AHEAD = ", and its analysis goes ahead now if it is not draw
 NOT_A_PDF_READING = ("A careful reading is possible only for a PDF that has been sent to be read here, with that PDF's "
                      "reading id or the score_id of its quick reading.")
 A_CAREFUL_READING_ID = ("This id names a careful reading in progress, not a score: use_careful_reading takes it with the "
-                        "pages the helpers read and returns the careful reading's score_id for analysis.")
+                        "pages read and returns the careful reading's score_id for analysis.")
 CHATGPT_APP_NAME = os.environ.get("CHATGPT_APP_NAME") or "Sheet Music Analysis"
 START_IN_WORK_MODE = (
     "Note for the user: \"I can't start the careful reading in this chat. To start it, open a new chat, switch from "
@@ -2647,8 +2648,8 @@ BEYOND_THE_LIMIT = (
 
 SENT_BACK = (
     "The careful reading is not stored yet: these pages do not agree with the rest of the reading or with the printed page.\n{reasons}\n"
-    "Each of these pages is read again by a new helper, whose brief adds the reason above, and then every page is handed "
-    "in again with use_careful_reading and score_id {score_id}. A page handed in a second time is taken as it is."
+    "Each of these pages is read again with the reason above in mind (by a new helper, where helpers read the pages), "
+    "and then every page is handed in again with use_careful_reading and score_id {score_id}. A page handed in a second time is taken as it is."
 )
 STILL_IN_DOUBT = "Note for the user: \"{said}, and {checked}. {shaded}\"\n"
 SHADED_PAGE = ("Its bar {first} is shaded because it may be misread.", "Its bars ({first} to {last}) are shaded because they may be misread.")
@@ -2662,7 +2663,7 @@ BUILD_REFUSED, CANNOT_BE_BUILT = "A page does not fit; a corrected hand-in takes
 @mcp.tool(
     title="Use a careful reading",
     description=(
-        "The last of the steps careful_reading returns: takes the pages the helpers read, one note list (starting "
+        "The last of the steps careful_reading returns: takes the pages read, one note list (starting "
         "'N1 page=') for each page, builds the score from them and returns a new score_id for "
         "draft_analysis, with a note about the careful reading for the user."
     ),

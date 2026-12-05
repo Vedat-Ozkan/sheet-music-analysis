@@ -1799,7 +1799,7 @@
     "readOnlyHint": false,
     "title": "Use a careful reading"
    },
-   "description": "The last of the steps careful_reading returns: takes the pages the helpers read, one note list (starting 'N1 page=') for each page, builds the score from them and returns a new score_id for draft_analysis, with a note about the careful reading for the user.",
+   "description": "The last of the steps careful_reading returns: takes the pages read, one note list (starting 'N1 page=') for each page, builds the score from them and returns a new score_id for draft_analysis, with a note about the careful reading for the user.",
    "inputSchema": {
     "properties": {
      "pages": {
