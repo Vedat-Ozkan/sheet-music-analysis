@@ -7,8 +7,8 @@ from music21 import meter as m21meter
 
 from engine.comparison import beat_ratio
 from engine.performance import performance_midi
-from engine.render import check_range, load_toolkit, musicxml_file, musicxml_text
-from engine.score import BEAT_DENOMINATOR, STEPS, TOLERANCE, ScoreIndex
+from engine.render import check_range, musicxml_file, musicxml_text, score_index
+from engine.score import BEAT_DENOMINATOR, STEPS, TOLERANCE
 
 _SUPERSCRIPTS = str.maketrans('⁰¹²³⁴⁵⁶⁷⁸⁹', '0123456789')
 
@@ -28,7 +28,7 @@ def export_musicxml(original: bytes, analysis: dict) -> bytes:
                        key=lambda a: (a['at']['measure'], a['at'].get('beat', 1)))
     if not harmonies:
         return musicxml_file(original)
-    index = ScoreIndex(load_toolkit(original).getMEI())
+    index = score_index(original)
     bass = parts[-1]
     measures = bass.findall(tag('measure'))
     segments = {s.index: (m, s) for m in index.measures for s in m.segments}
@@ -150,7 +150,7 @@ def export_romantext(original: bytes, analysis: dict, measures: tuple[int, int] 
                        key=lambda a: (a['at']['measure'], a['at'].get('beat', 1)))
     if not harmonies:
         return None
-    index = ScoreIndex(load_toolkit(original).getMEI())
+    index = score_index(original)
     chosen = {measure.number for measure in index.select(*(measures or (None, None)))}
     lines, key, meter, bar = [], None, None, None
     shown = None

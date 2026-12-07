@@ -29,7 +29,7 @@ from music21 import instrument
 from engine import text, tint, verovio_workers
 from engine.errors import UserError
 from engine.overlay import S, Box, PageLayout
-from engine.render import Engraving, ScoreError, load_toolkit
+from engine.render import Engraving, ScoreError, load_toolkit, score_index
 from engine.score import NOTE_TYPE_LENGTH, TOLERANCE, ScoreIndex, bar_length, musicxml_meter
 from engine.triplets import infer_triplets
 from engine.tuplet_rests import infer_tuplet_rests
@@ -135,7 +135,7 @@ def problem_spots(score: bytes) -> tuple[list[int], str | None]:
 
 
 def _problem_spots(score: bytes, *, timing: bool) -> tuple[list[int], bool]:
-    measures = ScoreIndex(load_toolkit(score).getMEI()).measures
+    measures = score_index(score).measures
     number_at = {segment.index: measure.number for measure in measures for segment in measure.segments}
     bars = []
     timing_errors = set()

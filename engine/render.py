@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import codecs
+import functools
 import io
 import math
 import os
@@ -245,6 +246,11 @@ def require_notes(score: bytes) -> None:
     text = musicxml_text(score)
     if SCORE_ROOT.search(text[:5000]) and not SOUNDING_NOTE.search(text):
         raise ScoreError(NO_NOTES)
+
+
+@functools.lru_cache(maxsize=2)
+def score_index(score: bytes) -> ScoreIndex:
+    return ScoreIndex(load_toolkit(score).getMEI())
 
 
 def load_toolkit(score: bytes, options: dict | None = None, *, keep_pedals: bool = False, labelled_bars: Collection[int] = (),
