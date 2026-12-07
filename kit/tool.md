@@ -85,4 +85,4 @@ shows the whole page as printed, with rulers, and
 
 an enlarged close-up of one area, with its X and Y read from the rulers. Keep the area to a bar or two of one system. Nothing is named in these pictures: find each note's line or space against the printed staff lines and the clef yourself, one bar at a time, and run `check` as usual.
 
-If you cannot make out the notes even so (the page is too blurred, dark or cut off), do not guess, and never fill bars with made-up notes: write only `NOT READ page=P:` and a few words on why, for example `NOT READ page=3: too blurred to make out the notes`. The user is told that this page is not in the reading. A page with music that you can read is never answered this way.
+If you cannot make out the notes even so, after close-ups of at least three areas in different systems (the page is too blurred, dark or cut off), do not guess, and never fill bars with made-up notes: write only `NOT READ page=P:` and a few words on why, for example `NOT READ page=3: too blurred to make out the notes`. The user is told that this page is not in the reading. A page with music that you can read is never answered this way.

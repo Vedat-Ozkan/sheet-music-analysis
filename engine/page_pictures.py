@@ -75,11 +75,10 @@ def measured(pages: OrderedDict, key: tuple, path: str, room: int) -> Page:
 
     try:
         image, systems = notetool.analyse(path)
-        pictures = []
+        page = Page(zlib.compress(image.tobytes(), 1), systems, image.shape, image.dtype.str, [])
     except SystemExit:
-        image, systems = cv2.imread(path, cv2.IMREAD_GRAYSCALE), None
-        pictures = [("the page", part) for part in fitted(notetool.plain_picture(image), room)]
-    page = Page(zlib.compress(image.tobytes(), 1), systems, image.shape, image.dtype.str, pictures)
+        image = cv2.imread(path)
+        page = Page(b"", None, image.shape[:2], "", [("the page", part) for part in fitted(notetool.plain_picture(image), room)])
     pages[key] = page
     while sum(kept.size for kept in pages.values()) > PAGES_KEPT_BYTES and len(pages) > 1:
         pages.popitem(last=False)
@@ -101,6 +100,14 @@ def step_pictures(pages: OrderedDict, key: tuple, pdf: bytes, number: int, step:
 
     printed, kit_analyse = io.StringIO(), notetool.analyse
     with tempfile.TemporaryDirectory() as folder, contextlib.chdir(folder):
+        if step == "plain":
+            picture_check.page_image(pdf, number, "page.png")
+            image = cv2.imread("page.png")
+            if wrong := outside(step, area, image.shape[:2]):
+                return wrong, []
+            name = "plain close-up" if area else "the page"
+            parts = fitted(notetool.plain_picture(image, area), room)
+            return notetool.PLAIN, [(f"{name}, part {k} of {len(parts)}" if len(parts) > 1 else name, part) for k, part in enumerate(parts, 1)]
         if key in pages:
             pages.move_to_end(key)
             page = pages[key]
@@ -109,15 +116,11 @@ def step_pictures(pages: OrderedDict, key: tuple, pdf: bytes, number: int, step:
             if wrong := outside(step, area, cv2.imread("page.png", cv2.IMREAD_GRAYSCALE).shape):
                 return wrong, []
             page = measured(pages, key, "page.png", room)
+        if page.systems is None:
+            return UNMEASURABLE, page.pictures
         if wrong := outside(step, area, page.shape):
             return wrong, []
         found = page.found()
-        if step == "plain":
-            parts = fitted(notetool.plain_picture(found[0], area), room)
-            name = "plain close-up" if area else "the page"
-            return notetool.PLAIN, [(f"{name}, part {k} of {len(parts)}" if len(parts) > 1 else name, part) for k, part in enumerate(parts, 1)]
-        if page.systems is None:
-            return UNMEASURABLE, page.pictures
         notetool.analyse = lambda path: found
         try:
             with contextlib.redirect_stdout(printed):
