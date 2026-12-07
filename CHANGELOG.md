@@ -4,6 +4,7 @@ What changed for users, newest first. Numbers in brackets are entries in `docs/e
 
 ## Unreleased
 
+- Not released yet: Claude plugin 1.11.0, submitted to the Claude directory as a new plugin. It asks whether to read a PDF carefully before reading it, analyses the whole piece when no bars are named, and writes for a player unless the user's words say otherwise; its readme gives the working install command and says scores are kept 90 days [274].
 - Not released yet: a score in which no part plays for a whole line of music (every staff resting) is drawn with its staves instead of the drawing failing [246]. A link download goes only to the address that was checked, on the secure port [248].
 - Not released yet: in Claude the careful reading no longer uses the chat's code sandbox, which never received the PDF chosen in the card. Each page's helper looks at its page through a new tool, `look_at_page`, that measures the page on our server; each instance takes 12 calls at once and measures with two processes [245, 265].
 - Not released yet: ChatGPT now has a Chat | Work switch, and only Work mode can run the careful reading. The notes in the chat, the How to use page and the ChatGPT listing say to open a new chat, switch to Work and ask for the careful reading, instead of picking the app with @ or choosing Thinking. A failed reading's card gives its scan advice only for a PDF that has printed music [267].
