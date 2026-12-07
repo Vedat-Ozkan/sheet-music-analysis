@@ -175,6 +175,17 @@ def test_only_link_parsing_catches_a_bare_value_error_in_the_server():
     assert catching == ALLOWED_VALUE_ERROR_CATCHES
 
 
+def test_no_module_gives_one_constant_name_two_values():
+    twice = {}
+    for path in [Path(app.__file__), *(Path(app.__file__).parent.parent / "engine").glob("*.py")]:
+        names = [target.id for statement in ast.parse(path.read_text()).body if isinstance(statement, ast.Assign)
+                 for assigned in statement.targets for target in (assigned.elts if isinstance(assigned, ast.Tuple) else [assigned])
+                 if isinstance(target, ast.Name) and target.id.isupper()]
+        if repeated := sorted({name for name in names if names.count(name) > 1}):
+            twice[path.name] = repeated
+    assert twice == {}
+
+
 @pytest.mark.parametrize("measure_range, view, harmony, bars", [
     ("1-4", "all", 2, 4),
     ("all", "all", 2, 16),
