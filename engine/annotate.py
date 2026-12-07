@@ -143,6 +143,22 @@ def leave_out_rejected(draw: Callable[[AnnotationList], Drawn], annotations: Ann
             leave_out(error)
 
 
+def _fit_on_the_card(toolkit, drawn: list[PageLayout], one_page: bool, draw_pages: Callable[[], list[PageLayout]]) -> list[PageLayout]:
+    room = output_checks.sheet_height(drawn[0]) - (ANNOTATED_OPTIONS["pageMarginTop"] + ANNOTATED_OPTIONS["pageMarginBottom"]) * UNIT
+    larger = output_checks.tallest_system(drawn) / room
+    if larger > 1:
+        options = toolkit.getOptions()
+        toolkit.setOptions({"pageWidth": round(options["pageWidth"] * larger), "pageHeight": round(PAGE_HEIGHT * larger),
+                            "scale": options["scale"] / larger, "adjustPageHeight": False})
+        toolkit.redoLayout()
+        return draw_pages()
+    if one_page and any(output_checks.taller_than(layout, output_checks.CARD_SHEETS) for layout in drawn):
+        toolkit.setOptions({"pageHeight": VEROVIO_OPTIONS["pageHeight"]})
+        toolkit.redoLayout()
+        return draw_pages()
+    return drawn
+
+
 def render(
     score: bytes,
     annotations: AnnotationList,
@@ -179,8 +195,8 @@ def render(
         toolkit.select({"measureRange": index.measure_range(*measures)})
     toolkit.redoLayout()
     _balance_systems(toolkit, index, measures, annotations)
-    bars = index.bars_drawn(measures)
-    if not measures or bars > ONE_PAGE_BARS:
+    one_page = measures is not None and index.bars_drawn(measures) <= ONE_PAGE_BARS
+    if not one_page:
         toolkit.setOptions({"pageHeight": VEROVIO_OPTIONS["pageHeight"]})
         toolkit.redoLayout()
 
@@ -208,7 +224,7 @@ def render(
         _make_room_for_checks(toolkit, relayout, index, ties, results)
     else:
         drawn = _make_room_for_codes(toolkit, relayout, index, ties, annotations, view, role)
-    drawn = drawn or draw_pages()
+    drawn = _fit_on_the_card(toolkit, drawn or draw_pages(), one_page, draw_pages)
     output_checks.check_drawing(drawn, "card", analysed)
     for layout in drawn:
         tint.flag_bars(layout, index, shaded_bars)
@@ -220,7 +236,8 @@ def render(
         left = min(system.left for layout in drawn for system in layout.systems)
         right = max(system.right for layout in drawn for system in layout.systems) - (PRINT_RIGHT_MARGIN - SIDE_MARGIN) * UNIT
         guide = page_key.height(drawn, left, right) if with_key else 0.0
-        toolkit.setOptions({**PRINT_OPTIONS, "pageMarginBottom": round(FOOT_MARGIN + guide / UNIT + KEY_GAP) if guide else PRINT_MARGIN})
+        toolkit.setOptions({**PRINT_OPTIONS, "pageWidth": VEROVIO_OPTIONS["pageWidth"], "scale": VEROVIO_OPTIONS["scale"],
+                            "pageMarginBottom": round(FOOT_MARGIN + guide / UNIT + KEY_GAP) if guide else PRINT_MARGIN})
         toolkit.redoLayout()
         printed = draw_pages()
         shift, _, height = output_checks.page_frame(printed[0])

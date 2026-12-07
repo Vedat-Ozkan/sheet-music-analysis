@@ -69,11 +69,16 @@ def _pages(layouts: list[PageLayout], broken) -> list[int]:
     return [number for number, layout in enumerate(layouts, 1) if broken(layout)]
 
 
+def sheet_height(layout: PageLayout) -> float:
+    return _frame(layout)[0] * PAPER[1] / PAPER[0]
+
+
+def taller_than(layout: PageLayout, sheets: float) -> bool:
+    return _frame(layout)[3] > sheet_height(layout) * sheets * 1.01
+
+
 def _too_tall(sheets: float):
-    def broken(layout: PageLayout) -> bool:
-        width, _, _, height = _frame(layout)
-        return height > width * PAPER[1] / PAPER[0] * sheets * 1.01
-    return broken
+    return lambda layout: taller_than(layout, sheets)
 
 
 def _label_outside(layout: PageLayout) -> bool:

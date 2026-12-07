@@ -37,7 +37,7 @@ def test_a_system_taller_than_the_page_is_fitted_onto_it(name, monkeypatch):
     if not path.exists():
         pytest.skip(f"{path} is a user's file kept out of the repository")
     found, reported = printed_with_checks(path, monkeypatch)
-    assert found[0] != [] and reported == [(output_checks.SYSTEM_INSIDE_PAGE, [])]
+    assert found[-1] != [] and reported == [(output_checks.SYSTEM_INSIDE_PAGE, [])]
 
 
 ANALYSED = {
@@ -58,7 +58,7 @@ def test_printing_a_real_analysis_never_takes_more_pages_than_its_layout_before_
     engraving, _, _ = annotate.leave_out_rejected(lambda kept: annotate.render(score, kept, key=True), annotations,
                                                   lambda given: annotate.by_number(given, index))
     printed = engraving.print_pages()
-    assert len(printed) <= laid_out[0]
+    assert len(printed) <= laid_out[-1]
 
 
 @pytest.mark.parametrize("path", CORPUS, ids=lambda path: path.stem)
@@ -165,8 +165,8 @@ def test_a_drawing_whose_view_hides_every_mark_says_no_analysis_was_drawn(caplog
 @pytest.mark.parametrize("call, rules", [
     ("2026-11-19-152824", {output_checks.NO_JUNK_TEXT}),
     ("2026-11-26-004035", {output_checks.STAFF_LINES_IN_EVERY_BAR}),
-    ("2026-11-23-071311", {output_checks.PAGE_WITHIN_PAPER, output_checks.STAFF_LINES_IN_EVERY_BAR}),
-], ids=["junk-frets", "missing-staff-lines", "seven-sheet-card"])
+    ("2026-11-23-071311", {output_checks.STAFF_LINES_IN_EVERY_BAR}),
+], ids=["junk-frets", "missing-staff-lines", "seven-sheet-card-now-in-pages"])
 def test_each_drawing_check_fails_on_the_users_page_it_was_made_for(call, rules, caplog):
     score, marks, measures = user_call(call)
     assert {rule for rule, _ in drawn_failures(score, marks, caplog, measures)} == rules
