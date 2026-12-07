@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextvars
+import ctypes
 import copy
 import difflib
 import inspect
@@ -55,6 +56,11 @@ NEXT_STEP = (
     "(.mxl or .musicxml) needs no reading at all."
 )
 PAINT_OPERATORS = {"S", "s", "f", "F", "f*", "B", "B*", "b", "b*"}
+STAFF_LINE_SHARE = 0.1
+STAFF_LINE_SLOPE = 0.75
+STAFF_ENDS_APART = 2
+STAFF_GAPS = (2, 20)
+STAFF_GAP_SPREAD = 0.5
 CHECK = "This is what I read from your PDF; check it against your copy before I analyse it."
 SCAN_WARNING = "Scanned pages often have reading mistakes, so the analysis may be wrong where the reading is."
 SLURS_LEFT_OUT = "Slurs are not read, because they are often misread from PDFs."
@@ -474,7 +480,7 @@ def enlarged_for_interline(data: bytes, interline: int) -> bytes:
 def file_facts(data: bytes) -> dict:
     try:
         pdf = open_pdf(data)
-        return {"scan": is_scan(pdf),
+        return {"scan": is_scan(data),
                 "page_points": [[round(side) for side in page_width_height(page)] for page in pdf.pages],
                 "image_pixels": [[[int(image.Width), int(image.Height)] for image in page.get_images().values()]
                                  for page in pdf.pages]}
@@ -483,7 +489,17 @@ def file_facts(data: bytes) -> dict:
         return {}
 
 
-def is_scan(pdf: pikepdf.Pdf) -> bool:
+def is_scan(data: bytes) -> bool:
+    import pypdfium2
+
+    pdf = open_pdf(data)
+    if any(_drawn_on(page) == {"paths"} for page in pdf.pages):
+        return False
+    staff_pages = [_has_vector_staff(page) for page in pypdfium2.PdfDocument(data)]
+    return 2 * sum(staff_pages) <= len(staff_pages)
+
+
+def _drawn_on(page: pikepdf.Page) -> set:
 
     def inherited_resources(node):
         while node is not None and "/Resources" not in node:
@@ -507,7 +523,44 @@ def is_scan(pdf: pikepdf.Pdf) -> bool:
                     drawn(xobject, xobject.get("/Resources", resources), seen, found)
         return found
 
-    return not any(drawn(page.obj, inherited_resources(page.obj), set(), set()) == {"paths"} for page in pdf.pages)
+    return drawn(page.obj, inherited_resources(page.obj), set(), set())
+
+
+def _has_vector_staff(page) -> bool:
+    lines = _long_flat_lines(page)
+    for index, (height, left, right) in enumerate(lines):
+        above = [other for other, other_left, other_right in lines[index + 1:]
+                 if abs(other_left - left) <= STAFF_ENDS_APART and abs(other_right - right) <= STAFF_ENDS_APART]
+        if any(_four_more_lines_at(height, other - height, above) for other in above):
+            return True
+    return False
+
+
+def _four_more_lines_at(height: float, gap: float, heights: list[float]) -> bool:
+    return STAFF_GAPS[0] <= gap <= STAFF_GAPS[1] and all(
+        any(abs(other - (height + step * gap)) <= STAFF_GAP_SPREAD for other in heights) for step in range(1, 5))
+
+
+def _long_flat_lines(page) -> list[tuple[float, float, float]]:
+    import pypdfium2.raw as pdfium
+
+    shortest = STAFF_LINE_SHARE * page.get_width()
+    lines = []
+    for shape in page.get_objects(filter=[pdfium.FPDF_PAGEOBJ_PATH], max_depth=15):
+        left, _, right, _ = shape.get_bounds()
+        if right - left <= shortest:
+            continue
+        a, b, c, d, e, f = shape.get_matrix().get()
+        points = []
+        for number in range(pdfium.FPDFPath_CountSegments(shape.raw)):
+            segment = pdfium.FPDFPath_GetPathSegment(shape.raw, number)
+            x, y = ctypes.c_float(), ctypes.c_float()
+            pdfium.FPDFPathSegment_GetPoint(segment, x, y)
+            points.append((pdfium.FPDFPathSegment_GetType(segment), a * x.value + c * y.value + e,
+                           b * x.value + d * y.value + f))
+        lines += [((y0 + y1) / 2, min(x0, x1), max(x0, x1)) for (_, x0, y0), (kind, x1, y1) in zip(points, points[1:])
+                  if kind == pdfium.FPDF_SEGMENT_LINETO and abs(y1 - y0) < STAFF_LINE_SLOPE and abs(x1 - x0) > shortest]
+    return sorted(lines)
 
 
 def uses_leland(pdf: pikepdf.Pdf) -> bool:
@@ -517,7 +570,7 @@ def uses_leland(pdf: pikepdf.Pdf) -> bool:
 
 def read_pdf(data: bytes, audiveris: str = AUDIVERIS, raw=None) -> PdfReading:
     pdf = open_pdf(data)
-    pages, scan, leland = len(pdf.pages), is_scan(pdf), uses_leland(pdf)
+    pages, scan, leland = len(pdf.pages), is_scan(data), uses_leland(pdf)
     data = without_oversize_pages(data)
     deadline = time.monotonic() + TIMEOUT
     try:

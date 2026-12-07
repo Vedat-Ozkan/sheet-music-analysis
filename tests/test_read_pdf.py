@@ -50,7 +50,7 @@ def test_reads_an_engraved_pdf_back_into_a_score(chopin):
 
     picture = io.BytesIO()
     Image.open(io.BytesIO(engraving.png(1))).convert("RGB").save(picture, "PDF")
-    assert is_scan(open_pdf(picture.getvalue()))
+    assert is_scan(picture.getvalue())
 
 
 @pytest.mark.skipif(not os.path.exists(AUDIVERIS), reason="Audiveris is not installed; set AUDIVERIS")
@@ -66,12 +66,50 @@ def test_a_scan_with_a_background_fill_is_still_a_scan():
     scan = open_pdf((data / "mozart-k545-1-scan.pdf").read_bytes())
     for page in scan.pages:
         page.contents_add(scan.make_stream(b"q 1 g 0 0 612 792 re f Q"), prepend=True)
-    assert is_scan(scan)
+    assert is_scan(saved(scan))
     for page in scan.pages:
         scan.Root.Pages.Resources = page.obj.Resources
         del page.obj["/Resources"]
-    assert is_scan(scan)
-    assert not is_scan(open_pdf((data / "pdf_warnings/hensel_vr/hensel_vr.pdf").read_bytes()))
+    assert is_scan(saved(scan))
+    assert not is_scan((data / "pdf_warnings/hensel_vr/hensel_vr.pdf").read_bytes())
+
+
+SCANS = {
+    "chopin-op67-joseffy-80dpi-scan.pdf", "chopin-op67-joseffy-two-mazurkas-scan.pdf", "chopin-op67-small-page-scan.pdf",
+    "mozart-k545-1-scan.pdf", "mozart-sonatas-peters-title-pages-scan.pdf", "olimpic-6377942-p7-s2-scan-crashed-divisions.pdf",
+    "parry-who-can-dwell-false-movement-scan.pdf", "pdf_warnings/kinkel_trennung_scan.pdf",
+    "ravel-oiseaux-tristes-scan-verovio-crashed-beam.pdf",
+    "users/exam-own-staves-page-with-scanned-excerpts.pdf", "users/piano-engraved-systems-pasted-as-pictures.pdf",
+    "users/piano-vocal-six-page-scan-mostly-shaded.pdf",
+    "users/claude-2026-12-09-aria-scan.pdf", "users/hymn-phone-photo-tilted-measuring-crashed.pdf",
+    "users/trombone-duet-soft-staff-lines-traced-wrong.pdf",
+    "users/picture/fc91f4.pdf", "users/trio-four-staves-scan-mostly-shaded.pdf",
+}
+TYPESET = {
+    "bach-chorale-269-verovio-part-names.pdf", "beethoven-op18-4-iii-mutopia-lilypond2-8.pdf",
+    "beethoven-op2-1-iii-mutopia-lilypond2-10-trio-pickup.pdf", "chopin-28-4-mutopia.pdf", "chopin-28-4-oversize-page.pdf",
+    "chopin-op10-1-mutopia.pdf", "faure-c-est-l-extase-verovio-crashed-removal.pdf", "pdf_warnings/haydn_she_never_told.pdf",
+    "pdf_warnings/hensel_vr/hensel_vr.pdf", "schubert-29-3-verovio-crashed-metronome.pdf",
+    "tchaikovsky-op37-1-mutopia-crashed-flags.pdf", "tuplet_rests/ave_maria.pdf",
+    "users/bond-theme-guitar-tab.pdf", "users/choir-typeset-lyrics-as-pictures.pdf", "users/lead-sheet-typeset-small-logo.pdf",
+    "users/padrino-classical-guitar.pdf", "users/piano-typeset-publisher-logo-staff-as-one-shape.pdf",
+    "users/piano-vocal-typeset-publisher-logo-and-cover.pdf", "users/radetzky-snare-part.pdf",
+    "users/weird-tab-only-musescore.pdf", "users/weiss-allemande-tab-only.pdf",
+}
+
+
+def test_every_pdf_in_the_test_data_is_a_scan_or_typeset_as_listed():
+    data = Path(__file__).parent / "data"
+    found = {str(Path(folder, name).relative_to(data)): is_scan(Path(folder, name).read_bytes())
+             for folder, _, names in os.walk(data, followlinks=True) for name in names if name.endswith(".pdf")}
+    listed = {name: name in SCANS for name in SCANS | TYPESET if (data / "users").exists() or not name.startswith("users/")}
+    assert found == listed
+
+
+def saved(pdf) -> bytes:
+    out = io.BytesIO()
+    pdf.save(out)
+    return out.getvalue()
 
 
 def test_only_a_pdf_drawn_with_the_leland_font_is_read_with_leland_shapes():
