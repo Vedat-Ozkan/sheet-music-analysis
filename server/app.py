@@ -1227,7 +1227,7 @@ async def read_pdf_data(data: bytes, source: str, route: str | None, tool: str, 
         log(tool, platform=source, pages=card["pages"], cached="card")
         card.setdefault("of_pages", len((await anyio.to_thread.run_sync(pdf_reader.open_pdf, data)).pages))
         await anyio.to_thread.run_sync(store.put, reading_key(card["score_id"]), json.dumps({"pages": card["of_pages"], "pdf_digest": digest}).encode())
-        return pdf_card_result(card, tool, source)
+        return pdf_card_result(card, tool, source, route)
     if failed := await failed_for_good(card_key):
         unread = failed["unread"]
         log(tool, platform=source, outcome="user_error", error=failed["error"], reference=unread["reference"], cached="unread")
@@ -1258,14 +1258,14 @@ async def read_pdf_data(data: bytes, source: str, route: str | None, tool: str, 
         if card := await anyio.to_thread.run_sync(store.get, card_key):
             card = json.loads(card)
             log(tool, platform=source, pages=card["pages"], cached="card")
-            return pdf_card_result(card, tool, source)
+            return pdf_card_result(card, tool, source, route)
         if time.time() - arrived_at >= min(SAME_FILE_WAIT, starter_wait):
             log(tool, platform=source, reading=True, waiting_turn=True)
             return reading_status(WAITING_FOR_TURN.format(again=CALL_AGAIN[tool]), WAITING_FOR_TURN_STATUS)
         await anyio.sleep(POLL_SECONDS)
     remaining = max(starter_wait - (time.time() - arrived_at), 0)
     if started_here and token is None:
-        return await wait_for_other_machine(card_key, elsewhere, source, tool, min(SAME_FILE_WAIT, remaining))
+        return await wait_for_other_machine(card_key, elsewhere, source, route, tool, min(SAME_FILE_WAIT, remaining))
     task, since = pdfs_reading[card_key]
     with anyio.move_on_after(min(starter_wait if started_here else SAME_FILE_WAIT, remaining)):
         await asyncio.shield(task)
@@ -1286,7 +1286,7 @@ async def read_pdf_data(data: bytes, source: str, route: str | None, tool: str, 
     else:
         log(tool, platform=source, outcome=details["outcome"],
             **{key: details[key] for key in ("busy", "error") if key in details})
-    return pdf_card_result(result, tool, source) if isinstance(result, dict) else result
+    return pdf_card_result(result, tool, source, route) if isinstance(result, dict) else result
 
 
 def card_of(digest: str) -> str:
@@ -1373,12 +1373,12 @@ class HttpServer(uvicorn.Server):
         super().handle_exit(sig, frame)
 
 
-async def wait_for_other_machine(card_key: str, since: float, source: str, tool: str, wait: float) -> CallToolResult:
+async def wait_for_other_machine(card_key: str, since: float, source: str, route: str | None, tool: str, wait: float) -> CallToolResult:
     with anyio.move_on_after(wait):
         while True:
             if card := await anyio.to_thread.run_sync(store.get, card_key):
                 log(tool, platform=source, other_machine=True)
-                return pdf_card_result(json.loads(card), tool, source)
+                return pdf_card_result(json.loads(card), tool, source, route)
             found = json.loads(await anyio.to_thread.run_sync(store.get, failure_of(card_key)) or b"{}")
             if found.get("at", 0) >= since:
                 if found["error"] == "limit":
@@ -1687,10 +1687,21 @@ ASK_BEFORE_THE_STEPS = {
 }
 QUICK_STAYS, QUICK_FOLLOWS = ("the quick reading stays: score_id {score_id} is ready for draft_analysis",
                               "the quick reading follows: {again} reads the PDF")
-NO_QUICK_READING = "there is no quick reading to use yet: {again} gives it"
 CAREFUL_STAYS = "the earlier careful reading stays: score_id {score_id} is ready for draft_analysis"
-QUICK_AS_IT_IS = "the quick reading stays as it is"
-QUICK_ANALYSIS_GOES_AHEAD = ", and its analysis goes ahead now if it is not drawn yet"
+DRAW_THE_READING = (
+    "the user gets a marked page from the {kind} reading, score_id {score_id}: draft_analysis for the bars they asked "
+    "about (the whole piece if they named none), then render_analysis. This holds when the reading was drafted earlier "
+    "in this chat but not drawn; only a page already drawn in this chat is not drawn again."
+)
+READ_THEN_DRAW = "{again} gives the quick reading, then draft_analysis and render_analysis draw it."
+NO_READING_TO_DRAW = "nothing to draw: the quick reading could not read this PDF."
+QUICK_PAGE_INSTEAD = ("I can't run the careful reading in this chat, so here is the analysis of the quick reading; its "
+                      "shaded bars may be misread, so check them against your copy. ")
+NO_READING_INSTEAD = "I can't run the careful reading in this chat, and the quick reading could not read this PDF. "
+DRAWN_AS_READ = (
+    "This reading is drawn as it is, shaded bars included: draft_analysis, then render_analysis with score_id "
+    "{score_id}, in this turn; the shading shows the user which bars to check against their copy.\n"
+)
 NOT_A_PDF_READING = ("A careful reading is possible only for a PDF that has been sent to be read here, with that PDF's "
                      "reading id or the score_id of its quick reading.")
 A_CAREFUL_READING_ID = ("This id names a careful reading in progress, not a score: use_careful_reading takes it with the "
@@ -1698,19 +1709,18 @@ A_CAREFUL_READING_ID = ("This id names a careful reading in progress, not a scor
 CHATGPT_APP_NAME = os.environ.get("CHATGPT_APP_NAME") or "Sheet Music Analysis"
 NEEDS_THE_AGENT = (
     "This ChatGPT turn cannot run the careful reading: it needs ChatGPT's agent, whose code sandbox reaches the "
-    "internet and can start helper agents, and this turn's sandbox can do neither. No steps are given.\n"
-    "Note for the user: \"I can't start the careful reading in this chat. To start it, open a new chat, switch from "
-    "Chat to Work at the top, attach your PDF again and ask {app} for the careful reading.\"\n"
-    "Meanwhile {meanwhile}."
+    "internet and can start helper agents, and this turn's sandbox can do neither. No steps for it are given.\n"
+    "Next, in this turn: {next}\n"
+    "Note for the user: \"{instead}For the careful reading, open a new chat, switch from Chat to Work at the top, "
+    "attach your PDF again and ask {app} for it.\""
 )
-TOLD_HOW_TO_START = "told"
-TOLD_AFTER_THE_ANALYSIS = "told-after-the-analysis"
+TOLD_HOW_TO_START = "told-how-to-start"
 NOT_IN_THIS_CHAT = (
     "This ChatGPT turn cannot run the careful reading either, and this person was already given the note on how to "
-    "start it. No steps are given.\n"
-    "Note for the user: \"The careful reading runs only in ChatGPT's Work mode. If a new chat has no Chat | Work "
-    "switch at the top, which can depend on your ChatGPT plan, the quick reading is what I can give you here.\"\n"
-    "Meanwhile {meanwhile}."
+    "start it. No steps for it are given.\n"
+    "Next, in this turn: {next}\n"
+    "Note for the user: \"{instead}The careful reading runs only in ChatGPT's Work mode. If a new chat has no Chat | "
+    "Work switch at the top, which can depend on your ChatGPT plan, the quick reading is what I can give you here.\""
 )
 
 
@@ -1766,21 +1776,34 @@ def reading_key(score_id: str) -> str:
     return f"scores/{clean_id(score_id)}.reading"
 
 
+def told_key(pdf: dict, score_id: str) -> str:
+    digest = pdf.get("digest") or pdf.get("pdf_digest")
+    told = f"{TOLD_HOW_TO_START}-{caller() or ''}"
+    return f"scores/pdf-{digest}-{told}" if digest else fact_key(clean_id(score_id), told)
+
+
+async def told_before(pdf: dict, score_id: str) -> bool:
+    told = told_key(pdf, score_id)
+    again = await anyio.to_thread.run_sync(store.get, told) is not None
+    await anyio.to_thread.run_sync(store.put, told, b"")
+    return again
+
+
 async def how_to_start(score_id: str, source: str, route: str | None) -> str:
-    if source not in CAREFUL_PLATFORMS or route != "ordinary":
+    if not careful_only_in_work_mode(source, route):
         return ""
     reading = await pdf_record(score_id)
-    if "pdf_digest" not in reading:
+    if "pdf_digest" not in reading or await told_before(reading, score_id):
         return ""
-    told = f"scores/pdf-{reading['pdf_digest']}-{TOLD_AFTER_THE_ANALYSIS}-{caller() or ''}"
-    if await anyio.to_thread.run_sync(store.get, told) is not None:
-        return ""
-    await anyio.to_thread.run_sync(store.put, told, b"")
     return "\n" + CAREFUL_HOW_TO_START.format(warning=careful_warning(reading["pages"], source), app=CHATGPT_APP_NAME)
 
 
 def asks_first(source: str, route: str | None) -> bool:
     return source in CAREFUL_PLATFORMS and route != "ordinary"
+
+
+def careful_only_in_work_mode(source: str, route: str | None) -> bool:
+    return source in CAREFUL_PLATFORMS and route == "ordinary"
 
 
 def question_id(source: str, person: str | None, chosen: str, digest: str) -> str:
@@ -1885,18 +1908,20 @@ def doubtful_reading(card: dict) -> str:
             "don't. The analysis may be wrong in those bars.\"\n")
 
 
-def pdf_card_result(card: dict, tool: str, source: str) -> CallToolResult:
+def pdf_card_result(card: dict, tool: str, source: str, route: str | None) -> CallToolResult:
     more_pages = card.get("more_pages")
     shown = (f"the first {CARD_PAGES} pages of the engraved score read from their {card.get('of_pages', card['pages'])}-page PDF; the PDF has every bar"
              if more_pages else f"every bar of the engraved score read from their {card.get('of_pages', card['pages'])}-page PDF, in one image")
+    doubtful = doubtful_reading(card)
     text = (
         f"score_id: {card['score_id']}\n"
         f"The card shows the user {shown}. "
         f"The score has measures {card['measures']}.\n"
         "The reading is analysed and drawn as an attached MusicXML file is; it needs no check by the user first. "
         "Bars shaded in the reading stay shaded on the drawn page.\n"
-        + f"{doubtful_reading(card)}"
-        f"Note for the user about the reading (the card does not show it): \"{card['notice']}\"\n"
+        + doubtful
+        + (DRAWN_AS_READ.format(score_id=card["score_id"]) if doubtful and careful_only_in_work_mode(source, route) else "")
+        + f"Note for the user about the reading (the card does not show it): \"{card['notice']}\"\n"
     )
     go_on = f"score_id {card['score_id']} is ready for draft_analysis."
     return structured_result(
@@ -2460,15 +2485,19 @@ async def careful_reading(ctx: Context, score_id: str) -> CallToolResult:
     if not kept and await failed_for_good(card_of(pdf["digest"])):
         kept = NO_QUICK_AT_ALL
     if chatgpt_route(*request_parts(ctx)) == "ordinary":
-        told = fact_key(clean_id(score_id), f"{TOLD_HOW_TO_START}-{caller() or ''}")
-        again = await anyio.to_thread.run_sync(store.get, told) is not None
+        again = await told_before(pdf, score_id)
         log("careful_reading", platform=source, pages=pages, answer="not_in_this_chat" if again else "needs_the_agent")
-        await anyio.to_thread.run_sync(store.put, told, b"")
-        meanwhile = kept or NO_QUICK_READING.format(again=pdf["again"]) if "digest" in pdf else QUICK_AS_IT_IS
         if quick_id:
-            meanwhile += QUICK_ANALYSIS_GOES_AHEAD
+            next_step, instead = DRAW_THE_READING.format(kind="quick", score_id=quick_id), QUICK_PAGE_INSTEAD
+        elif "careful" in pdf:
+            next_step, instead = DRAW_THE_READING.format(kind="careful", score_id=pdf["careful"]), ""
+        elif kept == NO_QUICK_AT_ALL:
+            next_step, instead = NO_READING_TO_DRAW, NO_READING_INSTEAD
+        else:
+            next_step, instead = READ_THEN_DRAW.format(again=pdf["again"]), QUICK_PAGE_INSTEAD
         answer = NOT_IN_THIS_CHAT if again else NEEDS_THE_AGENT
-        return CallToolResult(content=[TextContent(type="text", text=answer.format(app=CHATGPT_APP_NAME, meanwhile=meanwhile))])
+        return CallToolResult(content=[TextContent(type="text", text=answer.format(
+            app=CHATGPT_APP_NAME, next=next_step, instead=instead))])
     if not await room_left("draft"):
         log("limit", tool="careful_reading", platform=source)
         return error_result(LIMIT_MESSAGE)
