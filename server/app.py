@@ -2494,7 +2494,7 @@ NO_SUCH_PAGE = "This PDF has {pages}; page takes a number from 1 to {count}."
 LABELS_NEED = ("labels needs clefs: one clef for each staff of a system, from the top, each G, F, C or T, separated by "
                "commas (G,F); key, the key signature as the number of sharps or flats (2#, 3b or 0), then any change as SYSTEM@X=KEY "
                "(4#,2@672=5b); and clef_changes, if any, as SYSTEM.STAFF@X=CLEF separated by commas (2.2@1450=G).")
-ZOOM_NEEDS = ("area is four whole numbers [X0, X1, Y0, Y1] in pixels of the page, read from the rulers on a picture, with "
+AREA_NEEDS = ("area is four whole numbers [X0, X1, Y0, Y1] in pixels of the page, read from the rulers on a picture, with "
               "X0 below X1, Y0 below Y1, and none below 0; zoom needs one.")
 CHECK_NEEDS = "check needs notes: the note list written so far, at most {most:,} characters."
 NO_SUCH_PICTURE = "This step of page {page} has {count} picture(s); picture takes a number from 1 to {count}."
@@ -2511,7 +2511,7 @@ def wrong_arguments(step: str, clefs: str, key: str, clef_changes: str, area: li
     if step == "labels" and not (CLEFS.fullmatch(clefs) and KEY_SIGNATURES.fullmatch(key) and CLEF_CHANGES.fullmatch(clef_changes)):
         return LABELS_NEED
     if (step == "zoom" or step == "plain" and area) and not (area and len(area) == 4 and 0 <= area[0] < area[1] and 0 <= area[2] < area[3]):
-        return ZOOM_NEEDS
+        return AREA_NEEDS
     if step == "check" and not 0 < len(notes) <= NOTES_MOST:
         return CHECK_NEEDS.format(most=NOTES_MOST)
     return None
@@ -2659,18 +2659,20 @@ async def use_careful_reading(ctx: Context, score_id: str, pages: list[str]) -> 
         log("limit", tool="use_careful_reading", platform=source)
         return error_result(LIMIT_MESSAGE)
     pdf_pages = pdf["pages"]
-    not_read = sorted({int(found[1]) for page in pages if (found := NOT_READ.match(page))})
+    not_read = {int(found[1]) for page in pages if (found := NOT_READ.match(page))}
     pages = [page for page in pages if not NOT_READ.match(page)]
-    if not_read and not pages:
-        log("use_careful_reading", platform=source, error="ScoreError", reason=NOTHING_READ, not_read=not_read, outcome="user_error")
-        return error_result(NOTHING_READ)
     numbers = [note_rules.page_number(page) or 0 for page in pages]
-    if len(pages) > pdf_pages or max(numbers, default=0) > pdf_pages:
+    not_read = sorted(not_read - set(numbers))
+    if len(pages) + len(not_read) > pdf_pages or max([*numbers, *not_read], default=0) > pdf_pages:
         too_many = f"This PDF has {page_count(pdf_pages)}; hand in one note list for each of its pages, with its page number."
         log("use_careful_reading", platform=source, error="ScoreError", reason=too_many, pages=len(pages), outcome="user_error")
         return error_result(too_many)
-    kept = sorted(numbers)[:CAREFUL_PAGES]
+    if not_read and not pages:
+        log("use_careful_reading", platform=source, error="ScoreError", reason=NOTHING_READ, not_read=not_read, outcome="user_error")
+        return error_result(NOTHING_READ)
+    kept = sorted([*numbers, *not_read])[:CAREFUL_PAGES]
     pages = [page for page, number in zip(pages, numbers) if number <= kept[-1]] if kept else pages
+    not_read = [number for number in not_read if number <= kept[-1]]
     try:
         with stage("parse"):
             built = await in_turn(lambda: from_notes.hand_in(pages))

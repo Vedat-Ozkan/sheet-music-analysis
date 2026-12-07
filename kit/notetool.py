@@ -422,7 +422,6 @@ def label(a):
 
 
 def plain_picture(img, area=None):
-    img = (img * 255).astype(np.uint8) if img.dtype.kind == 'f' else img
     H, W = img.shape[:2]
     x0, x1, y0, y1 = area or (0, W, 0, H)
     if not (0 <= x0 < x1 <= W and 0 <= y0 < y1 <= H):

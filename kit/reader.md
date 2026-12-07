@@ -8,7 +8,7 @@ Rules of the task:
 - Count the bars in each system by the bar lines printed in the picture, and transcribe every bar. The measuring tool's boxes only help: it misses bar lines, so one box can hold two or more bars. Number bars 1, 2, 3 … in order across the systems of your page, whatever the page's number in the piece. If the piece opens on your page with a pickup (an incomplete first bar), call it m0.
 - A bar that looks like an earlier bar often differs from it in small things: the rhythm, a held note where the earlier bar repeats one, grace notes, rests. Such a bar is read from a zoom on its own notes, staff by staff, and compared with the earlier bar only after that.
 - Ignore dynamics, fingering numbers and pedal marks. Do read ties, grace notes, rests, clef changes (they change which pitch a position means), octave lines, repeat signs and endings, and changes of key or time signature. Also read slurs, staccato dots and accents, the words printed under a sung staff, and the chord symbols printed above a staff.
-- If something is unreadable, write your best reading; do not leave a bar out.
+- If a note is hard to read, write your best reading; do not leave a bar out. The one exception is a page whose note heads cannot be seen at all: it is answered NOT READ, as step 7 of the reading notes says.
 
 ## The N1 format
 

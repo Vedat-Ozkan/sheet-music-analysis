@@ -11,6 +11,7 @@ View `overview.png`. Staves are traced in blue and named SYSTEM.STAFF (`2.1` is 
 - Check that every staff is traced and that every printed bar line is red. The tool misses bar lines and can take a stem for one, so a box is not always one bar: it can hold two or more. Count the bars of each system in the picture, by the printed bar lines, and write every one of them, each with its own notes. Remember which box holds more than one.
 - A box marked `wide?` (the printed list says so too) is much wider than most bars on the page. Look in the picture for bar lines inside it. A single bar can be long: count more than one only where you see a bar line.
 - The tool numbers bars from 1 in every system, and its bar 1 starts at the left edge (clef and key signature included). Your own bar numbers run on across systems and images; a pickup is m0.
+- If the tool found no staves, or its staves or bar lines are plainly wrong, read on in step 7 before you go further.
 - Write down for each system: the clef of each staff, the key signature (count the sharps or flats), the time signature, and any clef that changes inside a staff, with the x where the new clef is printed.
 
 ## 2. Labels
@@ -79,11 +80,11 @@ If the tool finds no staves on your page, or its tracing is plainly wrong for a 
 
     python3 kit/notetool.py plain IMAGE page.png
 
-shows the whole page as printed, with rulers, and
+shows the whole page as printed, with rulers (a tall page comes in parts, from the top down: look at every one), and
 
     python3 kit/notetool.py plain IMAGE plain.png --area X0 X1 Y0 Y1
 
-an enlarged close-up of one area, with its X and Y read from the rulers. Keep the area to a bar or two of one system. Nothing is named in these pictures: find each note's line or space against the printed staff lines and the clef yourself, one bar at a time, and run `check` as usual. First count the systems on the whole page and write that number down; then read them all, from the top down. Your note list ends with the last bar of the last system: a page handed in with systems left out loses that music without anyone being told.
+an enlarged close-up of one area, with its X and Y read from the rulers. Keep the area to a bar or two of one system. Nothing is named in these pictures: find each note's line or space against the printed staff lines and the clef yourself, one bar at a time, and run `check` as usual. First count the systems on the whole page, in every part of its picture, and write that number down; then read them all, from the top down. Your note list ends with the last bar of the last system: a page handed in with systems left out loses that music without anyone being told.
 
 `NOT READ` is only for a page whose note heads cannot be seen at all, even in a plain close-up of a single bar. A grey, soft or small picture is not a reason, and neither is a tracing the tool got wrong: if a close-up of one bar shows the staff lines and the note heads, read the page bar by bar from such close-ups, however many it takes. Never guess, and never fill bars with made-up notes. Only if close-ups of single bars in three different systems show no note you can place, write only `NOT READ page=P:` and a few words on why, for example `NOT READ page=3: too blurred to make out the note heads`. The user is then told that this page is not in the reading.
 

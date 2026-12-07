@@ -15,13 +15,14 @@ from fractions import Fraction
 from pathlib import Path
 
 import pytest
+from PIL import Image
 
 from engine import correct, from_notes, notes
 from engine import read_pdf as pdf_reader
 from engine.performance import marked_index
 from engine.render import load_toolkit, musicxml_text
 from engine.score import ScoreIndex
-from kit import note_rules
+from kit import note_rules, notetool
 from music21.common import opFrac
 from music21.duration import quarterConversion
 from server import app
@@ -557,6 +558,10 @@ def test_a_page_a_helper_could_not_read_is_left_out_and_named_for_the_user(tmp_p
             'careful reading."') in first_only
     nothing = handed_in(not_read)
     assert nothing.is_error and text_of(nothing) == app.NOTHING_READ
+    beyond = handed_in([PAGES[0], "NOT READ page=9: too blurred"])
+    assert beyond.is_error and text_of(beyond).startswith("This PDF has 3 pages")
+    read_after_all = text_of(handed_in([PAGES[0], not_read[0], PAGES[1]]))
+    assert read_after_all.startswith("score_id: ") and "could not make out" not in read_after_all
 
 
 def test_a_pdf_longer_than_the_careful_page_limit_is_read_up_to_its_first_pages_with_music_and_says_what_is_left(tmp_path, monkeypatch):
@@ -821,6 +826,38 @@ def test_the_kit_puts_no_labels_on_the_clef_and_brace(tmp_path):
     run_kit("pages", DATA / "chopin-op67-joseffy-two-mazurkas-scan.pdf", tmp_path, needs="pypdfium2")
     out = run_kit("label", tmp_path / "page1.png", tmp_path / "crops", "--clefs", "G,F")
     assert "  1.1: x330 G3?(ledger)\n" in out
+
+
+def test_the_kit_says_when_the_key_given_differs_from_the_key_printed(tmp_path):
+    run_kit("pages", DATA / "chopin-28-4-mutopia.pdf", tmp_path, needs="pypdfium2")
+
+    def differs(key):
+        out = run_kit("label", tmp_path / "page1.png", tmp_path / "crops", "--clefs", "G,F", "--key", key)
+        return re.findall(r"^KEY DIFFERS in system (\d+): the tool counts 1 sharp in the key signature .* the key given is (\S+)\.", out, flags=re.M)
+
+    assert differs("0") == [(system, "0") for system in ("1", "2", "4", "5", "6")]
+    assert differs("1#") == []
+    assert [system for system, _ in differs("2#")] == ["1", "2", "4", "5", "6"]
+
+
+def test_the_kit_check_notes_a_clef_that_gains_an_8_on_the_same_staff(tmp_path):
+    def noted(voices):
+        page = tmp_path / "page1.n1"
+        page.write_text("N1 page=1 div=1 ts=1/4 ks=0\n" + "".join(f"m{bar} len=1\n1.1: {voice}\n" for bar, voice in enumerate(voices, 1)))
+        return [line for line in run_kit("check", page).splitlines() if "small 8" in line]
+
+    assert noted(["clef=G 1 C5", "clef=G^8 1 C5"]) == [f"m2 1.1: NOTE clef=G^8 after clef=G on this staff: {notetool.OCTAVE_CLEF}"]
+    assert noted(["clef=G^8 1 C5", "clef=G^8 1 C5"]) == noted(["clef=G 1 C5", "clef=F 1 C3"]) == []
+
+
+def test_the_kit_shows_the_page_or_an_area_as_printed_with_rulers(tmp_path):
+    run_kit("pages", DATA / "chopin-28-4-mutopia.pdf", tmp_path, needs="pypdfium2")
+    page, area = tmp_path / "page.png", tmp_path / "area.png"
+    assert run_kit("plain", tmp_path / "page1.png", page).strip() == f"{page}: {notetool.PLAIN}"
+    run_kit("plain", tmp_path / "page1.png", area, "--area", 400, 500, 400, 450)
+    assert Image.open(page).size == (notetool.PAGE_WIDTH + 60, 3508 + 30) and Image.open(area).size == (4 * 100 + 60, 4 * 50 + 30)
+    with pytest.raises(subprocess.CalledProcessError):
+        run_kit("plain", tmp_path / "page1.png", area, "--area", 400, 9000, 400, 450)
 
 
 def run_kit(*command, needs="cv2"):

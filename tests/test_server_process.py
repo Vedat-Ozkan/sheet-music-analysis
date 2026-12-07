@@ -886,7 +886,7 @@ def test_look_at_page_answers_only_claude_with_the_careful_reading_on_and_says_w
         assert "calling again" not in text and "Traceback" not in text, name
         assert error or name == "outside the page", name
     assert answers["outside the page"][1] == "area [X0, X1, Y0, Y1] must lie inside the page, which is 2480 pixels wide and 3508 pixels high."
-    assert answers["notes too long"][1] == app.CHECK_NEEDS.format(most=app.NOTES_MOST) and answers["X0 above X1"][1] == app.ZOOM_NEEDS
+    assert answers["notes too long"][1] == app.CHECK_NEEDS.format(most=app.NOTES_MOST) and answers["X0 above X1"][1] == app.AREA_NEEDS
     assert answers["clefs with a space"][1] == answers["a bad change"][1] == answers["a key in words"][1] == app.LABELS_NEED
     assert re.fullmatch(r"This step of page 1 has (\d+) picture\(s\); picture takes a number from 1 to \1\.", answers["picture 99"][1])
     assert not checked[0] and checked[1].endswith("0 errors, 92 pitches outside the key signature")
@@ -915,27 +915,26 @@ def test_a_page_without_staves_is_answered_in_plain_words_with_the_page_itself(t
 
 
 def test_a_page_the_tool_cannot_trace_is_shown_with_rulers_and_read_from_plain_close_ups(tmp_path):
-    users = NOCTURNE.parent / "users"
-    if not users.exists():
-        pytest.skip(f"{users} holds users' files kept out of the repository")
-    store_careful_pdf(tmp_path, users / "hymn-phone-photo-tilted-measuring-crashed.pdf", "HYMN1", pages=2)
+    store_careful_pdf(tmp_path, NOCTURNE.parent / "mozart-sonatas-peters-title-pages-scan.pdf", "TITLES1", pages=4)
     store_careful_pdf(tmp_path, NOCTURNE.parent / "chopin-28-4-mutopia.pdf", "PRELUDE1")
+    crashed = NOCTURNE.parent / "users" / "hymn-phone-photo-tilted-measuring-crashed.pdf"
+    if crashed.exists():
+        store_careful_pdf(tmp_path, crashed, "HYMN1", pages=2)
     with running_server(tmp_path, CAREFUL_READING="claude") as (url, _):
         def look(reading, **arguments):
             own = re.search(r"own score_id \((\w+)\)", careful_call(url, CLAUDE, "careful_reading", score_id=reading)["content"][0]["text"])[1]
             return careful_call(url, CLAUDE, "look_at_page", score_id=own, **arguments)
 
-        crashed = [look("HYMN1", page=page, step="layout") for page in (1, 2)]
-        close_up = look("HYMN1", page=2, step="plain", area=[300, 1300, 800, 1400])
+        unmeasured = [look("TITLES1", page=1, step="layout"), *([look("HYMN1", page=2, step="layout")] if crashed.exists() else [])]
+        close_up = look("TITLES1", page=1, step="plain", area=[300, 1300, 800, 1400])
         traced_page = look("PRELUDE1", page=1, step="plain")
         outside = look("PRELUDE1", page=1, step="plain", area=[0, 9000, 0, 300])
-    for result in crashed:
+    for result in unmeasured:
         assert not result.get("isError") and result["content"][0]["type"] == "image"
         assert result["content"][-1]["text"].endswith(page_pictures.UNMEASURABLE)
     for result in (close_up, traced_page):
         assert not result.get("isError") and result["content"][0]["type"] == "image"
         assert notetool.PLAIN in result["content"][-1]["text"]
-    assert "picture 1 of 1, plain close-up." in close_up["content"][-1]["text"]
+    assert ", plain close-up" in close_up["content"][-1]["text"]
     assert ", the page" in traced_page["content"][-1]["text"]
     assert outside["content"][-1]["text"].startswith("area [X0, X1, Y0, Y1] must lie inside the page")
-
