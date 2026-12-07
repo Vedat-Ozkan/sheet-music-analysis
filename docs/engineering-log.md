@@ -5559,6 +5559,16 @@ The Claude wire records (`tests/golden/wire/claude.json`, `claude-code.json`, #6
 
 **Checks.** New tests: a request ended while its claim waits gives that process back; a claim after the end is refused and takes nothing (`tests/test_verovio_workers.py`); a production deploy with `CAREFUL_READING` unset stops before running any command, and one with it set and empty goes on (`tests/test_deploy_guard.py`, with `git` and `gcloud` replaced by stubs that only record and fail, so nothing can deploy). The three that should fail on `main` do; all four pass here. `tests/test_verovio_workers.py`, `tests/test_deploy_guard.py`, `tests/test_read_in_own_request.py` and `tests/test_site_facts.py` with the reader set: 44 passed. **NOT RUN:** the full suite on this PC (CI runs it on the pull request); a real deploy.
 
+### 273. The heavy-usage alert leaves page looks out (2026-12-07, branch `heavy-usage-alert`, applied to production monitoring the same day)
+
+**The problem.** The "more than 50 tool calls in an hour" alert fired three times in three days (4 Dec 13:26, 6 Dec 20:38, 7 Dec 03:12 UTC), each time for one careful reading in Claude: 68, 54 and 291 `look_at_page` calls. A careful reading is meant to make many page looks, so the alert no longer told us about loops or growth.
+
+**Measured** on production logs from 4 Dec 11:28 to 7 Dec 04:30 UTC: busiest hour with every call 304; busiest hour without `look_at_page` 14.
+
+**What changed.** The alert's condition counts every tool call except `look_at_page` (`metric.label.tool!="look_at_page"`); threshold still 50 an hour. Applied to the live policy with a PATCH of its documentation and condition only; its email channel is unchanged.
+
+**NOT RUN:** the alert firing on the new condition (no hour has come near 50 without page looks).
+
 ## Reproducing
 
 ```bash
