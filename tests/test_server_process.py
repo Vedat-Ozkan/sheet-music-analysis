@@ -614,9 +614,8 @@ def test_an_ordinary_chatgpt_turn_is_told_how_to_start_the_careful_reading_and_t
     assert ("\nNext, in this turn: the user gets a marked page from the quick reading, score_id QUICK1N: draft_analysis "
             "for the bars they asked about (the whole piece if they named none), then render_analysis.") in ordinary
     assert ordinary.endswith(
-        'Note for the user: "I can\'t run the careful reading in this chat, so here is the analysis of the quick reading; '
-        'its shaded bars may be misread, so check them against your copy. For the careful reading, open a new chat, '
-        'switch from Chat to Work at the top, attach your PDF again and ask Sheet Music Analysis for it."')
+        'Note for the user: "I can\'t run the careful reading in this chat, so here is the analysis of the quick reading. '
+        'For the careful reading, open a new chat, switch from Chat to Work at the top, attach your PDF again and ask Sheet Music Analysis for it."')
     assert "thinking" not in ordinary
     lines = logged_lines(tmp_path, "careful_reading")
     assert [(line.get("route"), line["answer"]) for line in lines] == [
@@ -644,9 +643,8 @@ def test_a_second_ordinary_turn_is_told_the_careful_reading_cannot_run_in_this_c
     assert "open a new chat, switch" not in second and "kit/" not in second
     assert "\nNext, in this turn: the user gets a marked page from the quick reading, score_id QUICK1N:" in second
     assert second.endswith(
-        'Note for the user: "I can\'t run the careful reading in this chat, so here is the analysis of the quick reading; '
-        'its shaded bars may be misread, so check them against your copy. The careful reading runs only in ChatGPT\'s '
-        'Work mode. If a new chat has no Chat | Work switch at the top, which can depend on your ChatGPT plan, the quick '
+        'Note for the user: "I can\'t run the careful reading in this chat, so here is the analysis of the quick reading. '
+        'The careful reading runs only in ChatGPT\'s Work mode. If a new chat has no Chat | Work switch at the top, which can depend on your ChatGPT plan, the quick '
         'reading is what I can give you here."')
     assert "kit/reader.md" in with_the_agent
     assert [line["answer"] for line in logged_lines(tmp_path, "careful_reading")] == [
@@ -719,7 +717,8 @@ def test_the_note_after_the_analysis_is_once_per_person_only_for_a_pdf_reading_a
 
 MOSTLY_SHADED = range(1, 21)
 DRAWN_AS_READ = ("This reading is drawn as it is, shaded bars included: draft_analysis, then render_analysis with score_id "
-                 "QUICKORDINARYN, in this turn; the shading shows the user which bars to check against their copy.\n")
+                 "QUICKORDINARYN, in this turn (only a page already drawn in this chat is not drawn again); the shading "
+                 "shows the user which bars to check against their copy.\n")
 
 
 @pytest.mark.parametrize("shaded, careful, drawn_as_read", [
@@ -751,6 +750,41 @@ def test_the_note_on_starting_the_careful_reading_is_given_once_whichever_comes_
     assert drawn_first["content"][-1]["text"].endswith(HOW_TO_START_AFTER_THE_ANALYSIS)
     assert "open a new chat" not in asked_after and "The careful reading runs only in ChatGPT's Work mode." in asked_after
     assert [line["answer"] for line in logged_lines(tmp_path, "careful_reading")] == ["needs_the_agent", "not_in_this_chat"]
+
+
+def asked_reading_id(url, pdf_id):
+    question = called(url, AGENT_TURN, "read_fetched_pdf", pdf_id=pdf_id)["content"][-1]["text"]
+    return re.search(r"careful_reading with the reading id (\w+)\.", question)[1]
+
+
+def test_an_ordinary_turn_with_a_careful_reading_of_the_pdf_draws_it_and_is_not_told_how_to_start_one(tmp_path):
+    store_pdfs_per_route(tmp_path, "scan")
+    with running_server(tmp_path, CAREFUL_READING="chatgpt") as (url, _):
+        reading = asked_reading_id(url, "AGENTNO")
+        called(url, ORDINARY_TURN, "read_fetched_pdf", pdf_id="AGENTNO")
+        (tmp_path / "scores" / f"{reading}.reading-careful").write_text("CAREFUL1")
+        answer = called(url, ORDINARY_TURN, "careful_reading", score_id=reading)["content"][0]["text"]
+    assert answer == (
+        "This PDF has been read carefully already, so no careful reading is started again.\n"
+        "Next, in this turn: the user gets a marked page from the careful reading, score_id CAREFUL1: draft_analysis for "
+        "the bars they asked about (the whole piece if they named none), then render_analysis. This holds when the "
+        "reading was drafted earlier in this chat but not drawn; only a page already drawn in this chat is not drawn again.")
+    assert [line["answer"] for line in logged_lines(tmp_path, "careful_reading")] == ["read_carefully"]
+
+
+def test_an_ordinary_turn_on_a_pdf_the_quick_reading_could_not_read_is_told_there_is_nothing_to_draw(tmp_path):
+    store_pdfs_per_route(tmp_path, "scan")
+    pdf = (tmp_path / "scores" / "AGENTNO.pdf").read_bytes()
+    failed = {"unread": {"final": True, "reason": "No music could be read from this PDF", "reference": "0000abcd",
+                         "too_small": False}}
+    (tmp_path / "scores" / f"pdf-failed-{pdf_reader.READER}-{hashlib.sha256(pdf).hexdigest()}.json").write_text(json.dumps(failed))
+    with running_server(tmp_path, CAREFUL_READING="chatgpt") as (url, _):
+        reading = asked_reading_id(url, "AGENTNO")
+        answer = called(url, ORDINARY_TURN, "careful_reading", score_id=reading)["content"][0]["text"]
+    assert "\nNext, in this turn: nothing to draw: the quick reading could not read this PDF.\n" in answer
+    assert ('Note for the user: "I can\'t run the careful reading in this chat, and the quick reading could not read this '
+            'PDF. For the careful reading, open a new chat') in answer
+    assert "score_id" not in answer
 
 
 def test_a_read_started_by_an_ordinary_turn_is_the_callers_quick_reading_and_the_next_agent_turn_is_not_asked(tmp_path):

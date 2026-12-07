@@ -1688,19 +1688,23 @@ ASK_BEFORE_THE_STEPS = {
 QUICK_STAYS, QUICK_FOLLOWS = ("the quick reading stays: score_id {score_id} is ready for draft_analysis",
                               "the quick reading follows: {again} reads the PDF")
 CAREFUL_STAYS = "the earlier careful reading stays: score_id {score_id} is ready for draft_analysis"
+NOT_DRAWN_TWICE = "only a page already drawn in this chat is not drawn again"
 DRAW_THE_READING = (
     "the user gets a marked page from the {kind} reading, score_id {score_id}: draft_analysis for the bars they asked "
     "about (the whole piece if they named none), then render_analysis. This holds when the reading was drafted earlier "
-    "in this chat but not drawn; only a page already drawn in this chat is not drawn again."
+    f"in this chat but not drawn; {NOT_DRAWN_TWICE}."
 )
 READ_THEN_DRAW = "{again} gives the quick reading, then draft_analysis and render_analysis draw it."
 NO_READING_TO_DRAW = "nothing to draw: the quick reading could not read this PDF."
-QUICK_PAGE_INSTEAD = ("I can't run the careful reading in this chat, so here is the analysis of the quick reading; its "
-                      "shaded bars may be misread, so check them against your copy. ")
+QUICK_PAGE_INSTEAD = "I can't run the careful reading in this chat, so here is the analysis of the quick reading. "
 NO_READING_INSTEAD = "I can't run the careful reading in this chat, and the quick reading could not read this PDF. "
 DRAWN_AS_READ = (
     "This reading is drawn as it is, shaded bars included: draft_analysis, then render_analysis with score_id "
-    "{score_id}, in this turn; the shading shows the user which bars to check against their copy.\n"
+    f"{{score_id}}, in this turn ({NOT_DRAWN_TWICE}); the shading shows the user which bars to check against their copy.\n"
+)
+READ_CAREFULLY_ALREADY = (
+    "This PDF has been read carefully already, so no careful reading is started again.\n"
+    "Next, in this turn: {next}"
 )
 NOT_A_PDF_READING = ("A careful reading is possible only for a PDF that has been sent to be read here, with that PDF's "
                      "reading id or the score_id of its quick reading.")
@@ -2485,12 +2489,14 @@ async def careful_reading(ctx: Context, score_id: str) -> CallToolResult:
     if not kept and await failed_for_good(card_of(pdf["digest"])):
         kept = NO_QUICK_AT_ALL
     if chatgpt_route(*request_parts(ctx)) == "ordinary":
+        if "careful" in pdf:
+            log("careful_reading", platform=source, pages=pages, answer="read_carefully")
+            return CallToolResult(content=[TextContent(type="text", text=READ_CAREFULLY_ALREADY.format(
+                next=DRAW_THE_READING.format(kind="careful", score_id=pdf["careful"])))])
         again = await told_before(pdf, score_id)
         log("careful_reading", platform=source, pages=pages, answer="not_in_this_chat" if again else "needs_the_agent")
         if quick_id:
             next_step, instead = DRAW_THE_READING.format(kind="quick", score_id=quick_id), QUICK_PAGE_INSTEAD
-        elif "careful" in pdf:
-            next_step, instead = DRAW_THE_READING.format(kind="careful", score_id=pdf["careful"]), ""
         elif kept == NO_QUICK_AT_ALL:
             next_step, instead = NO_READING_TO_DRAW, NO_READING_INSTEAD
         else:
