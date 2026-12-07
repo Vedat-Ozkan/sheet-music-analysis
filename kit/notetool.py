@@ -12,6 +12,12 @@ SURE, DOUBT, GUIDE, MARK = (220, 80, 0), (0, 0, 255), (255, 190, 90), (0, 150, 0
 FONT = cv2.FONT_HERSHEY_SIMPLEX
 CLEF_ROOM = 3.5
 SHEARS = np.arange(-0.05, 0.051, 0.005)
+KEY_DIFFERS = ('the tool counts {count} {signs} in the key signature at the start of this system, but the key '
+               'given is {given}. Zoom on the key signature of each staff and count its signs one by one; if your count '
+               'differs from the key given, give the labels the key you counted.')
+OCTAVE_CLEF = ('a small 8 belongs to a clef only where it is printed touching the clef; a number above the start of a '
+               'system is its bar number. Keep the 8 only if it is printed on this clef.')
+PLAIN = 'the page as printed, with rulers, without the tool\'s tracing; no lines or notes are named'
 WIDE_BOX = 'is much wider than most bars on this page: it may hold more than one bar, look in the picture for bar lines inside it'
 
 
@@ -50,7 +56,7 @@ def find_staves(ink, sp):
             tracks.append([i])
         elif col[i] > col[t[-1]]:
             t.append(i)
-    most = max(len(t) for t in tracks)
+    most = max((len(t) for t in tracks), default=0)
     kept = []
     for t in sorted(tracks, key=len, reverse=True):
         x = col[t[len(t) // 2]]
@@ -68,7 +74,8 @@ def find_staves(ink, sp):
             x0 -= 1
         while x1 < W - 1 and on[x1 + 1]:
             x1 += 1
-        staves.append(dict(x0=x0, x1=x1, L=L))
+        if x1 - x0 >= 8 * sp:
+            staves.append(dict(x0=x0, x1=x1, L=L))
     return sorted(staves, key=lambda s: s['L'][2].mean())
 
 
@@ -122,6 +129,8 @@ def analyse(path):
     z = int(np.ceil(12 / sp))
     ink = (flat(cv2.resize(g, None, fx=z, fy=z, interpolation=cv2.INTER_CUBIC), int(4 * sp * z)) < 0.7).astype(np.uint8)
     staves = find_staves(ink, sp * z)
+    if not staves:
+        raise SystemExit(f'no staves found in {path}')
     k = round(sp * z / 12)
     wide = cv2.dilate(ink, np.ones((1, 2 * k + 1), np.uint8))
     wider = cv2.dilate(ink, np.ones((1, 6 * k + 1), np.uint8))
@@ -271,6 +280,40 @@ def key_name(accidentals):
     return f"{len(accidentals)}{next(iter(accidentals.values()))}" if accidentals else '0'
 
 
+def key_signs(img, sy, j):
+    R, _, _, bottoms = rectify(img, sy, S, sy['x0'], min(img.shape[1], sy['x0'] + 18 * sy['sp']))
+    top = int(max(0, bottoms[j] - 6 * S))
+    ink = (R[top:int(bottoms[j] + 2 * S)] < 0.7).astype(np.uint8)
+    lines = cv2.dilate(cv2.morphologyEx(ink, cv2.MORPH_OPEN, np.ones((1, int(1.5 * S)), np.uint8)), np.ones((3, 1), np.uint8))
+    bare = ink & (1 - lines)
+    staff_top = bottoms[j] - 4 * S - top
+    strokes = [(x, y, w, h) for x, y, w, h, _ in sorted(cv2.connectedComponentsWithStats(
+        cv2.morphologyEx(ink, cv2.MORPH_OPEN, np.ones((int(1.7 * S), 1), np.uint8)))[2][1:].tolist())
+               if w <= 0.4 * S and h <= 3.4 * S and x >= 3.4 * S and 0.3 * S <= y + h - staff_top <= 5.5 * S]
+    signs, k = [], 0
+    while k < len(strokes) and strokes[k][0] - (signs[-1][1] if signs else 3.6 * S) <= 1.9 * S:
+        x, y, w, h = strokes[k]
+        pair = strokes[k + 1] if k + 1 < len(strokes) else None
+        if pair and pair[0] - x <= 0.9 * S and abs(pair[1] - y) < 0.6 * S and abs(pair[3] - h) < 0.4 * S:
+            signs.append(('#', pair[0]))
+            k += 2
+            continue
+        right = bare[y:y + h, x + w + 2:x + w + int(0.7 * S)]
+        upper, lower = right[:h // 3].mean(), right[-(h // 3):].mean()
+        if not (lower > 0.15 and upper < 0.5 * lower):
+            break
+        signs.append(('b', x))
+        k += 1
+    kinds = {kind for kind, _ in signs}
+    return None if len(kinds) > 1 else f'{len(signs)}{kinds.pop()}' if signs else '0'
+
+
+def printed_key(img, sy):
+    counted = [key_signs(img, sy, j) for j in range(len(sy['staves']))]
+    sure = [c for c in counted if c]
+    return sure[0] if len(set(sure)) == 1 and sure[0] != '0' and len(sure) >= min(2, len(counted)) else None
+
+
 def overlay(R, draw):
     base = cv2.cvtColor((R * 255).astype(np.uint8), cv2.COLOR_GRAY2BGR)
     top = base.copy()
@@ -344,6 +387,8 @@ def label(a):
         opening_key = [k for si, x, k in keys if (si, x) <= (i, 0)][-1]
         in_force = [key_name(opening_key)] + [f'{key_name(k)} from x={x}' for si, x, k in keys if si == i and x]
         print(f"system {i}: key {' then '.join(in_force)}, " + ', '.join(f"staff {i}.{j + 1} clef " + ' then '.join(c if not x else f'{c} from x={x}' for x, c in m) for j, m in enumerate(marks)))
+        if (counted := printed_key(img, sy)) and counted != key_name(opening_key):
+            print(f"KEY DIFFERS in system {i}: {KEY_DIFFERS.format(count=counted[:-1], signs=('sharp' if counted[-1] == '#' else 'flat') + 's' * (counted != f'1{counted[-1]}'), given=key_name(opening_key))}")
         wide, parts = 1700 * sy['sp'] / S, []
         for n, (p, q) in enumerate(sy['bars'], 1):
             cuts = np.linspace(p, q, int(np.ceil((q - p) / wide)) + 1)
@@ -374,6 +419,26 @@ def label(a):
                         chords.append([h])
                 words = [f"x{c[0]['src']} " + '+'.join(h['name'] + (f"?({h['doubt']})" if h['doubt'] else '') for h in sorted(c, key=lambda h: -h['y'])) for c in chords]
                 print(f'  {i}.{j + 1}: ' + ' | '.join(words))
+
+
+def plain_picture(img, area=None):
+    img = (img * 255).astype(np.uint8) if img.dtype.kind == 'f' else img
+    H, W = img.shape[:2]
+    x0, x1, y0, y1 = area or (0, W, 0, H)
+    if not (0 <= x0 < x1 <= W and 0 <= y0 < y1 <= H):
+        raise SystemExit(f'the area must lie inside the page, which is {W} pixels wide and {H} pixels high')
+    f = max(1, min(4, 1400 / max(x1 - x0, y1 - y0)))
+    crop = cv2.resize(img[y0:y1, x0:x1], None, fx=f, fy=f, interpolation=cv2.INTER_CUBIC)
+    crop = cv2.cvtColor(crop, cv2.COLOR_GRAY2BGR) if crop.ndim == 2 else crop
+    return rulers(crop, np.linspace(x0, x1, crop.shape[1]), np.linspace(y0, y1, crop.shape[0]))
+
+
+def plain(a):
+    img = cv2.imread(a.image)
+    if img is None:
+        raise SystemExit(f'cannot read image {a.image}')
+    cv2.imwrite(a.out, plain_picture(img, a.area))
+    print(f'{a.out}: {PLAIN}')
 
 
 def zoom(a):
@@ -411,7 +476,7 @@ def check(a):
         div = int(head[1])
 
         full, opening, bar = div * 4 * int(head[2]) // int(head[3]), head[4], None
-        keys, sig = {}, key_accidentals(opening)
+        keys, sig, clefs = {}, key_accidentals(opening), {}
         for line in filter(None, map(str.strip, lines[1:])):
             if stated := note_rules.staff_key(line):
                 keys[stated[0]] = key_accidentals(stated[1])
@@ -430,8 +495,13 @@ def check(a):
             m = re.fullmatch(r'(\d+\.\d+):(.*)', line)
             if not m or bar is None:
                 continue
-            staff_sig = keys.get(int(m[1].split('.')[0]), sig)
+            staff = int(m[1].split('.')[0])
+            staff_sig = keys.get(staff, sig)
             for t in m[2].split():
+                if clef := note_rules.CLEF.fullmatch(t):
+                    if clef[2] and clefs.get(staff) == clef[1]:
+                        print(f'{bar} {m[1]}: NOTE {t} after clef={clef[1]} on this staff: {OCTAVE_CLEF}')
+                    clefs[staff] = clef[1] + (clef[2] or '') + (clef[3] or '')
                 for letter, acc, octave in re.findall(r'([A-G])(##?|bb?)?(\d)', t):
                     if acc != staff_sig.get(letter, ''):
                         print(f'{bar} {m[1]}: {letter}{acc}{octave} departs from the key signature: find its printed accidental')
@@ -453,7 +523,7 @@ if __name__ == '__main__':
     sub = ap.add_subparsers(dest='cmd', required=True)
     for name, run, args in (('layout', layout, ['image', 'out']), ('label', label, ['image', 'outdir']),
                             ('zoom', zoom, ['image', 'x0', 'x1', 'y0', 'y1', 'out']), ('check', check, ['file']),
-                            ('pages', pages, ['file', 'outdir'])):
+                            ('plain', plain, ['image', 'out']), ('pages', pages, ['file', 'outdir'])):
         p = sub.add_parser(name)
         for arg in args:
             p.add_argument(arg, type=int if arg[0] in 'xy' else str)
@@ -462,5 +532,6 @@ if __name__ == '__main__':
     sub.choices['label'].add_argument('--change', default='', help='clef changes SYSTEM.STAFF@X=CLEF separated by commas, e.g. 2.2@1450=G,3.2@900=F')
     sub.choices['label'].add_argument('--key', default='0', help='key signature added to the labels, e.g. 3# or 2b, then changes SYSTEM@X=KEY, e.g. 4#,2@672=5b')
     sub.choices['zoom'].add_argument('--clef', choices=list(CLEF))
+    sub.choices['plain'].add_argument('--area', type=int, nargs=4, metavar=('X0', 'X1', 'Y0', 'Y1'), help='a close-up of this area instead of the whole page')
     a = ap.parse_args()
     a.run(a)

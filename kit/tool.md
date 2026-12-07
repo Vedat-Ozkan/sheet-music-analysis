@@ -72,3 +72,17 @@ The check uses the same rules as the server that builds the score from your file
 - `departs from the key signature`: point to the printed accidental for each one (on the note or earlier in the bar). Each staff is compared with its own key signature, the one its latest `t:` line gives or else `ks=`. If there is no accidental, the pitch is wrong, or the staff prints another key signature and needs its `t:` line (reader.md).
 - `entries for … sung notes`: the words line does not have one entry for each sung note of its voice. Count again.
 - `cannot be written as one note`: no single printed note has that length. Read the note value again; a note held across a beat is written as tied notes.
+
+## 7. When the tool cannot trace your page
+
+If the tool finds no staves on your page, or its tracing is plainly wrong for a system (a printed staff not traced, a staff traced where none is printed, most bar lines missing), read that system without the tool's tracing:
+
+    python3 kit/notetool.py plain IMAGE page.png
+
+shows the whole page as printed, with rulers, and
+
+    python3 kit/notetool.py plain IMAGE plain.png --area X0 X1 Y0 Y1
+
+an enlarged close-up of one area, with its X and Y read from the rulers. Keep the area to a bar or two of one system. Nothing is named in these pictures: find each note's line or space against the printed staff lines and the clef yourself, one bar at a time, and run `check` as usual.
+
+If you cannot make out the notes even so (the page is too blurred, dark or cut off), do not guess, and never fill bars with made-up notes: write only `NOT READ page=P:` and a few words on why, for example `NOT READ page=3: too blurred to make out the notes`. The user is told that this page is not in the reading. A page with music that you can read is never answered this way.

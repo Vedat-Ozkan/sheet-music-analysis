@@ -1589,7 +1589,7 @@ async def read_pdf_card(data: bytes, digest: str, source: str, arrived: bool, pe
             "pdf_url": pdf_url, "more_pages": more_pages, "shaded_bars": uneven_named, "page_images": [base64.b64encode(png).decode() for png in pages]}
 
 
-CAREFUL_COST = {"claude": "takes about {minutes} minutes with one helper per page on Sonnet at medium effort, uses a lot "
+CAREFUL_COST = {"claude": "takes about {minutes} minutes with one helper per page on Sonnet at high effort, uses a lot "
                           "of your plan's usage allowance (as a guide, a 10-page piece can use most of a five-hour allowance "
                           "on a standard paid plan),",
                 "other": "is slower than the quick one, uses your own plan's usage,"}
@@ -1637,8 +1637,8 @@ CAREFUL_STEPS_WITH_TOOLS = (
     "that no helpers were available. Only what is printed counts: the reading uses neither a web search for the piece "
     "nor a remembered version of it.\n"
     "2. Hand in: when every helper has answered, use_careful_reading takes this careful reading's own score_id "
-    "({score_id}) and, as pages, each helper's answer in full, unchanged, without any page whose helper answered NO "
-    "MUSIC. It returns a new score_id for the careful reading."
+    "({score_id}) and, as pages, each helper's answer in full, unchanged (a NOT READ answer too), without any page "
+    "whose helper answered NO MUSIC. It returns a new score_id for the careful reading."
 )
 CAREFUL_STEPS = (
     "Steps for the careful reading of the user's PDF ({pages}), in order, in the chat's code sandbox.\n"
@@ -1657,15 +1657,15 @@ CAREFUL_STEPS = (
     "that no helpers were available. Only what is printed counts: the reading uses neither a web search for the "
     "piece nor a remembered version of it.\n"
     "5. Hand in: when every page file exists, use_careful_reading takes this careful reading's own score_id "
-    "({score_id}) and, as pages, the full text of page1.n1, page2.n1 and so on, unchanged, without any page whose "
-    "helper wrote NO MUSIC. It returns a new score_id for the careful reading."
+    "({score_id}) and, as pages, the full text of page1.n1, page2.n1 and so on, unchanged (a NOT READ file too), "
+    "without any page whose helper wrote NO MUSIC. It returns a new score_id for the careful reading."
 )
 FIRST_PAGES_WITH_MUSIC = (
     " A careful reading takes the first {count} pages that have music: a helper is started for each of pages 1 to "
     "{count}, and for each helper that writes NO MUSIC, one more for the next page, until {count} pages have music or "
     "the PDF ends."
 )
-HELPER_SETTINGS = {"claude": "Each helper runs on the Sonnet model at medium effort.",
+HELPER_SETTINGS = {"claude": "Each helper runs on the Sonnet model at high effort.",
                    "other": "Each helper runs at the highest thinking setting available."}
 KIT = HERE.parent / "kit"
 KIT_FILES = ("notetool.py", "note_rules.py", "tool.md", "reader.md")
@@ -2494,8 +2494,8 @@ NO_SUCH_PAGE = "This PDF has {pages}; page takes a number from 1 to {count}."
 LABELS_NEED = ("labels needs clefs: one clef for each staff of a system, from the top, each G, F, C or T, separated by "
                "commas (G,F); key, the key signature as the number of sharps or flats (2#, 3b or 0), then any change as SYSTEM@X=KEY "
                "(4#,2@672=5b); and clef_changes, if any, as SYSTEM.STAFF@X=CLEF separated by commas (2.2@1450=G).")
-ZOOM_NEEDS = ("zoom needs area: four whole numbers [X0, X1, Y0, Y1] in pixels of the page, read from the rulers on a "
-              "picture, with X0 below X1, Y0 below Y1, and none below 0.")
+ZOOM_NEEDS = ("area is four whole numbers [X0, X1, Y0, Y1] in pixels of the page, read from the rulers on a picture, with "
+              "X0 below X1, Y0 below Y1, and none below 0; zoom needs one.")
 CHECK_NEEDS = "check needs notes: the note list written so far, at most {most:,} characters."
 NO_SUCH_PICTURE = "This step of page {page} has {count} picture(s); picture takes a number from 1 to {count}."
 MEASURING_BUSY = "Other pages are being measured just now; calling again in about {seconds} seconds gets this {step}."
@@ -2510,7 +2510,7 @@ KEY_SIGNATURES = re.compile(r"(0|[1-7][#b])(,\d+@\d+=(0|[1-7][#b]))*")
 def wrong_arguments(step: str, clefs: str, key: str, clef_changes: str, area: list[int] | None, notes: str) -> str | None:
     if step == "labels" and not (CLEFS.fullmatch(clefs) and KEY_SIGNATURES.fullmatch(key) and CLEF_CHANGES.fullmatch(clef_changes)):
         return LABELS_NEED
-    if step == "zoom" and not (area and len(area) == 4 and 0 <= area[0] < area[1] and 0 <= area[2] < area[3]):
+    if (step == "zoom" or step == "plain" and area) and not (area and len(area) == 4 and 0 <= area[0] < area[1] and 0 <= area[2] < area[3]):
         return ZOOM_NEEDS
     if step == "check" and not 0 < len(notes) <= NOTES_MOST:
         return CHECK_NEEDS.format(most=NOTES_MOST)
@@ -2556,14 +2556,15 @@ def look_result(page: int, step: str, number: int, text: str, pictures: list[tup
         "(clefs names the clef of each staff of a system from top to bottom, G F C or T, e.g. G,F; key the key signature "
         "as the number of sharps or flats, e.g. 2#, 3b or 0, then changes as SYSTEM@X=KEY; clef_changes as "
         "SYSTEM.STAFF@X=CLEF separated by commas). step zoom: a close look at area [X0, X1, Y0, Y1] in pixels of the page, "
-        "with the lines named in clef when given. Picture 1 carries the printed list of the step; each result says how "
+        "with the lines named in clef when given. step plain: the page as printed with rulers and without the tool's "
+        "tracing, or a close-up of area when given. Picture 1 carries the printed list of the step; each result says how "
         "many pictures the step has. step check: checks the note list given as notes against the rules the hand-in uses."
     ),
     annotations=read_only(LOOKING_TITLE),
 )
 @observed
 async def look_at_page(ctx: Context, score_id: str, page: int,
-                       step: Literal["instructions", "layout", "labels", "zoom", "check"], picture: int = 1,
+                       step: Literal["instructions", "layout", "labels", "zoom", "plain", "check"], picture: int = 1,
                        clefs: str = "", key: str = "0", clef_changes: str = "", area: list[int] | None = None,
                        clef: Literal["G", "F", "C", "T"] | None = None, notes: str = "") -> CallToolResult:
     source = platform(ctx)
@@ -2585,7 +2586,8 @@ async def look_at_page(ctx: Context, score_id: str, page: int,
     if wrong := wrong_arguments(step, clefs, key, clef_changes, area, notes):
         log("look_at_page", platform=source, step=step, page=page, error="ScoreError", reason=wrong)
         return error_result(wrong)
-    arguments = {"layout": (), "labels": (clefs, key, clef_changes), "zoom": (*(area or ()), clef), "check": (notes,)}[step]
+    arguments = {"layout": (), "labels": (clefs, key, clef_changes), "zoom": (*(area or ()), clef), "plain": tuple(area or ()),
+                 "check": (notes,)}[step]
     job = {"step": "check", "notes": notes} if step == "check" else {
         "key": (digest, page), "pdf": data, "number": page, "step": step, "clefs": clefs, "key_signature": key, "changes": clef_changes,
         "area": area, "clef": clef, "room": PICTURE_ROOM}
@@ -2612,6 +2614,12 @@ BEYOND_THE_LIMIT = (
     "Note for the user: \"This careful reading covers {given} of your PDF's {of}, as many pages with music as a "
     "careful reading takes, so {beyond} {verb} not in it.\""
 )
+
+
+NOT_READ = re.compile(r"\s*NOT READ page=([1-9]\d*):")
+NOT_READ_NOTE = "Note for the user: \"I could not make out the notes on {pages} of your PDF, so {it} not in this careful reading.\"\n"
+NOTHING_READ = ("No page of this PDF could be read carefully: every helper answered NOT READ. Note for the user: \"I could not "
+                "make out the notes on the pages of your PDF, so there is no careful reading of it.\"")
 
 
 SENT_BACK = (
@@ -2651,6 +2659,11 @@ async def use_careful_reading(ctx: Context, score_id: str, pages: list[str]) -> 
         log("limit", tool="use_careful_reading", platform=source)
         return error_result(LIMIT_MESSAGE)
     pdf_pages = pdf["pages"]
+    not_read = sorted({int(found[1]) for page in pages if (found := NOT_READ.match(page))})
+    pages = [page for page in pages if not NOT_READ.match(page)]
+    if not_read and not pages:
+        log("use_careful_reading", platform=source, error="ScoreError", reason=NOTHING_READ, not_read=not_read, outcome="user_error")
+        return error_result(NOTHING_READ)
     numbers = [note_rules.page_number(page) or 0 for page in pages]
     if len(pages) > pdf_pages or max(numbers, default=0) > pdf_pages:
         too_many = f"This PDF has {page_count(pdf_pages)}; hand in one note list for each of its pages, with its page number."
@@ -2701,10 +2714,10 @@ async def use_careful_reading(ctx: Context, score_id: str, pages: list[str]) -> 
     if "digest" in pdf:
         await keep_fact(pdf_id, "careful", code)
     log("use_careful_reading", platform=source, pages=len(pages), pdf_pages=pdf_pages, bars=len(bars),
-        chars_in=sum(map(len, pages)), bars_shaded=len(shaded))
+        chars_in=sum(map(len, pages)), bars_shaded=len(shaded), not_read=not_read)
     full = len(kept) == CAREFUL_PAGES
     last = kept[-1] if full else pdf_pages
-    missing = [number for number in range(1, last + 1) if number not in built.bars]
+    missing = [number for number in range(1, last + 1) if number not in built.bars and number not in not_read]
     beyond = list(range(last + 1, pdf_pages + 1))
     given, of = pages_named(sorted(built.bars)), page_count(pdf_pages)
     part_only = ((PART_OF_THE_PDF.format(given=given, of=of) if missing else "")
@@ -2714,6 +2727,7 @@ async def use_careful_reading(ctx: Context, score_id: str, pages: list[str]) -> 
     parts = len(ET.fromstring(built.score).findall("part"))
     in_doubt = still_in_doubt(built, named, read_again)
     in_doubt += "".join(f"Note for the user: \"{said}\"\n" for said in built.notes)
+    in_doubt += NOT_READ_NOTE.format(pages=pages_named(not_read), it="that page is" if len(not_read) == 1 else "those pages are") if not_read else ""
     return CallToolResult(content=[TextContent(type="text", text=(
         f"score_id: {code}\nThe careful reading is stored: measures {bars[0]} to {bars[-1]}.{part_only}\nIt is "
         "analysed and drawn as an attached MusicXML file is.\n" + (SEVERAL_PARTS.format(parts=parts) if parts > 1 else "") +

@@ -72,7 +72,7 @@ def test_a_scan_is_offered_a_careful_reading_and_the_pages_become_a_score(tmp_pa
     assert reading == typeset == elsewhere
     assert "careful" not in reading and reading.endswith("\nscore_id QUICK1 is ready for draft_analysis.")
     assert "it needs no check by the user first" in reading
-    assert ("takes about 10 minutes with one helper per page on Sonnet at medium effort, uses a lot of your plan's usage "
+    assert ("takes about 10 minutes with one helper per page on Sonnet at high effort, uses a lot of your plan's usage "
             "allowance (as a guide, a 10-page piece") in app.careful_warning(3, "claude")
 
     refused = asyncio.run(app.mcp.call_tool("careful_reading", {"score_id": "QUICK1"}))
@@ -540,6 +540,23 @@ def test_a_careful_reading_covers_every_page_of_a_scan_longer_than_the_quick_rea
     again = asyncio.run(app.read_pdf_data(out.getvalue(), "other", None, "read_pdf"))
     assert pages_read == [pdf_reader.READ_PAGES] and f"read from their {total}-page PDF" in text_of(again)
     assert json.loads(app.store.get(app.reading_key(score_id))) == {"pages": total, "pdf_digest": hashlib.sha256(out.getvalue()).hexdigest()}
+
+
+def test_a_page_a_helper_could_not_read_is_left_out_and_named_for_the_user(tmp_path, monkeypatch):
+    monkeypatch.setattr(app, "store", app.LocalStore(tmp_path))
+    app.store.put("scores/QUICK1", QUICK_READING.read_bytes())
+    app.store.put(app.reading_key("QUICK1"), json.dumps({"pages": 3}).encode())
+    not_read = [f"NOT READ page={page}: too blurred to make out the notes" for page in (2, 3)]
+
+    def handed_in(pages):
+        return asyncio.run(app.mcp.call_tool("use_careful_reading", {"score_id": "QUICK1", "pages": pages}))
+
+    first_only = text_of(handed_in([PAGES[0], *not_read]))
+    assert first_only.startswith("score_id: ") and "It holds" not in first_only
+    assert ('Note for the user: "I could not make out the notes on pages 2 and 3 of your PDF, so those pages are not in this '
+            'careful reading."') in first_only
+    nothing = handed_in(not_read)
+    assert nothing.is_error and text_of(nothing) == app.NOTHING_READ
 
 
 def test_a_pdf_longer_than_the_careful_page_limit_is_read_up_to_its_first_pages_with_music_and_says_what_is_left(tmp_path, monkeypatch):
