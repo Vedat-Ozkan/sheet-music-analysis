@@ -59,7 +59,7 @@ from engine.annotations import AnnotationList, view_named
 from engine.errors import UserError
 from engine.export import export_midi, export_musicxml, export_romantext
 from server.measuring import Busy, Measuring
-from engine.render import ScoreError, load_toolkit, parse_measures, require_notes, xml_text
+from engine.render import ScoreError, load_toolkit, parse_measures, require_notes, score_index, xml_text
 from engine.score import PositionError, ScoreIndex
 from kit import note_rules
 from server import IMPORTS_BEGUN, SERVER_FILES
@@ -959,7 +959,7 @@ async def render_analysis(
         if not asked:
             raise UserError(NOTHING_TO_DRAW.format(score_id=clean_id(score_id)))
         with stage("parse"):
-            index = await in_turn(lambda: ScoreIndex(load_toolkit(score).getMEI()))
+            index = await in_turn(lambda: score_index(score))
         measures = index.numbers(named)
         chosen = {measure.number for measure in index.select(*(measures or (None, None)), include_pickup=False)}
         shaded = [bar for bar in await shaded_bars(score_id) if bar in chosen]
@@ -1562,7 +1562,7 @@ async def read_pdf_card(data: bytes, digest: str, source: str, arrived: bool, pe
 
     def card_drawings():
         spots = pdf_reader.problem_spots(score)
-        index = ScoreIndex(load_toolkit(score).getMEI())
+        index = score_index(score)
         named = ([index.measure(bar).printed for bar in spots[0]], spots[1])
         plain = render(score, AnnotationList(annotations=[]))
         output_checks.check_reading(score, reading["pages"], plain.page_count)
@@ -2667,7 +2667,7 @@ async def use_careful_reading(ctx: Context, score_id: str, pages: list[str]) -> 
     try:
         with stage("parse"):
             built = await in_turn(lambda: from_notes.hand_in(pages))
-            named = await in_turn(lambda: {measure.number: measure.name for measure in ScoreIndex(load_toolkit(built.score).getMEI()).measures})
+            named = await in_turn(lambda: {measure.number: measure.name for measure in score_index(built.score).measures})
             bars = list(named.values())
     except UserError as error:
         log("use_careful_reading", platform=source, **logged(error), pages=len(pages), outcome="user_error")

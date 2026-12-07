@@ -322,7 +322,8 @@ class _Loudness:
     def at(self, ms: float) -> int:
         value = float(self.level(ms))
         for begin, end, rising in self.swells:
-            following = next((time for time in self.times if time > begin), None)
+            after = bisect_right(self.times, begin)
+            following = self.times[after] if after < len(self.times) else None
             finish = end if end is not None else following if following is not None else begin + 4000
             if not begin <= ms < finish:
                 continue

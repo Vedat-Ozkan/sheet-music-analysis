@@ -13,7 +13,7 @@ from music21.duration import Duration
 from engine import notes, tint
 from engine.errors import UserError
 from engine.overlay import Box, PageLayout
-from engine.render import Engraving, incoming_ties, load_toolkit, musicxml_text, shorten_ties
+from engine.render import Engraving, incoming_ties, load_toolkit, musicxml_text, score_index, shorten_ties
 from engine.score import PITCH, Mark, ScoreIndex, spelled
 
 
@@ -71,7 +71,7 @@ def _read(score: bytes, part: str | None):
         if p.get("id") != selected.get("id"):
             isolated.remove(p)
     _drop_absent_parts(isolated.find("part-list"), selected.get("id"))
-    index = ScoreIndex(load_toolkit(ET.tostring(isolated)).getMEI())
+    index = score_index(ET.tostring(isolated))
     bars = selected.findall("measure")
     if [s.index for m in index.measures for s in m.segments] != list(range(1, len(bars) + 1)):
         lengths = {p.get("id"): len(p.findall("measure")) for p in parts}

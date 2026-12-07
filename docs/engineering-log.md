@@ -5585,6 +5585,24 @@ The Claude wire records (`tests/golden/wire/claude.json`, `claude-code.json`, #6
 
 **Checks.** New tests: a request ended while its claim waits gives that process back; a claim after the end is refused and takes nothing (`tests/test_verovio_workers.py`); a production deploy with `CAREFUL_READING` unset stops before running any command, and one with it set and empty goes on (`tests/test_deploy_guard.py`, with `git` and `gcloud` replaced by stubs that only record and fail, so nothing can deploy). The three that should fail on `main` do; all four pass here. `tests/test_verovio_workers.py`, `tests/test_deploy_guard.py`, `tests/test_read_in_own_request.py` and `tests/test_site_facts.py` with the reader set: 44 passed. **NOT RUN:** the full suite on this PC (CI runs it on the pull request); a real deploy.
 
+### 278. A 30-part band score is drawn in half the time: slur checks and the MIDI loudness look only where they can matter, and a score's note index is built once (2026-12-07, branch `big-ensemble-render`, steps 1-2)
+
+**Problem.** On 4 December a Claude user sent a concert-band score (30 parts, 130 bars, 7.6 MB of MusicXML, 19,158 notes) and asked for bars 1-28. The full-score drawing took 698 s (render 482 s, publish 116 s), the piano version 571 s, and a third call answered "busy". The production logs show all three on one instance. Python score work runs one job at a time per instance and the engraver has two worker processes, so the two drawings queued behind each other's stages and the third found both workers taken. Locally the same piano drawing's parse took 42 s when run beside the full drawing, against 7 s alone. Production ran about three times slower than the development PC for this work.
+
+**Causes, measured locally** (one drawing at a time; full drawing 110 s: parse 5, render 66, export 6, publish 33; piano drawing 71 s):
+- Slur placement (`slurs._collisions`) tested every point of every slur against every box on the page: 82 million tests on a 30-staff page, 60 s under the profiler.
+- The MIDI download's loudness (`performance._Loudness.at`) searched the whole list of loudness changes for every note and every swell: 12.8 million steps, 32 s under the profiler.
+- Every step that needs the note index read the whole score again: `ScoreIndex(load_toolkit(score).getMEI())` ran in the parse, the MusicXML and RomanText downloads and the piano reduction, about 6.6 s each for this score.
+
+**Changed.**
+- Slur placement first keeps only the boxes and beams that overlap the slur's own area; the tests on them are the same.
+- The loudness look-up uses a binary search for the next change.
+- `render.score_index(score)` builds the note index of a score with the engraver's default settings and keeps the last two. Every place in `engine/` and `server/` that built it the same way now calls it. Only `performance` and `notes` change an index after building it, and both build their own.
+
+**Numbers.** Band score, bars 1-28, locally: full drawing 110 s → 55 s (render 66 → 42, export 6 → 0.4, publish 33 → 6); piano drawing 71 → 33 s. `tools/diff_check.py --base origin/bundle-2026-12-03 render export`: 28 and 6 inputs, 0 changed. `test_awkward`, `test_performance`, `test_export`, `test_export_corpus`, `test_annotate`, `test_piano_reduction`, `test_correct`, `test_check_analysis`, `test_marked_pieces`: 742 passed, 3 xfailed. `test_read_pdf`, `test_bar_names`, `test_correct_flow`, `test_structured_results`, `test_wire_contract`, `test_careful_reading`: 949 passed, 18 skipped (the real PDF tests, reader not set). Compute per drawing goes down; nothing is added.
+
+**Not done here.** The drawn card of this score is one page 27,161 px tall: with 28 bars asked for, the card is laid out as one page, and one 30-staff system is taller than a card page may be. Shrinking the page to fit, as the PDF does, also shrinks the analysis labels by the same factor (they are drawn at a fixed size in page units), and on the first page the numerals then fell below the page. That design is open. The piano reduction's hand search (`piano._hands`) is the next largest cost and is left for a later step. **NOT RUN:** the full suite; the real PDF tests; staging.
+
 ## Reproducing
 
 ```bash

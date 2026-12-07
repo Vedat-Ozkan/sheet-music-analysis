@@ -11,7 +11,7 @@ from engine.errors import UserError
 from engine.annotations import Alternative, AnnotationList, Cadence, Callout, Harmony, NoteRef, NonChordTone, Phrase, Region, VoiceLeading
 from engine.overlay import PageLayout
 from engine import output_checks
-from engine.render import PAPER, VEROVIO_OPTIONS, Engraving, check_range, incoming_ties, load_toolkit, shorten_ties
+from engine.render import PAPER, VEROVIO_OPTIONS, Engraving, check_range, incoming_ties, load_toolkit, score_index, shorten_ties
 from engine.score import PositionError, ScoreIndex
 
 if TYPE_CHECKING:
@@ -316,13 +316,13 @@ def _make_room_for_codes(toolkit, relayout, index, ties, annotations, view, role
 def _piano_version(score: bytes, annotations: AnnotationList, measures: tuple[int, int] | None) -> tuple[bytes, AnnotationList, dict[int, str]]:
     from engine import piano as piano_reduction
 
-    original = ScoreIndex(load_toolkit(score).getMEI())
+    original = score_index(score)
     check(annotations, original)
     refs = [ref for a in annotations.annotations for ref in _note_refs(a)]
     found = [original.find_note(**ref.model_dump()) for ref in refs]
     keep = [(ref.measure, event.onset, event.pitch, event.duration) for ref, event in zip(refs, found)]
     reduced = piano_reduction.reduce(score, measures, keep, original)
-    index = ScoreIndex(load_toolkit(reduced).getMEI())
+    index = score_index(reduced)
     moved = {}
     for ref, event in zip(refs, found):
         try:
