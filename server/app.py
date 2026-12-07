@@ -60,7 +60,7 @@ from engine.errors import UserError
 from engine.export import export_midi, export_musicxml, export_romantext
 from server.measuring import Busy, Measuring
 from engine.render import ScoreError, load_toolkit, parse_measures, require_notes, xml_text
-from engine.score import PositionError, ScoreIndex
+from engine.score import Measure, PositionError, ScoreIndex
 from kit import note_rules
 from server import IMPORTS_BEGUN, SERVER_FILES
 
@@ -904,6 +904,39 @@ SHADED_ON_PAGE = ("Note for the user: \"The shaded bars ({bars}) may be misread 
                   "be wrong; if a bar was misread, tell me what it should be and I can correct it.\"")
 
 
+CHORD_GAPS = ("Bars without a chord mark: {bars} ({marked} of the {needed} drawn bars that strike new notes have one). "
+              "The analysis covers them once their chords are added (draft_analysis gives the notes of those bars; "
+              "render_analysis draws the full list again), or once the reply tells the user which bars it analyses. Bars "
+              "that keep one chord throughout, or a request for marks other than chords, need no change.")
+FEWEST_BARS_CHECKED_FOR_CHORDS = 4
+LONGEST_FAIR_BARE_STRETCH = 7
+
+
+def bare_stretches(index: ScoreIndex, measures: tuple[int, int] | None, annotations: AnnotationList,
+                   view: str) -> tuple[list[list[Measure]], int]:
+    striking = index.bars_striking_notes(measures)
+    if view not in ("all", "harmony") or len(striking) < FEWEST_BARS_CHECKED_FOR_CHORDS:
+        return [], len(striking)
+    chorded = {annotation.at.measure for annotation in annotations.annotations
+               if annotation.type == "harmony" and annotations.visible("harmony", annotation, view, None)}
+    stretches = [[]]
+    for measure in striking:
+        if measure.number in chorded:
+            stretches.append([])
+        else:
+            stretches[-1].append(measure)
+    stretches = [stretch for stretch in stretches if stretch]
+    bare = sum(map(len, stretches))
+    if 2 * bare <= len(striking) and all(len(stretch) <= LONGEST_FAIR_BARE_STRETCH for stretch in stretches):
+        return [], len(striking)
+    return stretches, len(striking)
+
+
+def chord_gaps_text(stretches: list[list[Measure]], needed: int) -> str:
+    bars = ", ".join(stretch[0].name if len(stretch) == 1 else f"{stretch[0].name}-{stretch[-1].name}" for stretch in stretches)
+    return CHORD_GAPS.format(bars=bars, marked=needed - sum(map(len, stretches)), needed=needed)
+
+
 def shaded_key(score_id: str) -> str:
     return f"scores/{clean_id(score_id)}.shaded"
 
@@ -1011,13 +1044,16 @@ async def render_analysis(
     more_pages = (f"\nThe card shows the first {CARD_PAGES} of the {engraving.page_count} pages; the PDF has them all."
                   if engraving.page_count > CARD_PAGES else "")
     in_range = {measure.number for measure in index.select(*(measures or (None, None)))}
+    stretches, needed = bare_stretches(index, measures, annotations, view)
     log("render_analysis", platform=source, annotations=len(annotations.annotations), png_bytes=len(png), piano=piano,
         view=view, measure_range=measure_range, left_out=asked - len(annotations.annotations) or None,
         harmony=sum(annotation.type == "harmony" and annotation.at.measure in in_range
                     and annotations.visible("harmony", annotation, view, None) for annotation in annotations.annotations),
-        bars=index.bars_drawn(measures))
+        bars=index.bars_drawn(measures), chords_missing=sum(map(len, stretches)) or None)
     shaded = [index.measure(bar).printed for bar in shaded]
     structured_content = {**links, "caption": card_caption(drawn, view, piano), "shaded_bars": shaded}
+    if stretches:
+        left_out.append(chord_gaps_text(stretches, needed))
     left_out.append(callouts_text(engraving.callouts))
     if engraving.preview.key_drawn:
         left_out.append(KEY_ON_PAGE)
