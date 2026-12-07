@@ -83,7 +83,7 @@ shows the whole page as printed, with rulers, and
 
     python3 kit/notetool.py plain IMAGE plain.png --area X0 X1 Y0 Y1
 
-an enlarged close-up of one area, with its X and Y read from the rulers. Keep the area to a bar or two of one system. Nothing is named in these pictures: find each note's line or space against the printed staff lines and the clef yourself, one bar at a time, and run `check` as usual.
+an enlarged close-up of one area, with its X and Y read from the rulers. Keep the area to a bar or two of one system. Nothing is named in these pictures: find each note's line or space against the printed staff lines and the clef yourself, one bar at a time, and run `check` as usual. First count the systems on the whole page and write that number down; then read them all, from the top down. Your note list ends with the last bar of the last system: a page handed in with systems left out loses that music without anyone being told.
 
 `NOT READ` is only for a page whose note heads cannot be seen at all, even in a plain close-up of a single bar. A grey, soft or small picture is not a reason, and neither is a tracing the tool got wrong: if a close-up of one bar shows the staff lines and the note heads, read the page bar by bar from such close-ups, however many it takes. Never guess, and never fill bars with made-up notes. Only if close-ups of single bars in three different systems show no note you can place, write only `NOT READ page=P:` and a few words on why, for example `NOT READ page=3: too blurred to make out the note heads`. The user is then told that this page is not in the reading.
 
