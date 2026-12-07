@@ -72,6 +72,11 @@ def test_a_real_thin_drawing_leaves_out_bars_held_over_or_single_line(stored):
     assert "(10 of the 50 drawn bars that have a chord to name have one)" in text
 
 
+def test_under_half_with_only_short_gaps_is_enough(stored):
+    text = drawn(stored("MOZART", MOZART.read_bytes()), in_bars(MOZART_ANALYSIS, (1, 4, 7)), measure_range="1-8")
+    assert GAPS not in text
+
+
 def test_a_melody_alone_has_no_chord_to_name(stored):
     text = drawn(stored("MELODY", MELODY.read_bytes()), [{"type": "harmony", "at": {"measure": 1}, "label": "I", "key": "C"}])
     assert GAPS not in text

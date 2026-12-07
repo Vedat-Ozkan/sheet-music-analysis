@@ -910,6 +910,7 @@ CHORD_GAPS = ("Bars without a chord mark: {bars} ({marked} of the {needed} drawn
               "that keep one chord throughout, or a request for marks other than chords, need no change.")
 FEWEST_BARS_CHECKED_FOR_CHORDS = 4
 LONGEST_FAIR_BARE_STRETCH = 7
+SHORTEST_GAP_UNDER_HALF = 4
 
 
 def bare_stretches(index: ScoreIndex, measures: tuple[int, int] | None, annotations: AnnotationList, view: str,
@@ -926,8 +927,9 @@ def bare_stretches(index: ScoreIndex, measures: tuple[int, int] | None, annotati
         else:
             stretches[-1].append(measure)
     stretches = [stretch for stretch in stretches if stretch]
-    bare = sum(map(len, stretches))
-    if 2 * bare <= len(with_chords) and all(len(stretch) <= LONGEST_FAIR_BARE_STRETCH for stretch in stretches):
+    longest = max(map(len, stretches), default=0)
+    under_half = 2 * sum(map(len, stretches)) > len(with_chords)
+    if longest <= LONGEST_FAIR_BARE_STRETCH and not (under_half and longest >= SHORTEST_GAP_UNDER_HALF):
         return [], len(with_chords)
     return stretches, len(with_chords)
 
