@@ -4,7 +4,7 @@ What changed for users, newest first. Numbers in brackets are entries in `docs/e
 
 ## Unreleased
 
-- Not released yet: a drawing meant to show harmony that has chords on fewer than half its bars, or none on 8 bars in a row, tells the chat which bars are bare, so it fills them or tells the user which bars it analysed [276].
+- Not released yet: a drawing meant to show harmony that has chords on fewer than half the bars where notes sound together, or none on 8 such bars in a row, tells the chat which bars are bare, so it fills them or tells the user which bars it analysed [276].
 - Not released yet: in the careful reading, a note tied from the bar before keeps its sharp or flat; the reading kit's own check had told the reader to drop it (Chopin's Prelude op. 28 no. 4, bar 9) [269].
 - Not released yet: the picture check of a careful reading places a staff with no clef written as the score is built (a bass staff at the bottom of a piano page), instead of sending back bars the reader had right [270].
 - Not released yet: a score sent again counts once against the daily limit even when the file is rewritten [268] (#80).

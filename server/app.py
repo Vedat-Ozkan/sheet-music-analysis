@@ -904,7 +904,7 @@ SHADED_ON_PAGE = ("Note for the user: \"The shaded bars ({bars}) may be misread 
                   "be wrong; if a bar was misread, tell me what it should be and I can correct it.\"")
 
 
-CHORD_GAPS = ("Bars without a chord mark: {bars} ({marked} of the {needed} drawn bars that strike new notes have one). "
+CHORD_GAPS = ("Bars without a chord mark: {bars} ({marked} of the {needed} drawn bars that have a chord to name have one). "
               "The analysis covers them once their chords are added (draft_analysis gives the notes of those bars; "
               "render_analysis draws the full list again), or once the reply tells the user which bars it analyses. Bars "
               "that keep one chord throughout, or a request for marks other than chords, need no change.")
@@ -912,24 +912,24 @@ FEWEST_BARS_CHECKED_FOR_CHORDS = 4
 LONGEST_FAIR_BARE_STRETCH = 7
 
 
-def bare_stretches(index: ScoreIndex, measures: tuple[int, int] | None, annotations: AnnotationList,
-                   view: str) -> tuple[list[list[Measure]], int]:
-    striking = index.bars_striking_notes(measures)
-    if view not in ("all", "harmony") or len(striking) < FEWEST_BARS_CHECKED_FOR_CHORDS:
-        return [], len(striking)
-    chorded = {annotation.at.measure for annotation in annotations.annotations
-               if annotation.type == "harmony" and annotations.visible("harmony", annotation, view, None)}
+def bare_stretches(index: ScoreIndex, measures: tuple[int, int] | None, annotations: AnnotationList, view: str,
+                   spanned_bars: set[int]) -> tuple[list[list[Measure]], int]:
+    with_chords = index.bars_with_chords(measures)
+    if view not in ("all", "harmony") or len(with_chords) < FEWEST_BARS_CHECKED_FOR_CHORDS:
+        return [], len(with_chords)
+    chorded = spanned_bars | {annotation.at.measure for annotation in annotations.annotations
+                              if annotation.type == "harmony" and annotations.visible("harmony", annotation, view, None)}
     stretches = [[]]
-    for measure in striking:
+    for measure in with_chords:
         if measure.number in chorded:
             stretches.append([])
         else:
             stretches[-1].append(measure)
     stretches = [stretch for stretch in stretches if stretch]
     bare = sum(map(len, stretches))
-    if 2 * bare <= len(striking) and all(len(stretch) <= LONGEST_FAIR_BARE_STRETCH for stretch in stretches):
-        return [], len(striking)
-    return stretches, len(striking)
+    if 2 * bare <= len(with_chords) and all(len(stretch) <= LONGEST_FAIR_BARE_STRETCH for stretch in stretches):
+        return [], len(with_chords)
+    return stretches, len(with_chords)
 
 
 def chord_gaps_text(stretches: list[list[Measure]], needed: int) -> str:
@@ -1044,7 +1044,7 @@ async def render_analysis(
     more_pages = (f"\nThe card shows the first {CARD_PAGES} of the {engraving.page_count} pages; the PDF has them all."
                   if engraving.page_count > CARD_PAGES else "")
     in_range = {measure.number for measure in index.select(*(measures or (None, None)))}
-    stretches, needed = bare_stretches(index, measures, annotations, view)
+    stretches, needed = bare_stretches(index, measures, annotations, view, engraving.spanned_bars)
     log("render_analysis", platform=source, annotations=len(annotations.annotations), png_bytes=len(png), piano=piano,
         view=view, measure_range=measure_range, left_out=asked - len(annotations.annotations) or None,
         harmony=sum(annotation.type == "harmony" and annotation.at.measure in in_range
