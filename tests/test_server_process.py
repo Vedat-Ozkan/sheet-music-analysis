@@ -611,12 +611,12 @@ def test_an_ordinary_chatgpt_turn_is_told_how_to_start_the_careful_reading_and_t
         assert ("look_at_page" if name == "claude" else "kit/reader.md") in answers[name] and "switch from Chat to Work" not in answers[name], name
     ordinary = answers["ordinary"]
     assert "kit/" not in ordinary and "curl" not in ordinary
-    assert ('Note for the user: "I can\'t start the careful reading in this chat. To start it, open a new chat, '
-            'switch from Chat to Work at the top, attach your PDF again and ask Sheet Music Analysis for the careful '
-            'reading."') in ordinary
+    assert ("\nNext, in this turn: the user gets a marked page from the quick reading, score_id QUICK1N: draft_analysis "
+            "for the bars they asked about (the whole piece if they named none), then render_analysis.") in ordinary
+    assert ordinary.endswith(
+        'Note for the user: "I can\'t run the careful reading in this chat, so here is the analysis of the quick reading. '
+        'For the careful reading, open a new chat, switch from Chat to Work at the top, attach your PDF again and ask Sheet Music Analysis for it."')
     assert "thinking" not in ordinary
-    assert "QUICK1N" not in ordinary
-    assert ordinary.endswith("Meanwhile the quick reading stays as it is, and its analysis goes ahead now if it is not drawn yet.")
     lines = logged_lines(tmp_path, "careful_reading")
     assert [(line.get("route"), line["answer"]) for line in lines] == [
         ("agent", "steps"), ("ordinary", "needs_the_agent"), ("unknown", "steps"), (None, "steps")]
@@ -624,7 +624,7 @@ def test_an_ordinary_chatgpt_turn_is_told_how_to_start_the_careful_reading_and_t
     with running_server(tmp_path, CAREFUL_READING="chatgpt", CHATGPT_APP_NAME="sheet-music-staging") as (url, _):
         call = {"name": "careful_reading", "arguments": {"score_id": "QUICK1N"}, "_meta": SOMEONE_ELSE[1]}
         on_staging = json.loads(as_client(url, ORDINARY_TURN[0], "tools/call", call))["result"]["content"][0]["text"]
-    assert "attach your PDF again and ask sheet-music-staging for the careful reading" in on_staging
+    assert "attach your PDF again and ask sheet-music-staging for it." in on_staging
 
 
 def called(server, caller, name, **arguments):
@@ -639,12 +639,13 @@ def test_a_second_ordinary_turn_is_told_the_careful_reading_cannot_run_in_this_c
             called(url, caller, "careful_reading", score_id="QUICK1N")["content"][0]["text"]
             for caller in (ORDINARY_TURN, ORDINARY_TURN, SOMEONE_ELSE, AGENT_TURN))
     for told_how in (first, someone_else):
-        assert "To start it, open a new chat, switch from Chat to Work at the top" in told_how
-    assert "To start it" not in second and "kit/" not in second
-    assert ('Note for the user: "The careful reading runs only in ChatGPT\'s Work mode. If a new chat has no Chat | '
-            'Work switch at the top, which can depend on your ChatGPT plan, the quick reading is what I can give you '
-            'here."') in second
-    assert second.endswith("Meanwhile the quick reading stays as it is, and its analysis goes ahead now if it is not drawn yet.")
+        assert "For the careful reading, open a new chat, switch from Chat to Work at the top" in told_how
+    assert "open a new chat, switch" not in second and "kit/" not in second
+    assert "\nNext, in this turn: the user gets a marked page from the quick reading, score_id QUICK1N:" in second
+    assert second.endswith(
+        'Note for the user: "I can\'t run the careful reading in this chat, so here is the analysis of the quick reading. '
+        'The careful reading runs only in ChatGPT\'s Work mode. If a new chat has no Chat | Work switch at the top, which can depend on your ChatGPT plan, the quick '
+        'reading is what I can give you here."')
     assert "kit/reader.md" in with_the_agent
     assert [line["answer"] for line in logged_lines(tmp_path, "careful_reading")] == [
         "needs_the_agent", "not_in_this_chat", "needs_the_agent", "steps"]
@@ -663,7 +664,7 @@ HOW_TO_START_AFTER_THE_ANALYSIS = (
     'PDF and ask Sheet Music Analysis for the careful reading."')
 
 
-def store_pdfs_per_route(tmp_path, kind):
+def store_pdfs_per_route(tmp_path, kind, shaded=()):
     scores = tmp_path / "scores"
     scores.mkdir()
     for number, route in enumerate(ROUTES, 1):
@@ -674,7 +675,7 @@ def store_pdfs_per_route(tmp_path, kind):
                 code = f"QUICK{route.upper()}N"
                 (scores / code).write_bytes((NOCTURNE.parent / "chopin_prelude_op28_no4_reading.musicxml").read_bytes())
                 card = {"score_id": code, "pages": 1, "of_pages": 1, "scan": kind == "scan", "measures": "1 to 25", "bars": 25,
-                        "notice": "", "image_url": "", "pdf_url": "", "page_images": []}
+                        "notice": "", "image_url": "", "pdf_url": "", "page_images": [], "shaded_bars": list(shaded)}
                 (scores / f"pdf-card-{pdf_reader.READER}-{hashlib.sha256(pdf).hexdigest()}.json").write_text(json.dumps(card))
 
 
@@ -687,11 +688,13 @@ def test_an_ordinary_turn_after_the_question_is_told_of_a_quick_reading_only_onc
         called(url, ORDINARY_TURN, "read_fetched_pdf", pdf_id="AGENTNO")
         after = called(url, ORDINARY_TURN, "careful_reading", score_id=reading)["content"][0]["text"]
         again = called(url, AGENT_TURN, "read_fetched_pdf", pdf_id="AGENTNO")["content"][-1]["text"]
-    assert before.endswith("Meanwhile there is no quick reading to use yet: read_fetched_pdf again with the same pdf_id gives it.")
-    assert "stays" not in before
-    assert after.endswith("Meanwhile the quick reading stays: score_id QUICKAGENTN is ready for draft_analysis, and its "
-                          "analysis goes ahead now if it is not drawn yet.")
+        drawn = called(url, ORDINARY_TURN, "render_analysis", score_id="QUICKAGENTN", annotations=CHOPIN_MARK)["content"][-1]["text"]
+    assert ("\nNext, in this turn: read_fetched_pdf again with the same pdf_id gives the quick reading, then "
+            "draft_analysis and render_analysis draw it.\n") in before
+    assert "score_id" not in before
+    assert "\nNext, in this turn: the user gets a marked page from the quick reading, score_id QUICKAGENTN:" in after
     assert "Question for the user" not in again and "score_id QUICKAGENTN is ready" in again
+    assert ", shown in a card. PDF: " in drawn and "careful" not in drawn.lower()
 
 
 def test_the_note_after_the_analysis_is_once_per_person_only_for_a_pdf_reading_and_only_where_careful_reading_is_on(tmp_path):
@@ -710,6 +713,78 @@ def test_the_note_after_the_analysis_is_once_per_person_only_for_a_pdf_reading_a
         called(url, ORDINARY_TURN, "read_fetched_pdf", pdf_id="UNKNOWNNO")
         off = called(url, ORDINARY_TURN, "render_analysis", score_id="QUICKUNKNOWNN", annotations=CHOPIN_MARK)
     assert "careful" not in off["content"][-1]["text"].lower()
+
+
+MOSTLY_SHADED = range(1, 21)
+DRAWN_AS_READ = ("This reading is drawn as it is, shaded bars included: draft_analysis, then render_analysis with score_id "
+                 "QUICKORDINARYN, in this turn (only a page already drawn in this chat is not drawn again); the shading "
+                 "shows the user which bars to check against their copy.\n")
+
+
+@pytest.mark.parametrize("shaded, careful, drawn_as_read", [
+    (MOSTLY_SHADED, "chatgpt", True), (range(1, 12), "chatgpt", False), (MOSTLY_SHADED, "claude", False)],
+    ids=["mostly-shaded", "under-half-shaded", "careful-reading-off-for-chatgpt"])
+def test_an_ordinary_turn_is_told_to_draw_a_mostly_doubtful_reading_as_it_is_and_the_agent_is_not(tmp_path, shaded, careful, drawn_as_read):
+    store_pdfs_per_route(tmp_path, "scan", shaded)
+    with running_server(tmp_path, CAREFUL_READING=careful) as (url, _):
+        ordinary, agent = (called(url, turn, "read_fetched_pdf", pdf_id="ORDINARYNO")["content"][-1]["text"]
+                           for turn in (ORDINARY_TURN, AGENT_TURN))
+    assert (DRAWN_AS_READ in ordinary) == drawn_as_read and "careful" not in ordinary.lower()
+    assert DRAWN_AS_READ not in agent and "Question for the user" not in agent
+    doubtful = 'Warning for the user: "Much of this reading is doubtful: 20 of its 25 bars'
+    assert all((doubtful in text) == (len(shaded) == 20) for text in (ordinary, agent))
+    if drawn_as_read:
+        assert ordinary.index(doubtful) < ordinary.index(DRAWN_AS_READ) < ordinary.index("Note for the user about the reading")
+
+
+def test_the_note_on_starting_the_careful_reading_is_given_once_whichever_comes_first(tmp_path):
+    store_pdfs_per_route(tmp_path, "typeset")
+    with running_server(tmp_path, CAREFUL_READING="chatgpt") as (url, _):
+        called(url, ORDINARY_TURN, "read_fetched_pdf", pdf_id="ORDINARYNO")
+        asked_first = called(url, ORDINARY_TURN, "careful_reading", score_id="QUICKORDINARYN")["content"][0]["text"]
+        drawn_after = called(url, ORDINARY_TURN, "render_analysis", score_id="QUICKORDINARYN", annotations=CHOPIN_MARK)
+        drawn_first = called(url, SOMEONE_ELSE, "render_analysis", score_id="QUICKORDINARYN", annotations=CHOPIN_MARK)
+        asked_after = called(url, SOMEONE_ELSE, "careful_reading", score_id="QUICKORDINARYN")["content"][0]["text"]
+    assert "For the careful reading, open a new chat, switch from Chat to Work" in asked_first
+    assert "careful" not in drawn_after["content"][-1]["text"].lower()
+    assert drawn_first["content"][-1]["text"].endswith(HOW_TO_START_AFTER_THE_ANALYSIS)
+    assert "open a new chat" not in asked_after and "The careful reading runs only in ChatGPT's Work mode." in asked_after
+    assert [line["answer"] for line in logged_lines(tmp_path, "careful_reading")] == ["needs_the_agent", "not_in_this_chat"]
+
+
+def asked_reading_id(url, pdf_id):
+    question = called(url, AGENT_TURN, "read_fetched_pdf", pdf_id=pdf_id)["content"][-1]["text"]
+    return re.search(r"careful_reading with the reading id (\w+)\.", question)[1]
+
+
+def test_an_ordinary_turn_with_a_careful_reading_of_the_pdf_draws_it_and_is_not_told_how_to_start_one(tmp_path):
+    store_pdfs_per_route(tmp_path, "scan")
+    with running_server(tmp_path, CAREFUL_READING="chatgpt") as (url, _):
+        reading = asked_reading_id(url, "AGENTNO")
+        called(url, ORDINARY_TURN, "read_fetched_pdf", pdf_id="AGENTNO")
+        (tmp_path / "scores" / f"{reading}.reading-careful").write_text("CAREFUL1")
+        answer = called(url, ORDINARY_TURN, "careful_reading", score_id=reading)["content"][0]["text"]
+    assert answer == (
+        "This PDF has been read carefully already, so no careful reading is started again.\n"
+        "Next, in this turn: the user gets a marked page from the careful reading, score_id CAREFUL1: draft_analysis for "
+        "the bars they asked about (the whole piece if they named none), then render_analysis. This holds when the "
+        "reading was drafted earlier in this chat but not drawn; only a page already drawn in this chat is not drawn again.")
+    assert [line["answer"] for line in logged_lines(tmp_path, "careful_reading")] == ["read_carefully"]
+
+
+def test_an_ordinary_turn_on_a_pdf_the_quick_reading_could_not_read_is_told_there_is_nothing_to_draw(tmp_path):
+    store_pdfs_per_route(tmp_path, "scan")
+    pdf = (tmp_path / "scores" / "AGENTNO.pdf").read_bytes()
+    failed = {"unread": {"final": True, "reason": "No music could be read from this PDF", "reference": "0000abcd",
+                         "too_small": False}}
+    (tmp_path / "scores" / f"pdf-failed-{pdf_reader.READER}-{hashlib.sha256(pdf).hexdigest()}.json").write_text(json.dumps(failed))
+    with running_server(tmp_path, CAREFUL_READING="chatgpt") as (url, _):
+        reading = asked_reading_id(url, "AGENTNO")
+        answer = called(url, ORDINARY_TURN, "careful_reading", score_id=reading)["content"][0]["text"]
+    assert "\nNext, in this turn: nothing to draw: the quick reading could not read this PDF.\n" in answer
+    assert ('Note for the user: "I can\'t run the careful reading in this chat, and the quick reading could not read this '
+            'PDF. For the careful reading, open a new chat') in answer
+    assert "score_id" not in answer
 
 
 def test_a_read_started_by_an_ordinary_turn_is_the_callers_quick_reading_and_the_next_agent_turn_is_not_asked(tmp_path):

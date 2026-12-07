@@ -67,7 +67,7 @@ def test_a_scan_is_offered_a_careful_reading_and_the_pages_become_a_score(tmp_pa
     app.store.put("scores/QUICK1", QUICK_READING.read_bytes())
     card = {"score_id": "QUICK1", "pages": 3, "scan": True, "measures": "1 to 25", "bars": 25, "notice": "",
             "image_url": "", "pdf_url": "", "page_images": []}
-    reading, typeset, elsewhere = (text_of(app.pdf_card_result(given, "read_pdf", source)) for given, source in (
+    reading, typeset, elsewhere = (text_of(app.pdf_card_result(given, "read_pdf", source, None)) for given, source in (
         (card, "other"), ({**card, "scan": False}, "other"), (card, "claude")))
     assert reading == typeset == elsewhere
     assert "careful" not in reading and reading.endswith("\nscore_id QUICK1 is ready for draft_analysis.")
