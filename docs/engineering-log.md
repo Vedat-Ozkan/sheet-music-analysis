@@ -5559,6 +5559,14 @@ The Claude wire records (`tests/golden/wire/claude.json`, `claude-code.json`, #6
 
 **Checks.** New tests: a request ended while its claim waits gives that process back; a claim after the end is refused and takes nothing (`tests/test_verovio_workers.py`); a production deploy with `CAREFUL_READING` unset stops before running any command, and one with it set and empty goes on (`tests/test_deploy_guard.py`, with `git` and `gcloud` replaced by stubs that only record and fail, so nothing can deploy). The three that should fail on `main` do; all four pass here. `tests/test_verovio_workers.py`, `tests/test_deploy_guard.py`, `tests/test_read_in_own_request.py` and `tests/test_site_facts.py` with the reader set: 44 passed. **NOT RUN:** the full suite on this PC (CI runs it on the pull request); a real deploy.
 
+### 274. Claude plugin 1.11.0 for a fresh directory submission (2026-12-06, branch `claude-plugin-1.11.0`)
+
+**Why.** The Claude directory has said nothing about the plugin since it was submitted, and plugin releases were paused on 16 November. The owner chose to submit it again as a new plugin rather than keep waiting. The published `dist/` was 1.10.3 (14 November) and no longer matched `skill/SKILL.md` or `plugin/README.md` on `main`.
+
+**What changed.** Version 1.11.0 in `plugin/.claude-plugin/plugin.json`, rebuilt with `tools/build_skill.py`. The built skill now asks whether to read a PDF carefully or quickly before reading it, analyses the whole piece when no bars are named, names unnumbered bars like `16a`, caps callouts in long stretches, and writes the commentary for the reader the user's words suggest (a player by default). The readme says 90 days, as the privacy page does, and gives the install command that works (`/plugin marketplace add`, then `/plugin install sheet-music-analysis@sheetmusicanalysis`), taken from the unpushed branch `plugin-text-1.10.4`. `docs/listing.md` names 1.11.0.
+
+**Checks.** `tests/test_skill_build.py` passes; `claude plugin validate` passes for the plugin and the marketplace. The plugin was not installed and tried in Claude before the submission: NOT RUN.
+
 ## Reproducing
 
 ```bash

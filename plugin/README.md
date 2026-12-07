@@ -4,7 +4,7 @@ Harmonic analysis of sheet music, drawn on the engraved score, for music student
 
 ## Use it
 
-In Claude Code: `/plugin install sheet-music-analysis --marketplace Vedat-Ozkan/sheet-music-analysis`. On the web and in the desktop app, see https://sheetmusicanalysis.com/docs.html#install.
+In Claude Code: `/plugin marketplace add Vedat-Ozkan/sheet-music-analysis`, then `/plugin install sheet-music-analysis@sheetmusicanalysis`. On the web and in the desktop app, see https://sheetmusicanalysis.com/docs.html#install.
 
 Add the plugin and the connector it lists on its Connectors tab. Then ask Claude to analyse a passage, for example "Analyse bars 1–8 of my score and show me the annotated page", and choose your score file in the card that appears: a MusicXML file (`.mxl` or `.musicxml`; MuseScore, Dorico, Sibelius and Finale can export one) or a PDF of printed music, up to 10 MB. Choosing it starts the analysis. Files attached to the chat cannot reach the connector, so if you attached one, choose the same file again in the card. You can also paste a link to the file instead (a direct link, or a Google Drive or Dropbox share link set so that anyone with the link can view it).
 
