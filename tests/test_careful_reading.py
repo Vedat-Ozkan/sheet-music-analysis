@@ -758,7 +758,14 @@ GROUPS = {f"{count} notes in {span} quarter{'s' * (span > 1)}":
           + (f" {(4 - span) * count} r" if span < 4 else "")
           for count in range(2, 33) if count not in REFUSED_BEFORE_THE_RULE_FILE for span in (1, 2, 4)}
 GROUPS["32 128ths"] = "N1 page=1 div=32 ts=4/4 ks=0\nm1 len=128\n1.1: 1 " + " ".join(["C5"] * 32) + " 96 r"
-LOCAL_PAGES = sorted(TRIAL.rglob("page*.n1"))
+WRITTEN_AS_ONE_STAFF = {TRIAL / "efficiency/k-all-lean/s-song2/page1.n1", TRIAL / "efficiency/v3/d1/page1.n1",
+                        TRIAL / "efficiency/v3/m1/page1.n1"}
+LOCAL_PAGES = sorted(set(TRIAL.rglob("page*.n1")) - WRITTEN_AS_ONE_STAFF)
+
+
+@pytest.mark.parametrize("path", sorted(path for path in WRITTEN_AS_ONE_STAFF if path.exists()), ids=str)
+def test_a_trial_page_that_wrote_two_staves_as_one_is_refused(path):
+    assert any("one staff has one clef" in problem for problem in note_rules.problems(path.read_text()))
 
 
 @pytest.mark.parametrize("page", [*GROUPS.values(), *(paged_file(path) for path in sorted(DATA.rglob("*.n1")) + LOCAL_PAGES)],
