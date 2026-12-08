@@ -171,7 +171,20 @@ def problems(text: str) -> list[str]:
                                     if (voice := VOICE_LABEL.fullmatch(label)))], default=1)
     found += [f"Line {number}: this staff key line is for staff {staff}, and the highest staff with a voice line or a name "
               f"on this page is {staves}" for number, staff in key_lines if staff > staves]
-    found += _bar_problems(bars, div)
+    found += _bar_problems(bars, div) + _staff_clef_problems(bars)
+    return found
+
+
+def _staff_clef_problems(bars: list[dict]) -> list[str]:
+    found = []
+    for bar in bars:
+        opening: dict[str, set[str]] = {}
+        for label, tokens in bar["lines"]:
+            if VOICE_LABEL.fullmatch(label) and tokens and (clef := CLEF.fullmatch(tokens[0])):
+                opening.setdefault(label.split(".")[0], set()).add(clef[0])
+        found += [f"Bar {bar['name']}: the voices of staff {staff} start with {' and '.join(sorted(clefs))}, but one staff "
+                  "has one clef; a part printed on its own staff is written with that staff's number, as in 3.1"
+                  for staff, clefs in opening.items() if len(clefs) > 1]
     return found
 
 

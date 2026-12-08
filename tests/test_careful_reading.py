@@ -850,6 +850,15 @@ def test_the_kit_check_notes_a_clef_that_gains_an_8_on_the_same_staff(tmp_path):
     assert noted(["clef=G^8 1 C5", "clef=G^8 1 C5"]) == noted(["clef=G 1 C5", "clef=F 1 C3"]) == []
 
 
+def test_parts_written_as_voices_of_one_staff_are_named_for_the_helper(tmp_path):
+    page = tmp_path / "page1.n1"
+    page.write_text("N1 page=1 div=1 ts=1/4 ks=0\nm1 len=1\n1.1: clef=G 1 C5\n1.2: clef=C 1 C4\n1.3: clef=F 1 C3\n"
+                    "m2 len=1\n1.1: clef=G 1 C5\n1.2: 1 E4\n2.1: clef=F 1 C3\n")
+    assert [line for line in run_kit("check", page).splitlines() if "one clef" in line] == [
+        "Bar 1: the voices of staff 1 start with clef=C and clef=F and clef=G, but one staff has one clef; a part printed "
+        "on its own staff is written with that staff's number, as in 3.1"]
+
+
 def test_the_kit_shows_the_page_or_an_area_as_printed_with_rulers(tmp_path):
     run_kit("pages", DATA / "chopin-28-4-mutopia.pdf", tmp_path, needs="pypdfium2")
     page, area = tmp_path / "page.png", tmp_path / "area.png"
