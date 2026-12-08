@@ -5608,6 +5608,17 @@ Real users: a 5-page trombone duet with soft staff lines had pages 1-3 lost; on 
 **Result.** The quartet page read again on the branch: four staves, 28 of 28 bars fully right by both Astra and Neon (before: 0 of 28).
 
 **Checks.** Full suite with AUDIVERIS on 31f68dc, 8 workers: 2986 passed, 5 skipped, 3 xfailed. An earlier run with all workers, beside 13 page helpers, lost two workers ("node down") and aborted; cause not found. `tests/test_awkward.py` and `tests/test_careful_reading.py` pass. Review by a fresh Opus agent: nothing serious; the hint misleads for a `clef=G` / `clef=G^8` pair and for a voice that opens with a mid-bar clef change (both still rightly refused), the message repeats per bar, and a clef after an opening `8va(` is not seen. `tools/diff_check.py` has no area for the kit: NOT RUN.
+### 277. A page with a different number of unnamed staves keeps its music (2026-12-08, branch `careful-fixes-2026-12-07`)
+
+**Why.** Finding 12 of the careful-reading benchmark: when one page of a hand-in had more or fewer staves than the page taken as the reference and nothing named the staves, every staff of the other pages was left out. On an 11-page Rachmaninoff Prelude 36 of 63 bars came out blank; on a 9-page piano score that is printed on three staves for eight bars of its last page, 198 of 222 bars came out blank. The doubt sent the page back once, but a second hand-in with the same staves still dropped it.
+
+**What changed.** `engine/from_notes.py`: when the reference page names no instruments, a page's unnamed staves are placed, in order, on the reference page's staves that open with the same clef. The page is still sent back once and its bars are still shaded; the doubt now says its staves were placed by their clefs. Staves that find no place are left out as before.
+
+**Corpus.** All 21 benchmark hand-ins with two or more pages, built before and after: two change, the Prelude (27 to 63 bars with notes) and the piano score (24 to 222); the other 19 are the same. Two old trials refused by entry 276's rule are refused before and after.
+
+**Result.** Neon on the Prelude's hand-in: 20/62 bars fully right before, 39/62 after.
+
+**Checks.** Full suite with AUDIVERIS on 1fc2c68, run here in six parts with 3 workers each (a single run with 4 or more workers ran out of memory, and the pc2 run lost its Linux mid-run): 2986 passed, 5 skipped, 3 xfailed. Review by a different model: NOT RUN yet. `tools/diff_check.py` has no area for the careful route: NOT RUN.
 
 ## Reproducing
 
