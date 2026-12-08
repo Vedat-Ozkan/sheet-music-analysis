@@ -286,7 +286,7 @@ def _join(pages: list[str]) -> _Joined:
     instruments = reference.named or next((page.named for page in read if page.staves == reference.staves and page.named), {})
     for page in read:
         page.places, unmatched = _staff_places(page, reference, instruments)
-        if unmatched:
+        if unmatched or page.places and not instruments:
             doubts.append(_staves_doubt(page, reference, instruments, unmatched))
         page.bars = [_placed(bar, page.places, set(unmatched)) for bar in page.bars]
     bars, places = _joined(read, div, meter, key)
@@ -349,14 +349,18 @@ def _staff_places(page: _Page, reference: _Page, instruments: dict[int, str]) ->
     if page.staves == reference.staves:
         return {}, []
     free, places, unmatched = dict(instruments), {}, []
+    clefs, reference_clefs = _opening_clefs("\n".join(page.lines)), _opening_clefs("\n".join(reference.lines))
     for staff in range(1, page.staves + 1):
         name = page.named.get(staff)
         place = next((place for place, known in sorted(free.items()) if name and _plain(known) == _plain(name)), None)
+        if place is None and not instruments and staff in clefs:
+            place = next((place for place in range(max(places.values(), default=0) + 1, reference.staves + 1)
+                          if reference_clefs.get(place) == clefs[staff]), None)
         if place is None:
             unmatched.append(staff)
         else:
             places[staff] = place
-            del free[place]
+            free.pop(place, None)
     return places, unmatched
 
 
@@ -369,11 +373,14 @@ def _staves_doubt(page: _Page, reference: _Page, instruments: dict[int, str], un
     if instruments:
         reason += (f" Page {reference.number} names these staves: {', '.join(instruments[staff] for staff in sorted(instruments))}; "
                    "write your i: line with these names for the staves your page shows.")
+    said = f"it has {_staves(page.staves)} where page {reference.number} has {_staves(reference.staves)}, and "
+    if not unmatched:
+        return Doubt(STAVES, page.number, reason, _disagreed(
+            page.number, reference.number, said + f"its staves were placed on page {reference.number}'s by their clefs"))
     listed = [f"{staff} ({page.named[staff]})" if staff in page.named else str(staff) for staff in unmatched]
     left_out = listed[0] if len(listed) == 1 else f"{', '.join(listed[:-1])} and {listed[-1]}"
     return Doubt(STAVES, page.number, reason, _disagreed(
-        page.number, reference.number, f"it has {_staves(page.staves)} where page {reference.number} has "
-        f"{_staves(reference.staves)}, and its {'staff' if len(unmatched) == 1 else 'staves'} {left_out} could not be "
+        page.number, reference.number, said + f"its {'staff' if len(unmatched) == 1 else 'staves'} {left_out} could not be "
         f"matched to one of page {reference.number}'s, so {'its' if len(unmatched) == 1 else 'their'} music is left out"))
 
 

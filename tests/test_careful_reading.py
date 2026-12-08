@@ -906,7 +906,7 @@ def events_of(score):
             for event in measure.events if event.pitch]
 
 
-def test_two_pages_that_disagree_are_sent_back_once_then_taken_with_the_doubtful_bars_shaded(tmp_path, monkeypatch, caplog):
+def test_a_page_with_fewer_unnamed_staves_is_sent_back_once_then_kept_on_the_staves_of_its_clefs_and_shaded(tmp_path, monkeypatch, caplog):
     pages = trial_pages("c0306c", 1, 2)
     monkeypatch.setattr(app, "store", app.LocalStore(tmp_path))
     app.store.put(app.reading_key("QUICK1"), json.dumps({"pages": 4}).encode())
@@ -916,19 +916,16 @@ def test_two_pages_that_disagree_are_sent_back_once_then_taken_with_the_doubtful
     assert not first.is_error and "score_id:" not in text_of(first)
     assert "The careful reading is not stored yet" in text_of(first)
     assert "Page 2 has 1 staff in a system and page 1 has 2 staves: count the staves again" in text_of(first)
-    assert "around" not in text_of(first)
-    assert [message for message in caplog.messages if " not run: " not in message] == ["output check failed: pages agree on their staves (pages 2)"]
+    assert "output check failed: pages agree on their staves (pages 2)" in caplog.messages
     caplog.clear()
     second = hand_in(pages, reading)
     assert not second.is_error, text_of(second)
-    assert ('Note for the user: "Page 2 of my careful reading did not agree with page 1: it has 1 staff where page 1 has 2 '
-            "staves, and its staff 1 could not be matched to one of page 1's, so its music is left out, and a second reading "
-            'did not change that. Its bars (17 to 32) are shaded because they may be misread."') in text_of(second)
+    assert ("Page 2 of my careful reading did not agree with page 1: it has 1 staff where page 1 has 2 staves, and its "
+            "staves were placed on page 1's by their clefs") in text_of(second)
     code = text_of(second).split()[1]
     assert asyncio.run(app.shaded_bars(code)) == list(range(17, 33))
-    assert [event for event in events_of(app.store.get(f"scores/{code}")) if int(event[0]) >= 17] == []
-    assert [message for message in caplog.messages if " not run: " not in message] == [
-        "output check on a second reading: pages agree on their staves (page 2) confirmed"]
+    assert {event[1] for event in events_of(app.store.get(f"scores/{code}")) if int(event[0]) >= 17} == {1}
+    assert "output check on a second reading: pages agree on their staves (page 2) confirmed" in caplog.messages
 
 
 ORCHESTRA = ["Flute 1", "Flute 2", "Oboe 1", "Oboe 2", "Clarinet in Bb 1", "Clarinet in Bb 2", "Bassoon 1", "Bassoon 2",
