@@ -5597,6 +5597,18 @@ Real users: a 5-page trombone duet with soft staff lines had pages 1-3 lost; on 
 
 **Checks.** Full suite with AUDIVERIS on 160602c: 2980 passed, 5 skipped, 3 xfailed, 2 failed (the wire records for Claude and Claude Code: look_at_page gained `plain`; records rewritten in 304b642, so a staging round is due before release). Final full suite with AUDIVERIS on 1cd3f9a: 2985 passed, 5 skipped, 3 xfailed. Review by a fresh Opus agent: no crashes; four findings fixed in f0ab968 (NOT READ and the page limit, NOT READ page numbers, the "best reading" rule contradicting NOT READ, missing tests). `tests/test_awkward.py` 394 passed. `tools/diff_check.py` has no area for the kit or the careful route: NOT RUN; the staff-tracing corpus comparison above stands in for it. Not measured: the send-back and picture check on the branch, cost and time per page at high effort in claude.ai (bench helpers used 100-255k tokens and 4-21 minutes a page).
 
+### 276. One staff has one clef: parts written as voices of one staff are refused (2026-12-07, branch `careful-fixes-2026-12-07`)
+
+**Why.** A real user's string quartet page came back with 0 of 28 bars right (Astra and Neon) though about 24 of 28 bars had the right pitches: the helper wrote violin II, viola and cello as voices `1.2`, `1.3`, `1.4` of staff 1. The measuring tool names staves SYSTEM.STAFF (`2.3` is staff 3 of system 2) while the note list's labels are STAFF.VOICE, and the kit never said the two differ.
+
+**What changed.** `kit/note_rules.py` refuses a bar whose voices of one staff open with different clefs, and says a part on its own staff is written with that staff's number. `kit/tool.md` says the same two numbers mean STAFF.VOICE in the note list. Three old trial pages that wrote a piano's two hands as voices of staff 1 move from the "must pass" corpus test to one that requires them refused.
+
+**Corpus.** Of 822 note lists on disk, 12 are refused, all of them this mistake (the quartet, a duet page, the weak song page of entry 275, other older trials); no correct page is refused.
+
+**Result.** The quartet page read again on the branch: four staves, 28 of 28 bars fully right by both Astra and Neon (before: 0 of 28).
+
+**Checks.** Full suite with AUDIVERIS on 31f68dc, 8 workers: 2986 passed, 5 skipped, 3 xfailed. An earlier run with all workers, beside 13 page helpers, lost two workers ("node down") and aborted; cause not found. `tests/test_awkward.py` and `tests/test_careful_reading.py` pass. Review by a fresh Opus agent: nothing serious; the hint misleads for a `clef=G` / `clef=G^8` pair and for a voice that opens with a mid-bar clef change (both still rightly refused), the message repeats per bar, and a clef after an opening `8va(` is not seen. `tools/diff_check.py` has no area for the kit: NOT RUN.
+
 ## Reproducing
 
 ```bash
