@@ -5567,6 +5567,14 @@ The Claude wire records (`tests/golden/wire/claude.json`, `claude-code.json`, #6
 
 **Checks.** `tests/test_skill_build.py` passes; `claude plugin validate` passes for the plugin and the marketplace. The plugin was not installed and tried in Claude before the submission: NOT RUN.
 
+### 277. Claude plugin 1.12.0 matched to the ChatGPT listing and capabilities (2026-12-08, branch `claude-plugin-1.12.0`)
+
+**Why.** After rebuilding `dist/` to 1.11.0 (entry 274), the Claude plugin's manifest, readme and `docs/listing.md` still described only the older 8-page quick PDF reading and omitted careful reading, single-layer views, piano reductions, student numeral checking and the measured accuracy/limits text already in the ChatGPT package (`openai-plugin/plugin.json` 1.6.0) and on `site/docs.html`. In addition, the Claude directory portal's "This plugin collects or transmits user data" toggle requires "Yes" with a privacy policy link for plugins calling remote MCP servers.
+
+**What changed.** Version `1.12.0` in `plugin/.claude-plugin/plugin.json` (updated description and author email/url), updated `plugin/README.md` to match the ChatGPT description and `site/docs.html` (careful vs. quick PDF reading, single-layer views, piano reductions, student numeral checking, 99% / 69%-vs-70% measured accuracy and limits, and no sandbox/scripts note), rebuilt `dist/sheet-music-analysis` with `tools/build_skill.py`, and updated `docs/listing.md` (Claude connector & plugin forms, including PDF/scan test samples and the remote-MCP data disclosure).
+
+**Checks.** Reviewed by a separate model before merge (caught missing MusicXML/no-PDF caveat on the accuracy figure in `plugin/README.md`, plain-language wording for piano versions/lines of music, and missing weak-spot caveat in the Claude connector description; all three fixed and `dist/` rebuilt). `tests/test_skill_build.py` and `tests/test_site_facts.py`: 13 passed. `claude plugin validate` passed for both `dist/sheet-music-analysis` (directory checks: nothing to report) and the marketplace. NOT RUN: installing and trying 1.12.0 in Claude; the full test suite locally (text-only plugin/docs change; CI runs on PR).
+
 ## Reproducing
 
 ```bash
