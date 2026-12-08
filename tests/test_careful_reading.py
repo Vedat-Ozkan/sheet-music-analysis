@@ -15,13 +15,14 @@ from fractions import Fraction
 from pathlib import Path
 
 import pytest
+from PIL import Image
 
 from engine import correct, from_notes, notes
 from engine import read_pdf as pdf_reader
 from engine.performance import marked_index
 from engine.render import load_toolkit, musicxml_text
 from engine.score import ScoreIndex
-from kit import note_rules
+from kit import note_rules, notetool
 from music21.common import opFrac
 from music21.duration import quarterConversion
 from server import app
@@ -72,7 +73,7 @@ def test_a_scan_is_offered_a_careful_reading_and_the_pages_become_a_score(tmp_pa
     assert reading == typeset == elsewhere
     assert "careful" not in reading and reading.endswith("\nscore_id QUICK1 is ready for draft_analysis.")
     assert "it needs no check by the user first" in reading
-    assert ("takes about 10 minutes with one helper per page on Sonnet at medium effort, uses a lot of your plan's usage "
+    assert ("takes about 10 minutes with one helper per page on Sonnet at high effort, uses a lot of your plan's usage "
             "allowance (as a guide, a 10-page piece") in app.careful_warning(3, "claude")
 
     refused = asyncio.run(app.mcp.call_tool("careful_reading", {"score_id": "QUICK1"}))
@@ -542,6 +543,27 @@ def test_a_careful_reading_covers_every_page_of_a_scan_longer_than_the_quick_rea
     assert json.loads(app.store.get(app.reading_key(score_id))) == {"pages": total, "pdf_digest": hashlib.sha256(out.getvalue()).hexdigest()}
 
 
+def test_a_page_a_helper_could_not_read_is_left_out_and_named_for_the_user(tmp_path, monkeypatch):
+    monkeypatch.setattr(app, "store", app.LocalStore(tmp_path))
+    app.store.put("scores/QUICK1", QUICK_READING.read_bytes())
+    app.store.put(app.reading_key("QUICK1"), json.dumps({"pages": 3}).encode())
+    not_read = [f"NOT READ page={page}: too blurred to make out the notes" for page in (2, 3)]
+
+    def handed_in(pages):
+        return asyncio.run(app.mcp.call_tool("use_careful_reading", {"score_id": "QUICK1", "pages": pages}))
+
+    first_only = text_of(handed_in([PAGES[0], *not_read]))
+    assert first_only.startswith("score_id: ") and "It holds" not in first_only
+    assert ('Note for the user: "I could not make out the notes on pages 2 and 3 of your PDF, so those pages are not in this '
+            'careful reading."') in first_only
+    nothing = handed_in(not_read)
+    assert nothing.is_error and text_of(nothing) == app.NOTHING_READ
+    beyond = handed_in([PAGES[0], "NOT READ page=9: too blurred"])
+    assert beyond.is_error and text_of(beyond).startswith("This PDF has 3 pages")
+    read_after_all = text_of(handed_in([PAGES[0], not_read[0], PAGES[1]]))
+    assert read_after_all.startswith("score_id: ") and "could not make out" not in read_after_all
+
+
 def test_a_pdf_longer_than_the_careful_page_limit_is_read_up_to_its_first_pages_with_music_and_says_what_is_left(tmp_path, monkeypatch):
     monkeypatch.setattr(app, "store", app.LocalStore(tmp_path))
     app.store.put("scores/QUICK1", QUICK_READING.read_bytes())
@@ -736,7 +758,14 @@ GROUPS = {f"{count} notes in {span} quarter{'s' * (span > 1)}":
           + (f" {(4 - span) * count} r" if span < 4 else "")
           for count in range(2, 33) if count not in REFUSED_BEFORE_THE_RULE_FILE for span in (1, 2, 4)}
 GROUPS["32 128ths"] = "N1 page=1 div=32 ts=4/4 ks=0\nm1 len=128\n1.1: 1 " + " ".join(["C5"] * 32) + " 96 r"
-LOCAL_PAGES = sorted(TRIAL.rglob("page*.n1"))
+WRITTEN_AS_ONE_STAFF = {TRIAL / "efficiency/k-all-lean/s-song2/page1.n1", TRIAL / "efficiency/v3/d1/page1.n1",
+                        TRIAL / "efficiency/v3/m1/page1.n1"}
+LOCAL_PAGES = sorted(set(TRIAL.rglob("page*.n1")) - WRITTEN_AS_ONE_STAFF)
+
+
+@pytest.mark.parametrize("path", sorted(path for path in WRITTEN_AS_ONE_STAFF if path.exists()), ids=str)
+def test_a_trial_page_that_wrote_two_staves_as_one_is_refused(path):
+    assert any("one staff has one clef" in problem for problem in note_rules.problems(path.read_text()))
 
 
 @pytest.mark.parametrize("page", [*GROUPS.values(), *(paged_file(path) for path in sorted(DATA.rglob("*.n1")) + LOCAL_PAGES)],
@@ -804,6 +833,47 @@ def test_the_kit_puts_no_labels_on_the_clef_and_brace(tmp_path):
     run_kit("pages", DATA / "chopin-op67-joseffy-two-mazurkas-scan.pdf", tmp_path, needs="pypdfium2")
     out = run_kit("label", tmp_path / "page1.png", tmp_path / "crops", "--clefs", "G,F")
     assert "  1.1: x330 G3?(ledger)\n" in out
+
+
+def test_the_kit_says_when_the_key_given_differs_from_the_key_printed(tmp_path):
+    run_kit("pages", DATA / "chopin-28-4-mutopia.pdf", tmp_path, needs="pypdfium2")
+
+    def differs(key):
+        out = run_kit("label", tmp_path / "page1.png", tmp_path / "crops", "--clefs", "G,F", "--key", key)
+        return re.findall(r"^KEY DIFFERS in system (\d+): the tool counts 1 sharp in the key signature .* the key given is (\S+)\.", out, flags=re.M)
+
+    assert differs("0") == [(system, "0") for system in ("1", "2", "4", "5", "6")]
+    assert differs("1#") == []
+    assert [system for system, _ in differs("2#")] == ["1", "2", "4", "5", "6"]
+
+
+def test_the_kit_check_notes_a_clef_that_gains_an_8_on_the_same_staff(tmp_path):
+    def noted(voices):
+        page = tmp_path / "page1.n1"
+        page.write_text("N1 page=1 div=1 ts=1/4 ks=0\n" + "".join(f"m{bar} len=1\n1.1: {voice}\n" for bar, voice in enumerate(voices, 1)))
+        return [line for line in run_kit("check", page).splitlines() if "small 8" in line]
+
+    assert noted(["clef=G 1 C5", "clef=G^8 1 C5"]) == [f"m2 1.1: NOTE clef=G^8 after clef=G on this staff: {notetool.OCTAVE_CLEF}"]
+    assert noted(["clef=G^8 1 C5", "clef=G^8 1 C5"]) == noted(["clef=G 1 C5", "clef=F 1 C3"]) == []
+
+
+def test_parts_written_as_voices_of_one_staff_are_named_for_the_helper(tmp_path):
+    page = tmp_path / "page1.n1"
+    page.write_text("N1 page=1 div=1 ts=1/4 ks=0\nm1 len=1\n1.1: clef=G 1 C5\n1.2: clef=C 1 C4\n1.3: clef=F 1 C3\n"
+                    "m2 len=1\n1.1: clef=G 1 C5\n1.2: 1 E4\n2.1: clef=F 1 C3\n")
+    assert [line for line in run_kit("check", page).splitlines() if "one clef" in line] == [
+        "Bar 1: the voices of staff 1 start with clef=C and clef=F and clef=G, but one staff has one clef; a part printed "
+        "on its own staff is written with that staff's number, as in 3.1"]
+
+
+def test_the_kit_shows_the_page_or_an_area_as_printed_with_rulers(tmp_path):
+    run_kit("pages", DATA / "chopin-28-4-mutopia.pdf", tmp_path, needs="pypdfium2")
+    page, area = tmp_path / "page.png", tmp_path / "area.png"
+    assert run_kit("plain", tmp_path / "page1.png", page).strip() == f"{page}: {notetool.PLAIN}"
+    run_kit("plain", tmp_path / "page1.png", area, "--area", 400, 500, 400, 450)
+    assert Image.open(page).size == (notetool.PAGE_WIDTH + 60, 3508 + 30) and Image.open(area).size == (4 * 100 + 60, 4 * 50 + 30)
+    with pytest.raises(subprocess.CalledProcessError):
+        run_kit("plain", tmp_path / "page1.png", area, "--area", 400, 9000, 400, 450)
 
 
 def run_kit(*command, needs="cv2"):

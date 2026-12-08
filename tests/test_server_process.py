@@ -20,6 +20,7 @@ from mcp.client.client import Client
 
 from engine import correct, page_pictures
 from engine import read_pdf as pdf_reader
+from kit import notetool
 from server import app
 from tests.test_chord_symbols import PRINTED
 
@@ -846,12 +847,12 @@ def test_a_claude_caller_reads_a_page_carefully_with_tool_calls_only_and_chatgpt
     assert "python3 kit/notetool.py layout IMAGE overview.png" in kit_reader
 
 
-def store_careful_pdf(tmp_path, path, reading):
+def store_careful_pdf(tmp_path, path, reading, pages=1):
     pdf = path.read_bytes()
     digest = hashlib.sha256(pdf).hexdigest()
     (tmp_path / "scores").mkdir(exist_ok=True)
     (tmp_path / "scores" / f"pdf-{digest}.pdf").write_bytes(pdf)
-    (tmp_path / "scores" / f"{reading}.reading").write_text(json.dumps({"pages": 1, "pdf_digest": digest}))
+    (tmp_path / "scores" / f"{reading}.reading").write_text(json.dumps({"pages": pages, "pdf_digest": digest}))
 
 
 def test_look_at_page_answers_only_claude_with_the_careful_reading_on_and_says_what_is_wrong_with_a_request(tmp_path):
@@ -885,7 +886,7 @@ def test_look_at_page_answers_only_claude_with_the_careful_reading_on_and_says_w
         assert "calling again" not in text and "Traceback" not in text, name
         assert error or name == "outside the page", name
     assert answers["outside the page"][1] == "area [X0, X1, Y0, Y1] must lie inside the page, which is 2480 pixels wide and 3508 pixels high."
-    assert answers["notes too long"][1] == app.CHECK_NEEDS.format(most=app.NOTES_MOST) and answers["X0 above X1"][1] == app.ZOOM_NEEDS
+    assert answers["notes too long"][1] == app.CHECK_NEEDS.format(most=app.NOTES_MOST) and answers["X0 above X1"][1] == app.AREA_NEEDS
     assert answers["clefs with a space"][1] == answers["a bad change"][1] == answers["a key in words"][1] == app.LABELS_NEED
     assert re.fullmatch(r"This step of page 1 has (\d+) picture\(s\); picture takes a number from 1 to \1\.", answers["picture 99"][1])
     assert not checked[0] and checked[1].endswith("0 errors, 92 pitches outside the key signature")
@@ -911,3 +912,29 @@ def test_a_page_without_staves_is_answered_in_plain_words_with_the_page_itself(t
     for result in results:
         assert not result.get("isError") and result["content"][0]["type"] == "image"
         assert result["content"][-1]["text"].endswith(page_pictures.UNMEASURABLE) and ".png" not in result["content"][-1]["text"]
+
+
+def test_a_page_the_tool_cannot_trace_is_shown_with_rulers_and_read_from_plain_close_ups(tmp_path):
+    store_careful_pdf(tmp_path, NOCTURNE.parent / "mozart-sonatas-peters-title-pages-scan.pdf", "TITLES1", pages=4)
+    store_careful_pdf(tmp_path, NOCTURNE.parent / "chopin-28-4-mutopia.pdf", "PRELUDE1")
+    crashed = NOCTURNE.parent / "users" / "hymn-phone-photo-tilted-measuring-crashed.pdf"
+    if crashed.exists():
+        store_careful_pdf(tmp_path, crashed, "HYMN1", pages=2)
+    with running_server(tmp_path, CAREFUL_READING="claude") as (url, _):
+        def look(reading, **arguments):
+            own = re.search(r"own score_id \((\w+)\)", careful_call(url, CLAUDE, "careful_reading", score_id=reading)["content"][0]["text"])[1]
+            return careful_call(url, CLAUDE, "look_at_page", score_id=own, **arguments)
+
+        unmeasured = [look("TITLES1", page=1, step="layout"), *([look("HYMN1", page=2, step="layout")] if crashed.exists() else [])]
+        close_up = look("TITLES1", page=1, step="plain", area=[300, 1300, 800, 1400])
+        traced_page = look("PRELUDE1", page=1, step="plain")
+        outside = look("PRELUDE1", page=1, step="plain", area=[0, 9000, 0, 300])
+    for result in unmeasured:
+        assert not result.get("isError") and result["content"][0]["type"] == "image"
+        assert result["content"][-1]["text"].endswith(page_pictures.UNMEASURABLE)
+    for result in (close_up, traced_page):
+        assert not result.get("isError") and result["content"][0]["type"] == "image"
+        assert notetool.PLAIN in result["content"][-1]["text"]
+    assert ", plain close-up" in close_up["content"][-1]["text"]
+    assert ", the page" in traced_page["content"][-1]["text"]
+    assert outside["content"][-1]["text"].startswith("area [X0, X1, Y0, Y1] must lie inside the page")

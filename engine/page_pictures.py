@@ -22,12 +22,15 @@ QUALITY = 60
 KIT = Path(__file__).parent.parent / "kit"
 PAGES_KEPT_BYTES = 60_000_000
 CHECK_MOST_CHARS = 20_000
-UNMEASURABLE = ("No staves could be found on this page, so the tool cannot measure it; the picture shows the page as it is. "
-                "A page without music is answered NO MUSIC.")
+UNMEASURABLE = ("No staves could be found on this page, so the tool cannot measure it; the pictures of this step show the "
+                "page as it is, with rulers, from the top down: a tall page goes on in picture 2, 3 and so on, and every one "
+                "of them is part of your page. Read the page from them and from plain close-ups (step plain with an area read "
+                "from the rulers). A page without music is answered NO MUSIC.")
 AREA_OUTSIDE = "area [X0, X1, Y0, Y1] must lie inside the page, which is {width} pixels wide and {height} pixels high."
 NOT_MADE = "The tool could not make this {step} ({why})."
 ZOOM_NOT_MADE = ("The tool could not make a close-up of this area: it lies outside the stretch around the staves the tool "
-                 "traced. Ask for an area over a staff, with its X and Y read from the rulers on a crop.")
+                 "traced. Ask for an area over a staff, with its X and Y read from the rulers on a crop, or for a plain "
+                 "close-up of this area (step plain), which names no lines.")
 MORE_LINES = "... and {count} more lines."
 PRINTED_FOR_THE_TOOL_ROUTE = ((re.compile(r"crops/(\S+?)\.png"), r"\1"), (re.compile(r"--clefs"), "clefs"), (re.compile(r"--key"), "key"),
                               (re.compile(r"^zoom\.png: ", re.M), ""))
@@ -76,16 +79,16 @@ def measured(pages: OrderedDict, key: tuple, path: str, room: int) -> Page:
         page = Page(zlib.compress(image.tobytes(), 1), systems, image.shape, image.dtype.str, [])
     except SystemExit:
         image = cv2.imread(path)
-        page = Page(b"", None, image.shape[:2], "", [("the page", part) for part in fitted(image, room)])
+        page = Page(b"", None, image.shape[:2], "", [("the page", part) for part in fitted(notetool.plain_picture(image), room)])
     pages[key] = page
     while sum(kept.size for kept in pages.values()) > PAGES_KEPT_BYTES and len(pages) > 1:
         pages.popitem(last=False)
     return page
 
 
-def outside(step: str, area: list[int], shape: tuple[int, int]) -> str | None:
+def outside(step: str, area: list[int] | None, shape: tuple[int, int]) -> str | None:
     height, width = shape
-    if step == "zoom" and not (area[1] <= width and area[3] <= height):
+    if step in ("zoom", "plain") and area and not (area[1] <= width and area[3] <= height):
         return AREA_OUTSIDE.format(width=width, height=height)
     return None
 
@@ -98,6 +101,14 @@ def step_pictures(pages: OrderedDict, key: tuple, pdf: bytes, number: int, step:
 
     printed, kit_analyse = io.StringIO(), notetool.analyse
     with tempfile.TemporaryDirectory() as folder, contextlib.chdir(folder):
+        if step == "plain":
+            picture_check.page_image(pdf, number, "page.png")
+            image = cv2.imread("page.png")
+            if wrong := outside(step, area, image.shape[:2]):
+                return wrong, []
+            name = "plain close-up" if area else "the page"
+            parts = fitted(notetool.plain_picture(image, area), room)
+            return notetool.PLAIN, [(f"{name}, part {k} of {len(parts)}" if len(parts) > 1 else name, part) for k, part in enumerate(parts, 1)]
         if key in pages:
             pages.move_to_end(key)
             page = pages[key]
@@ -215,12 +226,14 @@ TOOL_ROUTE = (
      "Look only at the pictures look_at_page gives of your page; do not look at the other pages, and do not use web search."),
     ("Write the complete transcription, in N1 only (no commentary inside the file), to the file you were told to write. If your "
      "page has no music on it at all (a title page, a page of text), write only the two words `NO MUSIC` to that file and say "
-     "so in your reply. Then reply with: whether the tool's staves and bar lines were right, the number of bars you wrote per "
+     "so in your reply. A page whose notes you cannot make out at all is written as `NOT READ page=P:` and why (tool.md, "
+     "step 7). Then reply with: whether the tool's staves and bar lines were right, the number of bars you wrote per "
      "system, how many bars the picture shows in each box the tool marked `wide?`, and a short list of the spots you were least "
      "sure of. Before you reply, run the tool's `check` on your file one last time and fix what it reports.",
      "Before you answer, run the check (step check) on your whole transcription one last time and fix what it reports. Your "
      "answer is the complete transcription in N1 and nothing else: no words before or after it. If your page has no music on "
-     "it at all (a title page, a page of text), your answer is only the two words `NO MUSIC`."),
+     "it at all (a title page, a page of text), your answer is only the two words `NO MUSIC`; a page whose notes you cannot "
+     "make out at all is answered `NOT READ page=P:` and why (step 7 of Reading notes with look_at_page)."),
     ("# Reading notes with notetool.py", "# Reading notes with look_at_page"),
     ("Do not write your own image code. Follow the steps in order, one image at a time.",
      "Follow the steps in order, one picture at a time."),
@@ -243,6 +256,8 @@ TOOL_ROUTE = (
     ("run `label` again with `--change`.", "ask for the labels again with `clef_changes`."),
     ("needs its `t:` line (reader.md).", "needs its `t:` line (see The N1 format above)."),
     ("    python3 kit/notetool.py check YOUR_FILE\n\n", "    look_at_page: step check, notes set to everything you have written\n\n"),
+    ("    python3 kit/notetool.py plain IMAGE page.png\n\n", "    look_at_page: step plain\n\n"),
+    ("    python3 kit/notetool.py plain IMAGE plain.png --area X0 X1 Y0 Y1\n\n", "    look_at_page: step plain, area [X0, X1, Y0, Y1]\n\n"),
 )
 
 

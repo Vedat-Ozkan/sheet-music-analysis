@@ -5567,6 +5567,48 @@ The Claude wire records (`tests/golden/wire/claude.json`, `claude-code.json`, #6
 
 **Checks.** `tests/test_skill_build.py` passes; `claude plugin validate` passes for the plugin and the marketplace. The plugin was not installed and tried in Claude before the submission: NOT RUN.
 
+### 275. Careful reading in Claude: a way out for pages the tool cannot trace, high-effort helpers, a key-signature count, a note on a clef that gains an 8 (2026-12-07, branch `careful-fixes-2026-12-07`)
+
+**Why.** A benchmark of the careful reading as Claude users get it (one Sonnet helper per page at medium effort, look_at_page, 21 one-page answer keys and 6 real user PDFs; files in `sheet-music-gate/careful-bench-2026-12-07`) found four causes of lost accuracy. (1) A page the measuring tool cannot trace was lost: `find_staves` crashed with `max()` of an empty list, a degenerate staff gave NaN in `rectify`, both shown to the helper as "could not make this layout" with no picture; on a mis-traced page the helper had no way forward, one helper started to fill bars with random notes, and there was no answer for "I cannot read this page" (the hand-in refused anything but a note list or NO MUSIC). Two real PDFs lost 4 of 7 pages this way. (2) Medium-effort helpers skipped most close-ups on some pages (s-song2 64-66%). (3) Three helpers in a row read six sharps as five on s-grieg21 (90%, 1-2 of 15 bars right). (4) The "octave slip" on t-chorale (91%) was not a drifting voice: the page prints the bar number 8 above the clef at the start of system 2, and two helpers wrote `clef=G^8` there.
+
+**What changed.**
+- `kit/notetool.py`: a trace with no staves, or staves narrower than 8 staff spaces, is "no staves found" (SystemExit), so the page is shown as it is. On 141 corpus pages (tests/data, users, the answer keys) tracing changed on 7, all of them garbage traces (title pages, phone photos, the soft trombone scan).
+- New step `plain` (kit command `notetool.py plain IMAGE OUT [--area X0 X1 Y0 Y1]`): the page or an area as printed, with rulers, no tracing. Unmeasurable pages show the ruled page; its text says a tall page goes on in pictures 2, 3, ...
+- `kit/tool.md` step 7: read a page the tool cannot trace from plain pictures, count the systems first and read them all; `NOT READ page=P: why` only when single-bar close-ups in three systems show no note head. `use_careful_reading` leaves NOT READ pages out, counts them toward the 20-page limit, checks their numbers against the PDF, and tells the user which pages are not in the reading.
+- Helpers in Claude run on Sonnet at high effort (the time estimates were not re-measured and are unchanged).
+- `label` counts the sharps or flats at the start of each staff (`key_signs`, `printed_key`) and prints `KEY DIFFERS in system N` when the key given differs. It claims a count only when two staves agree (one-staff systems: the one) and never claims "no key signature" (faint scans lose strokes), so it warns one way only. Corpus check: on the 21 answer keys and 37 test and user PDFs every system it claimed matched the printed key, key changes included; no false warning.
+- `check` notes `clef=G^8` after `clef=G` on the same staff, and `reader.md` says a number above the start of a system is its bar number.
+
+**Before and after** (notes right against the answer key, one run each after; before = two medium runs and one high run):
+
+| Page | medium r1 / r2 | high | branch |
+|---|---|---|---|
+| s-song2 | 64% / 66% | 91% | 92% |
+| s-medtner | 97% / 81% | 99% | 100% |
+| s-wtc | 94% / 88% | 98% | 95% |
+| s-song1 | 98% / 93% | 100% | 100% |
+| t-chorale | 100% / 91% | 91% (G^8) | 100% |
+| s-grieg21 | 90% / 90% | 90% (5#) | 100% (gave 5#, tool said KEY DIFFERS, helper recounted 6#) |
+| six weak pages, mean | 87.1% | 95.4% | 97.8% |
+| s-grieg22 | 79% / 81% | not run | 83% |
+| t-schumann | 94% / 93% | not run | 94% |
+
+Real users: a 5-page trombone duet with soft staff lines had pages 1-3 lost; on the branch all five pages are read (44 + 56 + 52 + 77 + 75 bars). Two visual judges (Astra on Codex, Neon) put the duet score, pages 1-3, at 66% and 68% of 152 bars fully right, and page 4 (a separate Trombone 1 part) at 97%. Page 5, the rest of that part, read well but was lost in the hand-in: it named no instrument and has 1 staff where page 1 has 2, so its staff was left out (a doubt was raised; in production the page goes back to a helper once). That hand-in rule is older than this branch. Getting there took three instruction rounds on the branch: the first NOT READ wording let helpers give up on a legible page (page 3, twice), and page 2 came back with 14 of 56 bars three times because the unmeasurable page arrives in 4 pictures and the helpers looked only at the first. A dark, tilted phone photo of a hymn (2 pages) is answered NOT READ on both pages, twice under the final wording, so the user is told instead of getting an empty reading.
+
+**Checks.** Full suite with AUDIVERIS on 160602c: 2980 passed, 5 skipped, 3 xfailed, 2 failed (the wire records for Claude and Claude Code: look_at_page gained `plain`; records rewritten in 304b642, so a staging round is due before release). Final full suite with AUDIVERIS on 1cd3f9a: 2985 passed, 5 skipped, 3 xfailed. Review by a fresh Opus agent: no crashes; four findings fixed in f0ab968 (NOT READ and the page limit, NOT READ page numbers, the "best reading" rule contradicting NOT READ, missing tests). `tests/test_awkward.py` 394 passed. `tools/diff_check.py` has no area for the kit or the careful route: NOT RUN; the staff-tracing corpus comparison above stands in for it. Not measured: the send-back and picture check on the branch, cost and time per page at high effort in claude.ai (bench helpers used 100-255k tokens and 4-21 minutes a page).
+
+### 276. One staff has one clef: parts written as voices of one staff are refused (2026-12-07, branch `careful-fixes-2026-12-07`)
+
+**Why.** A real user's string quartet page came back with 0 of 28 bars right (Astra and Neon) though about 24 of 28 bars had the right pitches: the helper wrote violin II, viola and cello as voices `1.2`, `1.3`, `1.4` of staff 1. The measuring tool names staves SYSTEM.STAFF (`2.3` is staff 3 of system 2) while the note list's labels are STAFF.VOICE, and the kit never said the two differ.
+
+**What changed.** `kit/note_rules.py` refuses a bar whose voices of one staff open with different clefs, and says a part on its own staff is written with that staff's number. `kit/tool.md` says the same two numbers mean STAFF.VOICE in the note list. Three old trial pages that wrote a piano's two hands as voices of staff 1 move from the "must pass" corpus test to one that requires them refused.
+
+**Corpus.** Of 822 note lists on disk, 12 are refused, all of them this mistake (the quartet, a duet page, the weak song page of entry 275, other older trials); no correct page is refused.
+
+**Result.** The quartet page read again on the branch: four staves, 28 of 28 bars fully right by both Astra and Neon (before: 0 of 28).
+
+**Checks.** Full suite with AUDIVERIS on 31f68dc, 8 workers: 2986 passed, 5 skipped, 3 xfailed. An earlier run with all workers, beside 13 page helpers, lost two workers ("node down") and aborted; cause not found. `tests/test_awkward.py` and `tests/test_careful_reading.py` pass. Review by a fresh Opus agent: nothing serious; the hint misleads for a `clef=G` / `clef=G^8` pair and for a voice that opens with a mid-bar clef change (both still rightly refused), the message repeats per bar, and a clef after an opening `8va(` is not seen. `tools/diff_check.py` has no area for the kit: NOT RUN.
+
 ## Reproducing
 
 ```bash
