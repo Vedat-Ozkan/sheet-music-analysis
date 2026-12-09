@@ -1091,6 +1091,15 @@ def test_a_page_with_fewer_unnamed_staves_is_sent_back_with_the_names_then_shade
     assert [event for event in events_of(stored(second)) if event[0] == "2"] == []
 
 
+def test_a_piano_named_by_hands_keeps_each_hand_on_its_staves_where_a_page_prints_it_on_four(scan_of_three_pages):
+    result = hand_in(rules("piano-hands-page1", "piano-hands-on-four-staves-page2"), careful_id())
+    assert "score_id:" in text_of(result) and "shaded" not in text_of(result), text_of(result)
+    score = stored(result)
+    assert [name for name, *_ in parts_of(score)] == ["Piano"]
+    assert sorted(events_of(score)) == [("1", 1, "E5"), ("1", 3, "C3"), ("2", 1, "F5"), ("2", 3, "D3"), ("3", 1, "B5"), ("3", 3, "G4"),
+                                        ("4", 1, "C6"), ("4", 2, "A5"), ("4", 3, "C3"), ("4", 4, "C2")]
+
+
 def test_a_staff_that_matches_no_staff_of_the_page_with_most_staves_is_put_on_none(scan_of_three_pages):
     reading = careful_id()
     first = text_of(hand_in(rules("three-staves-page1", "flute-and-abbreviated-cello-page2"), reading))

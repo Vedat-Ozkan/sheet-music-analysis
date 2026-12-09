@@ -126,6 +126,9 @@ def _with_instruments(text: str, instruments: dict[int, str], keys: list[dict[in
     return ET.tostring(root, encoding="utf-8", xml_declaration=True)
 
 
+HAND = re.compile(r"\s+(right|left) hand$", re.I)
+
+
 def _plain(name: str) -> str:
     return " ".join(name.lower().replace("♭", "b").replace("-flat", "b").replace(" flat", "b").split())
 
@@ -289,6 +292,7 @@ def _join(pages: list[str]) -> _Joined:
         if unmatched or page.places and not instruments:
             doubts.append(_staves_doubt(page, reference, instruments, unmatched))
         page.bars = [_placed(bar, page.places, set(unmatched)) for bar in page.bars]
+    instruments = {staff: HAND.sub("", name) for staff, name in instruments.items()}
     bars, places = _joined(read, div, meter, key)
     _sounding(bars, div)
     names = _bar_names(bars, div, meter)
@@ -353,6 +357,9 @@ def _staff_places(page: _Page, reference: _Page, instruments: dict[int, str]) ->
     for staff in range(1, page.staves + 1):
         name = page.named.get(staff)
         place = next((place for place, known in sorted(free.items()) if name and _plain(known) == _plain(name)), None)
+        if place is None:
+            place = next((place for place, known in sorted(free.items())
+                          if name and _plain(HAND.sub("", known)) == _plain(HAND.sub("", name))), None)
         if place is None and not instruments and staff in clefs:
             place = next((place for place in range(max(places.values(), default=0) + 1, reference.staves + 1)
                           if reference_clefs.get(place) == clefs[staff]), None)
