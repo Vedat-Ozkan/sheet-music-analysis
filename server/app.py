@@ -2486,6 +2486,7 @@ async def careful_reading(ctx: Context, score_id: str) -> CallToolResult:
 
 LOOKING_TITLE = "Look closely at a page of your score"
 PICTURE_ENVELOPE = 2_000
+IMAGE_ENVELOPE = 200
 TEXT_ROOM = 15_000
 PICTURE_ROOM = CLAUDE_RESULT_CHARS - PICTURE_ENVELOPE - TEXT_ROOM
 NOTES_MOST = 100_000
@@ -2494,7 +2495,7 @@ measuring = Measuring()
 NOT_HERE = "look_at_page belongs to a careful reading in Claude; it does not run here."
 NO_SUCH_PAGE = "This PDF has {pages}; page takes a number from 1 to {count}."
 LABELS_NEED = ("labels needs clefs: one clef for each staff of a system, from the top, each G, F, C or T, separated by "
-               "commas (G,F); key, the key signature as the number of sharps or flats (2#, 3b or 0), then any change as SYSTEM@X=KEY "
+               "commas (G,F), and for systems with another number of staves another list after a semicolon (G,F;G,G,F); key, the key signature as the number of sharps or flats (2#, 3b or 0), then any change as SYSTEM@X=KEY "
                "(4#,2@672=5b); and clef_changes, if any, as SYSTEM.STAFF@X=CLEF separated by commas (2.2@1450=G).")
 AREA_NEEDS = ("area is four whole numbers [X0, X1, Y0, Y1] in pixels of the page, read from the rulers on a picture, with "
               "X0 below X1, Y0 below Y1, and none below 0; zoom needs one.")
@@ -2504,7 +2505,7 @@ MEASURING_BUSY = "Other pages are being measured just now; calling again in abou
 PICTURE_HEADER = "Page {page}, {step}: picture {number} of {count}{name}."
 PRINTED_LIST_PART = "Printed list, part {number} of {count}:"
 PRINTED_ELSEWHERE = "The printed list of this step comes with {pictures}."
-CLEFS = re.compile(r"[GFCT](,[GFCT])*")
+CLEFS = re.compile(r"[GFCT](,[GFCT])*(;[GFCT](,[GFCT])*)*")
 CLEF_CHANGES = re.compile(r"(\d+\.\d+@\d+=[GFCT](,\d+\.\d+@\d+=[GFCT])*)?")
 KEY_SIGNATURES = re.compile(r"(0|[1-7][#b])(,\d+@\d+=(0|[1-7][#b]))*")
 
@@ -2530,32 +2531,47 @@ def list_parts(text: str) -> list[str]:
     return parts
 
 
+def packed(pictures: list[tuple[str, bytes]]) -> list[list[tuple[str, bytes]]]:
+    calls, room = [], 0
+    for picture in pictures:
+        size = page_pictures.chars(picture[1]) + IMAGE_ENVELOPE
+        if calls and room + size <= PICTURE_ROOM:
+            calls[-1].append(picture)
+            room += size
+        else:
+            calls.append([picture])
+            room = size
+    return calls
+
+
 def look_result(page: int, step: str, number: int, text: str, pictures: list[tuple[str, bytes]]) -> CallToolResult:
-    parts = list_parts(text)
+    parts, calls = list_parts(text), packed(pictures)
     if not pictures and len(parts) == 1 and number == 1:
         return CallToolResult(content=[TextContent(type="text", text=text)])
-    count = max(len(pictures), len(parts) if len(parts) > 1 or not pictures else 1)
+    count = max(len(calls), len(parts) if len(parts) > 1 or not pictures else 1)
     if not 1 <= number <= count:
         return error_result(NO_SUCH_PICTURE.format(page=page, count=count))
-    name, image = pictures[number - 1] if number <= len(pictures) else ("", None)
-    said = [PICTURE_HEADER.format(page=page, step=step, number=number, count=count, name=f", {name}" if name else "")]
+    shown = calls[number - 1] if number <= len(calls) else []
+    names = [name for name, _ in shown if name]
+    said = [PICTURE_HEADER.format(page=page, step=step, number=number, count=count, name=f", {'; '.join(names)}" if names else "")]
     if number <= len(parts):
         said += [PRINTED_LIST_PART.format(number=number, count=len(parts))] if len(parts) > 1 else []
         said.append(parts[number - 1])
     else:
         said.append(PRINTED_ELSEWHERE.format(pictures="picture 1" if len(parts) == 1 else f"pictures 1 to {len(parts)}"))
-        said += [line for line in text.splitlines() if f"{name.split(',')[0]}:" in line]
-    shown = [ImageContent(type="image", data=base64.b64encode(image).decode(), mime_type=page_pictures.ENCODING[1])] if image else []
-    return CallToolResult(content=[*shown, TextContent(type="text", text="\n".join(said))])
+        said += [line for name in names for line in text.splitlines() if f"{name.split(',')[0]}:" in line]
+    images = [ImageContent(type="image", data=base64.b64encode(image).decode(), mime_type=page_pictures.ENCODING[1]) for _, image in shown]
+    return CallToolResult(content=[*images, TextContent(type="text", text="\n".join(said))])
 
 
 @mcp.tool(
     title=LOOKING_TITLE,
     description=(
-        "Measures one page of the PDF of a careful reading and returns its pictures, one picture per call, for a helper "
+        "Measures one page of the PDF of a careful reading and returns its pictures, a few images per call, for a helper "
         "reading that page. step instructions: how to read the page, for the helper, first. step layout: the page with "
         "staves and bar lines traced, and the printed list. step labels: an enlarged crop per box with labelled note heads "
-        "(clefs names the clef of each staff of a system from top to bottom, G F C or T, e.g. G,F; key the key signature "
+        "(clefs names the clef of each staff of a system from top to bottom, G F C or T, e.g. G,F, with a list for each "
+        "number of staves the page's systems have separated by semicolons, e.g. G,F;G,G,F; key the key signature "
         "as the number of sharps or flats, e.g. 2#, 3b or 0, then changes as SYSTEM@X=KEY; clef_changes as "
         "SYSTEM.STAFF@X=CLEF separated by commas). step zoom: a close look at area [X0, X1, Y0, Y1] in pixels of the page, "
         "with the lines named in clef when given. step plain: the page as printed with rulers and without the tool's "

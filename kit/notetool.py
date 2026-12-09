@@ -6,6 +6,8 @@ sys.path.insert(0, os.path.dirname(__file__))
 import note_rules
 
 S = 40
+SHOWN, SHOWN_WIDTH, SHOWN_HEIGHT = 30, 1800, 1100
+OVERVIEW_WIDTH = 1400
 PAGE_WIDTH = 2480
 CLEF = {'G': 30, 'F': 18, 'C': 24, 'T': 22}
 SURE, DOUBT, GUIDE, MARK = (220, 80, 0), (0, 0, 255), (255, 190, 90), (0, 150, 0)
@@ -18,6 +20,8 @@ KEY_DIFFERS = ('the tool counts {count} {signs} in the key signature at the star
 OCTAVE_CLEF = ('a small 8 belongs to a clef only where it is printed touching the clef; a number above the start of a '
                'system is its bar number. Keep the 8 only if it is printed on this clef.')
 PLAIN = 'the page as printed, with rulers, without the tool\'s tracing; no lines or notes are named'
+CROSSED = ('its staves cross in the tracing, so the tool has misread this system: it gives no labels for it; read it '
+           'from plain close-ups (step plain with an area read from the overview)')
 WIDE_BOX = 'is much wider than most bars on this page: it may hold more than one bar, look in the picture for bar lines inside it'
 
 
@@ -64,19 +68,58 @@ def find_staves(ink, sp):
             kept.append(t)
     staves = []
     for t in kept:
-        size = int(4 * sp) | 1
-        L = np.stack([np.interp(np.arange(W), col[t], m[k, t]) for k in range(5)])
-        L = uniform_filter1d(median_filter(L, size=(1, size), mode='nearest'), size, axis=1, mode='nearest')
-        rows = np.clip(L.round().astype(int), 1, ink.shape[0] - 2)
-        on = uniform_filter1d(np.stack([ink[rows + d, np.arange(W)] for d in (-1, 0, 1)]).max(0).mean(0), int(sp) | 1, mode='nearest') >= 0.8
+        L, on = staff_rows(ink, col, m, t, sp)
+        cuts = [k for k in range(1, len(t)) if col[t[k]] - col[t[k - 1]] > 15 * sp and on[col[t[k - 1]]:col[t[k]]].mean() < 0.5]
+        if cuts:
+            pieces = [t[a:b] for a, b in zip([0] + cuts, cuts + [len(t)])]
+            t = max(pieces, key=len)
+            L, on = staff_rows(ink, col, m, t, sp)
         x0, x1 = col[t[0]], col[t[-1]]
         while x0 > 0 and on[x0 - 1]:
             x0 -= 1
         while x1 < W - 1 and on[x1 + 1]:
             x1 += 1
-        if x1 - x0 >= 8 * sp:
+        if x1 - x0 >= 8 * sp and on[x0:x1 + 1].mean() >= 0.5:
             staves.append(dict(x0=x0, x1=x1, L=L))
     return sorted(staves, key=lambda s: s['L'][2].mean())
+
+
+def page_columns(ink, sp):
+    col, _, d = line_fives(ink)
+    col = col[abs(d - sp) < 0.2 * sp]
+    W = ink.shape[1]
+    if len(col) < 100:
+        return [(0, W)]
+    covered = uniform_filter1d(np.bincount(col, minlength=W)[:W].astype(float), int(sp) | 1) > 0
+    runs, start = [], None
+    for x in range(int(0.3 * W), int(0.7 * W)):
+        if not covered[x] and start is None:
+            start = x
+        elif covered[x] and start is not None:
+            runs.append((start, x))
+            start = None
+    runs = [(a, b) for a, b in runs if b - a >= 3 * sp and min((col < a).mean(), (col >= b).mean()) >= 0.2]
+    if not runs:
+        return [(0, W)]
+    a, b = max(runs, key=lambda run: run[1] - run[0])
+    cut = (a + b) // 2
+    return [(0, cut), (cut, W)]
+
+
+def crossing(st):
+    return any((lower['L'][0] - upper['L'][4])[max(upper['x0'], lower['x0']):min(upper['x1'], lower['x1']) + 1].min(initial=1) < 0
+               for upper, lower in zip(st, st[1:]))
+
+
+def staff_rows(ink, col, m, t, sp):
+    W, size = ink.shape[1], int(4 * sp) | 1
+    L = np.stack([np.interp(np.arange(W), col[t], m[k, t]) for k in range(5)])
+    L = uniform_filter1d(median_filter(L, size=(1, size), mode='nearest'), size, axis=1, mode='nearest')
+    rows = np.clip(L.round().astype(int), 1, ink.shape[0] - 2)
+    on = uniform_filter1d(np.stack([ink[rows + d, np.arange(W)] for d in (-1, 0, 1)]).max(0).mean(0), int(sp) | 1, mode='nearest') >= 0.8
+    between = np.clip(((rows[:4] + rows[1:]) / 2).round().astype(int), 0, ink.shape[0] - 1)
+    on &= uniform_filter1d(ink[between, np.arange(W)].mean(0), int(8 * sp) | 1, mode='nearest') < 0.5
+    return L, on
 
 
 def vfrac(ink, ya, yb, slope, yref):
@@ -128,8 +171,12 @@ def analyse(path):
     sp = np.bincount(np.round(spacings * 2).astype(int)).argmax() / 2
     z = int(np.ceil(12 / sp))
     ink = (flat(cv2.resize(g, None, fx=z, fy=z, interpolation=cv2.INTER_CUBIC), int(4 * sp * z)) < 0.7).astype(np.uint8)
-    staves = find_staves(ink, sp * z)
-    if not staves:
+    columns = []
+    for a, b in page_columns(ink, sp * z):
+        part = np.zeros_like(ink)
+        part[:, a:b] = ink[:, a:b]
+        columns.append(find_staves(part, sp * z))
+    if not any(columns):
         raise SystemExit(f'no staves found in {path}')
     k = round(sp * z / 12)
     wide = cv2.dilate(ink, np.ones((1, 2 * k + 1), np.uint8))
@@ -137,11 +184,13 @@ def analyse(path):
     b = round(0.8 * sp * z)
     blobs = cv2.erode(cv2.morphologyEx(ink, cv2.MORPH_OPEN, np.ones((b, 1), np.uint8)), np.ones((1, b), np.uint8))
     blobs = cv2.dilate(blobs, np.ones((1, 2 * (b // 2) + 1), np.uint8))
-    systems = [[staves[0]]]
-    for a, b in zip(staves, staves[1:]):
-        lo, hi = max(min(a['x0'], b['x0']) - int(2 * sp * z), 0), min(a['x1'], b['x1']) + k
-        joined = max(vfrac(wide, a['L'][4], b['L'][0], sh, a['L'][4])[lo:hi].max() for sh in SHEARS) >= 0.9
-        systems[-1].append(b) if joined else systems.append([b])
+    systems = []
+    for staves in filter(None, columns):
+        systems.append([staves[0]])
+        for a, b in zip(staves, staves[1:]):
+            lo, hi = max(min(a['x0'], b['x0']) - int(2 * sp * z), 0), min(a['x1'], b['x1']) + k
+            joined = max(vfrac(wide, a['L'][4], b['L'][0], sh, a['L'][4])[lo:hi].max() for sh in SHEARS) >= 0.9
+            systems[-1].append(b) if joined else systems.append([b])
     out, H = [], g.shape[0]
     for st in systems:
         lines = [x // z for x in bar_lines(wide, wider, blobs, st, sp * z)]
@@ -151,13 +200,15 @@ def analyse(path):
         edges = [x0] + [x for x in lines if x0 + 2 * sp < x < x1 - 2 * sp] + [x1]
         if len(edges) > 2 and x1 - edges[-2] < 6 * sp and not any(x >= x1 - 2 * sp for x in lines):
             edges.pop()
-        out.append(dict(staves=st, x0=x0, x1=x1, lines=lines, bars=list(zip(edges, edges[1:])),
+        out.append(dict(staves=st, x0=x0, x1=x1, lines=lines, bars=list(zip(edges, edges[1:])), crossed=crossing(st),
                         sp=np.mean([(s['L'][4] - s['L'][0])[x0:x1].mean() / 4 for s in st])))
     for i, sy in enumerate(out):
         mid = (sy['x0'] + sy['x1']) // 2
         top, bottom = sy['staves'][0]['L'][0, mid], sy['staves'][-1]['L'][4, mid]
-        above = 0.6 * (top - out[i - 1]['staves'][-1]['L'][4, mid]) if i else top
-        below = 0.6 * (out[i + 1]['staves'][0]['L'][0, mid] - bottom) if i + 1 < len(out) else H - bottom
+        before = i and out[i - 1]['staves'][-1]['L'][4, mid] < top
+        after = i + 1 < len(out) and out[i + 1]['staves'][0]['L'][0, mid] > bottom
+        above = 0.6 * (top - out[i - 1]['staves'][-1]['L'][4, mid]) if before else top
+        below = 0.6 * (out[i + 1]['staves'][0]['L'][0, mid] - bottom) if after else H - bottom
         sy['pad'] = [min(9, d / sy['sp']) for d in (above, below)]
     mark_wide_boxes(out)
     return flat(g, int(4 * sp)), out
@@ -173,8 +224,17 @@ def mark_wide_boxes(systems):
 def layout(a):
     img, systems = analyse(a.image)
     H, W = img.shape
-    f = 1600 / W
-    ov = cv2.cvtColor(cv2.resize((img * 255).astype(np.uint8), None, fx=f, fy=f, interpolation=cv2.INTER_AREA if f < 1 else cv2.INTER_CUBIC), cv2.COLOR_GRAY2BGR)
+    dark = cv2.medianBlur((img < 0.5).astype(np.uint8), 5)
+    cols, rows = np.nonzero(dark.sum(0) > 0.002 * H)[0], np.nonzero(dark.sum(1) > 0.002 * W)[0]
+    edge = 20
+    cx0, cx1 = (max(0, cols[0] - edge), min(W, cols[-1] + edge)) if len(cols) else (0, W)
+    cy0, cy1 = (max(0, rows[0] - edge), min(H, rows[-1] + edge)) if len(rows) else (0, H)
+    f = OVERVIEW_WIDTH / (cx1 - cx0)
+    ov = cv2.cvtColor(cv2.resize((img[cy0:cy1, cx0:cx1] * 255).astype(np.uint8), None, fx=f, fy=f, interpolation=cv2.INTER_AREA if f < 1 else cv2.INTER_CUBIC), cv2.COLOR_GRAY2BGR)
+
+    def at(x, y):
+        return int((x - cx0) * f), int((y - cy0) * f)
+
     print(f'image {W}x{H}: {len(systems)} systems')
     for i, sy in enumerate(systems, 1):
         st = sy['staves']
@@ -184,17 +244,20 @@ def layout(a):
             print(f'  staff {i}.{j}: rows {ya[0]:.0f}-{ya[4]:.0f} at the left end, {yb[0]:.0f}-{yb[4]:.0f} at the right end')
             xs = np.arange(s['x0'], s['x1'], 4)
             for k in (0, 4):
-                cv2.polylines(ov, [np.stack([xs * f, s['L'][k, xs] * f], 1).astype(np.int32)], False, SURE, 2)
-            cv2.putText(ov, f'{i}.{j}', (max(0, int(s['x0'] * f) - 50), int(ya[2] * f) + 6), FONT, 0.6, SURE, 2)
+                cv2.polylines(ov, [np.stack([(xs - cx0) * f, (s['L'][k, xs] - cy0) * f], 1).astype(np.int32)], False, SURE, 2)
+            x, y = at(s['x0'], ya[2])
+            cv2.putText(ov, f'{i}.{j}', (max(0, x - 50), y + 6), FONT, 0.6, SURE, 2)
         print(f"  bar lines ({len(sy['lines'])}): {' '.join(map(str, sy['lines']))}")
         print(f"  bars ({len(sy['bars'])}): " + ', '.join(f'{n}: {p}-{q}' for n, (p, q) in enumerate(sy['bars'], 1)))
         for n in sy['wide']:
             print(f"  bar {n} {WIDE_BOX}")
-        ya, yb = int(st[0]['L'][0].min() * f) - 12, int(st[-1]['L'][4].max() * f) + 12
+        if sy['crossed']:
+            print(f"  system {i}: {CROSSED}")
+        ya, yb = at(0, st[0]['L'][0].min())[1] - 12, at(0, st[-1]['L'][4].max())[1] + 12
         for x in sy['lines']:
-            cv2.line(ov, (int(x * f), ya), (int(x * f), yb), DOUBT, 2)
+            cv2.line(ov, (at(x, 0)[0], ya), (at(x, 0)[0], yb), DOUBT, 2)
         for n, (p, q) in enumerate(sy['bars'], 1):
-            cv2.putText(ov, f'{n} wide?' if n in sy['wide'] else str(n), (int((p + q) / 2 * f) - 6, ya - 4), FONT, 0.6, DOUBT, 2)
+            cv2.putText(ov, f'{n} wide?' if n in sy['wide'] else str(n), (at((p + q) / 2, 0)[0] - 6, ya - 4), FONT, 0.6, DOUBT, 2)
     cv2.imwrite(a.out, ov)
 
 
@@ -339,7 +402,7 @@ def rulers(crop, xs, ys):
 
 def label(a):
     img, systems = analyse(a.image)
-    clefs = a.clefs.split(',')
+    given = {len(clefs): clefs for clefs in (part.split(',') for part in a.clefs.split(';'))}
     opening, *later = a.key.split(',')
     keys = [(0, 0, key_accidentals(opening))]
     for change in later:
@@ -349,47 +412,54 @@ def label(a):
         keys.append((int(m[1]), int(m[2]), key_accidentals(m[3])))
     keys.sort(key=lambda k: k[:2])
     changes = sorted((int(i), int(j), int(x), c) for i, j, x, c in re.findall(r'(\d+)\.(\d+)@(\d+)=(\w+)', a.change))
-    if len(changes) != len(a.change.split(',')) - (not a.change) or ({c for *_, c in changes} | set(clefs)) - set(CLEF):
+    if len(changes) != len(a.change.split(',')) - (not a.change) or ({c for *_, c in changes} | {c for clefs in given.values() for c in clefs}) - set(CLEF):
         raise SystemExit('clefs are G F C T; write changes as SYSTEM.STAFF@X=CLEF, for example 2.2@1450=G')
     os.makedirs(a.outdir, exist_ok=True)
     for i, sy in enumerate(systems, 1):
         st = sy['staves']
-        if len(st) != len(clefs):
-            print(f'system {i}: SKIPPED, the tool traced {len(st)} staves here but --clefs names {len(clefs)}; no crops or labels for this system')
+        if sy['crossed']:
+            print(f'system {i}: SKIPPED, {CROSSED}')
             continue
+        if len(st) not in given:
+            print(f'system {i}: SKIPPED, the tool traced {len(st)} staves here but no --clefs list names {len(st)}; give one after a semicolon '
+                  f"(for example {';'.join(map(','.join, given.values()))};{','.join(['G'] * len(st))}) to have crops and labels for this system")
+            continue
+        clefs = given[len(st)]
         pad = int(sy['sp'])
         R, xs, my, bottoms = rectify(img, sy, S, max(0, sy['x0'] - pad), min(img.shape[1], sy['x1'] + pad))
         heads = [h for h in find_heads(R, bottoms) if xs[min(int(h['x']), len(xs) - 1)] >= sy['x0'] + CLEF_ROOM * sy['sp']]
         marks = [[(0, clefs[j])] + [(x, c) for ci, cj, x, c in changes if (ci, cj) == (i, j + 1)] for j in range(len(st))]
-        clefs = [m[-1][1] for m in marks]
+        given[len(st)] = [m[-1][1] for m in marks]
         for h in heads:
             h['src'] = int(xs[min(int(h['x']), len(xs) - 1)])
             h['name'] = pitch(round(h['step']), [c for x, c in marks[h['staff']] if x <= h['src']][-1],
                               [k for si, x, k in keys if (si, x) <= (i, h['src'])][-1])
+
+        f = SHOWN / S
 
         def draw(im):
             for j, b in enumerate(bottoms):
                 reach = min(6, int(sy['pad'][0]) if j == 0 else int((b - 4 * S - bottoms[j - 1]) / S / 2))
                 below = min(6, int(sy['pad'][1]) if j == len(st) - 1 else int((bottoms[j + 1] - 4 * S - b) / S / 2))
                 for n in [-n for n in range(1, reach + 1)] + list(range(5, 5 + below)):
-                    cv2.line(im, (0, int(b - 4 * S + n * S)), (im.shape[1], int(b - 4 * S + n * S)), GUIDE, 1)
+                    cv2.line(im, (0, int(f * (b - 4 * S + n * S))), (im.shape[1], int(f * (b - 4 * S + n * S))), GUIDE, 1)
                 for x, c in marks[j]:
-                    u = int(np.searchsorted(xs, x))
-                    cv2.putText(im, f'{i}.{j + 1} clef {c}', (u + 4, int(b - 4.4 * S)), FONT, 0.6, MARK, 2)
+                    u = int(f * np.searchsorted(xs, x))
+                    cv2.putText(im, f'{i}.{j + 1} clef {c}', (u + 4, int(f * (b - 4.4 * S))), FONT, 0.55, MARK, 2)
             for n, (p, q) in enumerate(sy['bars'], 1):
-                cv2.putText(im, f'bar {n} wide?' if n in sy['wide'] else f'bar {n}', (int(np.searchsorted(xs, p)) + 8, 24), FONT, 0.8, MARK, 2)
+                cv2.putText(im, f'bar {n} wide?' if n in sy['wide'] else f'bar {n}', (int(f * np.searchsorted(xs, p)) + 8, 22), FONT, 0.7, MARK, 2)
 
-        full = overlay(R, draw)
+        full = overlay(cv2.resize(R, (round(R.shape[1] * f), round(R.shape[0] * f)), interpolation=cv2.INTER_AREA), draw)
         for h in heads:
-            at = (int(h['x'] + 0.4 * S), int(h['y'] - 0.45 * S))
-            cv2.putText(full, h['name'], at, FONT, 0.65, (255, 255, 255), 5)
-            cv2.putText(full, h['name'], at, FONT, 0.65, DOUBT if h['doubt'] else SURE, 2)
+            at = (int(f * (h['x'] + 0.4 * S)), int(f * (h['y'] - 0.45 * S)))
+            cv2.putText(full, h['name'], at, FONT, 0.55, (255, 255, 255), 4)
+            cv2.putText(full, h['name'], at, FONT, 0.55, DOUBT if h['doubt'] else SURE, 2)
         opening_key = [k for si, x, k in keys if (si, x) <= (i, 0)][-1]
         in_force = [key_name(opening_key)] + [f'{key_name(k)} from x={x}' for si, x, k in keys if si == i and x]
         print(f"system {i}: key {' then '.join(in_force)}, " + ', '.join(f"staff {i}.{j + 1} clef " + ' then '.join(c if not x else f'{c} from x={x}' for x, c in m) for j, m in enumerate(marks)))
         if (counted := printed_key(img, sy)) and counted != key_name(opening_key):
             print(f"KEY DIFFERS in system {i}: {KEY_DIFFERS.format(count=counted[:-1], signs=('sharp' if counted[-1] == '#' else 'flat') + 's' * (counted != f'1{counted[-1]}'), given=key_name(opening_key))}")
-        wide, parts = 1700 * sy['sp'] / S, []
+        wide, parts = SHOWN_WIDTH * sy['sp'] / SHOWN, []
         for n, (p, q) in enumerate(sy['bars'], 1):
             cuts = np.linspace(p, q, int(np.ceil((q - p) / wide)) + 1)
             parts += [(n, c0, c1) for c0, c1 in zip(cuts, cuts[1:])]
@@ -399,14 +469,24 @@ def label(a):
                 groups[-1].append(part)
             else:
                 groups.append([part])
+        def top(j):
+            return 0 if j == 0 else int((bottoms[j - 1] + bottoms[j] - 4 * S) / 2 - 2 * S)
+
+        def end(j):
+            return len(R) if j == len(st) - 1 else int((bottoms[j] + bottoms[j + 1] - 4 * S) / 2 + 2 * S)
+
+        bands = [[0]]
+        for j in range(1, len(st)):
+            bands[-1].append(j) if f * (end(j) - top(bands[-1][0])) <= SHOWN_HEIGHT else bands.append([j])
         for k, g in enumerate(groups, 1):
             u0, u1 = (int(np.searchsorted(xs, x)) for x in (g[0][1] - pad, g[-1][2] + pad))
-            for j0 in range(0, len(st), 2):
-                j1 = min(j0 + 2, len(st)) - 1
-                v0 = 0 if j0 == 0 else int((bottoms[j0 - 1] + bottoms[j0] - 4 * S) / 2 - 2 * S)
-                v1 = len(R) if j1 == len(st) - 1 else int((bottoms[j1] + bottoms[j1 + 1] - 4 * S) / 2 + 2 * S)
-                name = f'{a.outdir}/s{i}_{k}' + (f'_staves{j0 + 1}-{j1 + 1}.png' if len(st) > 2 else '.png')
-                cv2.imwrite(name, rulers(full[v0:v1, u0:u1], xs[u0:u1], my[v0:v1, u0]))
+            for band in bands:
+                j0, j1 = band[0], band[-1]
+                v0, v1 = top(j0), end(j1)
+                name = f'{a.outdir}/s{i}_{k}' + (f'_staves{j0 + 1}-{j1 + 1}.png' if len(bands) > 1 else '.png')
+                crop = full[int(f * v0):int(f * v1), int(f * u0):int(f * u1)]
+                cv2.imwrite(name, rulers(crop, np.interp(np.arange(crop.shape[1]) / f + u0, np.arange(len(xs)), xs),
+                                         np.interp(np.arange(crop.shape[0]) / f + v0, np.arange(len(my)), my[:, u0])))
                 print(f' crop {name}: bars {g[0][0]}-{g[-1][0]}, x {int(g[0][1])}-{int(g[-1][2])}, staves {i}.{j0 + 1}-{i}.{j1 + 1}')
         for n, (p, q) in enumerate(sy['bars'], 1):
             print(f' bar {n} (x {p}-{q})' + (f' {WIDE_BOX}' if n in sy['wide'] else ''))

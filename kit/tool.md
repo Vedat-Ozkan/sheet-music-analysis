@@ -18,7 +18,7 @@ View `overview.png`. Staves are traced in blue and named SYSTEM.STAFF (`2.1` is 
 
     python3 kit/notetool.py label IMAGE crops --clefs G,F --key 2# --change 2.2@1450=G,3.2@900=F
 
-`--clefs` names the clef of each staff of a system from top to bottom: `G` treble, `F` bass, `C` alto, `T` tenor. For a clef with a small 8 or 15, give the plain clef: the labels name the printed line or space, and the 8 goes into the note list as its own sign (`clef=G_8`). `--change SYSTEM.STAFF@X=CLEF` switches a staff to another clef from that x on. A change stays in force in the following systems until the next change, as in print. The first printed line of each system shows the clefs used: compare them with the clef printed at the start of that system.
+`--clefs` names the clef of each staff of a system from top to bottom: `G` treble, `F` bass, `C` alto, `T` tenor. If the page's systems have different numbers of staves, give one list for each number, separated by semicolons: `G,F;G,G,F` (each system takes the list with as many clefs as it has staves). For a clef with a small 8 or 15, give the plain clef: the labels name the printed line or space, and the 8 goes into the note list as its own sign (`clef=G_8`). `--change SYSTEM.STAFF@X=CLEF` switches a staff to another clef from that x on. A change stays in force in the following systems until the next change, as in print. The first printed line of each system shows the clefs used: compare them with the clef printed at the start of that system.
 
 `--key` gives the key signature you counted at the start of the page, as the number of sharps or flats: `--key 2#`, `--key 3b`, `--key 0`. Where the key signature changes, add `SYSTEM@X=KEY` with the x where the new one is printed: `--key 4#,2@672=5b`. The labels then carry the key signature: with two sharps, `F#4`. A staff that prints a key signature of its own (a clarinet, a horn) gets the same labels: on that staff, take only the letter and octave from a label, then apply that staff's own key signature. The first printed line of each system shows the key signature used: compare it with the one printed at the start of that system.
 
@@ -26,7 +26,7 @@ The tool writes enlarged crops (`crops/s1_1.png`, …) and prints, for each bar 
 
 View every crop. Read one bar at a time, one staff at a time, comparing the printed list with the crop.
 
-If the tool prints `system N: SKIPPED`, it traced the wrong number of staves in that system and made no crops for it. Read that system from zooms: take the rows of its staves from the overview's rulers, and give `zoom` the clef of the staff you are reading.
+If the tool prints `system N: SKIPPED`, it made no crops for that system: it traced a number of staves no clef list has (add one if the count is right), or its staves cross in the tracing. Read that system from zooms: take the rows of its staves from the overview's rulers, and give `zoom` the clef of the staff you are reading.
 
 ## 3. What to trust
 

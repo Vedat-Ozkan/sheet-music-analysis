@@ -176,3 +176,56 @@ def spawned_by(entry: Path, parent: int) -> bool:
         return int((entry / "stat").read_text().rsplit(")", 1)[1].split()[1]) == parent and b"spawn_main" in (entry / "cmdline").read_bytes()
     except OSError:
         return False
+
+
+DATA = Path(__file__).parent / "data"
+
+
+def traced(path, page, step="layout", clefs=""):
+    from collections import OrderedDict
+    from engine import page_pictures
+
+    pages = OrderedDict()
+    text, pictures = page_pictures.step_pictures(pages, key=("t", page), pdf=path.read_bytes(), number=page, step=step, clefs=clefs,
+                                                 key_signature="0", changes="", area=None, clef=None, room=app.PICTURE_ROOM)
+    return text, pictures, pages[("t", page)]
+
+
+def private(name):
+    path = DATA / "users" / name
+    if not path.exists():
+        pytest.skip("the user's file is not on this computer")
+    return path
+
+
+def test_two_columns_of_music_on_one_page_are_traced_column_by_column():
+    _, _, page = traced(DATA / "mozart-sonatas-peters-title-pages-scan.pdf", 3)
+    middle = page.shape[1] / 2
+    assert len(page.systems) == 18 and all(len(system["staves"]) == 1 for system in page.systems)
+    assert all(system["x1"] < middle or system["x0"] > middle for system in page.systems)
+
+
+def test_a_photocopied_book_spread_is_traced_page_by_page_and_no_staff_runs_into_the_grey():
+    path = private("claude-2026-12-09-aria-scan.pdf")
+    for number in (1, 2):
+        _, _, page = traced(path, number)
+        width = page.shape[1]
+        assert all(staff["x1"] < 0.6 * width or staff["x0"] > 0.4 * width for system in page.systems for staff in system["staves"]), number
+    assert [len(system["staves"]) for system in page.systems][1:] == [3, 3, 3, 3, 3]
+
+
+def test_a_chord_diagram_is_not_taken_for_a_staff_and_systems_with_other_staff_counts_take_their_own_clefs():
+    path = private("piano-vocal-typeset-publisher-logo-and-cover.pdf")
+    _, _, page = traced(path, 2)
+    assert [len(system["staves"]) for system in page.systems] == [2, 3, 3]
+    one_list, _, _ = traced(path, 2, "labels", "G,F")
+    both, pictures, _ = traced(path, 2, "labels", "G,F;G,G,F")
+    assert one_list.count("SKIPPED") == 2 and "no clefs list names 3" in one_list and "G,F;G,G,G" in one_list
+    assert "SKIPPED" not in both and {re.search(r"crop (s\d)", name)[1] for name, _ in pictures} == {"s1", "s2", "s3"}
+
+
+def test_each_result_holds_as_many_label_pictures_as_fit():
+    text, pictures, _ = traced(DATA / "chopin-28-4-mutopia.pdf", 1, "labels", "G,F")
+    results = [app.look_result(1, "labels", number, text, pictures) for number in range(1, len(app.packed(pictures)) + 1)]
+    assert sum(len([part for part in result.content if part.type == "image"]) for result in results) == len(pictures)
+    assert all(len(result.model_dump_json()) <= app.CLAUDE_RESULT_CHARS for result in results)
