@@ -1,0 +1,6 @@
+N1 page=1 div=1 ts=3/4 ks=0
+i: 1=Ossia 2=Piano right hand 3=Piano left hand
+m1 len=3
+1.1: clef=G 3 C6
+2.1: clef=G 3 E5
+3.1: clef=F 3 C3

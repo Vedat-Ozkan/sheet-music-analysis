@@ -6,7 +6,7 @@ The tool measures; you look and write. Do not write your own image code. Follow 
 
     python3 kit/notetool.py layout IMAGE overview.png
 
-View `overview.png`. Staves are traced in blue and named SYSTEM.STAFF (`2.1` is the top staff of system 2). In the note list the same two numbers mean STAFF.VOICE: the third staff from the top is `3.1` in every system. The bar lines the tool found are red, and each box between them has a red number.
+View `overview.png`. Staves are traced in blue and named SYSTEM.STAFF (`2.1` is the top staff of system 2). In the note list the same two numbers mean STAFF.VOICE, with staves numbered by the page's fullest system: in a page whose systems all have the same staves, the third staff from the top is `3.1` in every system; in a system with fewer staves, write each staff under the number it has in the fullest system, whatever the tool calls it. The bar lines the tool found are red, and each box between them has a red number.
 
 - Check that every staff is traced and that every printed bar line is red. The tool misses bar lines and can take a stem for one, so a box is not always one bar: it can hold two or more. Count the bars of each system in the picture, by the printed bar lines, and write every one of them, each with its own notes. Remember which box holds more than one.
 - A box marked `wide?` (the printed list says so too) is much wider than most bars on the page. Look in the picture for bar lines inside it. A single bar can be long: count more than one only where you see a bar line.

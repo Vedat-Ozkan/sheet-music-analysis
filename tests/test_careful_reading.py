@@ -1100,6 +1100,19 @@ def test_a_piano_named_by_hands_keeps_each_hand_on_its_staves_where_a_page_print
                                         ("4", 1, "C6"), ("4", 2, "A5"), ("4", 3, "C3"), ("4", 4, "C2")]
 
 
+def test_pages_with_the_same_number_of_staves_in_another_order_are_matched_by_their_names(scan_of_three_pages):
+    result = hand_in(rules("ossia-above-page1", "ossia-below-page2"), careful_id())
+    assert "score_id:" in text_of(result) and "shaded" not in text_of(result), text_of(result)
+    assert sorted(events_of(stored(result))) == [("1", 1, "C6"), ("1", 2, "E5"), ("1", 3, "C3"), ("2", 1, "D6"), ("2", 2, "F5"),
+                                                 ("2", 3, "D3")]
+
+
+def test_a_piano_page_without_hands_against_a_piano_on_four_staves_is_sent_back_with_the_names(scan_of_three_pages):
+    first = text_of(hand_in(rules("piano-unnamed-hands-page1", "piano-hands-on-four-staves-page2"), careful_id()))
+    assert ("Page 1 has 2 staves in a system and page 2 has 4 staves: count the staves again. Page 2 does not name Piano, Piano. "
+            "Page 2 names these staves: Piano right hand, Piano right hand, Piano left hand, Piano left hand") in first
+
+
 def test_a_staff_that_matches_no_staff_of_the_page_with_most_staves_is_put_on_none(scan_of_three_pages):
     reading = careful_id()
     first = text_of(hand_in(rules("three-staves-page1", "flute-and-abbreviated-cello-page2"), reading))

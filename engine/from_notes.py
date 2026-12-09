@@ -126,7 +126,7 @@ def _with_instruments(text: str, instruments: dict[int, str], keys: list[dict[in
     return ET.tostring(root, encoding="utf-8", xml_declaration=True)
 
 
-HAND = re.compile(r"\s+(right|left) hand$", re.I)
+HAND = re.compile(r"[\s,(]+(right|left)[\s-]hand\)?$|\s+[RL]\.?H\.?$", re.I)
 
 
 def _plain(name: str) -> str:
@@ -351,24 +351,35 @@ def _page_heading(text: str) -> _Page:
 
 def _staff_places(page: _Page, reference: _Page, instruments: dict[int, str]) -> tuple[dict[int, int], list[int]]:
     if page.staves == reference.staves:
-        return {}, []
-    free, places, unmatched = dict(instruments), {}, []
+        places = _named_places(page, instruments)
+        return (places, []) if len(places) == page.staves else ({}, [])
+    places, unmatched = _named_places(page, instruments), []
     clefs, reference_clefs = _opening_clefs("\n".join(page.lines)), _opening_clefs("\n".join(reference.lines))
     for staff in range(1, page.staves + 1):
-        name = page.named.get(staff)
-        place = next((place for place, known in sorted(free.items()) if name and _plain(known) == _plain(name)), None)
-        if place is None:
-            place = next((place for place, known in sorted(free.items())
-                          if name and _plain(HAND.sub("", known)) == _plain(HAND.sub("", name))), None)
-        if place is None and not instruments and staff in clefs:
+        if staff in places:
+            continue
+        place = None
+        if not instruments and staff in clefs:
             place = next((place for place in range(max(places.values(), default=0) + 1, reference.staves + 1)
                           if reference_clefs.get(place) == clefs[staff]), None)
         if place is None:
             unmatched.append(staff)
         else:
             places[staff] = place
-            free.pop(place, None)
     return places, unmatched
+
+
+def _named_places(page: _Page, instruments: dict[int, str]) -> dict[int, int]:
+    free, places = dict(instruments), {}
+    for staff, name in sorted(page.named.items()):
+        place = next((place for place, known in sorted(free.items()) if _plain(known) == _plain(name)), None)
+        alike = [place for place, known in free.items() if _plain(HAND.sub("", known)) == _plain(HAND.sub("", name))]
+        if place is None and len(alike) == 1:
+            place = alike[0]
+        if place is not None:
+            places[staff] = place
+            free.pop(place)
+    return places
 
 
 def _staves_doubt(page: _Page, reference: _Page, instruments: dict[int, str], unmatched: list[int]) -> Doubt:
