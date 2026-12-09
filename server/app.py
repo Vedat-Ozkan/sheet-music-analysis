@@ -2559,7 +2559,7 @@ def look_result(page: int, step: str, number: int, text: str, pictures: list[tup
         said.append(parts[number - 1])
     else:
         said.append(PRINTED_ELSEWHERE.format(pictures="picture 1" if len(parts) == 1 else f"pictures 1 to {len(parts)}"))
-        said += [line for name in names for line in text.splitlines() if f"{name.split(',')[0]}:" in line]
+        said += [line for crop in dict.fromkeys(name.split(',')[0] for name in names) for line in text.splitlines() if f"{crop}:" in line]
     images = [ImageContent(type="image", data=base64.b64encode(image).decode(), mime_type=page_pictures.ENCODING[1]) for _, image in shown]
     return CallToolResult(content=[*images, TextContent(type="text", text="\n".join(said))])
 

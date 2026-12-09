@@ -21,7 +21,7 @@ OCTAVE_CLEF = ('a small 8 belongs to a clef only where it is printed touching th
                'system is its bar number. Keep the 8 only if it is printed on this clef.')
 PLAIN = 'the page as printed, with rulers, without the tool\'s tracing; no lines or notes are named'
 CROSSED = ('its staves cross in the tracing, so the tool has misread this system: it gives no labels for it; read it '
-           'from plain close-ups (step plain with an area read from the overview)')
+           'from plain close-ups (step plain with an area from the rows and bar x printed for it)')
 WIDE_BOX = 'is much wider than most bars on this page: it may hold more than one bar, look in the picture for bar lines inside it'
 
 
@@ -98,6 +98,8 @@ def page_columns(ink, sp):
         elif covered[x] and start is not None:
             runs.append((start, x))
             start = None
+    if start is not None:
+        runs.append((start, int(0.7 * W)))
     runs = [(a, b) for a, b in runs if b - a >= 3 * sp and min((col < a).mean(), (col >= b).mean()) >= 0.2]
     if not runs:
         return [(0, W)]
@@ -229,7 +231,7 @@ def layout(a):
     edge = 20
     cx0, cx1 = (max(0, cols[0] - edge), min(W, cols[-1] + edge)) if len(cols) else (0, W)
     cy0, cy1 = (max(0, rows[0] - edge), min(H, rows[-1] + edge)) if len(rows) else (0, H)
-    f = OVERVIEW_WIDTH / (cx1 - cx0)
+    f = min(OVERVIEW_WIDTH / (cx1 - cx0), 1)
     ov = cv2.cvtColor(cv2.resize((img[cy0:cy1, cx0:cx1] * 255).astype(np.uint8), None, fx=f, fy=f, interpolation=cv2.INTER_AREA if f < 1 else cv2.INTER_CUBIC), cv2.COLOR_GRAY2BGR)
 
     def at(x, y):

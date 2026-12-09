@@ -26,7 +26,7 @@ The tool writes enlarged crops (`crops/s1_1.png`, …) and prints, for each bar 
 
 View every crop. Read one bar at a time, one staff at a time, comparing the printed list with the crop.
 
-If the tool prints `system N: SKIPPED`, it made no crops for that system: it traced a number of staves no clef list has (add one if the count is right), or its staves cross in the tracing. Read that system from zooms: take the rows of its staves from the overview's rulers, and give `zoom` the clef of the staff you are reading.
+If the tool prints `system N: SKIPPED`, it made no crops for that system: it traced a number of staves no clef list has (add one if the count is right), or its staves cross in the tracing. Read that system from zooms: take the rows of its staves from the `staff N.M: rows` lines the layout printed, and give `zoom` the clef of the staff you are reading.
 
 ## 3. What to trust
 
