@@ -299,8 +299,9 @@ def _join(pages: list[str]) -> _Joined:
     printed = {}
     for page in read:
         for staff, name in page.named.items():
-            if staff in page.places and staff not in page.unprinted:
-                printed.setdefault(page.places[staff], HAND.sub("", name))
+            place = page.places.get(staff) if page.places else staff
+            if place and staff not in page.unprinted:
+                printed.setdefault(place, HAND.sub("", name))
     bars, places = _joined(read, div, meter, key)
     _sounding(bars, div)
     names = _bar_names(bars, div, meter)

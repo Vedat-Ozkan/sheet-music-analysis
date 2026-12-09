@@ -557,7 +557,7 @@ def test_a_page_a_helper_could_not_read_is_left_out_and_named_for_the_user(tmp_p
     assert ('Note for the user: "I could not make out the notes on pages 2 and 3 of your PDF, so those pages are not in this '
             'careful reading."') in first_only
     nothing = handed_in(not_read)
-    assert nothing.is_error and text_of(nothing) == app.NOTHING_READ + app.FALLING_BACK.format(kept=app.QUICK_AS_IT_IS)
+    assert nothing.is_error and text_of(nothing) == app.NOTHING_READ + app.FALLING_BACK.format(when=app.NO_CAREFUL_READING, kept=app.QUICK_AS_IT_IS)
     beyond = handed_in([PAGES[0], "NOT READ page=9: too blurred"])
     assert beyond.is_error and text_of(beyond).startswith("This PDF has 3 pages")
     read_after_all = text_of(handed_in([PAGES[0], not_read[0], PAGES[1]]))
@@ -1315,10 +1315,10 @@ def test_a_careful_reading_that_cannot_be_handed_in_leaves_the_chat_the_quick_re
     refused = hand_in([BAR + "1.1: 12 C4"], "PDF1")
     app.store.put(app.reading_key("PDF2"), json.dumps({"pages": 1, "digest": "D2", "again": "read_pdf"}).encode())
     unread_without_a_quick_reading = hand_in(["NOT READ page=1: the helper stopped"], "PDF2")
-    for result in (unread, refused):
-        assert result.is_error and text_of(result).endswith(app.FALLING_BACK.format(kept=app.QUICK_STAYS.format(score_id="QUICK1")))
+    for result, when in ((unread, app.NO_CAREFUL_READING), (refused, app.REFUSED_AGAIN)):
+        assert result.is_error and text_of(result).endswith(app.FALLING_BACK.format(when=when, kept=app.QUICK_STAYS.format(score_id="QUICK1")))
     assert "score_id QUICK1 is ready for draft_analysis" in text_of(unread)
-    assert text_of(unread_without_a_quick_reading).endswith(app.FALLING_BACK.format(kept=app.QUICK_FOLLOWS.format(again="read_pdf")))
+    assert text_of(unread_without_a_quick_reading).endswith(app.FALLING_BACK.format(when=app.NO_CAREFUL_READING, kept=app.QUICK_FOLLOWS.format(again="read_pdf")))
 
 
 def test_the_bench_pages_still_build():
@@ -1334,7 +1334,7 @@ def test_a_whole_piece_over_a_limit_is_not_offered_a_corrected_hand_in(scan_of_t
     pages = [f"N1 page={page} div=1 ts=1/4 ks=0\n" + "\n".join(f"m{bar} len=1\n1.1: 1 C4" for bar in range(1, 601)) for page in (1, 2)]
     refused = hand_in(pages)
     assert refused.is_error and text_of(refused) == ("The careful reading cannot be built: The pages have 1200 bars together; "
-                                                     "at most 1000 can be built" + app.FALLING_BACK.format(kept=app.QUICK_AS_IT_IS))
+                                                     "at most 1000 can be built" + app.FALLING_BACK.format(when=app.NO_CAREFUL_READING, kept=app.QUICK_AS_IT_IS))
     one_page = hand_in([BAR + "1.1: 12 C4"])
     assert text_of(one_page).startswith("A page does not fit; a corrected hand-in takes every page again: Page 1: Bar 1,")
 

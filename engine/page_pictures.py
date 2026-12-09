@@ -192,7 +192,10 @@ def encoded(image) -> bytes:
 
 def checked(pages: OrderedDict, step: str, notes: str, key: tuple, pdf: bytes, number: int, looked: list[list[int]], room: int) -> tuple[str, list]:
     text, _ = check(notes)
-    return text + unseen(page_of(pages, key, pdf, number, room).systems or [], looked), []
+    try:
+        return text + unseen(page_of(pages, key, pdf, number, room).systems or [], looked), []
+    except Exception:
+        return text, []
 
 
 def unseen(systems: list, looked: list[list[int]]) -> str:

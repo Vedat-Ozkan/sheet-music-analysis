@@ -916,7 +916,7 @@ def test_look_at_page_answers_only_claude_with_the_careful_reading_on_and_says_w
     assert answers["notes too long"][1] == app.CHECK_NEEDS.format(most=app.NOTES_MOST) and answers["X0 above X1"][1] == app.AREA_NEEDS
     assert answers["clefs with a space"][1] == answers["a bad change"][1] == answers["a key in words"][1] == app.LABELS_NEED
     assert re.fullmatch(r"This step of page 1 has (\d+) picture\(s\); picture takes a number from 1 to \1\.", answers["picture 99"][1])
-    assert not checked[0] and checked[1].endswith("0 errors, 92 pitches outside the key signature")
+    assert not checked[0] and "0 errors, 92 pitches outside the key signature\nNot yet looked at" in checked[1]
     assert above_the_staves == (False, page_pictures.ZOOM_NOT_MADE)
     for _, text in (labels, zoom):
         assert ".png" not in text and "--" not in text

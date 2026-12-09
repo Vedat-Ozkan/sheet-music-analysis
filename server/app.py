@@ -2651,7 +2651,8 @@ SHADED_NAMED = ("It is shaded because it may be misread.", "They are shaded beca
 SHADED_NEXT_TO = ("{bars} is shaded.", "{bars} are shaded.")
 READ_AGAIN, NOT_READ_AGAIN = "a second reading did not change that", "I could not check it again"
 SEVERAL_PARTS = "It has {parts} parts, so a correction with correct_bars names the part it is for (part=).\n"
-FALLING_BACK = ("\nIf no careful reading can be handed in, {kept}, and the user is told: \"The careful reading did not work this "
+NO_CAREFUL_READING, REFUSED_AGAIN = "If no careful reading can be handed in", "If the corrected hand-in is refused too"
+FALLING_BACK = ("\n{when}, {kept}, and the user is told: \"The careful reading did not work this "
                 "time, so the analysis rests on the quick reading, which makes more mistakes; not all of them are shaded.\"")
 BUILD_REFUSED, CANNOT_BE_BUILT = "A page does not fit; a corrected hand-in takes every page again: ", "The careful reading cannot be built: "
 
@@ -2688,8 +2689,9 @@ async def use_careful_reading(ctx: Context, score_id: str, pages: list[str]) -> 
         log("use_careful_reading", platform=source, error="ScoreError", reason=too_many, pages=len(pages), outcome="user_error")
         return error_result(too_many)
     quick_id = await quick_score_id(pdf) if "digest" in pdf else None
-    fallback = FALLING_BACK.format(kept=QUICK_STAYS.format(score_id=quick_id) if quick_id else
-                                   QUICK_FOLLOWS.format(again=pdf["again"]) if "digest" in pdf else QUICK_AS_IT_IS)
+    kept_reading = (QUICK_STAYS.format(score_id=quick_id) if quick_id else
+                    QUICK_FOLLOWS.format(again=pdf["again"]) if "digest" in pdf else QUICK_AS_IT_IS)
+    fallback = FALLING_BACK.format(when=NO_CAREFUL_READING, kept=kept_reading)
     if not_read and not pages:
         log("use_careful_reading", platform=source, error="ScoreError", reason=NOTHING_READ, not_read=not_read, outcome="user_error")
         return error_result(NOTHING_READ + fallback)
@@ -2703,7 +2705,9 @@ async def use_careful_reading(ctx: Context, score_id: str, pages: list[str]) -> 
             bars = list(named.values())
     except UserError as error:
         log("use_careful_reading", platform=source, **logged(error), pages=len(pages), outcome="user_error")
-        return error_result((CANNOT_BE_BUILT if isinstance(error, from_notes.WholePieceError) else BUILD_REFUSED) + str(error) + fallback)
+        whole = isinstance(error, from_notes.WholePieceError)
+        return error_result((CANNOT_BE_BUILT if whole else BUILD_REFUSED) + str(error) +
+                            (fallback if whole else FALLING_BACK.format(when=REFUSED_AGAIN, kept=kept_reading)))
     try:
         built.doubts.extend(await picture_doubts(pdf, pages, built, named))
     except Exception as error:
