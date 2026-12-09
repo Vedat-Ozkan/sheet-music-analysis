@@ -557,7 +557,7 @@ def test_a_page_a_helper_could_not_read_is_left_out_and_named_for_the_user(tmp_p
     assert ('Note for the user: "I could not make out the notes on pages 2 and 3 of your PDF, so those pages are not in this '
             'careful reading."') in first_only
     nothing = handed_in(not_read)
-    assert nothing.is_error and text_of(nothing) == app.NOTHING_READ
+    assert nothing.is_error and text_of(nothing) == app.NOTHING_READ + app.FALLING_BACK.format(kept=app.QUICK_AS_IT_IS)
     beyond = handed_in([PAGES[0], "NOT READ page=9: too blurred"])
     assert beyond.is_error and text_of(beyond).startswith("This PDF has 3 pages")
     read_after_all = text_of(handed_in([PAGES[0], not_read[0], PAGES[1]]))
@@ -1100,6 +1100,18 @@ def test_a_piano_named_by_hands_keeps_each_hand_on_its_staves_where_a_page_print
                                         ("4", 1, "C6"), ("4", 2, "A5"), ("4", 3, "C3"), ("4", 4, "C2")]
 
 
+def test_a_staff_name_in_brackets_is_not_printed_and_is_drawn_only_where_another_page_prints_it(scan_of_three_pages):
+    unnamed_piano = [page.replace("1=Piano right hand 2=Piano left hand", "1=[Piano right hand] 2=[Piano left hand]")
+                     for page in rules("piano-hands-page1")]
+    first_page = "N1 page=1 div=1 ts=3/4 ks=0\ni: 1=Violin 2=[Cello]\nm1 len=3\n1.1: clef=G 3 E5\n2.1: clef=F 3 C3"
+    second_page = "N1 page=2 div=1 ts=3/4? ks=0\ni: 1=[Violin] 2=[Cello]\nm1 len=3\n1.1: clef=G 3 F5\n2.1: clef=F 3 D3"
+    piano = hand_in(unnamed_piano, careful_id())
+    strings = hand_in([first_page, second_page], careful_id())
+    assert [name for name, *_ in parts_of(stored(piano))] == [""] and "shaded" not in text_of(piano)
+    assert [name for name, *_ in parts_of(stored(strings))] == ["Violin", ""] and "shaded" not in text_of(strings)
+    assert sorted(events_of(stored(strings))) == [("1", 1, "E5"), ("1", 2, "C3"), ("2", 1, "F5"), ("2", 2, "D3")]
+
+
 def test_pages_with_the_same_number_of_staves_in_another_order_are_matched_by_their_names(scan_of_three_pages):
     result = hand_in(rules("ossia-above-page1", "ossia-below-page2"), careful_id())
     assert "score_id:" in text_of(result) and "shaded" not in text_of(result), text_of(result)
@@ -1293,6 +1305,22 @@ def test_first_and_second_endings_become_brackets_over_their_bars():
                      ("4", "left", False, [("2", "start")]), ("4", "right", False, [("2", "stop")])]
 
 
+def test_a_careful_reading_that_cannot_be_handed_in_leaves_the_chat_the_quick_reading_to_analyse(tmp_path, monkeypatch):
+    monkeypatch.setattr(app, "store", app.LocalStore(tmp_path))
+    app.store.put("scores/QUICK1", QUICK_READING.read_bytes())
+    app.store.put(app.reading_key("PDF1"), json.dumps({"pages": 2, "digest": "D1", "again": "read_pdf"}).encode())
+    app.store.put(app.card_of("D1"), json.dumps({"score_id": "QUICK1"}).encode())
+    asyncio.run(app.keep_fact("PDF1", "quick"))
+    unread = hand_in([f"NOT READ page={page}: the helper stopped" for page in (1, 2)], "PDF1")
+    refused = hand_in([BAR + "1.1: 12 C4"], "PDF1")
+    app.store.put(app.reading_key("PDF2"), json.dumps({"pages": 1, "digest": "D2", "again": "read_pdf"}).encode())
+    unread_without_a_quick_reading = hand_in(["NOT READ page=1: the helper stopped"], "PDF2")
+    for result in (unread, refused):
+        assert result.is_error and text_of(result).endswith(app.FALLING_BACK.format(kept=app.QUICK_STAYS.format(score_id="QUICK1")))
+    assert "score_id QUICK1 is ready for draft_analysis" in text_of(unread)
+    assert text_of(unread_without_a_quick_reading).endswith(app.FALLING_BACK.format(kept=app.QUICK_FOLLOWS.format(again="read_pdf")))
+
+
 def test_the_bench_pages_still_build():
     pages = sorted(BENCH.glob("*/*/page*.n1"))
     if not pages:
@@ -1306,7 +1334,7 @@ def test_a_whole_piece_over_a_limit_is_not_offered_a_corrected_hand_in(scan_of_t
     pages = [f"N1 page={page} div=1 ts=1/4 ks=0\n" + "\n".join(f"m{bar} len=1\n1.1: 1 C4" for bar in range(1, 601)) for page in (1, 2)]
     refused = hand_in(pages)
     assert refused.is_error and text_of(refused) == ("The careful reading cannot be built: The pages have 1200 bars together; "
-                                                     "at most 1000 can be built")
+                                                     "at most 1000 can be built" + app.FALLING_BACK.format(kept=app.QUICK_AS_IT_IS))
     one_page = hand_in([BAR + "1.1: 12 C4"])
     assert text_of(one_page).startswith("A page does not fit; a corrected hand-in takes every page again: Page 1: Bar 1,")
 

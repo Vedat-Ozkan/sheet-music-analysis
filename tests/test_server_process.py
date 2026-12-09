@@ -839,12 +839,39 @@ def test_a_claude_caller_reads_a_page_carefully_with_tool_calls_only_and_chatgpt
                  "look_at_page: step labels, clefs G,F"):
         assert rule in instructions, rule
     assert all(content[0]["type"] == "image" for content in seen)
-    assert checked.endswith("0 errors, 92 pitches outside the key signature")
+    assert checked.splitlines()[-2].endswith("0 errors, 92 pitches outside the key signature") and "Not yet looked at" in checked
     assert not handed_in.get("isError") and handed_in["content"][0]["text"].startswith("score_id: ")
     assert "in the chat's code sandbox" in steps[CHATGPT] and "curl -fsSL" in steps[CHATGPT] and "kit/reader.md" in steps[CHATGPT]
     assert "downloads and runs a small measuring tool from Sheet Music Analysis in this chat" in steps[CHATGPT]
     assert "look_at_page" not in listed[CHATGPT] and "downloaded script" in listed[CHATGPT]["careful_reading"]["description"]
     assert "python3 kit/notetool.py layout IMAGE overview.png" in kit_reader
+
+
+def test_the_check_names_every_staff_not_yet_seen_in_a_close_up_until_close_ups_cover_them_all(tmp_path):
+    store_careful_pdf(tmp_path, NOCTURNE.parent / "chopin-28-4-mutopia.pdf", "PRELUDE1")
+    page = (NOCTURNE.parent / "careful/picture/chopin-28-4.n1").read_text()
+    with running_server(tmp_path, CAREFUL_READING="chatgpt,claude") as (url, _):
+        steps = careful_call(url, CLAUDE, "careful_reading", score_id="PRELUDE1")["content"][0]["text"]
+        own = re.search(r"own score_id \((\w+)\)", steps)[1]
+
+        def check():
+            return careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step="check", notes=page)["content"][0]["text"]
+
+        first = check()
+        unseen = re.findall(r"staff (\d+)\.(\d+), x (\d+)-(\d+), y (\d+)-(\d+)", first)
+        whole_width = careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step="plain", area=[0, 2000, 300, 500])
+        assert check() == first
+        for *_, x0, x1, y0, y1 in unseen[:2]:
+            for x in range(int(x0), int(x1), 150):
+                careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step="plain", area=[x, x + 150, int(y0) - 10, int(y1) + 10])
+        fewer = check()
+        for *_, x0, x1, y0, y1 in unseen[2:]:
+            for x in range(int(x0), int(x1), 150):
+                careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step="zoom", area=[x, x + 150, int(y0) - 10, int(y1) + 10])
+        last = check()
+    assert not whole_width.get("isError") and len({(system, staff) for system, staff, *_ in unseen}) >= 8
+    assert "Not yet looked at" in fewer and len(re.findall(r"staff \d+\.\d+, x", fewer)) == len(unseen) - 2
+    assert "Not yet looked at" not in last and last.endswith("0 errors, 92 pitches outside the key signature")
 
 
 def store_careful_pdf(tmp_path, path, reading, pages=1):

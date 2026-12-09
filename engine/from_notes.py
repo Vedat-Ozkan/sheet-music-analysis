@@ -72,7 +72,7 @@ def hand_in(pages: list[str]) -> HandIn:
         except UserError as error:
             raise notes.NotesError(f"Page {number}: {error}") from error
     joined = _join(pages)
-    return HandIn(_named_bars(_with_instruments(joined.text, joined.instruments, joined.keys), joined.names),
+    return HandIn(_named_bars(_with_instruments(joined.text, joined.instruments, joined.keys, joined.printed), joined.names),
                   joined.doubts, joined.bars, joined.notes, joined.written)
 
 
@@ -97,7 +97,7 @@ def score_from_notes(text: str, *, after_a_rest_bar: bool = False) -> bytes:
     return correct.replace_bars(_empty_score(measures, marks, staves, _opening_clefs(text)), _with_every_staff(text, staves))
 
 
-def _with_instruments(text: str, instruments: dict[int, str], keys: list[dict[int, str]]) -> bytes:
+def _with_instruments(text: str, instruments: dict[int, str], keys: list[dict[int, str]], printed: dict[int, str]) -> bytes:
     own = {staff for in_force in keys for staff in in_force}
     if not instruments and not own:
         return score_from_notes(text)
@@ -113,7 +113,7 @@ def _with_instruments(text: str, instruments: dict[int, str], keys: list[dict[in
             groups.append([staff])
     root = None
     for number, group in enumerate(groups, 1):
-        name = instruments.get(group[0], "")
+        name = printed.get(group[0], "")
         built = ET.fromstring(score_from_notes(_part_text(text, group, keys)))
         part = built.find("part")
         part.set("id", f"P{number}")
@@ -126,6 +126,7 @@ def _with_instruments(text: str, instruments: dict[int, str], keys: list[dict[in
     return ET.tostring(root, encoding="utf-8", xml_declaration=True)
 
 
+UNPRINTED = re.compile(r"\[\s*(.*?)\s*\]")
 HAND = re.compile(r"[\s,(]+(right|left)[\s-]hand\)?$|\s+[RL]\.?H\.?$", re.I)
 
 
@@ -241,6 +242,7 @@ class _Page:
     key: str
     named: dict[int, str]
     lines: list[str]
+    unprinted: set[int]
     bars: list[_Bar] = field(default_factory=list)
     places: dict[int, int] = field(default_factory=dict)
 
@@ -254,6 +256,7 @@ class _Joined:
     text: str
     names: list[str]
     instruments: dict[int, str]
+    printed: dict[int, str]
     keys: list[dict[int, str]]
     doubts: list[Doubt]
     bars: dict[int, list[int]]
@@ -293,6 +296,11 @@ def _join(pages: list[str]) -> _Joined:
             doubts.append(_staves_doubt(page, reference, instruments, unmatched))
         page.bars = [_placed(bar, page.places, set(unmatched)) for bar in page.bars]
     instruments = {staff: HAND.sub("", name) for staff, name in instruments.items()}
+    printed = {}
+    for page in read:
+        for staff, name in page.named.items():
+            if staff in page.places and staff not in page.unprinted:
+                printed.setdefault(page.places[staff], HAND.sub("", name))
     bars, places = _joined(read, div, meter, key)
     _sounding(bars, div)
     names = _bar_names(bars, div, meter)
@@ -302,7 +310,7 @@ def _join(pages: list[str]) -> _Joined:
     doubts += _register_doubts(bars, [page.number for page in read])
     apart = printed_apart | {place for place, name in instruments.items() if TRANSPOSING_NAME.search(name)}
     said = [] if concert or not apart else [_as_printed(instruments, sorted(apart))]
-    return _Joined(_bars_as_text(bars, div, meter, key), names, instruments, keys, doubts,
+    return _Joined(_bars_as_text(bars, div, meter, key), names, instruments, printed, keys, doubts,
                    {page.number: sorted({number for number, bar in zip(numbers, bars) if page.number in bar.pages}) for page in read},
                    said + [DRAWN_WITH_THE_TOP_KEY.format(name=name) for name in split],
                    {page: [numbers[place] for place in kept] for page, kept in places.items()})
@@ -344,9 +352,11 @@ def _page_heading(text: str) -> _Page:
     if not head:
         raise notes.NotesError(note_rules.HEADING)
     opening = next((position for position, line in enumerate(lines) if line.startswith("m")), len(lines))
-    named = next((note_rules.instruments(line) for line in lines[1:opening] if line.startswith("i:")), None)
+    named = next((note_rules.instruments(line) for line in lines[1:opening] if line.startswith("i:")), None) or {}
     kept = [line for position, line in enumerate(lines[1:], 1) if position >= opening or not line.startswith("i:")]
-    return _Page(int(head[1]), int(head[2]), head[3], bool(head[4]), head[5], named or {}, kept)
+    unprinted = {staff for staff, name in named.items() if UNPRINTED.fullmatch(name)}
+    named = {staff: UNPRINTED.fullmatch(name)[1] if staff in unprinted else name for staff, name in named.items()}
+    return _Page(int(head[1]), int(head[2]), head[3], bool(head[4]), head[5], named, kept, unprinted)
 
 
 def _staff_places(page: _Page, reference: _Page, instruments: dict[int, str]) -> tuple[dict[int, int], list[int]]:

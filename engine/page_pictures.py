@@ -31,6 +31,9 @@ NOT_MADE = "The tool could not make this {step} ({why})."
 ZOOM_NOT_MADE = ("The tool could not make a close-up of this area: it lies outside the stretch around the staves the tool "
                  "traced. Ask for an area over a staff, with its X and Y read from the rulers on a crop, or for a plain "
                  "close-up of this area (step plain), which names no lines.")
+UNSEEN = ("\nNot yet looked at, staff by staff, in a close-up of at most a quarter of a system's width: {left}. Every bar "
+          "is read from a close-up: look at each of these, a bar or two of one system at a time (step plain with an area), "
+          "compare your notes with it, and check again.")
 MORE_LINES = "... and {count} more lines."
 PRINTED_FOR_THE_TOOL_ROUTE = ((re.compile(r"crops/(\S+?)\.png"), r"\1"), (re.compile(r"--clefs"), "clefs"), (re.compile(r"--key"), "key"),
                               (re.compile(r"^zoom\.png: ", re.M), ""))
@@ -63,7 +66,7 @@ def serve(descriptor: int) -> None:
         except EOFError:
             return
         try:
-            made = check(job["notes"]) if job["step"] == "check" else step_pictures(pages, **job)
+            made = checked(pages, **job) if job["step"] == "check" else step_pictures(pages, **job)
         except Exception as error:
             made = ZOOM_NOT_MADE if job["step"] == "zoom" else NOT_MADE.format(step=job["step"], why=type(error).__name__), []
         connection.send(made)
@@ -84,6 +87,17 @@ def measured(pages: OrderedDict, key: tuple, path: str, room: int) -> Page:
     while sum(kept.size for kept in pages.values()) > PAGES_KEPT_BYTES and len(pages) > 1:
         pages.popitem(last=False)
     return page
+
+
+def page_of(pages: OrderedDict, key: tuple, pdf: bytes, number: int, room: int) -> Page:
+    from engine import picture_check
+
+    if key in pages:
+        pages.move_to_end(key)
+        return pages[key]
+    with tempfile.TemporaryDirectory() as folder, contextlib.chdir(folder):
+        picture_check.page_image(pdf, number, "page.png")
+        return measured(pages, key, "page.png", room)
 
 
 def outside(step: str, area: list[int] | None, shape: tuple[int, int]) -> str | None:
@@ -109,14 +123,7 @@ def step_pictures(pages: OrderedDict, key: tuple, pdf: bytes, number: int, step:
             name = "plain close-up" if area else "the page"
             parts = fitted(notetool.plain_picture(image, area), room)
             return notetool.PLAIN, [(f"{name}, part {k} of {len(parts)}" if len(parts) > 1 else name, part) for k, part in enumerate(parts, 1)]
-        if key in pages:
-            pages.move_to_end(key)
-            page = pages[key]
-        else:
-            picture_check.page_image(pdf, number, "page.png")
-            if wrong := outside(step, area, cv2.imread("page.png", cv2.IMREAD_GRAYSCALE).shape):
-                return wrong, []
-            page = measured(pages, key, "page.png", room)
+        page = page_of(pages, key, pdf, number, room)
         if page.systems is None:
             return UNMEASURABLE, page.pictures
         if wrong := outside(step, area, page.shape):
@@ -181,6 +188,29 @@ def encoded(image) -> bytes:
     data = io.BytesIO()
     Image.fromarray(image[..., ::-1]).save(data, format=ENCODING[0], quality=QUALITY)
     return data.getvalue()
+
+
+def checked(pages: OrderedDict, step: str, notes: str, key: tuple, pdf: bytes, number: int, looked: list[list[int]], room: int) -> tuple[str, list]:
+    text, _ = check(notes)
+    return text + unseen(page_of(pages, key, pdf, number, room).systems or [], looked), []
+
+
+def unseen(systems: list, looked: list[list[int]]) -> str:
+    left = []
+    for number, system in enumerate(systems, 1):
+        x0, x1 = int(system["x0"]), int(system["x1"])
+        for staff_number, staff in enumerate(system["staves"], 1):
+            top, bottom = staff["L"][0].min(), staff["L"][4].max()
+            seen = sorted((a[0], a[1]) for a in looked
+                          if a[1] - a[0] <= (x1 - x0) / 4 and min(a[3], bottom) - max(a[2], top) > 2 * system["sp"])
+            at = max(int(system["bars"][0][0]) if system["bars"] else x0, x0 + (x1 - x0) // 10)
+            for a0, a1 in seen + [(x1, x1)]:
+                if min(a0, x1) - at > (x1 - x0) * 0.04:
+                    bars = [n for n, (p, q) in enumerate(system["bars"], 1) if min(q, a0) - max(p, at) > (q - p) / 3]
+                    left.append(f"staff {number}.{staff_number}, x {at}-{min(a0, x1)}, y {int(top)}-{int(bottom)}"
+                                + (f" (bars {bars[0]}-{bars[-1]} of the system)" if bars else ""))
+                at = max(at, a1)
+    return UNSEEN.format(left="; ".join(left)) if left else ""
 
 
 def check(notes: str) -> tuple[str, list]:
