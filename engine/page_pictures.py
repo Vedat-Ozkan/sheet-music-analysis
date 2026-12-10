@@ -35,13 +35,14 @@ UNSEEN = ("\nNot yet looked at, staff by staff, in a close-up of at most a quart
           "is read from a close-up: look at each of these, a bar or two of one system at a time (step plain with an area), "
           "compare your notes with it, and check again.")
 MORE_LINES = "... and {count} more lines."
+A_MAP = "; it is a map of the page, too small to read notes from: every note is read from crops and close-ups"
 DOES_NOT_BUILD = ("\nTHE PAGE DOES NOT BUILD: the server would refuse this note list: {why}. Fix it and check again; the page is "
                   "finished only when the check prints no error and no such line.")
 KEY_IN_NOTES = ("\nKEY DIFFERS in system {system}: the tool counts {count} {signs} in the key signature at the start of this "
                 "system, but the note list says ks={given}. Zoom on the key signature of each staff and count its signs one by "
                 "one; if your count differs, correct ks= and every pitch that depends on it.")
 PRINTED_FOR_THE_TOOL_ROUTE = ((re.compile(r"crops/(\S+?)\.png"), r"\1"), (re.compile(r"--clefs"), "clefs"), (re.compile(r"--key"), "key"),
-                              (re.compile(r"^zoom\.png: ", re.M), ""))
+                              (re.compile(r"^zoom(-\d+)?\.png: ", re.M), ""))
 
 
 @dataclass
@@ -125,9 +126,18 @@ def step_pictures(pages: OrderedDict, key: tuple, pdf: bytes, number: int, step:
             image = cv2.imread("page.png")
             if wrong := outside(step, area, image.shape[:2]):
                 return wrong, []
-            name = "plain close-up" if area else "the page"
-            parts = fitted(notetool.plain_picture(image, area), room)
-            return notetool.PLAIN, [(f"{name}, part {k} of {len(parts)}" if len(parts) > 1 else name, part) for k, part in enumerate(parts, 1)]
+            if not area:
+                parts = fitted(notetool.plain_picture(image), room)
+                return notetool.PLAIN + A_MAP, [(f"the page, part {k} of {len(parts)}" if len(parts) > 1 else "the page", part)
+                                                for k, part in enumerate(parts, 1)]
+            spaces = [system["sp"] for system in page_of(pages, key, pdf, number, room).systems or []]
+            f, tiles = notetool.plain_tiles(area, float(sorted(spaces)[len(spaces) // 2])) if spaces else (None, [area])
+            pictures = []
+            for tile in tiles:
+                parts = fitted(notetool.plain_picture(image, list(tile), f), room)
+                name = "plain close-up" + (f", x {tile[0]}-{tile[1]}, y {tile[2]}-{tile[3]}" if len(tiles) > 1 else "")
+                pictures += [(f"{name}, part {k} of {len(parts)}" if len(parts) > 1 else name, part) for k, part in enumerate(parts, 1)]
+            return notetool.PLAIN, pictures
         page = page_of(pages, key, pdf, number, room)
         if page.systems is None:
             return UNMEASURABLE, page.pictures
@@ -147,7 +157,9 @@ def step_pictures(pages: OrderedDict, key: tuple, pdf: bytes, number: int, step:
             return for_the_tool_route(printed.getvalue() + str(stop)), []
         finally:
             notetool.analyse = kit_analyse
-        files = {"layout": [("overview", "overview.png")], "zoom": [("close-up", "zoom.png")]}.get(step) or [
+        zooms = re.findall(r"^(zoom(?:-\d+)?\.png): x (\d+-\d+)", printed.getvalue(), re.M)
+        files = {"layout": [("overview", "overview.png")],
+                 "zoom": [("close-up" + (f", x {span}" if len(zooms) > 1 else ""), file) for file, span in zooms]}.get(step) or [
             (f"crop {name}", f"crops/{name}.png") for name in re.findall(r"^ crop crops/(\S+?)\.png:", printed.getvalue(), re.M)]
         pictures = []
         for name, file in files:

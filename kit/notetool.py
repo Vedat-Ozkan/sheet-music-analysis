@@ -6,6 +6,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 import note_rules
 
 S = 40
+READING, SHOWN_MOST = 48, 1600
 PAGE_WIDTH = 2480
 CLEF = {'G': 30, 'F': 18, 'C': 24, 'T': 22}
 SURE, DOUBT, GUIDE, MARK = (220, 80, 0), (0, 0, 255), (255, 190, 90), (0, 150, 0)
@@ -484,15 +485,28 @@ def label(a):
                 print(f'  {i}.{j + 1}: ' + ' | '.join(words))
 
 
-def plain_picture(img, area=None):
+def plain_picture(img, area=None, f=None):
     H, W = img.shape[:2]
     x0, x1, y0, y1 = area or (0, W, 0, H)
     if not (0 <= x0 < x1 <= W and 0 <= y0 < y1 <= H):
         raise SystemExit(f'the area must lie inside the page, which is {W} pixels wide and {H} pixels high')
-    f = max(1, min(4, 1400 / max(x1 - x0, y1 - y0)))
+    f = f or max(1, min(4, 1400 / max(x1 - x0, y1 - y0)))
     crop = cv2.resize(img[y0:y1, x0:x1], None, fx=f, fy=f, interpolation=cv2.INTER_CUBIC)
     crop = cv2.cvtColor(crop, cv2.COLOR_GRAY2BGR) if crop.ndim == 2 else crop
     return rulers(crop, np.linspace(x0, x1, crop.shape[1]), np.linspace(y0, y1, crop.shape[0]))
+
+
+def pieces(a0, a1, most, overlap):
+    count = int(np.ceil((a1 - a0) / most))
+    edges = np.linspace(a0, a1, count + 1).astype(int)
+    return [(max(a0, p - overlap), min(a1, q + overlap)) for p, q in zip(edges, edges[1:])]
+
+
+def plain_tiles(area, sp):
+    x0, x1, y0, y1 = area
+    f = max(min(4, 1400 / max(x1 - x0, y1 - y0)), READING / sp)
+    most, overlap = int(SHOWN_MOST / f), int(sp)
+    return f, [(a, b, c, d) for c, d in pieces(y0, y1, most, overlap) for a, b in pieces(x0, x1, most, overlap)]
 
 
 def plain(a):
@@ -508,9 +522,16 @@ def zoom(a):
     xm, ym = (a.x0 + a.x1) // 2, (a.y0 + a.y1) / 2
     sy = min(systems, key=lambda sy: min(abs(s['L'][2, xm] - ym) for s in sy['staves']))
     j = int(np.argmin([abs(s['L'][2, xm] - ym) for s in sy['staves']]))
-    scale = min(100, int(1400 * sy['sp'] / max(a.x1 - a.x0, a.y1 - a.y0)))
-    R, xs, my, bottoms = rectify(img, sy, scale, a.x0, a.x1)
-    v0, v1 = (int(np.interp(y, my[:, 0], np.arange(len(my)))) for y in (a.y0, a.y1))
+    scale = max(READING, min(100, int(1400 * sy['sp'] / max(a.x1 - a.x0, a.y1 - a.y0))))
+    parts = pieces(a.x0, a.x1, int(SHOWN_MOST * sy['sp'] / scale), int(sy['sp']))
+    for k, (x0, x1) in enumerate(parts, 1):
+        out = a.out if len(parts) == 1 else a.out.replace('.png', f'-{k}.png')
+        zoom_picture(img, systems, sy, j, scale, x0, x1, a.y0, a.y1, a.clef, out)
+
+
+def zoom_picture(img, systems, sy, j, scale, x0, x1, y0, y1, clef, out_file):
+    R, xs, my, bottoms = rectify(img, sy, scale, x0, x1)
+    v0, v1 = (int(np.interp(y, my[:, 0], np.arange(len(my)))) for y in (y0, y1))
     rows = [(n, int(bottoms[j] - n * scale / 2)) for n in range(-16, 26, 2) if v0 + 10 < bottoms[j] - n * scale / 2 < v1 - 10]
 
     def draw(im):
@@ -520,10 +541,10 @@ def zoom(a):
     out = rulers(overlay(R, draw)[v0:v1], xs, my[v0:v1, 0])
     out = np.hstack([out, np.full((len(out), 110, 3), 255, np.uint8)])
     for n, y in rows:
-        text = pitch(n, a.clef) if a.clef else f'line {n // 2 + 1}' if 0 <= n <= 8 else f'ledger {(n - 8) // 2 if n > 0 else n // 2:+d}'
+        text = pitch(n, clef) if clef else f'line {n // 2 + 1}' if 0 <= n <= 8 else f'ledger {(n - 8) // 2 if n > 0 else n // 2:+d}'
         cv2.putText(out, text, (out.shape[1] - 104, y - v0 + 36), FONT, 0.6, MARK if 0 <= n <= 8 else DOUBT, 2)
-    cv2.imwrite(a.out, out)
-    print(f'{a.out}: guide lines belong to staff {next(k for k, other in enumerate(systems, 1) if other is sy)}.{j + 1}')
+    cv2.imwrite(out_file, out)
+    print(f'{out_file}: x {x0}-{x1}, guide lines belong to staff {next(k for k, other in enumerate(systems, 1) if other is sy)}.{j + 1}')
 
 
 def check(a):
