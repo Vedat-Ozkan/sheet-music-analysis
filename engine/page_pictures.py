@@ -24,8 +24,8 @@ PAGES_KEPT_BYTES = 60_000_000
 CHECK_MOST_CHARS = 20_000
 UNMEASURABLE = ("No staves could be found on this page, so the tool cannot measure it; the pictures of this step show the "
                 "page as it is, with rulers, from the top down: a tall page goes on in picture 2, 3 and so on, and every one "
-                "of them is part of your page. Read the page from them and from plain close-ups (step plain with an area read "
-                "from the rulers). A page without music is answered NO MUSIC.")
+                "of them is part of your page. Use them as a map and read the notes from plain close-ups (step "
+                "plain with an area read from the rulers). A page without music is answered NO MUSIC.")
 AREA_OUTSIDE = "area [X0, X1, Y0, Y1] must lie inside the page, which is {width} pixels wide and {height} pixels high."
 NOT_MADE = "The tool could not make this {step} ({why})."
 ZOOM_NOT_MADE = ("The tool could not make a close-up of this area: it lies outside the stretch around the staves the tool "
@@ -247,6 +247,8 @@ def builds(notes: str) -> str:
         from_notes.hand_in([notes])
     except UserError as error:
         return DOES_NOT_BUILD.format(why=str(error).rstrip("."))
+    except Exception:
+        return ""
     return ""
 
 
@@ -373,7 +375,7 @@ TOOL_ROUTE = (
     ("The check uses the same rules as the server that builds the score from your file.",
      "The check uses the same rules as the server that builds the score from your file, builds your page as the server "
      "will, and compares the key signature of your list with the one it counts on the page. The server keeps the last "
-     "list you checked: if you are stopped before you answer, your page is built from it."),
+     "list you checked without an error: if you are stopped before you answer, your page is built from it."),
     ("    python3 kit/notetool.py plain IMAGE page.png\n\n", "    look_at_page: step plain\n\n"),
     ("    python3 kit/notetool.py plain IMAGE plain.png --area X0 X1 Y0 Y1\n\n", "    look_at_page: step plain, area [X0, X1, Y0, Y1]\n\n"),
 )

@@ -977,9 +977,35 @@ def test_a_page_whose_helper_stopped_is_built_from_the_last_list_it_checked_and_
         wrong_key = "".join(careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step="check", picture=number,
                                          notes=page.replace(" ks=1s", " ks=3f", 1))["content"][0]["text"] for number in (1, 2))
         careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step="check", notes=page)
+        careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step="check", notes=page.replace("m1 len=48\n", "m1 len=48\n1.1: 4 C4\n", 1))
+        own_verdict = careful_call(url, CLAUDE, "use_careful_reading", score_id=own, pages=["NOT READ page=1: too blurred to make out"])
         handed_in = careful_call(url, CLAUDE, "use_careful_reading", score_id=own, pages=["NOT READ page=1: the helper stopped"])
     assert stopped.get("isError") and "every helper answered NOT READ" in stopped["content"][0]["text"]
     assert "KEY DIFFERS in system 1" in wrong_key and "ks=3f" in wrong_key
     said = handed_in["content"][0]["text"]
     assert not handed_in.get("isError") and said.startswith("score_id: ")
-    assert "The reading of page 1 stopped before it was finished" in said and "could not make out" not in said
+    assert "The reading of page 1 stopped before it was finished, so I used what it had written so far (page 1: 26 bars)" in said
+    assert "could not make out" not in said and own_verdict.get("isError")
+
+
+def test_a_band_counts_as_seen_only_for_the_pictures_of_it_the_helper_asked_for(tmp_path):
+    path = Path(__file__).parent / "data" / "users" / "trombone-duet-soft-staff-lines-traced-wrong.pdf"
+    if not path.exists():
+        pytest.skip("the user's file is not on this computer")
+    store_careful_pdf(tmp_path, path, "DUET1", pages=4)
+    with running_server(tmp_path, CAREFUL_READING="chatgpt,claude") as (url, _):
+        steps = careful_call(url, CLAUDE, "careful_reading", score_id="DUET1")["content"][0]["text"]
+        own = re.search(r"own score_id \((\w+)\)", steps)[1]
+        layout = careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step="layout")["content"][-1]["text"]
+        band = [int(v) for v in re.search(r"band 1: area \[(\d+), (\d+), (\d+), (\d+)\]", layout).groups()]
+
+        def check():
+            return careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step="check", notes="N1 page=1 div=4 ts=4/4 ks=0\n")["content"][0]["text"]
+
+        first = careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step="plain", area=band)["content"][-1]["text"]
+        count = int(re.search(r"picture 1 of (\d+)", first)[1])
+        after_one = check()
+        for number in range(2, count + 1):
+            careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step="plain", area=band, picture=number)
+        after_all = check()
+    assert count > 1 and "band 1, x" in after_one and "band 1, x" not in after_all

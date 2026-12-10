@@ -179,13 +179,7 @@ def spawned_by(entry: Path, parent: int) -> bool:
         return False
 
 
-DATA = Path(__file__).parent / "data"
-
-
 def traced(path, page, step="layout", clefs=""):
-    from collections import OrderedDict
-    from engine import page_pictures
-
     pages = OrderedDict()
     text, pictures = page_pictures.step_pictures(pages, key=("t", page), pdf=path.read_bytes(), number=page, step=step, clefs=clefs,
                                                  key_signature="0", changes="", area=None, clef=None, room=app.PICTURE_ROOM)
@@ -238,3 +232,8 @@ def test_a_page_whose_tracing_missed_staves_is_read_in_bands_of_plain_close_ups_
     assert "band 1," not in first and "band 2," in first and "Not yet looked at" not in last
     trusted, _, _ = traced(DATA / "chopin-28-4-mutopia.pdf", 1)
     assert "THE TRACING MISSED" not in trusted
+
+
+def test_the_book_spread_of_9_december_whose_systems_are_grouped_wrongly_is_read_in_bands():
+    layout, _, _ = traced(private("claude-2026-12-09-aria-scan.pdf"), 1)
+    assert "THE TRACING MISSED PART OF THIS PAGE" in layout

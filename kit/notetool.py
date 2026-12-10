@@ -21,7 +21,8 @@ OCTAVE_CLEF = ('a small 8 belongs to a clef only where it is printed touching th
                'system is its bar number. Keep the 8 only if it is printed on this clef.')
 SAME_FIGURE_BARS = 4
 SAME_FIGURE = ('Music does repeat, but a figure misread once is often copied into every bar like it: compare two of these '
-               'bars with the print in one close-up; keep them if the print is the same, correct every one if it is not.')
+               'bars with the print in one close-up; keep them if the print is the same, correct every one if it is not. '
+               'This line stays after you have compared them.')
 PLAIN = 'the page as printed, with rulers, without the tool\'s tracing; no lines or notes are named'
 CROSSED = ('its staves cross in the tracing, so the tool has misread this system: it gives no labels for it; read it '
            'from plain close-ups (step plain with an area from the rows and bar x printed for it)')
@@ -148,7 +149,10 @@ def untraced(img, systems):
 
 def trusted(img, systems):
     share, staff = untraced(img, systems)
-    return share <= UNTRACED_MOST and not staff and not any(sy['crossed'] for sy in systems)
+    counts = [len(sy['staves']) for sy in systems]
+    usual = np.median(counts)
+    grouped = all(usual / 2 <= count <= 2 * usual for count in counts)
+    return share <= UNTRACED_MOST and not staff and grouped and not any(sy['crossed'] for sy in systems)
 
 
 def bands(img, sp):

@@ -46,7 +46,7 @@ If the tool prints `system N: SKIPPED`, it made no crops for that system: it tra
 
     python3 kit/notetool.py zoom IMAGE X0 X1 Y0 Y1 zoom.png --clef F
 
-The four numbers are original image pixels: read them from the rulers on the crop (`x…` along the top, `y…` down the left). Keep the box small: one chord or a few notes, with the nearest staff lines inside. At the right edge the close-up names every staff line (green) and every ledger position (red, with a thin blue guide line across) of the nearest staff, in the clef you gave.
+A wide area comes as several close-ups, from the left; the tool prints each one's name and x range. The four numbers are original image pixels: read them from the rulers on the crop (`x…` along the top, `y…` down the left). Keep the box small: one chord or a few notes, with the nearest staff lines inside. At the right edge the close-up names every staff line (green) and every ledger position (red, with a thin blue guide line across) of the nearest staff, in the clef you gave.
 
 Rules that settle doubtful heads:
 
