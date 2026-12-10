@@ -132,13 +132,15 @@ def untraced(img, systems):
     H, W = dark.shape
     edge = int(0.04 * W)
     dark[:, :edge] = dark[:, W - edge:] = 0
-    outside = dark.copy()
+    outside, off_lines = dark.copy(), cv2.medianBlur((img < 0.8).astype(np.uint8), 5)
+    off_lines[:, :edge] = off_lines[:, W - edge:] = 0
     for sy in systems:
         for s in sy['staves']:
-            outside[max(0, int(s['L'][0].min() - 4 * sy['sp'])):int(s['L'][4].max() + 4 * sy['sp']),
-                    max(0, int(s['x0'] - 2 * sy['sp'])):int(s['x1'] + 2 * sy['sp'])] = 0
+            for kept, reach in ((outside, 4), (off_lines, 1)):
+                kept[max(0, int(s['L'][0].min() - reach * sy['sp'])):int(s['L'][4].max() + reach * sy['sp']),
+                     max(0, int(s['x0'] - 2 * sy['sp'])):int(s['x1'] + 2 * sy['sp'])] = 0
     sp = np.median([sy['sp'] for sy in systems])
-    rows = np.flatnonzero(outside.sum(1) > 0.35 * (W - 2 * edge))
+    rows = np.flatnonzero(off_lines.sum(1) > 0.35 * (W - 2 * edge))
     lines = [int(run.mean()) for run in np.split(rows, np.flatnonzero(np.diff(rows) > 1) + 1) if len(run)]
     staff = any(all(abs(gap - sp) < 0.35 * sp for gap in np.diff(lines[k:k + 5])) for k in range(len(lines) - 4))
     return outside.sum() / max(1, dark.sum()), staff
