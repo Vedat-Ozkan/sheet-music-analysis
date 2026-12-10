@@ -19,7 +19,6 @@ from pathlib import Path
 
 ENCODING = ("WEBP", "image/webp")
 QUALITY = 60
-OVERVIEW_QUALITY = 45
 KIT = Path(__file__).parent.parent / "kit"
 PAGES_KEPT_BYTES = 60_000_000
 CHECK_MOST_CHARS = 20_000
@@ -147,7 +146,7 @@ def step_pictures(pages: OrderedDict, key: tuple, pdf: bytes, number: int, step:
             (f"crop {name}", f"crops/{name}.png") for name in re.findall(r"^ crop crops/(\S+?)\.png:", printed.getvalue(), re.M)]
         pictures = []
         for name, file in files:
-            parts = fitted(cv2.imread(file), room, OVERVIEW_QUALITY if step == "layout" else QUALITY)
+            parts = fitted(cv2.imread(file), room)
             pictures += [(name if len(parts) == 1 else f"{name}, part {k} of {len(parts)}", part) for k, part in enumerate(parts, 1)]
     return for_the_tool_route(printed.getvalue()), pictures
 
@@ -162,10 +161,10 @@ def chars(data: bytes) -> int:
     return 4 * math.ceil(len(data) / 3)
 
 
-def fitted(image, room: int, quality: int = QUALITY) -> list[bytes]:
+def fitted(image, room: int) -> list[bytes]:
     import numpy as np
 
-    whole = encoded(image, quality)
+    whole = encoded(image)
     if chars(whole) <= room:
         return [whole]
     rows = image.min(axis=2).mean(axis=1)
@@ -178,16 +177,16 @@ def fitted(image, room: int, quality: int = QUALITY) -> list[bytes]:
             near = np.arange(max(cuts[-1] + 1, target - reach), max(cuts[-1] + 2, target + reach + 1))
             cuts.append(int(near[np.argmax(rows[near] - 1e-3 * abs(near - target))]))
         cuts.append(height)
-        parts = [encoded(image[a:b], quality) for a, b in zip(cuts, cuts[1:])]
+        parts = [encoded(image[a:b]) for a, b in zip(cuts, cuts[1:])]
         if all(chars(part) <= room for part in parts):
             return parts
 
 
-def encoded(image, quality: int = QUALITY) -> bytes:
+def encoded(image) -> bytes:
     from PIL import Image
 
     data = io.BytesIO()
-    Image.fromarray(image[..., ::-1]).save(data, format=ENCODING[0], quality=quality)
+    Image.fromarray(image[..., ::-1]).save(data, format=ENCODING[0], quality=QUALITY)
     return data.getvalue()
 
 
@@ -249,9 +248,9 @@ TOOL_ROUTE = (
      "in order. Do not write your own image code: use only the tool's commands (run them with Python 3). Put the tool's output "
      "(overview, crops, zooms) in a folder of your own for your page, so that readers of other pages do not overwrite it.",
      "The measuring tool is look_at_page: every call names the score_id and page of your task and a step. Read \"Reading notes "
-     "with look_at_page\" at the end of these instructions first and follow its steps in order. Each call gives one picture of a step, "
-     "which can hold several images; picture 1 also carries the step's printed list (a long list goes on in the next "
-     "pictures) and says how many pictures the step has, so ask for picture 1 first, then 2, 3 and so on."),
+     "with look_at_page\" at the end of these instructions first and follow its steps in order. Each call gives one picture; "
+     "picture 1 of a step also carries the step's printed list (a long list goes on in the next pictures) and says how many "
+     "pictures the step has, so ask for picture 1 first, then 2, 3 and so on."),
     ("## Your files", "## Your page"),
     ("You were given the image of your page, its page number, the number of pages in the piece, and where to write your result.",
      "You were given a score_id, your page's number and the number of pages in the piece."),
@@ -270,7 +269,7 @@ TOOL_ROUTE = (
      "make out at all is answered `NOT READ page=P:` and why (step 7 of Reading notes with look_at_page)."),
     ("# Reading notes with notetool.py", "# Reading notes with look_at_page"),
     ("Do not write your own image code. Follow the steps in order, one image at a time.",
-     "Follow the steps in order, one picture at a time, and look at every image in it."),
+     "Follow the steps in order, one picture at a time."),
     ("    python3 kit/notetool.py layout IMAGE overview.png\n\nView `overview.png`.",
      "    look_at_page: step layout\n\nLook at every picture of the overview (a tall page comes in parts, from the top down)."),
     ("    python3 kit/notetool.py label IMAGE crops --clefs G,F --key 2# --change 2.2@1450=G,3.2@900=F\n\n`--clefs` names",
@@ -283,7 +282,7 @@ TOOL_ROUTE = (
     ("with the key signature from `--key`.", "with the key signature from `key`."),
     ("`--change SYSTEM.STAFF@X=CLEF` switches", "`clef_changes` SYSTEM.STAFF@X=CLEF switches"),
     ("The tool writes enlarged crops (`crops/s1_1.png`, …) and prints, for each bar and staff,",
-     "The tool gives enlarged crops (`s1_1`, …), a few in each picture, and prints with picture 1, for each bar and staff,"),
+     "The tool gives enlarged crops (`s1_1`, …), one picture each, and prints with picture 1, for each bar and staff,"),
     ("View every crop.", "Look at every crop."),
     ("    python3 kit/notetool.py zoom IMAGE X0 X1 Y0 Y1 zoom.png --clef F\n\n",
      "    look_at_page: step zoom, area [X0, X1, Y0, Y1], clef F\n\n"),

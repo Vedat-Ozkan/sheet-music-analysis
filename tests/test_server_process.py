@@ -802,10 +802,10 @@ def test_a_claude_helper_gets_every_picture_of_a_page_inside_its_result_and_chat
             count = int(re.search(r"picture 1 of (\d+)", first["content"][-1]["text"])[1])
             for number in range(1, count + 1):
                 result = careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step=step, picture=number, **arguments)
-                images = [part for part in result["content"] if part["type"] == "image"]
-                assert not result.get("isError") and images and all(image["mimeType"] == "image/webp" for image in images), (step, number)
+                [image] = [part for part in result["content"] if part["type"] == "image"]
+                assert not result.get("isError") and image["mimeType"] == "image/webp", (step, number)
                 assert len(json.dumps(result, separators=(",", ":"))) <= app.CLAUDE_RESULT_CHARS, (step, number)
-            assert count >= 1
+            assert count > 10 if step == "labels" else count >= 1
         layout = careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step="layout")["content"][-1]["text"]
     assert "bar lines" in layout and "system 1:" in layout
 
@@ -921,8 +921,7 @@ def test_look_at_page_answers_only_claude_with_the_careful_reading_on_and_says_w
     for _, text in (labels, zoom):
         assert ".png" not in text and "--" not in text
     assert re.search(r"\bF#\d", labels[1]) and not re.search(r"\bF\d", labels[1])
-    assert re.search(r"picture 1 of (\d+), crop s1_1", labels[1]) and int(re.search(r"picture 1 of (\d+)", labels[1])[1]) <= 13
-    assert " crop s1_2: bars" in labels[1]
+    assert "picture 1 of 24, crop s1_1." in labels[1] and " crop s1_2: bars" in labels[1]
     lines = [json.loads(line) for line in (tmp_path / "server-log.jsonl").read_text().splitlines() if line.startswith("{")]
     measured = [line for line in lines if line.get("event") == "look_at_page" and "worked" in line]
     assert measured and all({"waited", "worked"} <= set(line) for line in measured)

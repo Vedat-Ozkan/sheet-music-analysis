@@ -223,9 +223,3 @@ def test_a_chord_diagram_is_not_taken_for_a_staff_and_systems_with_other_staff_c
     assert one_list.count("SKIPPED") == 2 and "no clefs list names 3" in one_list and "G,F;G,G,G" in one_list
     assert "SKIPPED" not in both and {re.search(r"crop (s\d)", name)[1] for name, _ in pictures} == {"s1", "s2", "s3"}
 
-
-def test_each_result_holds_as_many_label_pictures_as_fit():
-    text, pictures, _ = traced(DATA / "chopin-28-4-mutopia.pdf", 1, "labels", "G,F")
-    results = [app.look_result(1, "labels", number, text, pictures) for number in range(1, len(app.packed(pictures)) + 1)]
-    assert sum(len([part for part in result.content if part.type == "image"]) for result in results) == len(pictures)
-    assert all(len(result.model_dump_json()) <= app.CLAUDE_RESULT_CHARS for result in results)

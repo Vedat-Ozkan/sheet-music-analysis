@@ -2486,7 +2486,6 @@ async def careful_reading(ctx: Context, score_id: str) -> CallToolResult:
 
 LOOKING_TITLE = "Look closely at a page of your score"
 PICTURE_ENVELOPE = 2_000
-IMAGE_ENVELOPE = 200
 TEXT_ROOM = 15_000
 PICTURE_ROOM = CLAUDE_RESULT_CHARS - PICTURE_ENVELOPE - TEXT_ROOM
 NOTES_MOST = 100_000
@@ -2531,43 +2530,29 @@ def list_parts(text: str) -> list[str]:
     return parts
 
 
-def packed(pictures: list[tuple[str, bytes]]) -> list[list[tuple[str, bytes]]]:
-    calls, room = [], 0
-    for picture in pictures:
-        size = page_pictures.chars(picture[1]) + IMAGE_ENVELOPE
-        if calls and room + size <= PICTURE_ROOM:
-            calls[-1].append(picture)
-            room += size
-        else:
-            calls.append([picture])
-            room = size
-    return calls
-
-
 def look_result(page: int, step: str, number: int, text: str, pictures: list[tuple[str, bytes]]) -> CallToolResult:
-    parts, calls = list_parts(text), packed(pictures)
+    parts = list_parts(text)
     if not pictures and len(parts) == 1 and number == 1:
         return CallToolResult(content=[TextContent(type="text", text=text)])
-    count = max(len(calls), len(parts) if len(parts) > 1 or not pictures else 1)
+    count = max(len(pictures), len(parts) if len(parts) > 1 or not pictures else 1)
     if not 1 <= number <= count:
         return error_result(NO_SUCH_PICTURE.format(page=page, count=count))
-    shown = calls[number - 1] if number <= len(calls) else []
-    names = [name for name, _ in shown if name]
-    said = [PICTURE_HEADER.format(page=page, step=step, number=number, count=count, name=f", {'; '.join(names)}" if names else "")]
+    name, image = pictures[number - 1] if number <= len(pictures) else ("", None)
+    said = [PICTURE_HEADER.format(page=page, step=step, number=number, count=count, name=f", {name}" if name else "")]
     if number <= len(parts):
         said += [PRINTED_LIST_PART.format(number=number, count=len(parts))] if len(parts) > 1 else []
         said.append(parts[number - 1])
     else:
         said.append(PRINTED_ELSEWHERE.format(pictures="picture 1" if len(parts) == 1 else f"pictures 1 to {len(parts)}"))
-        said += [line for crop in dict.fromkeys(name.split(',')[0] for name in names) for line in text.splitlines() if f"{crop}:" in line]
-    images = [ImageContent(type="image", data=base64.b64encode(image).decode(), mime_type=page_pictures.ENCODING[1]) for _, image in shown]
-    return CallToolResult(content=[*images, TextContent(type="text", text="\n".join(said))])
+        said += [line for line in text.splitlines() if f"{name.split(',')[0]}:" in line]
+    shown = [ImageContent(type="image", data=base64.b64encode(image).decode(), mime_type=page_pictures.ENCODING[1])] if image else []
+    return CallToolResult(content=[*shown, TextContent(type="text", text="\n".join(said))])
 
 
 @mcp.tool(
     title=LOOKING_TITLE,
     description=(
-        "Measures one page of the PDF of a careful reading and returns its pictures, a few images per call, for a helper "
+        "Measures one page of the PDF of a careful reading and returns its pictures, one picture per call, for a helper "
         "reading that page. step instructions: how to read the page, for the helper, first. step layout: the page with "
         "staves and bar lines traced, and the printed list. step labels: an enlarged crop per box with labelled note heads "
         "(clefs names the clef of each staff of a system from top to bottom, G F C or T, e.g. G,F, with a list for each "
