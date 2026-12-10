@@ -35,6 +35,13 @@ UNSEEN = ("\nNot yet looked at, staff by staff, in a close-up of at most a quart
           "is read from a close-up: look at each of these, a bar or two of one system at a time (step plain with an area), "
           "compare your notes with it, and check again.")
 MORE_LINES = "... and {count} more lines."
+UNTRUSTED = ("\nTHE TRACING MISSED PART OF THIS PAGE: ink lies outside the traced staves, so the tool's staves, bar lines and "
+             "labels cannot be trusted here, and the tool gives no labels for this page. Read the whole page from plain "
+             "close-ups of these bands, from the top, one band at a time (step plain with the band's area; a wide band comes "
+             "as several pictures, from the left): ")
+NO_LABELS = "This page's tracing cannot be trusted, so the tool gives no labels for it. Read it from plain close-ups of its bands: "
+BANDS_UNSEEN = ("\nNot yet looked at in a plain close-up: {left}. Every bar is read from a close-up: look at each of these "
+                "(step plain with the band's area), compare your notes with it, and check again.")
 A_MAP = "; it is a map of the page, too small to read notes from: every note is read from crops and close-ups"
 DOES_NOT_BUILD = ("\nTHE PAGE DOES NOT BUILD: the server would refuse this note list: {why}. Fix it and check again; the page is "
                   "finished only when the check prints no error and no such line.")
@@ -52,6 +59,7 @@ class Page:
     shape: tuple[int, int]
     kind: str
     pictures: list[tuple[str, bytes]]
+    bands: list | None = None
     size: int = field(init=False)
 
     def __post_init__(self):
@@ -81,11 +89,13 @@ def serve(descriptor: int) -> None:
 
 def measured(pages: OrderedDict, key: tuple, path: str, room: int) -> Page:
     import cv2
+    import numpy as np
     from kit import notetool
 
     try:
         image, systems = notetool.analyse(path)
-        page = Page(zlib.compress(image.tobytes(), 1), systems, image.shape, image.dtype.str, [])
+        bands = None if notetool.trusted(image, systems) else notetool.bands(image, float(np.median([sy["sp"] for sy in systems])))
+        page = Page(zlib.compress(image.tobytes(), 1), systems, image.shape, image.dtype.str, [], bands)
     except SystemExit:
         image = cv2.imread(path)
         page = Page(b"", None, image.shape[:2], "", [("the page", part) for part in fitted(notetool.plain_picture(image), room)])
@@ -143,6 +153,8 @@ def step_pictures(pages: OrderedDict, key: tuple, pdf: bytes, number: int, step:
             return UNMEASURABLE, page.pictures
         if wrong := outside(step, area, page.shape):
             return wrong, []
+        if page.bands is not None and step == "labels":
+            return NO_LABELS + in_bands(page.bands), []
         found = page.found()
         notetool.analyse = lambda path: found
         try:
@@ -165,7 +177,13 @@ def step_pictures(pages: OrderedDict, key: tuple, pdf: bytes, number: int, step:
         for name, file in files:
             parts = fitted(cv2.imread(file), room)
             pictures += [(name if len(parts) == 1 else f"{name}, part {k} of {len(parts)}", part) for k, part in enumerate(parts, 1)]
+    if page.bands is not None and step == "layout":
+        return for_the_tool_route(printed.getvalue()) + UNTRUSTED + in_bands(page.bands), pictures
     return for_the_tool_route(printed.getvalue()), pictures
+
+
+def in_bands(bands: list) -> str:
+    return "; ".join(f"band {n}: area [{x0}, {x1}, {y0}, {y1}]" for n, (x0, x1, y0, y1) in enumerate(bands, 1)) + "."
 
 
 def for_the_tool_route(text: str) -> str:
@@ -212,7 +230,8 @@ def checked(pages: OrderedDict, step: str, notes: str, key: tuple, pdf: bytes, n
     text += builds(notes)
     try:
         page = page_of(pages, key, pdf, number, room)
-        return text + key_counted(page, notes) + unseen(page.systems or [], looked), []
+        return text + key_counted(page, notes) + (unseen(page.systems or [], looked) if page.bands is None else
+                                                   bands_unseen(page.bands, looked)), []
     except Exception:
         return text, []
 
@@ -235,7 +254,7 @@ def key_counted(page: Page, notes: str) -> str:
     from kit import notetool
 
     given = re.match(r"N1 page=\S+ div=\S+ ts=\S+ ks=(0|[1-7][sf])", notes.strip())
-    if not given or not page.systems:
+    if not given or not page.systems or page.bands is not None:
         return ""
     changes = re.search(r"^m\d+ len=\d+.* ks=", notes, re.M)
     image, systems = page.found()
@@ -247,6 +266,17 @@ def key_counted(page: Page, notes: str) -> str:
             found.append(KEY_IN_NOTES.format(system=number, count=counted[:-1], signs=("sharp" if counted[-1] == "#" else "flat")
                                               + "s" * (counted != f"1{counted[-1]}"), given=given[1]))
     return "".join(found)
+
+
+def bands_unseen(bands: list, looked: list[list[int]]) -> str:
+    left = []
+    for n, (x0, x1, y0, y1) in enumerate(bands, 1):
+        at = x0
+        for a0, a1 in sorted((a[0], a[1]) for a in looked if min(a[3], y1) - max(a[2], y0) > (y1 - y0) / 2) + [(x1, x1)]:
+            if min(a0, x1) - at > (x1 - x0) * 0.04:
+                left.append(f"band {n}, x {at}-{min(a0, x1)}")
+            at = max(at, a1)
+    return BANDS_UNSEEN.format(left="; ".join(left)) if left else ""
 
 
 def unseen(systems: list, looked: list[list[int]]) -> str:

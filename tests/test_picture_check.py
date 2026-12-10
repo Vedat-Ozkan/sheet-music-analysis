@@ -8,12 +8,13 @@ import sys
 import time
 import json
 import re
+from collections import OrderedDict
 from pathlib import Path
 
 import pikepdf
 import pytest
 
-from engine import picture_check
+from engine import page_pictures, picture_check
 from server import app
 
 DATA = Path(__file__).parent / "data"
@@ -223,3 +224,17 @@ def test_a_chord_diagram_is_not_taken_for_a_staff_and_systems_with_other_staff_c
     assert one_list.count("SKIPPED") == 2 and "no clefs list names 3" in one_list and "G,F;G,G,G" in one_list
     assert "SKIPPED" not in both and {re.search(r"crop (s\d)", name)[1] for name, _ in pictures} == {"s1", "s2", "s3"}
 
+
+
+def test_a_page_whose_tracing_missed_staves_is_read_in_bands_of_plain_close_ups_and_the_check_follows_the_bands():
+    path = private("trombone-duet-soft-staff-lines-traced-wrong.pdf")
+    layout, _, page = traced(path, 1)
+    labels, pictures, _ = traced(path, 1, "labels", "F,F")
+    bands = [[int(v) for v in band] for band in re.findall(r"band \d+: area \[(\d+), (\d+), (\d+), (\d+)\]", layout)]
+    assert "THE TRACING MISSED PART OF THIS PAGE" in layout and len(bands) >= 4 and not pictures and "no labels" in labels
+    pages = OrderedDict([(("t", 1), page)])
+    first = page_pictures.checked(pages, "check", "N1 page=1 div=4 ts=4/4 ks=0\n", ("t", 1), path.read_bytes(), 1, bands[:1], app.PICTURE_ROOM)[0]
+    last = page_pictures.checked(pages, "check", "N1 page=1 div=4 ts=4/4 ks=0\n", ("t", 1), path.read_bytes(), 1, bands, app.PICTURE_ROOM)[0]
+    assert "band 1," not in first and "band 2," in first and "Not yet looked at" not in last
+    trusted, _, _ = traced(DATA / "chopin-28-4-mutopia.pdf", 1)
+    assert "THE TRACING MISSED" not in trusted

@@ -7,6 +7,7 @@ import note_rules
 
 S = 40
 READING, SHOWN_MOST = 48, 1600
+UNTRACED_MOST, BAND_MOST = 0.45, 24
 PAGE_WIDTH = 2480
 CLEF = {'G': 30, 'F': 18, 'C': 24, 'T': 22}
 SURE, DOUBT, GUIDE, MARK = (220, 80, 0), (0, 0, 255), (255, 190, 90), (0, 150, 0)
@@ -18,6 +19,9 @@ KEY_DIFFERS = ('the tool counts {count} {signs} in the key signature at the star
                'differs from the key given, give the labels the key you counted.')
 OCTAVE_CLEF = ('a small 8 belongs to a clef only where it is printed touching the clef; a number above the start of a '
                'system is its bar number. Keep the 8 only if it is printed on this clef.')
+SAME_FIGURE_BARS = 4
+SAME_FIGURE = ('Music does repeat, but a figure misread once is often copied into every bar like it: compare two of these '
+               'bars with the print in one close-up; keep them if the print is the same, correct every one if it is not.')
 PLAIN = 'the page as printed, with rulers, without the tool\'s tracing; no lines or notes are named'
 CROSSED = ('its staves cross in the tracing, so the tool has misread this system: it gives no labels for it; read it '
            'from plain close-ups (step plain with an area from the rows and bar x printed for it)')
@@ -121,6 +125,52 @@ def staff_rows(ink, col, m, t, sp):
     between = np.clip(((rows[:4] + rows[1:]) / 2).round().astype(int), 0, ink.shape[0] - 1)
     on &= uniform_filter1d(ink[between, np.arange(W)].mean(0), int(8 * sp) | 1, mode='nearest') < 0.5
     return L, on
+
+
+def untraced(img, systems):
+    dark = cv2.medianBlur((img < 0.5).astype(np.uint8), 5)
+    H, W = dark.shape
+    edge = int(0.04 * W)
+    dark[:, :edge] = dark[:, W - edge:] = 0
+    outside = dark.copy()
+    for sy in systems:
+        for s in sy['staves']:
+            outside[max(0, int(s['L'][0].min() - 4 * sy['sp'])):int(s['L'][4].max() + 4 * sy['sp']),
+                    max(0, int(s['x0'] - 2 * sy['sp'])):int(s['x1'] + 2 * sy['sp'])] = 0
+    sp = np.median([sy['sp'] for sy in systems])
+    rows = np.flatnonzero(outside.sum(1) > 0.35 * (W - 2 * edge))
+    lines = [int(run.mean()) for run in np.split(rows, np.flatnonzero(np.diff(rows) > 1) + 1) if len(run)]
+    staff = any(all(abs(gap - sp) < 0.35 * sp for gap in np.diff(lines[k:k + 5])) for k in range(len(lines) - 4))
+    return outside.sum() / max(1, dark.sum()), staff
+
+
+def trusted(img, systems):
+    share, staff = untraced(img, systems)
+    return share <= UNTRACED_MOST and not staff and not any(sy['crossed'] for sy in systems)
+
+
+def bands(img, sp):
+    dark = cv2.medianBlur((img < 0.8).astype(np.uint8), 5)
+    H, W = dark.shape
+    edge = int(0.04 * W)
+    dark[:, :edge] = dark[:, W - edge:] = 0
+    inked = np.flatnonzero(dark.sum(1) > 1)
+    if not len(inked):
+        return []
+    blocks = [[int(run[0]), int(run[-1]) + 1] for run in np.split(inked, np.flatnonzero(np.diff(inked) > 1) + 1)]
+    tall = [block for block in blocks if block[1] - block[0] >= 4 * sp] or [[blocks[0][0], blocks[-1][1]]]
+    for a, b in blocks:
+        near = min(tall, key=lambda block: max(block[0] - b, a - block[1]))
+        near[:] = min(near[0], a), max(near[1], b)
+    columns = np.flatnonzero(dark.sum(0) > 0.002 * H)
+    x0, x1 = max(0, int(columns[0] - sp)), min(W, int(columns[-1] + sp))
+    ink, cut = dark.sum(1), []
+    for a, b in tall:
+        count = int(np.ceil((b - a) / (BAND_MOST * sp)))
+        edges = [a] + [int(a + (b - a) * k // count - 4 * sp + np.argmin(ink[int(a + (b - a) * k // count - 4 * sp):int(a + (b - a) * k // count + 4 * sp)]))
+                       for k in range(1, count)] + [b]
+        cut += [(x0, x1, max(0, int(p - sp)), min(H, int(q + sp))) for p, q in zip(edges, edges[1:])]
+    return cut
 
 
 def vfrac(ink, ya, yb, slope, yref):
@@ -559,7 +609,7 @@ def check(a):
         div = int(head[1])
 
         full, opening, bar = div * 4 * int(head[2]) // int(head[3]), head[4], None
-        keys, sig, clefs = {}, key_accidentals(opening), {}
+        keys, sig, clefs, figures = {}, key_accidentals(opening), {}, {}
         for line in filter(None, map(str.strip, lines[1:])):
             if stated := note_rules.staff_key(line):
                 keys[stated[0]] = key_accidentals(stated[1])
@@ -580,6 +630,10 @@ def check(a):
                 continue
             staff = int(m[1].split('.')[0])
             staff_sig = keys.get(staff, sig)
+            figure = ' '.join(t for t in m[2].split() if not note_rules.CLEF.fullmatch(t))
+            for shape in {figure} | {t.lstrip('gu').replace('~', '') for t in figure.split() if t.count('+') >= 2}:
+                if re.search(r'[A-G]', shape) and bar not in figures.setdefault((m[1], shape), []):
+                    figures[(m[1], shape)].append(bar)
             for t in m[2].split():
                 if clef := note_rules.CLEF.fullmatch(t):
                     if clef[2] and clefs.get(staff) == clef[1]:
@@ -589,6 +643,9 @@ def check(a):
                     if acc != staff_sig.get(letter, ''):
                         print(f'{bar} {m[1]}: {letter}{acc}{octave} departs from the key signature: find its printed accidental')
                         notes += 1
+        for (voice, figure), bars in sorted(figures.items(), key=lambda item: -len(item[1]))[:1]:
+            if len(bars) >= SAME_FIGURE_BARS:
+                print(f"{voice}: SAME FIGURE in {len(bars)} bars ({', '.join(bars)}): {figure[:80]}. {SAME_FIGURE}")
     print(f'{len(found)} errors, {notes} pitches outside the key signature')
 
 
