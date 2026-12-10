@@ -35,6 +35,11 @@ UNSEEN = ("\nNot yet looked at, staff by staff, in a close-up of at most a quart
           "is read from a close-up: look at each of these, a bar or two of one system at a time (step plain with an area), "
           "compare your notes with it, and check again.")
 MORE_LINES = "... and {count} more lines."
+DOES_NOT_BUILD = ("\nTHE PAGE DOES NOT BUILD: the server would refuse this note list: {why}. Fix it and check again; the page is "
+                  "finished only when the check prints no error and no such line.")
+KEY_IN_NOTES = ("\nKEY DIFFERS in system {system}: the tool counts {count} {signs} in the key signature at the start of this "
+                "system, but the note list says ks={given}. Zoom on the key signature of each staff and count its signs one by "
+                "one; if your count differs, correct ks= and every pitch that depends on it.")
 PRINTED_FOR_THE_TOOL_ROUTE = ((re.compile(r"crops/(\S+?)\.png"), r"\1"), (re.compile(r"--clefs"), "clefs"), (re.compile(r"--key"), "key"),
                               (re.compile(r"^zoom\.png: ", re.M), ""))
 
@@ -192,10 +197,44 @@ def encoded(image) -> bytes:
 
 def checked(pages: OrderedDict, step: str, notes: str, key: tuple, pdf: bytes, number: int, looked: list[list[int]], room: int) -> tuple[str, list]:
     text, _ = check(notes)
+    text += builds(notes)
     try:
-        return text + unseen(page_of(pages, key, pdf, number, room).systems or [], looked), []
+        page = page_of(pages, key, pdf, number, room)
+        return text + key_counted(page, notes) + unseen(page.systems or [], looked), []
     except Exception:
         return text, []
+
+
+def builds(notes: str) -> str:
+    from engine import from_notes
+    from engine.errors import UserError
+    from kit import note_rules
+
+    if note_rules.problems(notes):
+        return ""
+    try:
+        from_notes.hand_in([notes])
+    except UserError as error:
+        return DOES_NOT_BUILD.format(why=str(error).rstrip("."))
+    return ""
+
+
+def key_counted(page: Page, notes: str) -> str:
+    from kit import notetool
+
+    given = re.match(r"N1 page=\S+ div=\S+ ts=\S+ ks=(0|[1-7][sf])", notes.strip())
+    if not given or not page.systems:
+        return ""
+    changes = re.search(r"^m\d+ len=\d+.* ks=", notes, re.M)
+    image, systems = page.found()
+    said = notetool.key_name(notetool.key_accidentals(given[1]))
+    found = []
+    for number, system in enumerate(systems[:1] if changes else systems, 1):
+        counted = notetool.printed_key(image, system)
+        if counted and counted != said:
+            found.append(KEY_IN_NOTES.format(system=number, count=counted[:-1], signs=("sharp" if counted[-1] == "#" else "flat")
+                                              + "s" * (counted != f"1{counted[-1]}"), given=given[1]))
+    return "".join(found)
 
 
 def unseen(systems: list, looked: list[list[int]]) -> str:
@@ -289,6 +328,10 @@ TOOL_ROUTE = (
     ("run `label` again with `--change`.", "ask for the labels again with `clef_changes`."),
     ("needs its `t:` line (reader.md).", "needs its `t:` line (see The N1 format above)."),
     ("    python3 kit/notetool.py check YOUR_FILE\n\n", "    look_at_page: step check, notes set to everything you have written\n\n"),
+    ("The check uses the same rules as the server that builds the score from your file.",
+     "The check uses the same rules as the server that builds the score from your file, builds your page as the server "
+     "will, and compares the key signature of your list with the one it counts on the page. The server keeps the last "
+     "list you checked: if you are stopped before you answer, your page is built from it."),
     ("    python3 kit/notetool.py plain IMAGE page.png\n\n", "    look_at_page: step plain\n\n"),
     ("    python3 kit/notetool.py plain IMAGE plain.png --area X0 X1 Y0 Y1\n\n", "    look_at_page: step plain, area [X0, X1, Y0, Y1]\n\n"),
 )

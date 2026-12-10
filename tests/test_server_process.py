@@ -965,3 +965,21 @@ def test_a_page_the_tool_cannot_trace_is_shown_with_rulers_and_read_from_plain_c
     assert ", plain close-up" in close_up["content"][-1]["text"]
     assert ", the page" in traced_page["content"][-1]["text"]
     assert outside["content"][-1]["text"].startswith("area [X0, X1, Y0, Y1] must lie inside the page")
+
+
+def test_a_page_whose_helper_stopped_is_built_from_the_last_list_it_checked_and_the_check_counts_the_key(tmp_path):
+    store_careful_pdf(tmp_path, NOCTURNE.parent / "chopin-28-4-mutopia.pdf", "PRELUDE1")
+    page = (NOCTURNE.parent / "careful/picture/chopin-28-4.n1").read_text()
+    with running_server(tmp_path, CAREFUL_READING="chatgpt,claude") as (url, _):
+        steps = careful_call(url, CLAUDE, "careful_reading", score_id="PRELUDE1")["content"][0]["text"]
+        own = re.search(r"own score_id \((\w+)\)", steps)[1]
+        stopped = careful_call(url, CLAUDE, "use_careful_reading", score_id=own, pages=["NOT READ page=1: the helper stopped"])
+        wrong_key = "".join(careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step="check", picture=number,
+                                         notes=page.replace(" ks=1s", " ks=3f", 1))["content"][0]["text"] for number in (1, 2))
+        careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step="check", notes=page)
+        handed_in = careful_call(url, CLAUDE, "use_careful_reading", score_id=own, pages=["NOT READ page=1: the helper stopped"])
+    assert stopped.get("isError") and "every helper answered NOT READ" in stopped["content"][0]["text"]
+    assert "KEY DIFFERS in system 1" in wrong_key and "ks=3f" in wrong_key
+    said = handed_in["content"][0]["text"]
+    assert not handed_in.get("isError") and said.startswith("score_id: ")
+    assert "The reading of page 1 stopped before it was finished" in said and "could not make out" not in said

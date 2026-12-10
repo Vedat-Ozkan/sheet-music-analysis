@@ -1639,7 +1639,8 @@ CAREFUL_STEPS_WITH_TOOLS = (
     "2. Hand in: when every helper has answered, use_careful_reading takes this careful reading's own score_id "
     "({score_id}) and, as pages, each helper's answer in full, unchanged (a NOT READ answer too), without any page "
     "whose helper answered NO MUSIC. A helper that stops without a note list is answered for: its page is handed in as "
-    "NOT READ page=N: the helper stopped. It returns a new score_id for the careful reading."
+    "NOT READ page=N: the helper stopped; the server then builds that page from the last list its helper checked, if "
+    "there is one. It returns a new score_id for the careful reading."
 )
 CAREFUL_STEPS = (
     "Steps for the careful reading of the user's PDF ({pages}), in order, in the chat's code sandbox.\n"
@@ -2605,6 +2606,8 @@ async def look_at_page(ctx: Context, score_id: str, page: int,
     text, pictures = done.made
     if step in ("zoom", "plain") and area and pictures:
         await anyio.to_thread.run_sync(remember_looked, looked, area)
+    if step == "check" and record and note_rules.page_number(notes) == page:
+        await anyio.to_thread.run_sync(store.put, checked_key(score_id, page), notes.encode())
     log("look_at_page", platform=source, step=step, page=page, picture=picture, pictures=len(pictures),
         waited=round(max(0.0, done.started - asked), 1), worked=round(done.ended - max(asked, done.started), 1))
     return look_result(page, step, picture, text, pictures)
@@ -2612,6 +2615,15 @@ async def look_at_page(ctx: Context, score_id: str, page: int,
 
 def looked_key(score_id: str, page: int) -> str:
     return f"scores/{clean_id(score_id)}.looked{page}"
+
+
+def checked_key(score_id: str, page: int) -> str:
+    return f"scores/{clean_id(score_id)}.checked{page}"
+
+
+async def last_checked(score_id: str, numbers: list[int]) -> dict[int, str]:
+    found = {number: await anyio.to_thread.run_sync(store.get, checked_key(score_id, number)) for number in numbers}
+    return {number: data.decode() for number, data in found.items() if data and not note_rules.problems(data.decode())}
 
 
 def remember_looked(key: str, area: list[int]) -> None:
@@ -2637,6 +2649,8 @@ BEYOND_THE_LIMIT = (
 
 NOT_READ = re.compile(r"\s*NOT READ page=([1-9]\d*):")
 NOT_READ_NOTE = "Note for the user: \"I could not make out the notes on {pages} of your PDF, so {it} not in this careful reading.\"\n"
+UNFINISHED_NOTE = ("Note for the user: \"The reading of {pages} stopped before it was finished, so I used what it had "
+                   "written so far: {it} may be incomplete, and {it} is shaded.\"\n")
 NOTHING_READ = ("No page of this PDF could be read carefully: every helper answered NOT READ. Note for the user: \"I could not "
                 "make out the notes on the pages of your PDF, so there is no careful reading of it.\"")
 
@@ -2685,6 +2699,10 @@ async def use_careful_reading(ctx: Context, score_id: str, pages: list[str]) -> 
     pages = [page for page in pages if not NOT_READ.match(page)]
     numbers = [note_rules.page_number(page) or 0 for page in pages]
     not_read = sorted(not_read - set(numbers))
+    unfinished = await last_checked(score_id, [number for number in range(1, pdf_pages + 1) if number not in numbers]) if remembered else {}
+    pages += list(unfinished.values())
+    numbers += list(unfinished)
+    not_read = [number for number in not_read if number not in unfinished]
     if len(pages) + len(not_read) > pdf_pages or max([*numbers, *not_read], default=0) > pdf_pages:
         too_many = f"This PDF has {page_count(pdf_pages)}; hand in one note list for each of its pages, with its page number."
         log("use_careful_reading", platform=source, error="ScoreError", reason=too_many, pages=len(pages), outcome="user_error")
@@ -2701,7 +2719,15 @@ async def use_careful_reading(ctx: Context, score_id: str, pages: list[str]) -> 
     not_read = [number for number in not_read if number <= kept[-1]]
     try:
         with stage("parse"):
-            built = await in_turn(lambda: from_notes.hand_in(pages))
+            try:
+                built = await in_turn(lambda: from_notes.hand_in(pages))
+            except UserError:
+                if not unfinished:
+                    raise
+                pages = [page for page in pages if note_rules.page_number(page) not in unfinished]
+                not_read = sorted([*not_read, *(number for number in unfinished if number <= kept[-1])])
+                unfinished = {}
+                built = await in_turn(lambda: from_notes.hand_in(pages))
             named = await in_turn(lambda: {measure.number: measure.name for measure in ScoreIndex(load_toolkit(built.score).getMEI()).measures})
             bars = list(named.values())
     except UserError as error:
@@ -2736,7 +2762,8 @@ async def use_careful_reading(ctx: Context, score_id: str, pages: list[str]) -> 
     if not await take("draft", source):
         log("limit", tool="use_careful_reading", platform=source)
         return error_result(LIMIT_MESSAGE)
-    shaded = sorted({bar for doubt in built.doubts for bar in doubt.bars or built.bars[doubt.page]})
+    shaded = sorted({bar for doubt in built.doubts for bar in doubt.bars or built.bars[doubt.page]}
+                    | {bar for number in unfinished if number in built.bars for bar in built.bars[number]})
     code = secrets.token_hex(8).upper()
     await anyio.to_thread.run_sync(store.put, f"scores/{code}", built.score)
     await anyio.to_thread.run_sync(store.put, shaded_key(code), json.dumps(shaded).encode())
@@ -2744,7 +2771,7 @@ async def use_careful_reading(ctx: Context, score_id: str, pages: list[str]) -> 
     if "digest" in pdf:
         await keep_fact(pdf_id, "careful", code)
     log("use_careful_reading", platform=source, pages=len(pages), pdf_pages=pdf_pages, bars=len(bars),
-        chars_in=sum(map(len, pages)), bars_shaded=len(shaded), not_read=not_read)
+        chars_in=sum(map(len, pages)), bars_shaded=len(shaded), not_read=not_read, unfinished=sorted(unfinished))
     full = len(kept) == CAREFUL_PAGES
     last = kept[-1] if full else pdf_pages
     missing = [number for number in range(1, last + 1) if number not in built.bars and number not in not_read]
@@ -2757,6 +2784,7 @@ async def use_careful_reading(ctx: Context, score_id: str, pages: list[str]) -> 
     parts = len(ET.fromstring(built.score).findall("part"))
     in_doubt = still_in_doubt(built, named, read_again)
     in_doubt += "".join(f"Note for the user: \"{said}\"\n" for said in built.notes)
+    in_doubt += UNFINISHED_NOTE.format(pages=pages_named(sorted(unfinished)), it="that page" if len(unfinished) == 1 else "those pages") if unfinished else ""
     in_doubt += NOT_READ_NOTE.format(pages=pages_named(not_read), it="that page is" if len(not_read) == 1 else "those pages are") if not_read else ""
     return CallToolResult(content=[TextContent(type="text", text=(
         f"score_id: {code}\nThe careful reading is stored: measures {bars[0]} to {bars[-1]}.{part_only}\nIt is "
