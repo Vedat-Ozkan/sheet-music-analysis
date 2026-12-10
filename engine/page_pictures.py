@@ -35,11 +35,11 @@ UNSEEN = ("\nNot yet looked at, staff by staff, in a close-up of at most a quart
           "is read from a close-up: look at each of these, a bar or two of one system at a time (step plain with an area), "
           "compare your notes with it, and check again.")
 MORE_LINES = "... and {count} more lines."
-UNTRUSTED = ("\nTHE TRACING MISSED PART OF THIS PAGE: ink lies outside the traced staves, so the tool's staves, bar lines and "
-             "labels cannot be trusted here, and the tool gives no labels for this page. Read the whole page from plain "
-             "close-ups of these bands, from the top, one band at a time (step plain with the band's area; a wide band comes "
-             "as several pictures, from the left): ")
-NO_LABELS = "This page's tracing cannot be trusted, so the tool gives no labels for it. Read it from plain close-ups of its bands: "
+UNTRUSTED = ("\nTHE TRACING MISSED PART OF THIS PAGE: ink lies outside the traced staves, or systems hold far more or fewer "
+             "staves than the rest, so the staves and bar lines above are not the whole page. Labels are made only for the "
+             "systems that were traced: use them where a system printed above matches the page, and nowhere else. Read the "
+             "whole page from plain close-ups of these bands, from the top, one band at a time (step plain with the band's "
+             "area; a wide band comes as several pictures, from the left): ")
 BANDS_UNSEEN = ("\nNot yet looked at in a plain close-up: {left}. Every bar is read from a close-up: look at each of these "
                 "(step plain with the band's area), compare your notes with it, and check again.")
 A_MAP = "; it is a map of the page, too small to read notes from: every note is read from crops and close-ups"
@@ -153,8 +153,6 @@ def step_pictures(pages: OrderedDict, key: tuple, pdf: bytes, number: int, step:
             return UNMEASURABLE, page.pictures
         if wrong := outside(step, area, page.shape):
             return wrong, []
-        if page.bands is not None and step == "labels":
-            return NO_LABELS + in_bands(page.bands), []
         found = page.found()
         notetool.analyse = lambda path: found
         try:
@@ -256,7 +254,7 @@ def key_counted(page: Page, notes: str) -> str:
     from kit import notetool
 
     given = re.match(r"N1 page=\S+ div=\S+ ts=\S+ ks=(0|[1-7][sf])", notes.strip())
-    if not given or not page.systems or page.bands is not None:
+    if not given or not page.systems:
         return ""
     changes = re.search(r"^m\d+ len=\d+.* ks=", notes, re.M)
     image, systems = page.found()

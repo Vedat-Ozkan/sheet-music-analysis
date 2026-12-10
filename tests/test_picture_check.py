@@ -225,7 +225,7 @@ def test_a_page_whose_tracing_missed_staves_is_read_in_bands_of_plain_close_ups_
     layout, _, page = traced(path, 1)
     labels, pictures, _ = traced(path, 1, "labels", "F,F")
     bands = [[int(v) for v in band] for band in re.findall(r"band \d+: area \[(\d+), (\d+), (\d+), (\d+)\]", layout)]
-    assert "THE TRACING MISSED PART OF THIS PAGE" in layout and len(bands) >= 4 and not pictures and "no labels" in labels
+    assert "THE TRACING MISSED PART OF THIS PAGE" in layout and len(bands) >= 4
     pages = OrderedDict([(("t", 1), page)])
     first = page_pictures.checked(pages, "check", "N1 page=1 div=4 ts=4/4 ks=0\n", ("t", 1), path.read_bytes(), 1, bands[:1], app.PICTURE_ROOM)[0]
     last = page_pictures.checked(pages, "check", "N1 page=1 div=4 ts=4/4 ks=0\n", ("t", 1), path.read_bytes(), 1, bands, app.PICTURE_ROOM)[0]
