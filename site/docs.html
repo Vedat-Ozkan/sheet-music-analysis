@@ -26,27 +26,27 @@
   </section>
 
   <h2 id="chatgpt">Add it in ChatGPT</h2>
-  <p>Open ChatGPT's plugin directory, search for <em>Sheet Music Analysis</em> and add it. Then attach your score in a chat and ask your question.</p>
-  <p><strong>Tip:</strong> in ChatGPT, the careful reading needs Work mode: at the top of a new chat, switch from Chat to Work, attach your PDF and name Sheet Music Analysis in your message. In Chat mode your PDF is read quickly. The free ChatGPT plan had no Work mode in our tests.</p>
+  <p>Open <em>Settings → Plugins</em> in ChatGPT. Select <em>Sheet Music Analysis</em> and install it. Then attach your score in a chat and ask your question.</p>
+  <p><strong>Tip:</strong> in ChatGPT, the careful reading needs Work mode: at the top of a new chat, switch from Chat to Work, attach your PDF and name Sheet Music Analysis in your message. In Chat mode your PDF is read quickly. If your account has no Work option, use the quick reading.</p>
 
   <h2 id="install">Install in Claude</h2>
-  <p>You can add Sheet Music Analysis straight from our GitHub page, which always has the newest version. You need a paid Claude plan (Pro, Max, Team or Enterprise).</p>
+  <p>You can add Sheet Music Analysis straight from our GitHub page, using the marketplace steps below. Available plugins depend on your plan and workspace settings.</p>
   <p><strong>On the web or in the Claude desktop app:</strong></p>
   <ol>
-    <li>Go to <em>Customize → Plugins</em>, select <em>Add</em>, then <em>Add marketplace</em>, then <em>Add from a repository</em>.</li>
+    <li>Open <em>Plugins</em> in the sidebar (or <em>Customize → Plugins</em> if your workspace shows Customize), select <em>Add</em>, then <em>Add marketplace</em>, then <em>Add from a repository</em>.</li>
     <li>Enter <code>Vedat-Ozkan/sheet-music-analysis</code> and add it.</li>
     <li>Find <em>Sheet Music Analysis</em> in the list of plugins and select <em>Add</em>.</li>
     <li>Open the plugin, go to its <em>Connectors</em> tab and add the connector it lists. The plugin needs it to make the analysis and to play the music.</li>
     <li>In a chat, ask for an analysis and choose your score file in the card that appears, then press Enter to send the message the card puts in your reply box.</li>
   </ol>
-  <p>To get new versions, open the marketplace under <em>Customize → Plugins</em> and turn on <em>Sync automatically</em>, or select <em>Check for updates</em> now and then.</p>
+  <p>To get new versions, open the marketplace on the <em>Plugins</em> page and turn on <em>Sync automatically</em>, or select <em>Check for updates</em> now and then.</p>
   <p>If you already added it from Claude's directory, remove that copy first, so you have only one.</p>
   <p><strong>On a phone:</strong> add the plugin on the web or in the desktop app first. It then works in the Claude app on your phone with the same account.</p>
   <p><strong>On a Team or Enterprise plan:</strong> your organisation's owner may need to let members add their own plugins.</p>
   <p><strong>In Claude Code:</strong> plugins you add on the web appear in Claude Code when you sign in with the same account. To add it in Claude Code alone, run <code>/plugin marketplace add Vedat-Ozkan/sheet-music-analysis</code>, then <code>/plugin install sheet-music-analysis@sheetmusicanalysis</code>. If adding it fails because your computer has no GitHub SSH key, set <code>CLAUDE_CODE_PLUGIN_PREFER_HTTPS=1</code> and try again.</p>
 
   <h2>1. Get a score file</h2>
-  <p>The tool reads a <strong>PDF of printed sheet music</strong> or a <strong>MusicXML</strong> file. MusicXML is a file format that stores the notes and other details of a score, so it is used exactly as it is, while the music in a PDF has to be read off the page first, which can bring mistakes. Use MusicXML if you have it: <code>.mxl</code> (compressed) or <code>.musicxml</code> / <code>.xml</code>, up to 10 MB.</p>
+  <p>The tool reads a <strong>PDF of printed sheet music</strong> or a <strong>MusicXML</strong> file. MusicXML is a file format that stores the notes and other details of a score, so it is used exactly as it is, while the music in a PDF has to be read off the page first, which can bring mistakes. Use MusicXML if you have it: <code>.mxl</code> (compressed) or <code>.musicxml</code> / <code>.xml</code>, up to 10 MB per file (10,485,760 bytes, including for PDFs).</p>
   <ul>
     <li>From notation software: MuseScore, Sibelius, Finale and Dorico all export MusicXML (usually under File → Export).</li>
     <li>From online libraries: MuseScore.com and OpenScore offer MusicXML downloads for many public-domain works.</li>
@@ -55,16 +55,16 @@
   <p>PDFs saved directly from music-writing software work best. Scanned printed pages can be read too, but tend to have more reading mistakes. Handwritten music, photos and audio are not supported.</p>
   <ol>
     <li>Give the PDF the same way as any score (attach it in ChatGPT; in Claude choose it in the card, see <a href="#ask">2. Ask in the chat</a>).</li>
-    <li>In Claude, and in ChatGPT's Work mode (see below), the chat asks how to read your PDF before reading it. The careful reading is recommended: it is more accurate, because the chat reads each page itself, up to 20 pages with music. It is slower and uses your own plan's usage; in Claude it uses a lot of it. The quick reading takes about a minute a page or less but makes more mistakes. Bars that may be misread are shaded, and they stay shaded on the analysed page.</li>
+    <li>When careful reading is available in Claude or ChatGPT Work, the chat asks which reading you want. A careful reading looks closely at each page and uses your plan allowance. In Claude, it can use a large share of that allowance. Claude normally uses one helper per page on Sonnet at medium effort. A quick reading is faster but can miss notes. Shading flags some doubtful bars on both the reading and the analysis.</li>
     <li>After a quick reading, the tool shows you a copy of the music it read from the PDF, before adding any analysis. The card shows the first 2 pages, and Download PDF has them all.</li>
-    <li>Compare <strong>every bar</strong> with your original, checking the notes, rests and rhythm. The shading catches some mistakes, not all. If something is wrong, say which bar and what differs, and it will correct the bar and analyse again.</li>
+    <li>Compare <strong>every bar</strong> with your original, checking the notes, rests and rhythm. The shading catches some mistakes, not all. If something is wrong, say which bar and what differs, and the chat will show the corrected bars. Confirm them against your copy before the chat analyses the correction. In ChatGPT, if the quick reading appears on its own, press <em>Analyse this score</em> on the card.</li>
   </ol>
   <p><strong>The careful reading in ChatGPT</strong> needs Work mode: at the top of a new chat, switch from Chat to Work, attach your PDF and name Sheet Music Analysis in your message. In Chat mode your PDF is read quickly, and the reply says how to start the careful reading.</p>
   <p>In a quick reading, slurs—the curved lines that group notes into a smooth phrase—are not read, because they are often misread.</p>
-  <p>A PDF can have any number of pages. The quick reading reads up to 8 pages with music, skipping title and blank pages, and the careful reading up to 20. A quick reading usually takes a minute or two; a long one can take several minutes. For a longer score, use a PDF of just the pages you need. If the chat seems to stop during a quick reading, send the same message again and it will pick up the finished reading.</p>
+  <p>For a quick reading, the tool looks for music within the first 20 PDF pages. The quick reading reads up to 8 pages with music, skipping title and blank pages, and the careful reading up to 20. For a longer score, use a PDF of just the pages you need. If the chat seems to stop during a quick reading, send the same message again and it will pick up the finished reading.</p>
 
   <h2 id="ask">2. Ask in the chat</h2>
-  <p><strong>In Claude</strong>, don't attach the file: ask for an analysis, and Claude shows a small card where you choose your score file. The card then puts a short message in your reply box: press Enter to send it, and the analysis starts; for a PDF, Claude first asks how to read it. If the reply box stays empty, type "I've chosen it" and send that. Claude can't pass a file attached to the chat to the tool, so if you attached one, choose the same file again in the card. (You can also paste a link to your score instead: a link to a MusicXML file or PDF, or a Google Drive or Dropbox link shared so anyone with the link can view it.)</p>
+  <p><strong>In Claude</strong>, don't attach the file: ask for an analysis, and Claude shows a small card where you choose your score file. The card then puts a short message in your reply box: press Enter to send it, and the analysis starts; for a PDF, Claude first asks how to read it. If the reply box stays empty, type "I've chosen it" and send that. Claude can't pass a file attached to the chat to the tool, so if you attached one, choose the same file again in the card. (You can also paste a link to your score instead: a link to a MusicXML file or PDF, or a Google Drive or Dropbox link shared so anyone with the link can view it. For IMSLP, download the PDF yourself and choose it in the card.)</p>
   <p><strong>In ChatGPT</strong>, attach the file to your message.</p>
   <p>Either way, ask the way you would ask a teacher. Some examples:</p>
   <span class="prompt">Analyse the harmony of bars 1–16 of this score.</span>
@@ -73,7 +73,8 @@
   <span class="prompt">Show only the voice leading in bars 5–8.</span>
   <span class="prompt">Is the passage at bar 40 a modulation or just an applied chord?</span>
   <span class="prompt">Show bars 1–8 of this symphony as a piano version.</span>
-  <p>You can ask for a whole piece; it comes back as one PDF. The card shows the first two pages; open the PDF for the rest. Long pieces and scores for many instruments take longer to draw.</p>
+  <p>If you name no bars, the chat analyses the whole piece. It normally comes back as one PDF. A long score with many staves may need separate passages. The card shows the first two pages; open the PDF for the rest. Long pieces and scores for many instruments take longer to draw.</p>
+  <p>To check your own Roman numerals, type them with their bar numbers, or tell the chat they are written in the score. It compares each label with the notes on its beat. For exam practice, ask for ABRSM letter inversions or figured bass.</p>
   <p>By default the commentary is written for a player learning the piece: what each moment sounds like and what to do with it at the instrument, in everyday words, with each label's plain meaning the first time it appears. Say who you are and it is written for you instead: simpler if you are new to this, with the full vocabulary and reasoning if you study theory, with chord names and how to reuse a progression if you write songs, and focused on what is unusual and how the technique could be reused if you compose.</p>
 
   <h2>3. Read the page</h2>
@@ -89,7 +90,7 @@
     <tr><td>Dotted bracket under the numerals, with chords printed below it</td><td>A second possible reading of the same bars, one a teacher would also accept. The numbered paragraph in the reply explains it.</td></tr>
     <tr><td>Circled note with letters</td><td>A non-chord tone (a note that does not belong to the chord): <code>PT</code> passing tone, <code>NT</code> neighbour tone, <code>SUS</code> suspension, <code>APP</code> appoggiatura, <code>ET</code> escape tone, <code>ANT</code> anticipation, <code>RET</code> retardation (a held note that then rises to the chord), <code>PED</code> pedal tone (a held or repeated note under changing chords).</td></tr>
     <tr><td>Arrow between notes</td><td>A voice-leading move worth following, such as a 4–3 suspension or the leading tone rising to the tonic.</td></tr>
-    <tr><td>Red lines, circles or brackets on notes, with a red code</td><td>A part-writing slip, checked in music for two to four parts: <code>P5</code> / <code>P8</code> two parts move in parallel fifths / octaves; <code>H5</code> / <code>H8</code> the top and bottom parts arrive at a fifth / octave moving the same way while the top part leaps; <code>VC</code> two parts cross; <code>VO</code> a part moves past the note its neighbour just held; <code>S</code> two neighbouring upper parts more than an octave apart; <code>r</code> a note outside the part's usual range; <code>D</code> the leading tone (the note just below the home note) doubled; <code>R</code>, with a small red arrow, a note that does not move the way it should, such as a seventh that should step down. These red codes are separate from the black T, PD and D of the brackets.</td></tr>
+    <tr><td>Red lines, circles or brackets on notes, with a red code</td><td>A part-writing slip, shown on request for chorale-style music in two to four parts: <code>P5</code> / <code>P8</code> two parts move in parallel fifths / octaves; <code>H5</code> / <code>H8</code> the top and bottom parts arrive at a fifth / octave moving the same way while the top part leaps; <code>VC</code> two parts cross; <code>VO</code> a part moves past the note its neighbour just held; <code>S</code> two neighbouring upper parts more than an octave apart; <code>r</code> a note outside the part's usual range; <code>D</code> the leading tone (the note just below the home note) doubled; <code>R</code>, with a small red arrow, a note that does not move the way it should, such as a seventh that should step down. These red codes are separate from the black T, PD and D of the brackets.</td></tr>
     <tr><td>Numbered black disc</td><td>A callout. The paragraph with the same number in the reply explains it.</td></tr>
     <tr><td>Pale yellow shading over a bar</td><td>A bar read from a PDF that may be misread, so its analysis may be wrong. Check it against your original.</td></tr>
   </table></div>
@@ -101,10 +102,10 @@
     <li><strong>Voice leading:</strong> non-chord tones and resolution arrows.</li>
     <li><strong>Form:</strong> phrases, cadences and named passages.</li>
   </ul>
-  <p>Every page comes as a PNG image and a PDF you can print or annotate further. Under <em>More downloads</em> the card also offers: <strong>MusicXML</strong>, the whole score with the Roman numerals written in, to open in your notation software; <strong>Blank worksheet</strong>, a PDF of the same bars with no analysis marks, to analyse yourself; <strong>MIDI</strong>, the same bars as a file you can play in music software; <strong>Analysis as text</strong>, a plain-text file listing the key and the Roman numeral of each chord, bar by bar. The download links last 90 days; ask again for a fresh copy.</p>
+  <p>Every page comes as a PNG image and a PDF you can print or annotate further. Under <em>More downloads</em> you may also find: <strong>MusicXML</strong>, the whole score with the Roman numerals written in, to open in your notation software; <strong>Blank worksheet</strong>, a PDF of the same bars with no analysis marks, to analyse yourself; <strong>MIDI</strong>, the same bars as a file you can play in music software; <strong>Analysis as text</strong>, a plain-text file listing the key and the Roman numeral of each chord, bar by bar. The download links last 90 days; ask again for a fresh copy.</p>
 
   <h2 id="piano">5. Big scores: the piano version</h2>
-  <p>For a score with more than four lines of music, such as an orchestra, a band or a large ensemble, the full score is drawn first, and you'll be offered a piano version of the same bars. It condenses every instrument onto two lines, with the tune on top. The analysis is made on the full score and drawn the same way on the piano version. You can also ask for it yourself at any time.</p>
+  <p>For a score with more than four lines of music, such as an orchestra, a band or a large ensemble, the full score is drawn first, and you'll be offered a piano version of the same bars. It condenses every instrument onto two lines, for piano. The analysis is made on the full score and drawn the same way on the piano version. You can also ask for it yourself at any time.</p>
 
   <h2>6. Listen to it (Claude)</h2>
   <p>In Claude, ask to hear the music ("play bars 1–8") and a small piano player appears in the chat, with play, pause and a bar to jump through the passage. It plays what the score marks: the tempo, loud and soft, the pedal and ornaments such as trills. It plays the bars you analysed; ask for other bars or the whole piece and it plays those instead. A score read from a PDF often lacks some of these markings, so it may play without pedal or at an ordinary speed. The piano sound is the Salamander Grand Piano by Alexander Holm (CC BY 3.0).</p>
@@ -114,7 +115,7 @@
     <li><strong>Best at:</strong> tonal music from Bach to the late nineteenth century, for piano, voices, chamber groups and orchestra.</li>
     <li><strong>Less precise:</strong> modal and impressionist music (Debussy, Ravel, Satie), where it names passages by their scale or texture rather than forcing Roman numerals; and borrowed chords in a major key, which it sometimes reads as a move to the minor.</li>
     <li><strong>Not yet:</strong> jazz and popular-music chord symbols as the main lens, photos, handwritten music, and audio.</li>
-    <li><strong>Daily limits:</strong> the service is free and shared, so each person can send up to 10 new scores a day (a score you already sent does not count again), within a daily capacity shared by everyone. If a limit is reached, the chat will tell you; both reset at midnight UTC.</li>
+    <li><strong>Daily limits:</strong> the service is free and shared, so you can upload up to 10 new scores a day per ChatGPT user or Claude upload device. Sending the same file again from the same user or device does not use another new-score slot while the file is kept. Claude card uploads also share a limit of 30 successful uploads per internet connection per UTC day. All users share the service’s daily capacity. If a limit is reached, the chat will tell you; daily counts reset at midnight UTC.</li>
   </ul>
   <p>The analysis is a starting point for your own reading. If you think a label is wrong, say so in the chat: the model will reconsider it against the notes.</p>
 
