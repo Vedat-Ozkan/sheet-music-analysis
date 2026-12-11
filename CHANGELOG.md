@@ -4,6 +4,7 @@ What changed for users, newest first. Numbers in brackets are entries in `docs/e
 
 ## Unreleased
 
+- Not released yet: Claude plugin 1.12.1 is 1.12.0 with the author entry put back to the live version's (name only), because Claude's directory refused 1.12.0 for changing it [280].
 - Not released yet: Claude plugin 1.12.0 brings the Claude plugin readme, manifest and directory listing up to match the ChatGPT version (careful vs. quick PDF reading, single-layer views, piano reductions, student numeral checking, measured accuracy and limits, and remote-server data disclosure) [277].
 - Not released yet: Claude plugin 1.11.0, submitted to the Claude directory as a new plugin. It asks whether to read a PDF carefully before reading it, analyses the whole piece when no bars are named, and writes for a player unless the user's words say otherwise; its readme gives the working install command and says scores are kept 90 days [274].
 - Not released yet: a score in which no part plays for a whole line of music (every staff resting) is drawn with its staves instead of the drawing failing [246]. A link download goes only to the address that was checked, on the secure port [248].

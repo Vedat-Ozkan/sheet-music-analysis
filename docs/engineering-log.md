@@ -5575,6 +5575,12 @@ The Claude wire records (`tests/golden/wire/claude.json`, `claude-code.json`, #6
 
 **Checks.** Reviewed by a separate model before merge (caught missing MusicXML/no-PDF caveat on the accuracy figure in `plugin/README.md`, plain-language wording for piano versions/lines of music, and missing weak-spot caveat in the Claude connector description; all three fixed and `dist/` rebuilt). `tests/test_skill_build.py` and `tests/test_site_facts.py`: 13 passed. `claude plugin validate` passed for both `dist/sheet-music-analysis` (directory checks: nothing to report) and the marketplace. NOT RUN: installing and trying 1.12.0 in Claude; the full test suite locally (text-only plugin/docs change; CI runs on PR).
 
+### 280. Claude plugin 1.12.1: author entry back to the live version's (2026-12-11, branch `claude-plugin-1.12.1`)
+
+**Problem.** Claude's directory refused 1.12.0 (593703c) under "Directory policy": "A name or listing text that can't be accepted automatically. If the plugin is live, push or upload a new version in which name, displayName, and author in .claude-plugin/plugin.json are what the live version has." The live version is 1.11.0 (bee6689). Of the three fields only `author` differed: 1.12.0 added `email` and `url` to it [277].
+
+**What changed.** `author` in `plugin/.claude-plugin/plugin.json` is `{"name": "Vedat Ozkan"}` again, as in 1.11.0; version `1.12.1`; `dist/` rebuilt with `tools/build_skill.py`. The support address stays in the readme. The four "Unrecognized field" warnings were already there on 1.11.0 (the portal counts one new finding, the refusal) and are listing fields the directory reads, so they stay.
+
 ## Reproducing
 
 ```bash
