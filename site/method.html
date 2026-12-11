@@ -49,8 +49,8 @@
   </table></div>
   <p>The two chorale analyses may not be fully independent of each other, which would make the experts' agreement on the chorales look higher than it is.</p>
 
-  <h2>3. Our analysis, made as the service makes it</h2>
-  <p>Claude Opus, at medium effort, wrote every analysis from the same written method and the same table of the score's notes that our service gives the chat model. It was run from a test script rather than inside the Claude or ChatGPT app. Each piece was run once, and that run is the one scored. In 15 of the 61 passages the first reply contained a mark in a form the drawing step rejects; the model was asked once more, and its second reply was scored.</p>
+  <h2>3. How the test analysis was made</h2>
+  <p>Claude Opus, at medium effort, wrote every analysis from a beat-by-beat table of notes and the written method in use at the time. It was run from a test script rather than inside the Claude or ChatGPT app. Each piece was run once, and that run is the one scored. In 15 of the 61 passages the first reply contained a mark in a form the drawing step rejects; the model was asked once more, and its second reply was scored.</p>
   <p>Long pieces were not analysed whole. From each sonata movement and mazurka we took up to two stretches of about 24 bars, spread evenly through the piece by a fixed rule; each chorale was taken whole. That gave 61 passages, 1,327 bars in all. The tests start from digital scores, so mistakes in reading a PDF are not part of these figures.</p>
 
   <h2>4. Scored chord by chord, at several levels</h2>
@@ -72,7 +72,7 @@
   <p>That averaging flatters us slightly. Where the two experts disagree and we side with one of them, we get half credit, while the experts get none for that chord.</p>
 
   <h2>6. How sure we can be</h2>
-  <p>A result on 36 pieces depends partly on which pieces they were. To see how much, we drew 2,000 new sets of 36 from the same pieces at random, with repeats allowed, and recomputed the difference each time (a bootstrap). At the full level, by chord, ours minus the experts' is +1.2 percentage points, and 95% of the redrawn sets fall between −2.7 and +5.2. So the test cannot tell us apart from a second expert either way.</p>
+  <p>A result on 36 pieces depends partly on which pieces they were. To see how much, we drew 2,000 new sets of 36 from the same pieces at random, with repeats allowed, and recomputed the difference each time (a bootstrap). At the full level, by chord, ours minus the experts' is +1.2 percentage points, and 95% of the redrawn sets fall between −2.7 and +5.2. That range includes zero. With these pieces, the difference could favour either side.</p>
   <p>This difference is worked out piece by piece and weighted by each piece's bars. Pooling all the chords first, as in the 69% and 70% above, gives −0.4 points instead.</p>
   <p>The range covers only the choice of pieces, not the model's own variation from run to run. In an earlier comparison of two runs of nearly the same setup, single pieces differed by about 4 points (standard deviation) at the full level, which would move an average over 6 pieces by about 3.</p>
 

@@ -1,6 +1,6 @@
 {
   "name": "sheetmusicanalysis",
-  "description": "The Sheet Music Analysis plugin, from sheetmusicanalysis.com",
+  "description": "Harmonic analysis in Claude. Choose a MusicXML score or a printed PDF and see chords, cadences and phrases marked on the page.",
   "owner": {
     "name": "Vedat Ozkan",
     "url": "https://sheetmusicanalysis.com"
