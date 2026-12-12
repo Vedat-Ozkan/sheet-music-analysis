@@ -5581,6 +5581,14 @@ The Claude wire records (`tests/golden/wire/claude.json`, `claude-code.json`, #6
 
 **What changed.** `author` in `plugin/.claude-plugin/plugin.json` is `{"name": "Vedat Ozkan"}` again, as in 1.11.0; version `1.12.1`; `dist/` rebuilt with `tools/build_skill.py`. The support address stays in the readme. The four "Unrecognized field" warnings were already there on 1.11.0 (the portal counts one new finding, the refusal) and are listing fields the directory reads, so they stay.
 
+### 283. The unused registry cleanup file is deleted (2026-12-11, branch `remove-registry-cleanup-file`, nothing deployed)
+
+**Problem.** `server/registry-cleanup.json` was added on 2026-10-06 (`5210da1`) and applied once by hand. Two days later `server/deploy.sh` began writing its own cleanup policy and setting it on every deploy, and nothing has read the file since: no script, test, workflow or document names it. The file kept saying something different from what is live. It keeps the 2 newest `server` and `base` images and deletes everything else, tagged or not (`tagState: any`). Applied as "the policy", it would delete the `prod-*` images that a rollback needs [186] apart from the two newest. Two read-only reviews (2026-11-26 and 2026-12-03) listed it; the owner approved removing it.
+
+**What changed.** The file is deleted. Nothing else: no document named it, and `server/deploy.sh` and `docs/runbook.md` already describe the policy in use.
+
+**Checks.** A search of the whole repository for `registry-cleanup` finds nothing after the deletion except this entry; the only cleanup policy file named anywhere is the one `server/deploy.sh` writes to `/tmp`. The policy live on the production registry, read on 2026-12-11 with `gcloud artifacts repositories list-cleanup-policies`, is the script's: delete untagged images, delete `base` images older than 7 days, keep the 2 newest `base` and the 5 newest `server`. NOT RUN: the test suite (no code or test reads the file; CI runs on the pull request); the staging registry's policy was not read.
+
 ## Reproducing
 
 ```bash
