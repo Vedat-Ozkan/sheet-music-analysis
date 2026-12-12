@@ -869,6 +869,31 @@ def test_each_check_shows_the_next_close_up_not_yet_looked_at_until_every_staff_
     assert walked[-1][1].endswith("0 errors, 92 pitches outside the key signature")
 
 
+def test_each_close_up_a_check_shows_is_the_whole_area_it_names(tmp_path):
+    from PIL import Image
+
+    users = NOCTURNE.parent / "users"
+    if not users.exists():
+        pytest.skip(f"{users} holds users' files kept out of the repository")
+    store_careful_pdf(tmp_path, users / "trio-four-staves-scan-mostly-shaded.pdf", "TRIO1")
+
+    def size(content):
+        return Image.open(io.BytesIO(base64.b64decode(content[0]["data"]))).size
+
+    with running_server(tmp_path, CAREFUL_READING="claude") as (url, _):
+        own = re.search(r"own score_id \((\w+)\)", careful_call(url, CLAUDE, "careful_reading", score_id="TRIO1")["content"][0]["text"])[1]
+        shown = []
+        while len(shown) < 60:
+            content = careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step="check", notes="N1 page=1 div=4 ts=4/4 ks=0")["content"]
+            if content[0]["type"] != "image":
+                break
+            area = [int(v) for v in re.search(r"close-up of x (\d+)-(\d+), y (\d+)-(\d+)", content[-1]["text"]).groups()]
+            plain = careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step="plain", area=area)["content"]
+            shown.append((area, size(content), size(plain), "picture 1 of 1" in plain[-1]["text"]))
+    assert len(shown) > 4 and "Not yet looked at" not in content[-1]["text"]
+    assert all(dealt == alone and one for _, dealt, alone, one in shown)
+
+
 def store_careful_pdf(tmp_path, path, reading, pages=1):
     pdf = path.read_bytes()
     digest = hashlib.sha256(pdf).hexdigest()

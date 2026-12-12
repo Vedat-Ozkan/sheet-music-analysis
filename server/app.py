@@ -2591,6 +2591,8 @@ async def look_at_page(ctx: Context, score_id: str, page: int,
         log("look_at_page", platform=source, step=step, page=page, error="ScoreError", reason=wrong)
         return error_result(wrong)
     looked = looked_key(score_id, page)
+    if step == "check" and picture == 1 and (dealt := await anyio.to_thread.run_sync(store.get, dealt_key(score_id, page))):
+        await anyio.to_thread.run_sync(remember_looked, looked, json.loads(dealt))
     areas = json.loads(await anyio.to_thread.run_sync(store.get, looked) or b"[]") if step == "check" else []
     arguments = {"layout": (), "labels": (clefs, key, clef_changes), "zoom": (*(area or ()), clef), "plain": tuple(area or ()),
                  "check": (notes, json.dumps(areas))}[step]
@@ -2605,8 +2607,10 @@ async def look_at_page(ctx: Context, score_id: str, page: int,
         log("look_at_page", platform=source, step=step, page=page, busy_seconds=round(busy.seconds))
         return error_result(MEASURING_BUSY.format(seconds=max(10, round(busy.seconds, -1)), step=step))
     text, pictures = done.made
-    if (step == "check" or step in ("zoom", "plain") and area) and 1 <= picture <= len(pictures):
-        await anyio.to_thread.run_sync(remember_looked, looked, shown_area(pictures[picture - 1][0], area or []))
+    if step in ("zoom", "plain") and area and 1 <= picture <= len(pictures):
+        await anyio.to_thread.run_sync(remember_looked, looked, shown_area(pictures[picture - 1][0], area))
+    if step == "check" and picture == 1 and pictures:
+        await anyio.to_thread.run_sync(store.put, dealt_key(score_id, page), json.dumps(shown_area(pictures[0][0], [])).encode())
     if step == "check" and record and note_rules.page_number(notes) == page and not note_rules.problems(notes):
         await anyio.to_thread.run_sync(store.put, checked_key(score_id, page), notes.encode())
     log("look_at_page", platform=source, step=step, page=page, picture=picture, pictures=len(pictures),
@@ -2616,6 +2620,10 @@ async def look_at_page(ctx: Context, score_id: str, page: int,
 
 def looked_key(score_id: str, page: int) -> str:
     return f"scores/{clean_id(score_id)}.looked{page}"
+
+
+def dealt_key(score_id: str, page: int) -> str:
+    return f"scores/{clean_id(score_id)}.dealt{page}"
 
 
 def shown_area(name: str, area: list[int]) -> list[int]:
