@@ -31,17 +31,18 @@ NOT_MADE = "The tool could not make this {step} ({why})."
 ZOOM_NOT_MADE = ("The tool could not make a close-up of this area: it lies outside the stretch around the staves the tool "
                  "traced. Ask for an area over a staff, with its X and Y read from the rulers on a crop, or for a plain "
                  "close-up of this area (step plain), which names no lines.")
-UNSEEN = ("\nNot yet looked at, staff by staff, in a close-up of at most a quarter of a system's width: {left}. Every bar "
-          "is read from a close-up: look at each of these, a bar or two of one system at a time (step plain with an area), "
-          "compare your notes with it, and check again.")
+UNSEEN = "\nNot yet looked at, staff by staff, in a close-up of at most a quarter of a system's width: {left}."
+DEALT_WIDTH, DEALT_HEIGHT = 30, 30
 MORE_LINES = "... and {count} more lines."
 UNTRUSTED = ("\nTHE TRACING MISSED PART OF THIS PAGE: ink lies outside the traced staves, or systems hold far more or fewer "
              "staves than the rest, so the staves and bar lines above are not the whole page. Labels are made only for the "
              "systems that were traced: use them where a system printed above matches the page, and nowhere else. Read the "
              "whole page from plain close-ups of these bands, from the top, one band at a time (step plain with the band's "
              "area; a wide band comes as several pictures, from the left): ")
-BANDS_UNSEEN = ("\nNot yet looked at in a plain close-up: {left}. Every bar is read from a close-up: look at each of these "
-                "(step plain with the band's area), compare your notes with it, and check again.")
+BANDS_UNSEEN = "\nNot yet looked at in a plain close-up: {left}."
+DEALT = ("This picture is a {name}, the first area of the page not yet looked at in a close-up (all are listed below). Every "
+         "bar is read from a close-up: read those bars in it note by note, correct your list where it differs, and check "
+         "again. Each check shows the next such area, until none is left.\n")
 A_MAP = "; it is a map of the page, too small to read notes from: every note is read from crops and close-ups"
 DOES_NOT_BUILD = ("\nTHE PAGE DOES NOT BUILD: the server would refuse this note list: {why}. Fix it and check again; the page is "
                   "finished only when the check prints no error and no such line.")
@@ -228,10 +229,20 @@ def checked(pages: OrderedDict, step: str, notes: str, key: tuple, pdf: bytes, n
     text += builds(notes)
     try:
         page = page_of(pages, key, pdf, number, room)
-        return text + key_counted(page, notes) + (unseen(page.systems or [], looked) if page.bands is None else
-                                                   bands_unseen(page.bands, looked)), []
+        spaces = sorted(system["sp"] for system in page.systems or [])
+        left, area = (unseen(page.systems or [], looked) if page.bands is None else
+                      bands_unseen(page.bands, looked, spaces[len(spaces) // 2]))
+        text += key_counted(page, notes) + left
     except Exception:
         return text, []
+    if not area:
+        return text, []
+    area[3] = min(area[3], page.shape[0])
+    _, pictures = step_pictures(pages, key, pdf, number, "plain", "", "", "", area, None, room)
+    if not pictures:
+        return text, []
+    name = f"close-up of x {area[0]}-{area[1]}, y {area[2]}-{area[3]}"
+    return DEALT.format(name=name) + text, [(name, pictures[0][1])]
 
 
 def builds(notes: str) -> str:
@@ -268,33 +279,37 @@ def key_counted(page: Page, notes: str) -> str:
     return "".join(found)
 
 
-def bands_unseen(bands: list, looked: list[list[int]]) -> str:
-    left = []
+def bands_unseen(bands: list, looked: list[list[int]], sp: float) -> tuple[str, list[int] | None]:
+    left, first = [], None
     for n, (x0, x1, y0, y1) in enumerate(bands, 1):
         at = x0
         for a0, a1 in sorted((a[0], a[1]) for a in looked if min(a[3], y1) - max(a[2], y0) > (y1 - y0) / 2) + [(x1, x1)]:
             if min(a0, x1) - at > (x1 - x0) * 0.04:
                 left.append(f"band {n}, x {at}-{min(a0, x1)}")
+                first = first or [at, min(a0, x1, at + int(DEALT_WIDTH * sp)), y0, y1]
             at = max(at, a1)
-    return BANDS_UNSEEN.format(left="; ".join(left)) if left else ""
+    return (BANDS_UNSEEN.format(left="; ".join(left)), first) if left else ("", None)
 
 
-def unseen(systems: list, looked: list[list[int]]) -> str:
-    left = []
+def unseen(systems: list, looked: list[list[int]]) -> tuple[str, list[int] | None]:
+    left, first = [], None
     for number, system in enumerate(systems, 1):
-        x0, x1 = int(system["x0"]), int(system["x1"])
+        x0, x1, sp = int(system["x0"]), int(system["x1"]), system["sp"]
         for staff_number, staff in enumerate(system["staves"], 1):
             top, bottom = staff["L"][0].min(), staff["L"][4].max()
             seen = sorted((a[0], a[1]) for a in looked
-                          if a[1] - a[0] <= (x1 - x0) / 4 and min(a[3], bottom) - max(a[2], top) > 2 * system["sp"])
+                          if a[1] - a[0] <= (x1 - x0) / 4 and min(a[3], bottom) - max(a[2], top) > 2 * sp)
             at = max(int(system["bars"][0][0]) if system["bars"] else x0, x0 + (x1 - x0) // 10)
             for a0, a1 in seen + [(x1, x1)]:
                 if min(a0, x1) - at > (x1 - x0) * 0.04:
                     bars = [n for n, (p, q) in enumerate(system["bars"], 1) if min(q, a0) - max(p, at) > (q - p) / 3]
                     left.append(f"staff {number}.{staff_number}, x {at}-{min(a0, x1)}, y {int(top)}-{int(bottom)}"
                                 + (f" (bars {bars[0]}-{bars[-1]} of the system)" if bars else ""))
+                    end = system["staves"][-1]["L"][4].max() + 3 * sp
+                    first = first or [at, min(a0, x1, at + (x1 - x0) // 4, at + int(DEALT_WIDTH * sp)),
+                                      max(0, int(top - 4 * sp)), int(min(end, top + DEALT_HEIGHT * sp))]
                 at = max(at, a1)
-    return UNSEEN.format(left="; ".join(left)) if left else ""
+    return (UNSEEN.format(left="; ".join(left)), first) if left else ("", None)
 
 
 def check(notes: str) -> tuple[str, list]:
@@ -344,7 +359,8 @@ TOOL_ROUTE = (
      "step 7). Then reply with: whether the tool's staves and bar lines were right, the number of bars you wrote per "
      "system, how many bars the picture shows in each box the tool marked `wide?`, and a short list of the spots you were least "
      "sure of. Before you reply, run the tool's `check` on your file one last time and fix what it reports.",
-     "Before you answer, run the check (step check) on your whole transcription one last time and fix what it reports. Your "
+     "Before you answer, run the check (step check) on your whole transcription and fix what it reports, until it shows no "
+     "picture and no error. Your "
      "answer is the complete transcription in N1 and nothing else: no words before or after it. If your page has no music on "
      "it at all (a title page, a page of text), your answer is only the two words `NO MUSIC`; a page whose notes you cannot "
      "make out at all is answered `NOT READ page=P:` and why (step 7 of Reading notes with look_at_page)."),
@@ -373,7 +389,9 @@ TOOL_ROUTE = (
     ("The check uses the same rules as the server that builds the score from your file.",
      "The check uses the same rules as the server that builds the score from your file, builds your page as the server "
      "will, and compares the key signature of your list with the one it counts on the page. The server keeps the last "
-     "list you checked without an error: if you are stopped before you answer, your page is built from it."),
+     "list you checked without an error: if you are stopped before you answer, your page is built from it. While part of "
+     "the page has not been seen in a close-up, the check also shows the next such area as a close-up: read its bars, "
+     "correct your list and check again, until the check shows no picture."),
     ("    python3 kit/notetool.py plain IMAGE page.png\n\n", "    look_at_page: step plain\n\n"),
     ("    python3 kit/notetool.py plain IMAGE plain.png --area X0 X1 Y0 Y1\n\n", "    look_at_page: step plain, area [X0, X1, Y0, Y1]\n\n"),
 )

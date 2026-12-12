@@ -827,7 +827,7 @@ def test_a_claude_caller_reads_a_page_carefully_with_tool_calls_only_and_chatgpt
         instructions = careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step="instructions")["content"][0]["text"]
         seen = [careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, **asked)["content"]
                 for asked in ({"step": "layout"}, {"step": "labels", "clefs": "G,F"}, {"step": "zoom", "area": [400, 800, 400, 700]})]
-        checked = careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step="check", notes=page)["content"][0]["text"]
+        checked = careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step="check", notes=page)["content"]
         handed_in = careful_call(url, CLAUDE, "use_careful_reading", score_id=own, pages=[page])
         kit_reader = urllib.request.urlopen(f"{url}/kit/tool.md", timeout=30).read().decode()
     assert f"Call look_at_page with score_id {own}, page 1 and step instructions" in brief and len(brief.split(". ")) <= 3
@@ -839,7 +839,7 @@ def test_a_claude_caller_reads_a_page_carefully_with_tool_calls_only_and_chatgpt
                  "look_at_page: step labels, clefs G,F"):
         assert rule in instructions, rule
     assert all(content[0]["type"] == "image" for content in seen)
-    assert checked.splitlines()[-2].endswith("0 errors, 92 pitches outside the key signature") and "Not yet looked at" in checked
+    assert checked[0]["type"] == "image" and "0 errors, 92 pitches outside the key signature\nNot yet looked at" in checked[-1]["text"]
     assert not handed_in.get("isError") and handed_in["content"][0]["text"].startswith("score_id: ")
     assert "in the chat's code sandbox" in steps[CHATGPT] and "curl -fsSL" in steps[CHATGPT] and "kit/reader.md" in steps[CHATGPT]
     assert "downloads and runs a small measuring tool from Sheet Music Analysis in this chat" in steps[CHATGPT]
@@ -847,7 +847,7 @@ def test_a_claude_caller_reads_a_page_carefully_with_tool_calls_only_and_chatgpt
     assert "python3 kit/notetool.py layout IMAGE overview.png" in kit_reader
 
 
-def test_the_check_names_every_staff_not_yet_seen_in_a_close_up_until_close_ups_cover_them_all(tmp_path):
+def test_each_check_shows_the_next_close_up_not_yet_looked_at_until_every_staff_has_been_seen(tmp_path):
     store_careful_pdf(tmp_path, NOCTURNE.parent / "chopin-28-4-mutopia.pdf", "PRELUDE1")
     page = (NOCTURNE.parent / "careful/picture/chopin-28-4.n1").read_text()
     with running_server(tmp_path, CAREFUL_READING="chatgpt,claude") as (url, _):
@@ -855,23 +855,18 @@ def test_the_check_names_every_staff_not_yet_seen_in_a_close_up_until_close_ups_
         own = re.search(r"own score_id \((\w+)\)", steps)[1]
 
         def check():
-            return careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step="check", notes=page)["content"][0]["text"]
+            content = careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step="check", notes=page)["content"]
+            return content[0]["type"] == "image", content[-1]["text"]
 
-        first = check()
-        unseen = re.findall(r"staff (\d+)\.(\d+), x (\d+)-(\d+), y (\d+)-(\d+)", first)
-        whole_width = careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step="plain", area=[0, 2000, 300, 500])
-        assert check() == first
-        for *_, x0, x1, y0, y1 in unseen[:2]:
-            for x in range(int(x0), int(x1), 150):
-                careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step="plain", area=[x, x + 150, int(y0) - 10, int(y1) + 10])
-        fewer = check()
-        for *_, x0, x1, y0, y1 in unseen[2:]:
-            for x in range(int(x0), int(x1), 150):
-                careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step="zoom", area=[x, x + 150, int(y0) - 10, int(y1) + 10])
-        last = check()
-    assert not whole_width.get("isError") and len({(system, staff) for system, staff, *_ in unseen}) >= 8
-    assert "Not yet looked at" in fewer and len(re.findall(r"staff \d+\.\d+, x", fewer)) == len(unseen) - 2
-    assert "Not yet looked at" not in last and last.endswith("0 errors, 92 pitches outside the key signature")
+        careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step="plain", area=[0, 2000, 300, 500])
+        walked = [check()]
+        while walked[-1][0] and len(walked) < 60:
+            walked.append(check())
+    first = walked[0][1]
+    assert walked[0][0] and len(set(re.findall(r"staff (\d+\.\d+), x", first))) >= 8 and "\nThis picture is a close-up of x" in first
+    assert len({re.search(r"close-up of x \d+-\d+, y \d+-\d+", text)[0] for _, text in walked[:-1]}) == len(walked) - 1 > 8
+    assert not walked[-1][0] and "Not yet looked at" not in walked[-1][1]
+    assert walked[-1][1].endswith("0 errors, 92 pitches outside the key signature")
 
 
 def store_careful_pdf(tmp_path, path, reading, pages=1):
@@ -975,7 +970,7 @@ def test_a_page_whose_helper_stopped_is_built_from_the_last_list_it_checked_and_
         own = re.search(r"own score_id \((\w+)\)", steps)[1]
         stopped = careful_call(url, CLAUDE, "use_careful_reading", score_id=own, pages=["NOT READ page=1: the helper stopped"])
         wrong_key = "".join(careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step="check", picture=number,
-                                         notes=page.replace(" ks=1s", " ks=3f", 1))["content"][0]["text"] for number in (1, 2))
+                                         notes=page.replace(" ks=1s", " ks=3f", 1))["content"][-1]["text"] for number in (1, 2))
         careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step="check", notes=page)
         careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step="check", notes=page.replace("m1 len=48\n", "m1 len=48\n1.1: 4 C4\n", 1))
         own_verdict = careful_call(url, CLAUDE, "use_careful_reading", score_id=own, pages=["NOT READ page=1: too blurred to make out"])
@@ -1000,7 +995,7 @@ def test_a_band_counts_as_seen_only_for_the_pictures_of_it_the_helper_asked_for(
         band = [int(v) for v in re.search(r"band 1: area \[(\d+), (\d+), (\d+), (\d+)\]", layout).groups()]
 
         def check():
-            return careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step="check", notes="N1 page=1 div=4 ts=4/4 ks=0\n")["content"][0]["text"]
+            return careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step="check", notes="N1 page=1 div=4 ts=4/4 ks=0\n")["content"][-1]["text"]
 
         first = careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step="plain", area=band)["content"][-1]["text"]
         count = int(re.search(r"picture 1 of (\d+)", first)[1])

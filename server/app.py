@@ -2590,11 +2590,12 @@ async def look_at_page(ctx: Context, score_id: str, page: int,
     if wrong := wrong_arguments(step, clefs, key, clef_changes, area, notes):
         log("look_at_page", platform=source, step=step, page=page, error="ScoreError", reason=wrong)
         return error_result(wrong)
-    arguments = {"layout": (), "labels": (clefs, key, clef_changes), "zoom": (*(area or ()), clef), "plain": tuple(area or ()),
-                 "check": (notes,)}[step]
     looked = looked_key(score_id, page)
+    areas = json.loads(await anyio.to_thread.run_sync(store.get, looked) or b"[]") if step == "check" else []
+    arguments = {"layout": (), "labels": (clefs, key, clef_changes), "zoom": (*(area or ()), clef), "plain": tuple(area or ()),
+                 "check": (notes, json.dumps(areas))}[step]
     job = {"step": "check", "notes": notes, "key": (digest, page), "pdf": data, "number": page, "room": PICTURE_ROOM,
-           "looked": json.loads(await anyio.to_thread.run_sync(store.get, looked) or b"[]")} if step == "check" else {
+           "looked": areas} if step == "check" else {
         "key": (digest, page), "pdf": data, "number": page, "step": step, "clefs": clefs, "key_signature": key, "changes": clef_changes,
         "area": area, "clef": clef, "room": PICTURE_ROOM}
     asked = time.monotonic()
@@ -2604,8 +2605,8 @@ async def look_at_page(ctx: Context, score_id: str, page: int,
         log("look_at_page", platform=source, step=step, page=page, busy_seconds=round(busy.seconds))
         return error_result(MEASURING_BUSY.format(seconds=max(10, round(busy.seconds, -1)), step=step))
     text, pictures = done.made
-    if step in ("zoom", "plain") and area and 1 <= picture <= len(pictures):
-        await anyio.to_thread.run_sync(remember_looked, looked, shown_area(pictures[picture - 1][0], area))
+    if (step == "check" or step in ("zoom", "plain") and area) and 1 <= picture <= len(pictures):
+        await anyio.to_thread.run_sync(remember_looked, looked, shown_area(pictures[picture - 1][0], area or []))
     if step == "check" and record and note_rules.page_number(notes) == page and not note_rules.problems(notes):
         await anyio.to_thread.run_sync(store.put, checked_key(score_id, page), notes.encode())
     log("look_at_page", platform=source, step=step, page=page, picture=picture, pictures=len(pictures),
