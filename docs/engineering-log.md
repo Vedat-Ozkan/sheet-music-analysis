@@ -5690,6 +5690,35 @@ New on two sharp pages: t-rag 365/365, 21/21 (as before); s-wtc 380/387 (98%), 6
 
 **Checks.** Full suite with AUDIVERIS on 1fc2c68, in six parts with 3 workers each (a single run with 4 or more workers ran out of memory here, and the pc2 run lost its Linux mid-run): 2986 passed, 5 skipped, 3 xfailed. On e16d7e9, the same way: 2993 passed, 5 skipped, 3 xfailed. On 1ee693c: 3004 passed, 5 skipped, 3 xfailed. A test fails without the hand names and passes with them. The benchmark corpus builds the same as with 1fc2c68. Review of e16d7e9 by Fable: above; 1ee693c itself not reviewed again. `tools/diff_check.py` has no area for the careful route: NOT RUN.
 
+### 282. The check hands the reader the next area not yet seen in a close-up (2026-12-11, branch `forced-coverage-2026-12-11`)
+
+**Problem.** Since 4c846b9 the check lists, in words, the staves not yet seen in a close-up. On the coarse set (`sheet-music-gate/coarse-set-2026-12-10`) Sonnet ignored that list on 9 of 21 pages and read those bars from the overview and label crops. Comparing the same page read with and without full coverage, coverage alone was better on 5 pages, worse on 2, the same on 3: advice is not enough, and what the reader actually looks at matters. Stronger readers on the four hardest coarse pages: Sonnet 67-69% of notes right, Opus high 88% (65/99 bars fully right), Fable 97% (82/99).
+
+**Fix.** While some staff is not yet covered (the rule of 278: a close-up at most a quarter of a system wide, overlapping the staff by more than 2 staff spaces; band by band on untrusted pages), `look_at_page` step check also returns the first such area as a plain close-up, at most a quarter of the system and 30 staff spaces wide, from 4 spaces above the staff, and only as large as fits in one picture. Its text starts by naming that close-up and says to read its bars note by note, correct the list and check again. The area counts as seen at the reader's next check (`scores/<reading>.dealt<page>`), so asking for a second part of the same check's reply gives the same reply. The tool text says to check until the check shows no picture.
+
+**Measured** (one Sonnet high reading a page with a bench stand-in that counts a handed-out area as seen only when the reader names the code drawn on it; judge-free score against the answer keys; before = the two earlier Sonnet runs on the same page):
+
+| Page | Before: notes right | With the check | Close-ups handed out |
+|---|---|---|---|
+| s-chopin (coarse) | 46%, 47% | 54% | 0 (covered on its own; its problem is triplets) |
+| s-song2 (coarse) | 66%, 68% | 75% | 40 |
+| s-grieg22 (coarse) | 64%, 76% | 80% | 22 |
+| t-chopin (coarse) | 96%, 83% | 95% | 25 |
+| s-wtc (coarse) | 98% (6/12 bars), 93% (1/12) | 97% (4/12) | |
+| t-rag (coarse) | 93-100% (15-20/21 bars) | 95% (13/21); again: 100% (21/21) | |
+| user medley p2 (bars agreeing with Fable's reading) | 3/22, 15/22 | 19/22 | 0 (covered on its own) |
+| user medley p4 | 12/19 | 10/19 | 8 |
+
+Helps on the hard pages, no clear change on the clean ones; single runs swing by up to 20 points on the same page (t-rag 95% then 100%), so no figure above is settled.
+
+**Tried and dropped.** Astra's suggestion from s-song2 (Sonnet adds 42 notes that are not printed against 9 it drops): tell the reader which written notes have no printed note head under them, from the head finder the hand-in already uses. On the coarse set it runs on 12 of 20 pages only (the others have systems or staves it refuses); at one missing head per bar it flags 89 bars of the readings, 47 of them right, catches 42 of 233 wrong bars, and flags 34 of 296 bars of the answer keys themselves (s-wtc 10 of 12). Not built.
+
+**Corpus.** Every page of every PDF in `tests/data` (users' files included) and the 21 coarse pages, 136 pages, walked check after check until no picture comes, each handed-out area counted as seen: on daae1b9 all end with every staff seen and none crash; 0 to 132 close-ups a page, median 24, 9 in 10 pages 36 or fewer. The users' aria scan of 9 December takes 111 and 132 (it is read in 10 bands across a wide page, about 11 close-ups a band at reading size); a reader there needs that many checks, so its reading time is to be measured on staging. The first walk, on 0423cb8 and with users' files, found that same scan handed out one close-up again and again: a picture too large for one result had been made shorter, and a band counts only a close-up covering more than half its height; since daae1b9 such a close-up is made narrower instead. `tools/diff_check.py` has no area for the careful route: NOT RUN.
+
+**Review** by Astra (Codex gpt-6.3-astra, `astra-2026-12-11/review-bundle/REVIEW.md`): (1) a handed-out area taller than one picture came as two, only the first was returned, and the whole area counted as seen, so on the four-staff trio scan staff 1.3 of a system could be passed over; fixed in 0423cb8 and daae1b9, with a test that every handed-out close-up equals a plain close-up of the area it names (it fails on the earlier code). (2) Asking for part 2 of a long check reply recomputed it after the area had been counted, so the parts no longer matched; fixed by counting at the next check. (3) A client reading only the first block of a check reply now meets a picture: not changed, as every other step with pictures already puts the picture first and the readers are chat models that read the whole reply. (4) The walking test did not compare pictures: covered by the new test.
+
+**Checks.** Full suite with AUDIVERIS, 3 workers: on 0423cb8 3016 passed, 5 skipped, 3 xfailed; on daae1b9 3016 passed, 5 skipped, 3 xfailed. Same skips as 279 (users' ring codes, the 40-minute duration test). Wire records unchanged by this entry; the tool text changed, so a staging round is due before release.
+
 ## Reproducing
 
 ```bash

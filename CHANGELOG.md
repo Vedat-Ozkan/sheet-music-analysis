@@ -4,6 +4,7 @@ What changed for users, newest first. Numbers in brackets are entries in `docs/e
 
 ## Unreleased
 
+- Not released yet: in Claude, while part of a page has not been seen in a close-up, the careful reading's page check also shows the next such part as a close-up, until every staff has been seen [282].
 - Not released yet: Claude plugin 1.12.1 is 1.12.0 with the author entry put back to the live version's (name only), because Claude's directory refused 1.12.0 for changing it [280].
 - Not released yet: Claude plugin 1.12.0 brings the Claude plugin readme, manifest and directory listing up to match the ChatGPT version (careful vs. quick PDF reading, single-layer views, piano reductions, student numeral checking, measured accuracy and limits, and remote-server data disclosure) [277].
 - Not released yet: in Claude the careful reading's helpers run on Sonnet at high effort; a page the measuring tool cannot trace is shown as it is and read from plain close-ups, and a page whose notes cannot be made out is named to the user instead of being dropped; the tool says when the key signature it counts differs from the one a helper gave, and a helper is told that a number above a system is its bar number, not an octave sign. On the six weakest answer-key pages notes read right went from 87% (medium) to 98% [275].
