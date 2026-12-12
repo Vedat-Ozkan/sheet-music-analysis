@@ -1,8 +1,8 @@
 {
   "name": "sheet-music-analysis",
   "displayName": "Sheet Music Analysis",
-  "version": "1.11.0",
-  "description": "Harmonic analysis of sheet music, drawn on the engraved score: Roman numerals, chord functions, cadences, phrases, non-chord tones and voice leading, with a short commentary, and a small piano player in the chat to hear the passage. Ask for an analysis and choose your MusicXML file or PDF of printed music in the card that appears; a link to the file works too.",
+  "version": "1.12.1",
+  "description": "Harmonic analysis of sheet music, drawn on the engraved score: Roman numerals, chord functions, cadences, phrases, non-chord tones and voice leading, with a short commentary, single-layer views, piano versions of large ensemble scores, checking your own Roman numerals, and a small piano player in the chat. Ask for an analysis and choose your MusicXML file or PDF of printed music (with careful or quick reading) in the card that appears; a link works too.",
   "author": {
     "name": "Vedat Ozkan"
   },

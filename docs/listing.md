@@ -40,7 +40,7 @@ Text for the Claude directory forms and the ChatGPT plugin ZIP. Keep it consiste
 
 ## Claude
 
-The connector is the product in Claude. Claude cannot pass a file attached to the chat to a remote server, so in Claude the user chooses their score file in a card (`choose_score`), which sends it to the server; a pasted link (a direct link to a MusicXML file or PDF, or a Google Drive or Dropbox share link) works too. From there Claude uses its own tools for the PDF (`read_fetched_pdf`, for a file chosen in the card or fetched from a link) and the same analysis tools as ChatGPT (`draft_analysis`, `render_analysis`, `correct_bars`). IMSLP links are not downloaded: Claude asks the user to download the PDF from IMSLP and choose it in the card. `play` gives a small piano player in the chat. The plugin (1.11.0) adds only a skill, one Markdown file, that tells Claude to show the card and use these tools; it runs nothing in Claude's sandbox. No Code execution setting is needed.
+The connector is the product in Claude. Claude cannot pass a file attached to the chat to a remote server, so in Claude the user chooses their score file in a card (`choose_score`), which sends it to the server; a pasted link (a direct link to a MusicXML file or PDF, or a Google Drive or Dropbox share link) works too. From there Claude uses its own tools for PDFs (`read_fetched_pdf`, and for a careful reading `careful_reading`, `look_at_page` and `use_careful_reading`) and the same analysis tools as ChatGPT (`draft_analysis`, `render_analysis`, `correct_bars`). IMSLP links are not downloaded: Claude asks the user to download the PDF from IMSLP and choose it in the card. `play` gives a small piano player in the chat. The plugin (1.12.1) adds only a skill, one Markdown file, that tells Claude to show the card and use these tools; it runs nothing in Claude's sandbox. No Code execution setting is needed.
 
 **Carousel screenshots**, if a form asks (3–5 PNGs at least 1000 px wide, the response only, each with its prompt):
 1. "Analyse the harmony of bars 1–8 of this nocturne": the full page.
@@ -55,27 +55,32 @@ The connector is the product in Claude. Claude cannot pass a file attached to th
 - **One-liner:** Harmonic analysis drawn on the score. Choose a MusicXML file or a PDF and get the chords, cadences and phrases marked on the engraved page.
 - **Description:**
 
-  > Sheet Music Analysis drafts a harmonic analysis of a piece of music: a Roman numeral for every chord, the cadences and phrase ends, and melody notes that don't belong to the chord. Claude analyses the music from a beat-by-beat table of its notes and explains it, and our software checks how the parts move in music for two to four parts. It can also check a student's own Roman numerals beat by beat.
+  > Sheet Music Analysis marks up a piece of music the way a theory teacher would pencil it in. Ask for an analysis in the chat and choose your score in the card that appears — a MusicXML file (.mxl or .musicxml, which MuseScore, Sibelius, Finale and Dorico can all export) or a PDF of printed music — or paste a link to the file (a direct link, or a Google Drive or Dropbox link shared so anyone with it can view).
   >
-  > Ask for an analysis in the chat and choose your score in the card that appears: a MusicXML file (.mxl or .musicxml) or a PDF of printed music. Choosing it sends the file to our server, which reads the music from a PDF and shows it to you with bars that may be misread shaded, then draws the analysis on the engraved score. A link to the file also works: a direct link, or a Google Drive or Dropbox link shared so anyone with it can view.
+  > Before a PDF is read, Claude asks whether to read it carefully or quickly. The careful reading is recommended: Claude reads each page itself (up to 20 pages with music) with fewer mistakes, though it is slower and uses a lot of your Claude plan's usage. A quick reading covers up to 8 pages with music in about a minute a page or less and shades bars that may be misread so you can check them and ask Claude to correct any mistakes.
+  >
+  > Claude analyses the music from a beat-by-beat table of its notes, our software checks how the parts move in music for two to four parts, and the engraved score comes back as an image and a PDF with Roman numerals, chord-function brackets, cadences, phrase brackets, circled non-chord tones, voice-leading arrows and numbered callouts matching a short written explanation. Ask for one layer at a time (harmony, voice leading or form), a whole piece as one PDF, a piano version for scores with more than four lines of music, a check of your own Roman numerals, or a small piano player in the chat to hear the passage.
+  >
+  > Treat it as a well-read study partner, not an answer key: it is least reliable where experts also disagree, such as music in a major key that briefly borrows chords from the minor, and music like Debussy's that doesn't follow the usual chord patterns.
 
 - **Categories, docs, privacy, support, icon:** as in Shared above. Slug: `sheet-music-analysis` (permanent).
 - **Use cases** (use case → example prompt; the score is chosen in the card):
   - Analyse the harmony of a passage → "Analyse the harmony of bars 1–8 of my Chopin nocturne."
   - Show only one layer of the analysis → "Now show just the harmony, without the voice leading."
   - Explain the phrases and cadences → "Where are the phrases and cadences in bars 1–16?"
-- **Prerequisites:** none. No account or sign-in. The user chooses a MusicXML score (.mxl or .musicxml) or a PDF of printed music in the card, or pastes a link to one; a public-domain sample is at https://sheetmusicanalysis.com/samples/chopin-nocturne-op9-no2.mxl
+  - Read and analyse a PDF score → "Can you analyse the harmony of this PDF?" (Claude asks whether to read it carefully or quickly.)
+- **Prerequisites:** none. No account or sign-in. The user chooses a MusicXML score (.mxl or .musicxml) or a PDF of printed music in the card, or pastes a link to one; public-domain samples are at https://sheetmusicanalysis.com/samples/chopin-nocturne-op9-no2.mxl, https://sheetmusicanalysis.com/samples/chopin-prelude-op28-no4.pdf and https://sheetmusicanalysis.com/samples/kinkel-trennung-scan.pdf
 - **Reads or writes:** reads only.
 - **Company:** Sheet Music Analysis, https://sheetmusicanalysis.com.
 - **Authentication:** none.
 - **Data handling:** our own service; no health data; no sponsored content.
-- **Test & launch:** no test account needed. Add this URL as a custom connector and ask "Analyse the harmony of bars 1–8 of my score", then choose the sample (download it from https://sheetmusicanalysis.com/samples/chopin-nocturne-op9-no2.mxl) in the card. Claude calls `choose_score`, `draft_analysis` and `render_analysis`, and the page is shown in a card. Pasting the sample's link instead runs `fetch_score` in place of the card.
+- **Test & launch:** no test account needed. Add this URL as a custom connector and ask "Analyse the harmony of bars 1–8 of my score", then choose the MusicXML sample (https://sheetmusicanalysis.com/samples/chopin-nocturne-op9-no2.mxl) in the card. Claude calls `choose_score`, `draft_analysis` and `render_analysis`, and the page is shown in a card. Pasting the sample's link instead runs `fetch_score` in place of the card. For a PDF (https://sheetmusicanalysis.com/samples/chopin-prelude-op28-no4.pdf or https://sheetmusicanalysis.com/samples/kinkel-trennung-scan.pdf), Claude calls `read_fetched_pdf` and asks whether to read it carefully (`careful_reading`, `look_at_page`, `use_careful_reading`) or quickly (`read_fetched_pdf` again) before analysing.
 
 ## Claude: plugin form
 
 - **Repository:** `Vedat-Ozkan/sheet-music-analysis`, path `dist/sheet-music-analysis`, branch `main`.
 - **Files:** Markdown, text and JSON only (the skill, the manifest, the connector address, a readme and the licence), plus the icon. No scripts.
-- **Personal data:** none collected. Our server receives the score the user chooses in the card, or downloads it from the link they give, and keeps it, and the pages it draws, for 90 days, then deletes them. It does not keep the link.
+- **This plugin collects or transmits user data:** Yes — link `https://sheetmusicanalysis.com/privacy.html`. The plugin connects to our remote MCP server (`mcp.sheetmusicanalysis.com`), which receives the score file the user chooses in the card (or downloads from the link they give) and any feedback they send, keeps scores and drawn pages for 90 days, then deletes them. It does not keep the link or collect account credentials.
 - **Third-party services:** our own server at mcp.sheetmusicanalysis.com, hosted on Google Cloud, behind Cloudflare.
 - **Retention:** scores, drawn pages and PDFs that could not be read are deleted after 90 days.
 - **Age-appropriateness:** suitable for general audiences, including students under 18.
