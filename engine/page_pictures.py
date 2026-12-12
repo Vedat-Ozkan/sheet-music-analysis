@@ -284,25 +284,11 @@ def key_counted(page: Page, notes: str) -> str:
     return "".join(found)
 
 
-def covered(looked: list[list[int]], x0: int, x1: int, y0: int, y1: int, sp: float) -> list[tuple[int, int]]:
-    step = max(1, int(sp))
-    seen = []
-    for x in range(x0, x1, step):
-        spans = sorted((max(a[2], y0), min(a[3], y1)) for a in looked if a[0] <= x < a[1] and min(a[3], y1) > max(a[2], y0))
-        height, reach = 0, y0
-        for top, bottom in spans:
-            height += max(0, bottom - max(top, reach))
-            reach = max(reach, bottom)
-        if height > (y1 - y0) / 2:
-            seen.append((x, x + step))
-    return seen
-
-
 def bands_unseen(bands: list, looked: list[list[int]], sp: float) -> tuple[str, list[int] | None]:
     left, first = [], None
     for n, (x0, x1, y0, y1) in enumerate(bands, 1):
-        at = x0 + (x1 - x0) // 10
-        for a0, a1 in covered(looked, x0, x1, y0, y1, sp) + [(x1, x1)]:
+        at = x0
+        for a0, a1 in sorted((a[0], a[1]) for a in looked if min(a[3], y1) - max(a[2], y0) > (y1 - y0) / 2) + [(x1, x1)]:
             if min(a0, x1) - at > (x1 - x0) * 0.04:
                 left.append(f"band {n}, x {at}-{min(a0, x1)}")
                 first = first or [at, min(a0, x1, at + int(DEALT_WIDTH * sp)), y0, y1]
