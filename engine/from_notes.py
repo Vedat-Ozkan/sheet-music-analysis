@@ -72,7 +72,7 @@ def hand_in(pages: list[str]) -> HandIn:
         except UserError as error:
             raise notes.NotesError(f"Page {number}: {error}") from error
     joined = _join(pages)
-    return HandIn(_named_bars(_with_instruments(joined.text, joined.instruments, joined.keys), joined.names),
+    return HandIn(_named_bars(_with_instruments(joined.text, joined.instruments, joined.keys, joined.printed), joined.names),
                   joined.doubts, joined.bars, joined.notes, joined.written)
 
 
@@ -97,7 +97,7 @@ def score_from_notes(text: str, *, after_a_rest_bar: bool = False) -> bytes:
     return correct.replace_bars(_empty_score(measures, marks, staves, _opening_clefs(text)), _with_every_staff(text, staves))
 
 
-def _with_instruments(text: str, instruments: dict[int, str], keys: list[dict[int, str]]) -> bytes:
+def _with_instruments(text: str, instruments: dict[int, str], keys: list[dict[int, str]], printed: dict[int, str]) -> bytes:
     own = {staff for in_force in keys for staff in in_force}
     if not instruments and not own:
         return score_from_notes(text)
@@ -113,7 +113,7 @@ def _with_instruments(text: str, instruments: dict[int, str], keys: list[dict[in
             groups.append([staff])
     root = None
     for number, group in enumerate(groups, 1):
-        name = instruments.get(group[0], "")
+        name = printed.get(group[0], "")
         built = ET.fromstring(score_from_notes(_part_text(text, group, keys)))
         part = built.find("part")
         part.set("id", f"P{number}")
@@ -124,6 +124,10 @@ def _with_instruments(text: str, instruments: dict[int, str], keys: list[dict[in
         ET.SubElement(ET.SubElement(root.find("part-list"), "score-part", id=f"P{number}"), "part-name").text = name
         root.append(part)
     return ET.tostring(root, encoding="utf-8", xml_declaration=True)
+
+
+UNPRINTED = re.compile(r"\[\s*(.*?)\s*\]")
+HAND = re.compile(r"[\s,(]+(right|left)[\s-]hand\)?$|\s+[RL]\.?H\.?$", re.I)
 
 
 def _plain(name: str) -> str:
@@ -238,6 +242,7 @@ class _Page:
     key: str
     named: dict[int, str]
     lines: list[str]
+    unprinted: set[int]
     bars: list[_Bar] = field(default_factory=list)
     places: dict[int, int] = field(default_factory=dict)
 
@@ -251,6 +256,7 @@ class _Joined:
     text: str
     names: list[str]
     instruments: dict[int, str]
+    printed: dict[int, str]
     keys: list[dict[int, str]]
     doubts: list[Doubt]
     bars: dict[int, list[int]]
@@ -286,9 +292,16 @@ def _join(pages: list[str]) -> _Joined:
     instruments = reference.named or next((page.named for page in read if page.staves == reference.staves and page.named), {})
     for page in read:
         page.places, unmatched = _staff_places(page, reference, instruments)
-        if unmatched:
+        if unmatched or page.places and not instruments:
             doubts.append(_staves_doubt(page, reference, instruments, unmatched))
         page.bars = [_placed(bar, page.places, set(unmatched)) for bar in page.bars]
+    instruments = {staff: HAND.sub("", name) for staff, name in instruments.items()}
+    printed = {}
+    for page in read:
+        for staff, name in page.named.items():
+            place = page.places.get(staff) if page.places else staff
+            if place and staff not in page.unprinted:
+                printed.setdefault(place, HAND.sub("", name))
     bars, places = _joined(read, div, meter, key)
     _sounding(bars, div)
     names = _bar_names(bars, div, meter)
@@ -298,7 +311,7 @@ def _join(pages: list[str]) -> _Joined:
     doubts += _register_doubts(bars, [page.number for page in read])
     apart = printed_apart | {place for place, name in instruments.items() if TRANSPOSING_NAME.search(name)}
     said = [] if concert or not apart else [_as_printed(instruments, sorted(apart))]
-    return _Joined(_bars_as_text(bars, div, meter, key), names, instruments, keys, doubts,
+    return _Joined(_bars_as_text(bars, div, meter, key), names, instruments, printed, keys, doubts,
                    {page.number: sorted({number for number, bar in zip(numbers, bars) if page.number in bar.pages}) for page in read},
                    said + [DRAWN_WITH_THE_TOP_KEY.format(name=name) for name in split],
                    {page: [numbers[place] for place in kept] for page, kept in places.items()})
@@ -340,24 +353,44 @@ def _page_heading(text: str) -> _Page:
     if not head:
         raise notes.NotesError(note_rules.HEADING)
     opening = next((position for position, line in enumerate(lines) if line.startswith("m")), len(lines))
-    named = next((note_rules.instruments(line) for line in lines[1:opening] if line.startswith("i:")), None)
+    named = next((note_rules.instruments(line) for line in lines[1:opening] if line.startswith("i:")), None) or {}
     kept = [line for position, line in enumerate(lines[1:], 1) if position >= opening or not line.startswith("i:")]
-    return _Page(int(head[1]), int(head[2]), head[3], bool(head[4]), head[5], named or {}, kept)
+    unprinted = {staff for staff, name in named.items() if UNPRINTED.fullmatch(name)}
+    named = {staff: UNPRINTED.fullmatch(name)[1] if staff in unprinted else name for staff, name in named.items()}
+    return _Page(int(head[1]), int(head[2]), head[3], bool(head[4]), head[5], named, kept, unprinted)
 
 
 def _staff_places(page: _Page, reference: _Page, instruments: dict[int, str]) -> tuple[dict[int, int], list[int]]:
     if page.staves == reference.staves:
-        return {}, []
-    free, places, unmatched = dict(instruments), {}, []
+        places = _named_places(page, instruments)
+        return (places, []) if len(places) == page.staves else ({}, [])
+    places, unmatched = _named_places(page, instruments), []
+    clefs, reference_clefs = _opening_clefs("\n".join(page.lines)), _opening_clefs("\n".join(reference.lines))
     for staff in range(1, page.staves + 1):
-        name = page.named.get(staff)
-        place = next((place for place, known in sorted(free.items()) if name and _plain(known) == _plain(name)), None)
+        if staff in places:
+            continue
+        place = None
+        if not instruments and staff in clefs:
+            place = next((place for place in range(max(places.values(), default=0) + 1, reference.staves + 1)
+                          if reference_clefs.get(place) == clefs[staff]), None)
         if place is None:
             unmatched.append(staff)
         else:
             places[staff] = place
-            del free[place]
     return places, unmatched
+
+
+def _named_places(page: _Page, instruments: dict[int, str]) -> dict[int, int]:
+    free, places = dict(instruments), {}
+    for staff, name in sorted(page.named.items()):
+        place = next((place for place, known in sorted(free.items()) if _plain(known) == _plain(name)), None)
+        alike = [place for place, known in free.items() if _plain(HAND.sub("", known)) == _plain(HAND.sub("", name))]
+        if place is None and len(alike) == 1:
+            place = alike[0]
+        if place is not None:
+            places[staff] = place
+            free.pop(place)
+    return places
 
 
 def _staves_doubt(page: _Page, reference: _Page, instruments: dict[int, str], unmatched: list[int]) -> Doubt:
@@ -369,11 +402,14 @@ def _staves_doubt(page: _Page, reference: _Page, instruments: dict[int, str], un
     if instruments:
         reason += (f" Page {reference.number} names these staves: {', '.join(instruments[staff] for staff in sorted(instruments))}; "
                    "write your i: line with these names for the staves your page shows.")
+    said = f"it has {_staves(page.staves)} where page {reference.number} has {_staves(reference.staves)}, and "
+    if not unmatched:
+        return Doubt(STAVES, page.number, reason, _disagreed(
+            page.number, reference.number, said + f"its staves were placed on page {reference.number}'s by their clefs"))
     listed = [f"{staff} ({page.named[staff]})" if staff in page.named else str(staff) for staff in unmatched]
     left_out = listed[0] if len(listed) == 1 else f"{', '.join(listed[:-1])} and {listed[-1]}"
     return Doubt(STAVES, page.number, reason, _disagreed(
-        page.number, reference.number, f"it has {_staves(page.staves)} where page {reference.number} has "
-        f"{_staves(reference.staves)}, and its {'staff' if len(unmatched) == 1 else 'staves'} {left_out} could not be "
+        page.number, reference.number, said + f"its {'staff' if len(unmatched) == 1 else 'staves'} {left_out} could not be "
         f"matched to one of page {reference.number}'s, so {'its' if len(unmatched) == 1 else 'their'} music is left out"))
 
 

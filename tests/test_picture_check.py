@@ -8,12 +8,13 @@ import sys
 import time
 import json
 import re
+from collections import OrderedDict
 from pathlib import Path
 
 import pikepdf
 import pytest
 
-from engine import picture_check
+from engine import page_pictures, picture_check
 from server import app
 
 DATA = Path(__file__).parent / "data"
@@ -176,3 +177,63 @@ def spawned_by(entry: Path, parent: int) -> bool:
         return int((entry / "stat").read_text().rsplit(")", 1)[1].split()[1]) == parent and b"spawn_main" in (entry / "cmdline").read_bytes()
     except OSError:
         return False
+
+
+def traced(path, page, step="layout", clefs=""):
+    pages = OrderedDict()
+    text, pictures = page_pictures.step_pictures(pages, key=("t", page), pdf=path.read_bytes(), number=page, step=step, clefs=clefs,
+                                                 key_signature="0", changes="", area=None, clef=None, room=app.PICTURE_ROOM)
+    return text, pictures, pages[("t", page)]
+
+
+def private(name):
+    path = DATA / "users" / name
+    if not path.exists():
+        pytest.skip("the user's file is not on this computer")
+    return path
+
+
+def test_two_columns_of_music_on_one_page_are_traced_column_by_column():
+    _, _, page = traced(DATA / "mozart-sonatas-peters-title-pages-scan.pdf", 3)
+    middle = page.shape[1] / 2
+    assert len(page.systems) == 18 and all(len(system["staves"]) == 1 for system in page.systems)
+    assert all(system["x1"] < middle or system["x0"] > middle for system in page.systems)
+
+
+def test_a_photocopied_book_spread_is_traced_page_by_page_and_no_staff_runs_into_the_grey():
+    path = private("claude-2026-12-09-aria-scan.pdf")
+    for number in (1, 2):
+        _, _, page = traced(path, number)
+        width = page.shape[1]
+        assert all(staff["x1"] < 0.6 * width or staff["x0"] > 0.4 * width for system in page.systems for staff in system["staves"]), number
+    assert [len(system["staves"]) for system in page.systems][1:] == [3, 3, 3, 3, 3]
+
+
+def test_a_chord_diagram_is_not_taken_for_a_staff_and_systems_with_other_staff_counts_take_their_own_clefs():
+    path = private("piano-vocal-typeset-publisher-logo-and-cover.pdf")
+    _, _, page = traced(path, 2)
+    assert [len(system["staves"]) for system in page.systems] == [2, 3, 3]
+    one_list, _, _ = traced(path, 2, "labels", "G,F")
+    both, pictures, _ = traced(path, 2, "labels", "G,F;G,G,F")
+    assert one_list.count("SKIPPED") == 2 and "no clefs list names 3" in one_list and "G,F;G,G,G" in one_list
+    assert "SKIPPED" not in both and {re.search(r"crop (s\d)", name)[1] for name, _ in pictures} == {"s1", "s2", "s3"}
+
+
+
+def test_a_page_whose_tracing_missed_staves_is_read_in_bands_of_plain_close_ups_and_the_check_follows_the_bands():
+    path = private("trombone-duet-soft-staff-lines-traced-wrong.pdf")
+    layout, _, page = traced(path, 1)
+    labels, pictures, _ = traced(path, 1, "labels", "F,F")
+    bands = [[int(v) for v in band] for band in re.findall(r"band \d+: area \[(\d+), (\d+), (\d+), (\d+)\]", layout)]
+    assert "THE TRACING MISSED PART OF THIS PAGE" in layout and len(bands) >= 4
+    pages = OrderedDict([(("t", 1), page)])
+    first = page_pictures.checked(pages, "check", "N1 page=1 div=4 ts=4/4 ks=0\n", ("t", 1), path.read_bytes(), 1, bands[:1], app.PICTURE_ROOM)[0]
+    last = page_pictures.checked(pages, "check", "N1 page=1 div=4 ts=4/4 ks=0\n", ("t", 1), path.read_bytes(), 1, bands, app.PICTURE_ROOM)[0]
+    assert "band 1," not in first and "band 2," in first and "Not yet looked at" not in last
+    trusted, _, _ = traced(DATA / "chopin-28-4-mutopia.pdf", 1)
+    assert "THE TRACING MISSED" not in trusted
+
+
+def test_the_book_spread_of_9_december_whose_systems_are_grouped_wrongly_is_read_in_bands():
+    layout, _, _ = traced(private("claude-2026-12-09-aria-scan.pdf"), 1)
+    assert "THE TRACING MISSED PART OF THIS PAGE" in layout

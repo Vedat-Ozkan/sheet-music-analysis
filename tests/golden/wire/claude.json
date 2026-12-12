@@ -1699,7 +1699,7 @@
     "readOnlyHint": true,
     "title": "Look closely at a page of your score"
    },
-   "description": "Measures one page of the PDF of a careful reading and returns its pictures, one picture per call, for a helper reading that page. step instructions: how to read the page, for the helper, first. step layout: the page with staves and bar lines traced, and the printed list. step labels: an enlarged crop per box with labelled note heads (clefs names the clef of each staff of a system from top to bottom, G F C or T, e.g. G,F; key the key signature as the number of sharps or flats, e.g. 2#, 3b or 0, then changes as SYSTEM@X=KEY; clef_changes as SYSTEM.STAFF@X=CLEF separated by commas). step zoom: a close look at area [X0, X1, Y0, Y1] in pixels of the page, with the lines named in clef when given. Picture 1 carries the printed list of the step; each result says how many pictures the step has. step check: checks the note list given as notes against the rules the hand-in uses.",
+   "description": "Measures one page of the PDF of a careful reading and returns its pictures, one picture per call, for a helper reading that page. step instructions: how to read the page, for the helper, first. step layout: the page with staves and bar lines traced, and the printed list. step labels: an enlarged crop per box with labelled note heads (clefs names the clef of each staff of a system from top to bottom, G F C or T, e.g. G,F, with a list for each number of staves the page's systems have separated by semicolons, e.g. G,F;G,G,F; key the key signature as the number of sharps or flats, e.g. 2#, 3b or 0, then changes as SYSTEM@X=KEY; clef_changes as SYSTEM.STAFF@X=CLEF separated by commas). step zoom: a close look at area [X0, X1, Y0, Y1] in pixels of the page, with the lines named in clef when given. step plain: the page as printed with rulers and without the tool's tracing, or a close-up of area when given. Picture 1 carries the printed list of the step; each result says how many pictures the step has. step check: checks the note list given as notes against the rules the hand-in uses.",
    "inputSchema": {
     "properties": {
      "area": {
@@ -1774,6 +1774,7 @@
        "layout",
        "labels",
        "zoom",
+       "plain",
        "check"
       ],
       "title": "Step",

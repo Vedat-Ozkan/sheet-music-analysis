@@ -161,3 +161,13 @@ test("the proxy's own answers allow the card's device header, as the server's do
   assert.equal(response.status, 429);
   assert.equal(response.headers.get("access-control-allow-headers"), "content-type, x-device");
 });
+
+for (const path of ["/%75pload", "/upload/", "/up%6Coad//"]) {
+  test(`an upload sent to the same route written another way is counted against the connection (${path})`, async () => {
+    origin(() => new Response("{}", { status: 200, headers: OURS }));
+    const settings = env();
+    settings.UPLOADS.get = async () => "30";
+    const response = await worker.fetch(new Request(`https://mcp.sheetmusicanalysis.com${path}?id=abc`, { method: "POST", body: "x" }), settings);
+    assert.equal(response.status, 429);
+  });
+}

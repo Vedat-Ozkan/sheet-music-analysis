@@ -20,6 +20,7 @@ from mcp.client.client import Client
 
 from engine import correct, page_pictures
 from engine import read_pdf as pdf_reader
+from kit import notetool
 from server import app
 from tests.test_chord_symbols import PRINTED
 
@@ -826,7 +827,7 @@ def test_a_claude_caller_reads_a_page_carefully_with_tool_calls_only_and_chatgpt
         instructions = careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step="instructions")["content"][0]["text"]
         seen = [careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, **asked)["content"]
                 for asked in ({"step": "layout"}, {"step": "labels", "clefs": "G,F"}, {"step": "zoom", "area": [400, 800, 400, 700]})]
-        checked = careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step="check", notes=page)["content"][0]["text"]
+        checked = careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step="check", notes=page)["content"]
         handed_in = careful_call(url, CLAUDE, "use_careful_reading", score_id=own, pages=[page])
         kit_reader = urllib.request.urlopen(f"{url}/kit/tool.md", timeout=30).read().decode()
     assert f"Call look_at_page with score_id {own}, page 1 and step instructions" in brief and len(brief.split(". ")) <= 3
@@ -838,7 +839,7 @@ def test_a_claude_caller_reads_a_page_carefully_with_tool_calls_only_and_chatgpt
                  "look_at_page: step labels, clefs G,F"):
         assert rule in instructions, rule
     assert all(content[0]["type"] == "image" for content in seen)
-    assert checked.endswith("0 errors, 92 pitches outside the key signature")
+    assert checked[0]["type"] == "image" and "0 errors, 92 pitches outside the key signature\nNot yet looked at" in checked[-1]["text"]
     assert not handed_in.get("isError") and handed_in["content"][0]["text"].startswith("score_id: ")
     assert "in the chat's code sandbox" in steps[CHATGPT] and "curl -fsSL" in steps[CHATGPT] and "kit/reader.md" in steps[CHATGPT]
     assert "downloads and runs a small measuring tool from Sheet Music Analysis in this chat" in steps[CHATGPT]
@@ -846,12 +847,59 @@ def test_a_claude_caller_reads_a_page_carefully_with_tool_calls_only_and_chatgpt
     assert "python3 kit/notetool.py layout IMAGE overview.png" in kit_reader
 
 
-def store_careful_pdf(tmp_path, path, reading):
+def test_each_check_shows_the_next_close_up_not_yet_looked_at_until_every_staff_has_been_seen(tmp_path):
+    store_careful_pdf(tmp_path, NOCTURNE.parent / "chopin-28-4-mutopia.pdf", "PRELUDE1")
+    page = (NOCTURNE.parent / "careful/picture/chopin-28-4.n1").read_text()
+    with running_server(tmp_path, CAREFUL_READING="chatgpt,claude") as (url, _):
+        steps = careful_call(url, CLAUDE, "careful_reading", score_id="PRELUDE1")["content"][0]["text"]
+        own = re.search(r"own score_id \((\w+)\)", steps)[1]
+
+        def check():
+            content = careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step="check", notes=page)["content"]
+            return content[0]["type"] == "image", content[-1]["text"]
+
+        careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step="plain", area=[0, 2000, 300, 500])
+        walked = [check()]
+        while walked[-1][0] and len(walked) < 60:
+            walked.append(check())
+    first = walked[0][1]
+    assert walked[0][0] and len(set(re.findall(r"staff (\d+\.\d+), x", first))) >= 8 and "\nThis picture is a close-up of x" in first
+    assert len({re.search(r"close-up of x \d+-\d+, y \d+-\d+", text)[0] for _, text in walked[:-1]}) == len(walked) - 1 > 8
+    assert not walked[-1][0] and "Not yet looked at" not in walked[-1][1]
+    assert walked[-1][1].endswith("0 errors, 92 pitches outside the key signature")
+
+
+def test_each_close_up_a_check_shows_is_the_whole_area_it_names(tmp_path):
+    from PIL import Image
+
+    users = NOCTURNE.parent / "users"
+    if not users.exists():
+        pytest.skip(f"{users} holds users' files kept out of the repository")
+    store_careful_pdf(tmp_path, users / "trio-four-staves-scan-mostly-shaded.pdf", "TRIO1")
+
+    def size(content):
+        return Image.open(io.BytesIO(base64.b64decode(content[0]["data"]))).size
+
+    with running_server(tmp_path, CAREFUL_READING="claude") as (url, _):
+        own = re.search(r"own score_id \((\w+)\)", careful_call(url, CLAUDE, "careful_reading", score_id="TRIO1")["content"][0]["text"])[1]
+        shown = []
+        while len(shown) < 60:
+            content = careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step="check", notes="N1 page=1 div=4 ts=4/4 ks=0")["content"]
+            if content[0]["type"] != "image":
+                break
+            area = [int(v) for v in re.search(r"close-up of x (\d+)-(\d+), y (\d+)-(\d+)", content[-1]["text"]).groups()]
+            plain = careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step="plain", area=area)["content"]
+            shown.append((area, size(content), size(plain), "picture 1 of 1" in plain[-1]["text"]))
+    assert len(shown) > 4 and "Not yet looked at" not in content[-1]["text"]
+    assert all(dealt == alone and one for _, dealt, alone, one in shown)
+
+
+def store_careful_pdf(tmp_path, path, reading, pages=1):
     pdf = path.read_bytes()
     digest = hashlib.sha256(pdf).hexdigest()
     (tmp_path / "scores").mkdir(exist_ok=True)
     (tmp_path / "scores" / f"pdf-{digest}.pdf").write_bytes(pdf)
-    (tmp_path / "scores" / f"{reading}.reading").write_text(json.dumps({"pages": 1, "pdf_digest": digest}))
+    (tmp_path / "scores" / f"{reading}.reading").write_text(json.dumps({"pages": pages, "pdf_digest": digest}))
 
 
 def test_look_at_page_answers_only_claude_with_the_careful_reading_on_and_says_what_is_wrong_with_a_request(tmp_path):
@@ -885,10 +933,10 @@ def test_look_at_page_answers_only_claude_with_the_careful_reading_on_and_says_w
         assert "calling again" not in text and "Traceback" not in text, name
         assert error or name == "outside the page", name
     assert answers["outside the page"][1] == "area [X0, X1, Y0, Y1] must lie inside the page, which is 2480 pixels wide and 3508 pixels high."
-    assert answers["notes too long"][1] == app.CHECK_NEEDS.format(most=app.NOTES_MOST) and answers["X0 above X1"][1] == app.ZOOM_NEEDS
+    assert answers["notes too long"][1] == app.CHECK_NEEDS.format(most=app.NOTES_MOST) and answers["X0 above X1"][1] == app.AREA_NEEDS
     assert answers["clefs with a space"][1] == answers["a bad change"][1] == answers["a key in words"][1] == app.LABELS_NEED
     assert re.fullmatch(r"This step of page 1 has (\d+) picture\(s\); picture takes a number from 1 to \1\.", answers["picture 99"][1])
-    assert not checked[0] and checked[1].endswith("0 errors, 92 pitches outside the key signature")
+    assert not checked[0] and "0 errors, 92 pitches outside the key signature\nNot yet looked at" in checked[1]
     assert above_the_staves == (False, page_pictures.ZOOM_NOT_MADE)
     for _, text in (labels, zoom):
         assert ".png" not in text and "--" not in text
@@ -911,3 +959,73 @@ def test_a_page_without_staves_is_answered_in_plain_words_with_the_page_itself(t
     for result in results:
         assert not result.get("isError") and result["content"][0]["type"] == "image"
         assert result["content"][-1]["text"].endswith(page_pictures.UNMEASURABLE) and ".png" not in result["content"][-1]["text"]
+
+
+def test_a_page_the_tool_cannot_trace_is_shown_with_rulers_and_read_from_plain_close_ups(tmp_path):
+    store_careful_pdf(tmp_path, NOCTURNE.parent / "mozart-sonatas-peters-title-pages-scan.pdf", "TITLES1", pages=4)
+    store_careful_pdf(tmp_path, NOCTURNE.parent / "chopin-28-4-mutopia.pdf", "PRELUDE1")
+    crashed = NOCTURNE.parent / "users" / "hymn-phone-photo-tilted-measuring-crashed.pdf"
+    if crashed.exists():
+        store_careful_pdf(tmp_path, crashed, "HYMN1", pages=2)
+    with running_server(tmp_path, CAREFUL_READING="claude") as (url, _):
+        def look(reading, **arguments):
+            own = re.search(r"own score_id \((\w+)\)", careful_call(url, CLAUDE, "careful_reading", score_id=reading)["content"][0]["text"])[1]
+            return careful_call(url, CLAUDE, "look_at_page", score_id=own, **arguments)
+
+        unmeasured = [look("TITLES1", page=1, step="layout"), *([look("HYMN1", page=2, step="layout")] if crashed.exists() else [])]
+        close_up = look("TITLES1", page=1, step="plain", area=[300, 1300, 800, 1400])
+        traced_page = look("PRELUDE1", page=1, step="plain")
+        outside = look("PRELUDE1", page=1, step="plain", area=[0, 9000, 0, 300])
+    for result in unmeasured:
+        assert not result.get("isError") and result["content"][0]["type"] == "image"
+        assert result["content"][-1]["text"].endswith(page_pictures.UNMEASURABLE)
+    for result in (close_up, traced_page):
+        assert not result.get("isError") and result["content"][0]["type"] == "image"
+        assert notetool.PLAIN in result["content"][-1]["text"]
+    assert ", plain close-up" in close_up["content"][-1]["text"]
+    assert ", the page" in traced_page["content"][-1]["text"]
+    assert outside["content"][-1]["text"].startswith("area [X0, X1, Y0, Y1] must lie inside the page")
+
+
+def test_a_page_whose_helper_stopped_is_built_from_the_last_list_it_checked_and_the_check_counts_the_key(tmp_path):
+    store_careful_pdf(tmp_path, NOCTURNE.parent / "chopin-28-4-mutopia.pdf", "PRELUDE1")
+    page = (NOCTURNE.parent / "careful/picture/chopin-28-4.n1").read_text()
+    with running_server(tmp_path, CAREFUL_READING="chatgpt,claude") as (url, _):
+        steps = careful_call(url, CLAUDE, "careful_reading", score_id="PRELUDE1")["content"][0]["text"]
+        own = re.search(r"own score_id \((\w+)\)", steps)[1]
+        stopped = careful_call(url, CLAUDE, "use_careful_reading", score_id=own, pages=["NOT READ page=1: the helper stopped"])
+        wrong_key = "".join(careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step="check", picture=number,
+                                         notes=page.replace(" ks=1s", " ks=3f", 1))["content"][-1]["text"] for number in (1, 2))
+        careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step="check", notes=page)
+        careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step="check", notes=page.replace("m1 len=48\n", "m1 len=48\n1.1: 4 C4\n", 1))
+        own_verdict = careful_call(url, CLAUDE, "use_careful_reading", score_id=own, pages=["NOT READ page=1: too blurred to make out"])
+        handed_in = careful_call(url, CLAUDE, "use_careful_reading", score_id=own, pages=["NOT READ page=1: the helper stopped"])
+    assert stopped.get("isError") and "every helper answered NOT READ" in stopped["content"][0]["text"]
+    assert "KEY DIFFERS in system 1" in wrong_key and "ks=3f" in wrong_key
+    said = handed_in["content"][0]["text"]
+    assert not handed_in.get("isError") and said.startswith("score_id: ")
+    assert "The reading of page 1 stopped before it was finished, so I used what it had written so far (page 1: 26 bars)" in said
+    assert "could not make out" not in said and own_verdict.get("isError")
+
+
+def test_a_band_counts_as_seen_only_for_the_pictures_of_it_the_helper_asked_for(tmp_path):
+    path = Path(__file__).parent / "data" / "users" / "trombone-duet-soft-staff-lines-traced-wrong.pdf"
+    if not path.exists():
+        pytest.skip("the user's file is not on this computer")
+    store_careful_pdf(tmp_path, path, "DUET1", pages=4)
+    with running_server(tmp_path, CAREFUL_READING="chatgpt,claude") as (url, _):
+        steps = careful_call(url, CLAUDE, "careful_reading", score_id="DUET1")["content"][0]["text"]
+        own = re.search(r"own score_id \((\w+)\)", steps)[1]
+        layout = careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step="layout")["content"][-1]["text"]
+        band = [int(v) for v in re.search(r"band 1: area \[(\d+), (\d+), (\d+), (\d+)\]", layout).groups()]
+
+        def check():
+            return careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step="check", notes="N1 page=1 div=4 ts=4/4 ks=0\n")["content"][-1]["text"]
+
+        first = careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step="plain", area=band)["content"][-1]["text"]
+        count = int(re.search(r"picture 1 of (\d+)", first)[1])
+        after_one = check()
+        for number in range(2, count + 1):
+            careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step="plain", area=band, picture=number)
+        after_all = check()
+    assert count > 1 and "band 1, x" in after_one and "band 1, x" not in after_all

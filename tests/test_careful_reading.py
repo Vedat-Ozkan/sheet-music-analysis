@@ -15,13 +15,14 @@ from fractions import Fraction
 from pathlib import Path
 
 import pytest
+from PIL import Image
 
 from engine import correct, from_notes, notes
 from engine import read_pdf as pdf_reader
 from engine.performance import marked_index
 from engine.render import load_toolkit, musicxml_text
 from engine.score import ScoreIndex
-from kit import note_rules
+from kit import note_rules, notetool
 from music21.common import opFrac
 from music21.duration import quarterConversion
 from server import app
@@ -72,7 +73,7 @@ def test_a_scan_is_offered_a_careful_reading_and_the_pages_become_a_score(tmp_pa
     assert reading == typeset == elsewhere
     assert "careful" not in reading and reading.endswith("\nscore_id QUICK1 is ready for draft_analysis.")
     assert "it needs no check by the user first" in reading
-    assert ("takes about 10 minutes with one helper per page on Sonnet at medium effort, uses a lot of your plan's usage "
+    assert ("takes about 10 minutes with one helper per page on Sonnet at high effort, uses a lot of your plan's usage "
             "allowance (as a guide, a 10-page piece") in app.careful_warning(3, "claude")
 
     refused = asyncio.run(app.mcp.call_tool("careful_reading", {"score_id": "QUICK1"}))
@@ -542,6 +543,27 @@ def test_a_careful_reading_covers_every_page_of_a_scan_longer_than_the_quick_rea
     assert json.loads(app.store.get(app.reading_key(score_id))) == {"pages": total, "pdf_digest": hashlib.sha256(out.getvalue()).hexdigest()}
 
 
+def test_a_page_a_helper_could_not_read_is_left_out_and_named_for_the_user(tmp_path, monkeypatch):
+    monkeypatch.setattr(app, "store", app.LocalStore(tmp_path))
+    app.store.put("scores/QUICK1", QUICK_READING.read_bytes())
+    app.store.put(app.reading_key("QUICK1"), json.dumps({"pages": 3}).encode())
+    not_read = [f"NOT READ page={page}: too blurred to make out the notes" for page in (2, 3)]
+
+    def handed_in(pages):
+        return asyncio.run(app.mcp.call_tool("use_careful_reading", {"score_id": "QUICK1", "pages": pages}))
+
+    first_only = text_of(handed_in([PAGES[0], *not_read]))
+    assert first_only.startswith("score_id: ") and "It holds" not in first_only
+    assert ('Note for the user: "I could not make out the notes on pages 2 and 3 of your PDF, so those pages are not in this '
+            'careful reading."') in first_only
+    nothing = handed_in(not_read)
+    assert nothing.is_error and text_of(nothing) == app.NOTHING_READ + app.FALLING_BACK.format(when=app.NO_CAREFUL_READING, kept=app.QUICK_AS_IT_IS)
+    beyond = handed_in([PAGES[0], "NOT READ page=9: too blurred"])
+    assert beyond.is_error and text_of(beyond).startswith("This PDF has 3 pages")
+    read_after_all = text_of(handed_in([PAGES[0], not_read[0], PAGES[1]]))
+    assert read_after_all.startswith("score_id: ") and "could not make out" not in read_after_all
+
+
 def test_a_pdf_longer_than_the_careful_page_limit_is_read_up_to_its_first_pages_with_music_and_says_what_is_left(tmp_path, monkeypatch):
     monkeypatch.setattr(app, "store", app.LocalStore(tmp_path))
     app.store.put("scores/QUICK1", QUICK_READING.read_bytes())
@@ -736,7 +758,14 @@ GROUPS = {f"{count} notes in {span} quarter{'s' * (span > 1)}":
           + (f" {(4 - span) * count} r" if span < 4 else "")
           for count in range(2, 33) if count not in REFUSED_BEFORE_THE_RULE_FILE for span in (1, 2, 4)}
 GROUPS["32 128ths"] = "N1 page=1 div=32 ts=4/4 ks=0\nm1 len=128\n1.1: 1 " + " ".join(["C5"] * 32) + " 96 r"
-LOCAL_PAGES = sorted(TRIAL.rglob("page*.n1"))
+WRITTEN_AS_ONE_STAFF = {TRIAL / "efficiency/k-all-lean/s-song2/page1.n1", TRIAL / "efficiency/v3/d1/page1.n1",
+                        TRIAL / "efficiency/v3/m1/page1.n1"}
+LOCAL_PAGES = sorted(set(TRIAL.rglob("page*.n1")) - WRITTEN_AS_ONE_STAFF)
+
+
+@pytest.mark.parametrize("path", sorted(path for path in WRITTEN_AS_ONE_STAFF if path.exists()), ids=str)
+def test_a_trial_page_that_wrote_two_staves_as_one_is_refused(path):
+    assert any("one staff has one clef" in problem for problem in note_rules.problems(path.read_text()))
 
 
 @pytest.mark.parametrize("page", [*GROUPS.values(), *(paged_file(path) for path in sorted(DATA.rglob("*.n1")) + LOCAL_PAGES)],
@@ -806,6 +835,47 @@ def test_the_kit_puts_no_labels_on_the_clef_and_brace(tmp_path):
     assert "  1.1: x330 G3?(ledger)\n" in out
 
 
+def test_the_kit_says_when_the_key_given_differs_from_the_key_printed(tmp_path):
+    run_kit("pages", DATA / "chopin-28-4-mutopia.pdf", tmp_path, needs="pypdfium2")
+
+    def differs(key):
+        out = run_kit("label", tmp_path / "page1.png", tmp_path / "crops", "--clefs", "G,F", "--key", key)
+        return re.findall(r"^KEY DIFFERS in system (\d+): the tool counts 1 sharp in the key signature .* the key given is (\S+)\.", out, flags=re.M)
+
+    assert differs("0") == [(system, "0") for system in ("1", "2", "4", "5", "6")]
+    assert differs("1#") == []
+    assert [system for system, _ in differs("2#")] == ["1", "2", "4", "5", "6"]
+
+
+def test_the_kit_check_notes_a_clef_that_gains_an_8_on_the_same_staff(tmp_path):
+    def noted(voices):
+        page = tmp_path / "page1.n1"
+        page.write_text("N1 page=1 div=1 ts=1/4 ks=0\n" + "".join(f"m{bar} len=1\n1.1: {voice}\n" for bar, voice in enumerate(voices, 1)))
+        return [line for line in run_kit("check", page).splitlines() if "small 8" in line]
+
+    assert noted(["clef=G 1 C5", "clef=G^8 1 C5"]) == [f"m2 1.1: NOTE clef=G^8 after clef=G on this staff: {notetool.OCTAVE_CLEF}"]
+    assert noted(["clef=G^8 1 C5", "clef=G^8 1 C5"]) == noted(["clef=G 1 C5", "clef=F 1 C3"]) == []
+
+
+def test_parts_written_as_voices_of_one_staff_are_named_for_the_helper(tmp_path):
+    page = tmp_path / "page1.n1"
+    page.write_text("N1 page=1 div=1 ts=1/4 ks=0\nm1 len=1\n1.1: clef=G 1 C5\n1.2: clef=C 1 C4\n1.3: clef=F 1 C3\n"
+                    "m2 len=1\n1.1: clef=G 1 C5\n1.2: 1 E4\n2.1: clef=F 1 C3\n")
+    assert [line for line in run_kit("check", page).splitlines() if "one clef" in line] == [
+        "Bar 1: the voices of staff 1 start with clef=C and clef=F and clef=G, but one staff has one clef; a part printed "
+        "on its own staff is written with that staff's number, as in 3.1"]
+
+
+def test_the_kit_shows_the_page_or_an_area_as_printed_with_rulers(tmp_path):
+    run_kit("pages", DATA / "chopin-28-4-mutopia.pdf", tmp_path, needs="pypdfium2")
+    page, area = tmp_path / "page.png", tmp_path / "area.png"
+    assert run_kit("plain", tmp_path / "page1.png", page).strip() == f"{page}: {notetool.PLAIN}"
+    run_kit("plain", tmp_path / "page1.png", area, "--area", 400, 500, 400, 450)
+    assert Image.open(page).size == (notetool.PAGE_WIDTH + 60, 3508 + 30) and Image.open(area).size == (4 * 100 + 60, 4 * 50 + 30)
+    with pytest.raises(subprocess.CalledProcessError):
+        run_kit("plain", tmp_path / "page1.png", area, "--area", 400, 9000, 400, 450)
+
+
 def run_kit(*command, needs="cv2"):
     python = next((python for python in (sys.executable, shutil.which("python3")) if python and subprocess.run(
         [python, "-c", f"import cv2, scipy, {needs}"], capture_output=True).returncode == 0), None)
@@ -836,7 +906,7 @@ def events_of(score):
             for event in measure.events if event.pitch]
 
 
-def test_two_pages_that_disagree_are_sent_back_once_then_taken_with_the_doubtful_bars_shaded(tmp_path, monkeypatch, caplog):
+def test_a_page_with_fewer_unnamed_staves_is_sent_back_once_then_kept_on_the_staves_of_its_clefs_and_shaded(tmp_path, monkeypatch, caplog):
     pages = trial_pages("c0306c", 1, 2)
     monkeypatch.setattr(app, "store", app.LocalStore(tmp_path))
     app.store.put(app.reading_key("QUICK1"), json.dumps({"pages": 4}).encode())
@@ -846,19 +916,16 @@ def test_two_pages_that_disagree_are_sent_back_once_then_taken_with_the_doubtful
     assert not first.is_error and "score_id:" not in text_of(first)
     assert "The careful reading is not stored yet" in text_of(first)
     assert "Page 2 has 1 staff in a system and page 1 has 2 staves: count the staves again" in text_of(first)
-    assert "around" not in text_of(first)
-    assert [message for message in caplog.messages if " not run: " not in message] == ["output check failed: pages agree on their staves (pages 2)"]
+    assert "output check failed: pages agree on their staves (pages 2)" in caplog.messages
     caplog.clear()
     second = hand_in(pages, reading)
     assert not second.is_error, text_of(second)
-    assert ('Note for the user: "Page 2 of my careful reading did not agree with page 1: it has 1 staff where page 1 has 2 '
-            "staves, and its staff 1 could not be matched to one of page 1's, so its music is left out, and a second reading "
-            'did not change that. Its bars (17 to 32) are shaded because they may be misread."') in text_of(second)
+    assert ("Page 2 of my careful reading did not agree with page 1: it has 1 staff where page 1 has 2 staves, and its "
+            "staves were placed on page 1's by their clefs") in text_of(second)
     code = text_of(second).split()[1]
     assert asyncio.run(app.shaded_bars(code)) == list(range(17, 33))
-    assert [event for event in events_of(app.store.get(f"scores/{code}")) if int(event[0]) >= 17] == []
-    assert [message for message in caplog.messages if " not run: " not in message] == [
-        "output check on a second reading: pages agree on their staves (page 2) confirmed"]
+    assert {event[1] for event in events_of(app.store.get(f"scores/{code}")) if int(event[0]) >= 17} == {1}
+    assert "output check on a second reading: pages agree on their staves (page 2) confirmed" in caplog.messages
 
 
 ORCHESTRA = ["Flute 1", "Flute 2", "Oboe 1", "Oboe 2", "Clarinet in Bb 1", "Clarinet in Bb 2", "Bassoon 1", "Bassoon 2",
@@ -1022,6 +1089,40 @@ def test_a_page_with_fewer_unnamed_staves_is_sent_back_with_the_names_then_shade
             "change that. Its bar 2 is shaded because it may be misread.") in text_of(second)
     assert [name for name, *_ in parts_of(stored(second))] == ["Flute", "Violin", "Cello"]
     assert [event for event in events_of(stored(second)) if event[0] == "2"] == []
+
+
+def test_a_piano_named_by_hands_keeps_each_hand_on_its_staves_where_a_page_prints_it_on_four(scan_of_three_pages):
+    result = hand_in(rules("piano-hands-page1", "piano-hands-on-four-staves-page2"), careful_id())
+    assert "score_id:" in text_of(result) and "shaded" not in text_of(result), text_of(result)
+    score = stored(result)
+    assert [name for name, *_ in parts_of(score)] == ["Piano"]
+    assert sorted(events_of(score)) == [("1", 1, "E5"), ("1", 3, "C3"), ("2", 1, "F5"), ("2", 3, "D3"), ("3", 1, "B5"), ("3", 3, "G4"),
+                                        ("4", 1, "C6"), ("4", 2, "A5"), ("4", 3, "C3"), ("4", 4, "C2")]
+
+
+def test_a_staff_name_in_brackets_is_not_printed_and_is_drawn_only_where_another_page_prints_it(scan_of_three_pages):
+    unnamed_piano = [page.replace("1=Piano right hand 2=Piano left hand", "1=[Piano right hand] 2=[Piano left hand]")
+                     for page in rules("piano-hands-page1")]
+    first_page = "N1 page=1 div=1 ts=3/4 ks=0\ni: 1=Violin 2=[Cello]\nm1 len=3\n1.1: clef=G 3 E5\n2.1: clef=F 3 C3"
+    second_page = "N1 page=2 div=1 ts=3/4? ks=0\ni: 1=[Violin] 2=[Cello]\nm1 len=3\n1.1: clef=G 3 F5\n2.1: clef=F 3 D3"
+    piano = hand_in(unnamed_piano, careful_id())
+    strings = hand_in([first_page, second_page], careful_id())
+    assert [name for name, *_ in parts_of(stored(piano))] == [""] and "shaded" not in text_of(piano)
+    assert [name for name, *_ in parts_of(stored(strings))] == ["Violin", ""] and "shaded" not in text_of(strings)
+    assert sorted(events_of(stored(strings))) == [("1", 1, "E5"), ("1", 2, "C3"), ("2", 1, "F5"), ("2", 2, "D3")]
+
+
+def test_pages_with_the_same_number_of_staves_in_another_order_are_matched_by_their_names(scan_of_three_pages):
+    result = hand_in(rules("ossia-above-page1", "ossia-below-page2"), careful_id())
+    assert "score_id:" in text_of(result) and "shaded" not in text_of(result), text_of(result)
+    assert sorted(events_of(stored(result))) == [("1", 1, "C6"), ("1", 2, "E5"), ("1", 3, "C3"), ("2", 1, "D6"), ("2", 2, "F5"),
+                                                 ("2", 3, "D3")]
+
+
+def test_a_piano_page_without_hands_against_a_piano_on_four_staves_is_sent_back_with_the_names(scan_of_three_pages):
+    first = text_of(hand_in(rules("piano-unnamed-hands-page1", "piano-hands-on-four-staves-page2"), careful_id()))
+    assert ("Page 1 has 2 staves in a system and page 2 has 4 staves: count the staves again. Page 2 does not name Piano, Piano. "
+            "Page 2 names these staves: Piano right hand, Piano right hand, Piano left hand, Piano left hand") in first
 
 
 def test_a_staff_that_matches_no_staff_of_the_page_with_most_staves_is_put_on_none(scan_of_three_pages):
@@ -1204,6 +1305,22 @@ def test_first_and_second_endings_become_brackets_over_their_bars():
                      ("4", "left", False, [("2", "start")]), ("4", "right", False, [("2", "stop")])]
 
 
+def test_a_careful_reading_that_cannot_be_handed_in_leaves_the_chat_the_quick_reading_to_analyse(tmp_path, monkeypatch):
+    monkeypatch.setattr(app, "store", app.LocalStore(tmp_path))
+    app.store.put("scores/QUICK1", QUICK_READING.read_bytes())
+    app.store.put(app.reading_key("PDF1"), json.dumps({"pages": 2, "digest": "D1", "again": "read_pdf"}).encode())
+    app.store.put(app.card_of("D1"), json.dumps({"score_id": "QUICK1"}).encode())
+    asyncio.run(app.keep_fact("PDF1", "quick"))
+    unread = hand_in([f"NOT READ page={page}: the helper stopped" for page in (1, 2)], "PDF1")
+    refused = hand_in([BAR + "1.1: 12 C4"], "PDF1")
+    app.store.put(app.reading_key("PDF2"), json.dumps({"pages": 1, "digest": "D2", "again": "read_pdf"}).encode())
+    unread_without_a_quick_reading = hand_in(["NOT READ page=1: the helper stopped"], "PDF2")
+    for result, when in ((unread, app.NO_CAREFUL_READING), (refused, app.REFUSED_AGAIN)):
+        assert result.is_error and text_of(result).endswith(app.FALLING_BACK.format(when=when, kept=app.QUICK_STAYS.format(score_id="QUICK1")))
+    assert "score_id QUICK1 is ready for draft_analysis" in text_of(unread)
+    assert text_of(unread_without_a_quick_reading).endswith(app.FALLING_BACK.format(when=app.NO_CAREFUL_READING, kept=app.QUICK_FOLLOWS.format(again="read_pdf")))
+
+
 def test_the_bench_pages_still_build():
     pages = sorted(BENCH.glob("*/*/page*.n1"))
     if not pages:
@@ -1217,7 +1334,7 @@ def test_a_whole_piece_over_a_limit_is_not_offered_a_corrected_hand_in(scan_of_t
     pages = [f"N1 page={page} div=1 ts=1/4 ks=0\n" + "\n".join(f"m{bar} len=1\n1.1: 1 C4" for bar in range(1, 601)) for page in (1, 2)]
     refused = hand_in(pages)
     assert refused.is_error and text_of(refused) == ("The careful reading cannot be built: The pages have 1200 bars together; "
-                                                     "at most 1000 can be built")
+                                                     "at most 1000 can be built" + app.FALLING_BACK.format(when=app.NO_CAREFUL_READING, kept=app.QUICK_AS_IT_IS))
     one_page = hand_in([BAR + "1.1: 12 C4"])
     assert text_of(one_page).startswith("A page does not fit; a corrected hand-in takes every page again: Page 1: Bar 1,")
 
