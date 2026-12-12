@@ -241,12 +241,12 @@ def checked(pages: OrderedDict, step: str, notes: str, key: tuple, pdf: bytes, n
         return text, []
     area[3] = min(area[3], page.shape[0])
     area = list(notetool.plain_tiles(area, spaces[len(spaces) // 2])[1][0])
-    while area[3] - area[2] > 4 * spaces[0]:
+    while area[1] - area[0] > 4 * spaces[0]:
         _, pictures = step_pictures(pages, key, pdf, number, "plain", "", "", "", area, None, room)
         if len(pictures) == 1:
             name = f"close-up of x {area[0]}-{area[1]}, y {area[2]}-{area[3]}"
             return DEALT.format(name=name) + text, [(name, pictures[0][1])]
-        area[3] = (area[2] + area[3]) // 2
+        area[1] = (area[0] + area[1]) // 2
     return text, []
 
 
