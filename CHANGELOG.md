@@ -4,6 +4,7 @@ What changed for users, newest first. Numbers in brackets are entries in `docs/e
 
 ## Unreleased
 
+- Not released yet: in Claude, the careful reading's tool asks for plain close-ups about a third of a system wide instead of a bar or two [283].
 - Not released yet: in Claude, while part of a page has not been seen in a close-up, the careful reading's page check also shows the next such part as a close-up, until every staff has been seen [282].
 - Not released yet: Claude plugin 1.12.1 is 1.12.0 with the author entry put back to the live version's (name only), because Claude's directory refused 1.12.0 for changing it [280].
 - Not released yet: Claude plugin 1.12.0 brings the Claude plugin readme, manifest and directory listing up to match the ChatGPT version (careful vs. quick PDF reading, single-layer views, piano reductions, student numeral checking, measured accuracy and limits, and remote-server data disclosure) [277].

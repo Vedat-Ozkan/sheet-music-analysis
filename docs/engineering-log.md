@@ -5719,6 +5719,40 @@ Helps on the hard pages, no clear change on the clean ones; single runs swing by
 
 **Checks.** Full suite with AUDIVERIS, 3 workers: on 0423cb8 3016 passed, 5 skipped, 3 xfailed; on daae1b9 3016 passed, 5 skipped, 3 xfailed. Same skips as 279 (users' ring codes, the 40-minute duration test). Wire records unchanged by this entry; the tool text changed, so a staging round is due before release.
 
+### 283. Real low-quality scans: the check against main, wider close-ups, and what was dropped (2026-12-12, branch `forced-coverage-2026-12-11`)
+
+**Question.** The four clean new pages of 282's follow-up (Medtner, Dvořák, Bach, Boulanger at 4.5 px a staff space) could not tell main from this branch: 97% of notes right for both, 48 and 50 of 60 bars fully right. Users mostly bring grey, soft scans.
+
+**Test set** (`sheet-music-gate/real-scans-2026-12-12`). Eight whole pages from a public set of 112 real scans of old Polish piano editions, each with a note-by-note transcription (huggingface `btrkeks/polish-scores`; licence unclear, used for internal measurement only; nothing from IMSLP): dense piano pages in up to six flats, a 46-bar page of small notes, a one-system page and a song on three staves. Shrunk to 4.3 px a staff space and saved as JPEG at quality 55, as the worst user upload (cb22302, 4.06). Every key scored 100% against its own source. Astra (Codex gpt-6.3-astra) checked every key against its scan: bar ranges right on all eight; 9 errors fixed (wrong bass notes, a missing D sharp, a B sharp for a printed B flat, a tie over two printed notes), 3 unclear spots left (`truth/CHANGES.txt`). A second check of the 45 bars that both versions or only main got wrong: all 20 sampled main-only bars are main's mistakes; 4 of 25 shared ones were key errors, fixed.
+
+**Measured** (Sonnet high, one reading a page per round, three at a time; bench stand-in as in 282):
+
+| | main a0186c3, round 1 | main, round 2 | 48e734d, round 1 | 48e734d, round 2 | first wording | 3b3ca3a wording |
+|---|---|---|---|---|---|---|
+| Notes right | 86% | 83% | 97% | 95% | 98% | 97% |
+| Bars fully right (of 193) | 101 | 102 | 145 | 139 | 163 | 151 |
+| Notes written that are not printed | 437 | 496 | 96 | 135 | 57 | 96 |
+| Minutes a page (median) | about 12 | | about 20 | | about 20 | about 20 |
+
+main swings from reading to reading (r-030: 79% then 54%); this branch stays within a few points, and wins or ties on 15 of 16 page pairs.
+
+**Why.** On 7 of the 8 pages this branch finds no staves it trusts and says so; the reader then reads every bar from plain close-ups (117 a page against main's 44). main traces the same pages (r-001: a staff 23 px high) and its reader trusts labels that are wrong: most of its errors are notes one step off. The check of 282 hands out close-ups on only one of these pages. Time: 83% of a reading is the model writing (mostly thinking), 16% the tool; each extra close-up costs about 5 s. On the bench every call also starts Python and every picture is opened in its own step, about 3 minutes a reading that the live server does not pay; live reading time is still to be measured on staging.
+
+**Change, not yet settled.** kit/tool.md: a plain close-up is about a third of the system wide and as high as the system (one picture holds that at reading size), and a smaller one is for a named doubt or an unclear view; before: "a bar or two of one system". The first wording ("only for a sign you can name as doubtful", and a promise of several pictures that is untrue on untraced pages, Astra's review) gave 163 of 193 bars; the corrected one 151. Readers barely changed: median close-up 240 px wide against 200-220, about the same number. The gain may be ordinary variation; both wordings are read again once more before this ships.
+
+**Tried and dropped.**
+- Three extra instruction paragraphs (chords note by note, one voice per stem direction, signs before every changing chord), three rounds on s-chopin and s-song2: bars fully right of 135: unchanged 112, chords 116, voices 114, signs 109 (and more notes not printed). None reached Astra's bar (2 of 3 rounds and +5 points).
+- Counting band coverage from several close-ups together and skipping the clef margin (fewer handed-out areas: the aria scan 132 to 116): Astra's review showed that two close-ups over the upper staff could count a band whose lower staff was never seen, and that a band has no known clef margin. Reverted.
+- Handing out ready-made reading pieces on pages without traced staves: not built; readers kept their number of close-ups when told to take wider ones, so the saving is uncertain.
+
+**Answer keys.** t-chopin (four bars spelled E flat for a printed D sharp; a printed turn written out as five notes) and the same turn in s-chopin: every earlier score on those pages was 5 bars too low (Fable's 21 of 26 was 26 of 26). Astra's audit of all 21 round-11 keys: s-song2 one bass note, t-chorale a missing final bar, t-quartet a trill's upper note written as a note, t-schumann a bar and a beat past the page; the other 17 clean. The fresh Medtner key: one A flat for a printed A natural.
+
+**Other notations.** Read once with 48e734d: the users' tab pages, scored against their tab keys turned into pitches: Weiss allemande (tab only) 77 of 77 notes, 8 of 8 bars; the MuseScore tab 160 of 160, 8 of 8; Bond (guitar with tab) 37 of 37 keyed notes, plus the second guitar the key leaves out; Padrino guitar page 2 read in 5 minutes, page 1 (a cover) answered NO MUSIC. Of 254 distinct PDFs uploaded in the last 30 days, about 4 are tab, 1 a drum part alone, about 5 band scores with a drum staff.
+
+**OpenAI's 15 December origin change** (cards hosted at a new address): nothing in the code allows only the old address, uploads allow any origin, and card policies name only our own sites; the upload card's device code in browser storage starts empty once, so its per-device count restarts once. No change.
+
+**Checks.** Full suite with AUDIVERIS, 3 workers, on 3b3ca3a: 3016 passed, 5 skipped, 3 xfailed (same skips as 282). The engine is unchanged from 48e734d, so the corpus walk of 282 stands. The tool text changed: a staging round is due before release.
+
 ## Reproducing
 
 ```bash
