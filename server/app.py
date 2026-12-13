@@ -1592,9 +1592,13 @@ async def read_pdf_card(data: bytes, digest: str, source: str, arrived: bool, pe
 CAREFUL_COST = {"claude": "takes about {minutes} minutes with one helper per page on Sonnet at high effort, uses a lot "
                           "of your plan's usage allowance (as a guide, a 10-page piece can use most of a five-hour allowance "
                           "on a standard paid plan),",
-                "other": "is slower than the quick one, uses your own plan's usage,"}
+                "other": "takes about {minutes} minutes, far longer than the quick one, uses your own plan's usage,"}
 CAREFUL_PAGES = 20
-CAREFUL_MINUTES = ((3, 10), (10, 20), (CAREFUL_PAGES, 35))
+CAREFUL_MINUTES = {"claude": ((3, "15 to 25"), (10, "20 to 30"), (CAREFUL_PAGES, "25 to 40")),
+                   "other": ((3, "5 to 10"), (10, "10 to 15"), (CAREFUL_PAGES, "15 to 25"))}
+CAREFUL_STARTING = ("Note for the user, once they have said yes, before the first step: \"The careful reading is starting. "
+                    "For this piece it usually takes about {minutes} minutes, and little shows while it works; I'll come back "
+                    "with the result.\"\n")
 CAREFUL_WARNING = {"claude": "A careful reading of {pages} {cost} and uses a small measuring tool from Sheet Music Analysis.",
                    "other": "A careful reading of {pages} {cost} and downloads and runs a small measuring tool from Sheet Music Analysis in this chat."}
 CAREFUL_QUESTION = (
@@ -1870,8 +1874,12 @@ def page_count(pages: int) -> str:
 def careful_warning(pages: int, source: str) -> str:
     read = (f"the first {CAREFUL_PAGES} pages with music of this piece's {page_count(pages)}" if pages > CAREFUL_PAGES
             else f"this piece's {page_count(pages)}")
-    minutes = next(minutes for most, minutes in CAREFUL_MINUTES if min(pages, CAREFUL_PAGES) <= most)
-    return for_product(CAREFUL_WARNING, source).format(pages=read, cost=for_product(CAREFUL_COST, source).format(minutes=minutes))
+    return for_product(CAREFUL_WARNING, source).format(pages=read, cost=for_product(CAREFUL_COST, source).format(
+        minutes=careful_minutes(pages, source)))
+
+
+def careful_minutes(pages: int, source: str) -> str:
+    return next(minutes for most, minutes in for_product(CAREFUL_MINUTES, source) if min(pages, CAREFUL_PAGES) <= most)
 
 
 def doubtful_reading(card: dict) -> str:
@@ -2479,7 +2487,8 @@ async def careful_reading(ctx: Context, score_id: str) -> CallToolResult:
     ask = for_product(ASK_BEFORE_THE_STEPS, source).format(warning=careful_warning(pages, source),
                                       otherwise=kept or QUICK_FOLLOWS.format(again=pdf["again"]))
     steps = for_product({"claude": CAREFUL_STEPS_WITH_TOOLS, "other": CAREFUL_STEPS}, source)
-    return CallToolResult(content=[TextContent(type="text", text=ask + steps.format(
+    starting = CAREFUL_STARTING.format(minutes=careful_minutes(pages, source))
+    return CallToolResult(content=[TextContent(type="text", text=ask + starting + steps.format(
         pages=page_count(pages), limit=FIRST_PAGES_WITH_MUSIC.format(count=CAREFUL_PAGES) if pages > CAREFUL_PAGES else "", score_id=reading, files=" ".join(KIT_FILES),
         download=" || ".join(f"curl -fsSL {address}/$f -o kit/$f" for address in addresses),
         helpers=for_product(HELPER_SETTINGS, source)))])

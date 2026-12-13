@@ -214,6 +214,7 @@ def test_the_careful_reading_is_offered_only_on_the_platforms_it_is_switched_on_
         warning = app.careful_warning(3, "chatgpt")
         assert steps["content"][0]["text"].startswith("These steps are for after the user's yes to this question")
         assert f'"{warning} Shall I go ahead?"' in steps["content"][0]["text"].split("\n", 1)[0]
+        assert steps["content"][0]["text"].split("\n")[1] == app.CAREFUL_STARTING.format(minutes="5 to 10").rstrip("\n")
         if CLAUDE in offered_to:
             asked_in_claude = careful_call(url, CLAUDE, "careful_reading", score_id="QUICK1N")["content"][0]["text"].split("\n", 1)[0]
             assert f'"{app.careful_warning(3, "claude")} Shall I go ahead?"' in asked_in_claude and "usage allowance" in asked_in_claude
@@ -659,7 +660,7 @@ ROUTES = {"agent": AGENT_TURN, "ordinary": ORDINARY_TURN, "unknown": UNKNOWN_CHA
 HOW_TO_START_AFTER_THE_ANALYSIS = (
     '\nNote for the user: "This analysis rests on the quick reading of your PDF, which makes more mistakes, and not all '
     'of them are shaded. The careful reading is more accurate: the chat reads each page itself. A careful reading of this '
-    'piece\'s 1 page is slower than the quick one, uses your own plan\'s usage, and downloads and runs a small measuring tool from '
+    'piece\'s 1 page takes about 5 to 10 minutes, far longer than the quick one, uses your own plan\'s usage, and downloads and runs a small measuring tool from '
     'Sheet Music Analysis in this chat. To start it, open a new chat, switch from Chat to Work at the top, attach your '
     'PDF and ask Sheet Music Analysis for the careful reading."')
 
@@ -748,8 +749,8 @@ def test_every_route_that_can_read_carefully_asks_before_any_reading_and_a_yes_o
                 repeated = {"message": text} if name == "claude" else {}
                 assert question["structuredContent"] == {"status": app.QUESTION_STATUS, **repeated} and "score_id:" not in text, name
                 assert f"This PDF is not read yet: it has 1 page, {'a scan' if kind == 'scan' else 'typeset'}." in text, name
-                assert ("takes about 10 minutes with one helper per page" in text) == (name == "claude"), name
-                assert ("is slower than the quick one, uses your own plan's usage" in text) == (name != "claude"), name
+                assert ("takes about 15 to 25 minutes with one helper per page" in text) == (name == "claude"), name
+                assert ("takes about 5 to 10 minutes, far longer than the quick one" in text) == (name != "claude"), name
                 reading = re.search(r"careful_reading with the reading id (\w+)\.", text)[1]
                 refused = called(url, caller, "draft_analysis", score_id=reading)
                 assert refused["isError"] and "This id names a PDF that is not read yet" in refused["content"][0]["text"], name

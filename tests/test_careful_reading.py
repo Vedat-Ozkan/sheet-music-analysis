@@ -73,7 +73,7 @@ def test_a_scan_is_offered_a_careful_reading_and_the_pages_become_a_score(tmp_pa
     assert reading == typeset == elsewhere
     assert "careful" not in reading and reading.endswith("\nscore_id QUICK1 is ready for draft_analysis.")
     assert "it needs no check by the user first" in reading
-    assert ("takes about 10 minutes with one helper per page on Sonnet at high effort, uses a lot of your plan's usage "
+    assert ("takes about 15 to 25 minutes with one helper per page on Sonnet at high effort, uses a lot of your plan's usage "
             "allowance (as a guide, a 10-page piece") in app.careful_warning(3, "claude")
 
     refused = asyncio.run(app.mcp.call_tool("careful_reading", {"score_id": "QUICK1"}))
@@ -570,7 +570,7 @@ def test_a_pdf_longer_than_the_careful_page_limit_is_read_up_to_its_first_pages_
     total = app.CAREFUL_PAGES + 6
     app.store.put(app.reading_key("QUICK1"), json.dumps({"pages": total}).encode())
     offer = app.careful_warning(total, "other")
-    assert f"A careful reading of the first {app.CAREFUL_PAGES} pages with music of this piece's {total} pages is slower" in offer
+    assert f"A careful reading of the first {app.CAREFUL_PAGES} pages with music of this piece's {total} pages takes about 15 to 25 minutes" in offer
     steps = text_of(asyncio.run(app.mcp.call_tool("careful_reading", {"score_id": "QUICK1"})))
     assert offer in steps and f"page N of {total} pages" in steps
     assert (f"A careful reading takes the first {app.CAREFUL_PAGES} pages that have music: a helper is started for each of "
@@ -607,10 +607,12 @@ def test_a_careful_reading_id_says_what_it_is(tmp_path, monkeypatch):
         assert refused.is_error and text_of(refused) == app.A_CAREFUL_READING_ID, tool
 
 
-@pytest.mark.parametrize("pages, minutes", [(1, 10), (3, 10), (4, 20), (10, 20), (11, 35), (20, 35), (26, 35)])
-def test_the_time_named_for_a_careful_reading_in_claude_is_the_measured_one_for_its_pages(pages, minutes):
-    assert f"takes about {minutes} minutes with one helper per page" in app.careful_warning(pages, "claude")
-    assert "minutes" not in app.careful_warning(pages, "chatgpt")
+@pytest.mark.parametrize("pages, in_claude, in_chatgpt", [(1, "15 to 25", "5 to 10"), (3, "15 to 25", "5 to 10"),
+                                                       (4, "20 to 30", "10 to 15"), (10, "20 to 30", "10 to 15"),
+                                                       (11, "25 to 40", "15 to 25"), (26, "25 to 40", "15 to 25")])
+def test_the_time_named_for_a_careful_reading_is_the_measured_one_for_its_product_and_pages(pages, in_claude, in_chatgpt):
+    assert f"takes about {in_claude} minutes with one helper per page" in app.careful_warning(pages, "claude")
+    assert f"takes about {in_chatgpt} minutes, far longer than the quick one" in app.careful_warning(pages, "chatgpt")
 
 
 BAR = "N1 page=1 div=4 ts=4/4 ks=0\nm1 len=16\n"

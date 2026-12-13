@@ -5772,6 +5772,14 @@ Notes written that are not printed: 108 against 136. No bars left out on either 
 
 **Close-up wording.** 3b3ca3a's wording stays. Read twice with Sonnet high it gave 151 and 141 bars of 193, against 145 and 139 for 48e734d and 163 and 146 for the first wording; the first wording's lead depended on a line that is untrue on untraced pages, and is within the run-to-run spread of 6 to 17 bars. Astra scored the same with all three.
 
+### 285. The careful reading says how long it will take (2026-12-13, branch `careful-time-estimate`)
+
+**Why.** The owner asked that a user who chooses the careful reading be warned that it takes a long time, with an estimate for their piece. Before: Claude named 10, 20 or 35 minutes by page count, measured on Sonnet at medium effort before the bundle moved it to high; ChatGPT said only "slower than the quick one".
+
+**Measured.** Production logs from 2026-11-24 to 12-13, the time from careful_reading to use_careful_reading, which covers only the reading itself: ChatGPT (Work mode, helpers per page) 1 to 4 pages took 1.6 to 14 minutes (once 25), median about 5; 284's seven one-page chats 3.9 to 6.4. Claude on Sonnet medium: 1 to 4 pages 1.6 to 15.5 minutes, one 12-page piece 15.9. Sonnet high on the bench (283) took about 20 minutes a page, about 3 of them bench overhead; helpers read pages side by side, so the time grows slowly with pages. Nothing measured past 4 pages in ChatGPT or past 12 in Claude.
+
+**Change.** The question before the reading names a range by product and pages: Claude 15 to 25 minutes up to 3 pages, 20 to 30 up to 10, 25 to 40 up to 20; ChatGPT 5 to 10, 10 to 15, 15 to 25. After the yes, the steps open with a note for the user that the reading is starting, the same range, and that little shows while it works. site/docs.html says the same. The ranges past 4 pages are estimates, not measurements; the hand-in log lines give the real times to correct them.
+
 ## Reproducing
 
 ```bash
