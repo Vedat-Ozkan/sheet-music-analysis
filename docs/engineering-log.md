@@ -5587,6 +5587,14 @@ The Claude wire records (`tests/golden/wire/claude.json`, `claude-code.json`, #6
 
 **Change.** Dropped "Heavy usage". The cost guard fires above 7,200 s of billable time a day instead of 3,600. "Server errors" covers production only (it also counted staging). New "Requests failing": any 5xx response from production in 10 minutes (14 days before the change: 4, all Claude calls on 11-30). Outside the repo (sheet-music-gate/daily/cloud): a Cloud Run job mails the daily check every morning, and another checks every hour for careful readings started 40 to 100 minutes earlier and not handed in. About US$0.35 a month.
 
+### 290. Claude plugin 1.12.2: the listing's icon (2026-12-13, branch `claude-plugin-icon`)
+
+**Problem.** The owner saw no icon on the plugin's listing in Claude's directory. `dist/sheet-music-analysis/.claude-plugin/icon.png` (a 1024 x 1024 PNG) has been in the plugin since `e679f13`, but `plugin.json` has no `icon` field. Claude Code's manifest reference (code.claude.com/docs/en/plugins/manifest-reference, read 2026-12-13) says the directory reads the listing's icon from that field, a path inside the plugin such as `./logo.png`; Claude Code itself ignores it.
+
+**Changed.** `plugin/.claude-plugin/plugin.json` gains `"icon": "./.claude-plugin/icon.png"` and version 1.12.2; `dist/` rebuilt with `tools/build_skill.py`. `name`, `displayName` and `author` are untouched (the directory refused 1.12.0 for changing `author`, entry 280).
+
+**Checks.** `claude plugin validate dist/sheet-music-analysis` passes. NOT VERIFIED: that the directory shows the icon; the docs do not say whether an icon change needs a new version, so the version is raised as the submit page asks for every release.
+
 ## Reproducing
 
 ```bash
