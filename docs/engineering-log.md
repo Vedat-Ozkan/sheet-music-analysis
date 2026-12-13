@@ -5738,7 +5738,7 @@ main swings from reading to reading (r-030: 79% then 54%); this branch stays wit
 
 **Why.** On 7 of the 8 pages this branch finds no staves it trusts and says so; the reader then reads every bar from plain close-ups (117 a page against main's 44). main traces the same pages (r-001: a staff 23 px high) and its reader trusts labels that are wrong: most of its errors are notes one step off. The check of 282 hands out close-ups on only one of these pages. Time: 83% of a reading is the model writing (mostly thinking), 16% the tool; each extra close-up costs about 5 s. On the bench every call also starts Python and every picture is opened in its own step, about 3 minutes a reading that the live server does not pay; live reading time is still to be measured on staging.
 
-**Change, not yet settled.** kit/tool.md: a plain close-up is about a third of the system wide and as high as the system (one picture holds that at reading size), and a smaller one is for a named doubt or an unclear view; before: "a bar or two of one system". The first wording ("only for a sign you can name as doubtful", and a promise of several pictures that is untrue on untraced pages, Astra's review) gave 163 of 193 bars; the corrected one 151. Readers barely changed: median close-up 240 px wide against 200-220, about the same number. The gain may be ordinary variation; both wordings are read again once more before this ships.
+**Change, not yet settled.** kit/tool.md: a plain close-up is about a third of the system wide and as high as the system (one picture holds that at reading size), and a smaller one is for a named doubt or an unclear view; before: "a bar or two of one system". The first wording ("only for a sign you can name as doubtful", and a promise of several pictures that is untrue on untraced pages, Astra's review) gave 163 of 193 bars; the corrected one 151. Readers barely changed: median close-up 240 px wide against 200-220, about the same number. The gain may be ordinary variation; both wordings were read again; see 284.
 
 **Tried and dropped.**
 - Three extra instruction paragraphs (chords note by note, one voice per stem direction, signs before every changing chord), three rounds on s-chopin and s-song2: bars fully right of 135: unchanged 112, chords 116, voices 114, signs 109 (and more notes not printed). None reached Astra's bar (2 of 3 rounds and +5 points).
@@ -5751,7 +5751,26 @@ main swings from reading to reading (r-030: 79% then 54%); this branch stays wit
 
 **OpenAI's 15 December origin change** (cards hosted at a new address): nothing in the code allows only the old address, uploads allow any origin, and card policies name only our own sites; the upload card's device code in browser storage starts empty once, so its per-device count restarts once. No change.
 
-**Checks.** Full suite with AUDIVERIS, 3 workers, on 3b3ca3a: 3016 passed, 5 skipped, 3 xfailed (same skips as 282). The engine is unchanged from 48e734d, so the corpus walk of 282 stands. The tool text changed: a staging round is due before release.
+**Checks.** Full suite with AUDIVERIS, 3 workers, on 3b3ca3a: 3016 passed, 5 skipped, 3 xfailed (same skips as 282). The engine is unchanged from 48e734d, so the corpus walk of 282 stands. The tool text changed: staging round in 284.
+
+### 284. The bundle in real ChatGPT, and the close-up wording settled (2026-12-13, branch `forced-coverage-2026-12-11`)
+
+**Test.** Seven of 283's eight real-scan pages in real ChatGPT, Work mode (GPT-6.2 Sol at Medium, the owner's paid account): for each page one chat on staging (df11710, revision 00223-9pk) and one on production (00073-97r), the same message, a fresh copy of the PDF each time; built scores fetched from the buckets and scored against the keys. r-078 was not run: ChatGPT's Work allowance (about 6 to 8 chats in five hours) ran out, and the owner closed the test.
+
+| Page | This branch: notes right | Bars fully right | Production: notes right | Bars fully right |
+|---|---|---|---|---|
+| r-030 | 97% | 35/46 | 89% | 25/46 |
+| r-066 | 92% | 10/20 | 94% | 10/20 |
+| r-094 | 99% | 17/21 | 98% | 13/21 |
+| r-001 | 98% | 12/20 | 94% | 11/20 |
+| r-007 | 98% | 11/12 | 100% | 12/12 |
+| r-023 | 100% | 17/17 | 100% | 17/17 |
+| r-043 | 90% | 10/24 | 96% | 19/24 |
+| Total | | 112/160 | | 107/160 |
+
+Notes written that are not printed: 108 against 136. No bars left out on either side. Each chat took about 5 to 6 minutes on both versions. One reading a side a page, so the per-page differences are mostly chance: r-043 lost 9 bars, 7 of them with the right pitches at the wrong place in the bar. The two hardest pages (r-030, r-094) gained 14 bars. ChatGPT's reader gains far less than Sonnet does, as Astra did in 283 (161 of 193 with every wording).
+
+**Close-up wording.** 3b3ca3a's wording stays. Read twice with Sonnet high it gave 151 and 141 bars of 193, against 145 and 139 for 48e734d and 163 and 146 for the first wording; the first wording's lead depended on a line that is untrue on untraced pages, and is within the run-to-run spread of 6 to 17 bars. Astra scored the same with all three.
 
 ## Reproducing
 
