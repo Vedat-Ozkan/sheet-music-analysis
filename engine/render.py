@@ -137,6 +137,7 @@ class Engraving:
     key_drawn: bool = field(default=False, kw_only=True)
     preview_key_drawn: bool = field(default=False, kw_only=True)
     callouts: list[int] = field(default_factory=list, kw_only=True)
+    spanned_bars: set[int] = field(default_factory=set, kw_only=True)
 
     @property
     def preview(self) -> Engraving:

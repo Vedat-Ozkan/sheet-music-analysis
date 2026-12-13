@@ -4,6 +4,7 @@ What changed for users, newest first. Numbers in brackets are entries in `docs/e
 
 ## Unreleased
 
+- Not released yet: a drawing meant to show harmony that leaves 8 bars in a row where notes sound together without a chord, or fewer than half of them with a chord and 4 bare in a row, tells the chat which bars are bare, so it fills them or tells the user which bars it analysed [287].
 - Not released yet: in Claude, the careful reading's tool asks for plain close-ups about a third of a system wide instead of a bar or two [283].
 - Not released yet: in Claude, while part of a page has not been seen in a close-up, the careful reading's page check also shows the next such part as a close-up, until every staff has been seen [282].
 - Not released yet: Claude plugin 1.12.1 is 1.12.0 with the author entry put back to the live version's (name only), because Claude's directory refused 1.12.0 for changing it [280].
