@@ -255,8 +255,8 @@ def from_musicxml(data: str | bytes, default_key: str = 'C', index: ScoreIndex |
     labels = []
     timing = index
     if timing is None and any(not m.get('number', '').lstrip('-').isdigit() for p in parts for m in p.findall('measure')):
-        from engine.render import load_toolkit
-        timing = ScoreIndex(load_toolkit(data).getMEI())
+        from engine.render import score_index
+        timing = score_index(data)
     segments = {s.index: (m, s) for m in timing.measures for s in m.segments} if timing else {}
 
     def read_label(text, number, beat, key):

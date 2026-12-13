@@ -15,7 +15,7 @@ from music21.stream import makeNotation
 from music21.musicxml.m21ToXml import GeneralObjectExporter
 
 from engine.errors import UserError
-from engine.render import load_toolkit
+from engine.render import score_index
 from engine.score import ScoreIndex, beat_length, spelled
 
 PARTS_DO_NOT_LINE_UP = ("A piano version can't be made for this score: its parts don't line up bar for bar, "
@@ -41,7 +41,7 @@ class PianoError(UserError):
 
 def reduce(score: bytes, measures: tuple[int, int] | None, keep: Iterable[tuple[int, Fraction, str, Fraction]] = (),
            index: ScoreIndex | None = None) -> bytes:
-    index = index or ScoreIndex(load_toolkit(score).getMEI())
+    index = index or score_index(score)
     owners = {segment.index: (measure, segment.start, following.start if following else None)
               for measure in index.measures
               for segment, following in zip(measure.segments, measure.segments[1:] + [None])}
