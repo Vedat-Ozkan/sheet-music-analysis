@@ -572,7 +572,7 @@ def test_a_pdf_longer_than_the_careful_page_limit_is_read_up_to_its_first_pages_
     offer = app.careful_warning(total, "other")
     assert f"A careful reading of the first {app.CAREFUL_PAGES} pages with music of this piece's {total} pages takes about 15 to 25 minutes" in offer
     steps = text_of(asyncio.run(app.mcp.call_tool("careful_reading", {"score_id": "QUICK1"})))
-    assert offer in steps and f"page N of {total} pages" in steps
+    assert offer in steps and f"page N of {total} pages" in steps and app.CAREFUL_STARTING.format(minutes="15 to 25") in steps
     assert (f"A careful reading takes the first {app.CAREFUL_PAGES} pages that have music: a helper is started for each of "
             f"pages 1 to {app.CAREFUL_PAGES}, and for each helper that writes NO MUSIC, one more for the next page") in steps
     pages = [f"N1 page={page} div=1 ts=4/4 ks=0\nm{page} len=4\n1.1: 4 C4" for page in range(1, total + 1)]

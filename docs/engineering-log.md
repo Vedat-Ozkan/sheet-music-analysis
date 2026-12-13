@@ -5780,6 +5780,8 @@ Notes written that are not printed: 108 against 136. No bars left out on either 
 
 **Change.** The question before the reading names a range by product and pages: Claude 15 to 25 minutes up to 3 pages, 20 to 30 up to 10, 25 to 40 up to 20; ChatGPT 5 to 10, 10 to 15, 15 to 25. After the yes, the steps open with a note for the user that the reading is starting, the same range, and that little shows while it works. site/docs.html says the same. The ranges past 4 pages are estimates, not measurements; the hand-in log lines give the real times to correct them.
 
+**Review (Fable, a different model).** Four points taken: docs.html no longer says Claude's 15 to 25 minutes came from real users (it is our own test readings at high effort; ChatGPT's 5 to 10 is from real users); the start note is an instruction ("tell them") instead of a "Note for the user", which INSTRUCTIONS defines as passed on with the analysis, so it would come after the wait; "usually takes" became "should take", since most ranges are estimates; where no helpers start, the user is also told the reading will take several times longer than named. Tests now pin the Claude start note, the over-20-pages note, and its absence from ordinary ChatGPT answers. Where the note lands in a real chat is NOT VERIFIED (no real chat run).
+
 ## Reproducing
 
 ```bash

@@ -216,8 +216,9 @@ def test_the_careful_reading_is_offered_only_on_the_platforms_it_is_switched_on_
         assert f'"{warning} Shall I go ahead?"' in steps["content"][0]["text"].split("\n", 1)[0]
         assert steps["content"][0]["text"].split("\n")[1] == app.CAREFUL_STARTING.format(minutes="5 to 10").rstrip("\n")
         if CLAUDE in offered_to:
-            asked_in_claude = careful_call(url, CLAUDE, "careful_reading", score_id="QUICK1N")["content"][0]["text"].split("\n", 1)[0]
+            asked_in_claude, starting_in_claude = careful_call(url, CLAUDE, "careful_reading", score_id="QUICK1N")["content"][0]["text"].split("\n")[:2]
             assert f'"{app.careful_warning(3, "claude")} Shall I go ahead?"' in asked_in_claude and "usage allowance" in asked_in_claude
+            assert starting_in_claude == app.CAREFUL_STARTING.format(minutes="15 to 25").rstrip("\n")
 
 
 def test_the_chord_symbols_of_pages_handed_in_reach_the_table_of_notes(tmp_path):
@@ -612,7 +613,7 @@ def test_an_ordinary_chatgpt_turn_is_told_how_to_start_the_careful_reading_and_t
     for name in ("agent", "unknown", "claude"):
         assert ("look_at_page" if name == "claude" else "kit/reader.md") in answers[name] and "switch from Chat to Work" not in answers[name], name
     ordinary = answers["ordinary"]
-    assert "kit/" not in ordinary and "curl" not in ordinary
+    assert "kit/" not in ordinary and "curl" not in ordinary and "is starting" not in ordinary
     assert ('Note for the user: "I can\'t start the careful reading in this chat. To start it, open a new chat, '
             'switch from Chat to Work at the top, attach your PDF again and ask Sheet Music Analysis for the careful '
             'reading."') in ordinary
@@ -642,7 +643,7 @@ def test_a_second_ordinary_turn_is_told_the_careful_reading_cannot_run_in_this_c
             for caller in (ORDINARY_TURN, ORDINARY_TURN, SOMEONE_ELSE, AGENT_TURN))
     for told_how in (first, someone_else):
         assert "To start it, open a new chat, switch from Chat to Work at the top" in told_how
-    assert "To start it" not in second and "kit/" not in second
+    assert "To start it" not in second and "kit/" not in second and "is starting" not in second
     assert ('Note for the user: "The careful reading runs only in ChatGPT\'s Work mode. If a new chat has no Chat | '
             'Work switch at the top, which can depend on your ChatGPT plan, the quick reading is what I can give you '
             'here."') in second

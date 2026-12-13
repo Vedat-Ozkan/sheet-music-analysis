@@ -1596,8 +1596,8 @@ CAREFUL_COST = {"claude": "takes about {minutes} minutes with one helper per pag
 CAREFUL_PAGES = 20
 CAREFUL_MINUTES = {"claude": ((3, "15 to 25"), (10, "20 to 30"), (CAREFUL_PAGES, "25 to 40")),
                    "other": ((3, "5 to 10"), (10, "10 to 15"), (CAREFUL_PAGES, "15 to 25"))}
-CAREFUL_STARTING = ("Note for the user, once they have said yes, before the first step: \"The careful reading is starting. "
-                    "For this piece it usually takes about {minutes} minutes, and little shows while it works; I'll come back "
+CAREFUL_STARTING = ("Before the first step, once the user has said yes, tell them: \"The careful reading is starting. "
+                    "For this piece it should take about {minutes} minutes, and little shows while it works; I'll come back "
                     "with the result.\"\n")
 CAREFUL_WARNING = {"claude": "A careful reading of {pages} {cost} and uses a small measuring tool from Sheet Music Analysis.",
                    "other": "A careful reading of {pages} {cost} and downloads and runs a small measuring tool from Sheet Music Analysis in this chat."}
@@ -1638,7 +1638,7 @@ CAREFUL_STEPS_WITH_TOOLS = (
     "{helpers} Each helper's brief: \"Call look_at_page with score_id {score_id}, page N and step instructions, and do "
     "exactly what its answer says. Your page is page N of the PDF's {pages}. Your whole answer is your page's note list.\" Where no "
     "helpers can be started, the pages are read in the chat itself, one at a time, the same way, and the user is told "
-    "that no helpers were available. Only what is printed counts: the reading uses neither a web search for the piece "
+    "that no helpers were available, so it will take several times longer than the time named. Only what is printed counts: the reading uses neither a web search for the piece "
     "nor a remembered version of it.\n"
     "2. Hand in: when every helper has answered, use_careful_reading takes this careful reading's own score_id "
     "({score_id}) and, as pages, each helper's answer in full, unchanged (a NOT READ answer too), without any page "
@@ -1660,7 +1660,7 @@ CAREFUL_STEPS = (
     "possible. {helpers} Each helper's brief: \"Read kit/reader.md and do exactly what it says. Your page is "
     "pages/pageN.png, page N of {pages}, so your first line says page=N. Write your result to pageN.n1.\" Where no helpers can be started, "
     "the pages are read in the chat itself, one at a time, following kit/reader.md for each, and the user is told "
-    "that no helpers were available. Only what is printed counts: the reading uses neither a web search for the "
+    "that no helpers were available, so it will take several times longer than the time named. Only what is printed counts: the reading uses neither a web search for the "
     "piece nor a remembered version of it.\n"
     "5. Hand in: when every page file exists, use_careful_reading takes this careful reading's own score_id "
     "({score_id}) and, as pages, the full text of page1.n1, page2.n1 and so on, unchanged (a NOT READ file too), "
