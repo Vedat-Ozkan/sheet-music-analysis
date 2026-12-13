@@ -615,7 +615,7 @@ def check(a):
         div = int(head[1])
 
         full, opening, bar = div * 4 * int(head[2]) // int(head[3]), head[4], None
-        keys, sig, clefs, figures = {}, key_accidentals(opening), {}, {}
+        keys, sig, clefs, figures, tied = {}, key_accidentals(opening), {}, {}, {}
         for line in filter(None, map(str.strip, lines[1:])):
             if stated := note_rules.staff_key(line):
                 keys[stated[0]] = key_accidentals(stated[1])
@@ -645,10 +645,16 @@ def check(a):
                     if clef[2] and clefs.get(staff) == clef[1]:
                         print(f'{bar} {m[1]}: NOTE {t} after clef={clef[1]} on this staff: {OCTAVE_CLEF}')
                     clefs[staff] = clef[1] + (clef[2] or '') + (clef[3] or '')
-                for letter, acc, octave in re.findall(r'([A-G])(##?|bb?)?(\d)', t):
-                    if acc != staff_sig.get(letter, ''):
-                        print(f'{bar} {m[1]}: {letter}{acc}{octave} departs from the key signature: find its printed accidental')
+                pitches = re.findall(r'(([A-G])(##?|bb?)?\d)(~?)', t)
+                grace = t.lstrip('(').startswith(('g', 'u'))
+                for name, letter, acc, _ in pitches:
+                    if acc != staff_sig.get(letter, '') and (grace or name not in tied.get(m[1], ())):
+                        print(f'{bar} {m[1]}: {name} departs from the key signature: find its printed accidental')
                         notes += 1
+                if t.strip('().>') == 'r':
+                    tied[m[1]] = set()
+                elif pitches and not grace:
+                    tied[m[1]] = {name for name, _, _, held in pitches if held}
         for (voice, figure), bars in sorted(figures.items(), key=lambda item: -len(item[1]))[:1]:
             if len(bars) >= SAME_FIGURE_BARS:
                 print(f"{voice}: SAME FIGURE in {len(bars)} bars ({', '.join(bars)}): {figure[:80]}. {SAME_FIGURE}")

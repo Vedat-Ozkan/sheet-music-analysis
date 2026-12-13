@@ -237,3 +237,10 @@ def test_a_page_whose_tracing_missed_staves_is_read_in_bands_of_plain_close_ups_
 def test_the_book_spread_of_9_december_whose_systems_are_grouped_wrongly_is_read_in_bands():
     layout, _, _ = traced(private("claude-2026-12-09-aria-scan.pdf"), 1)
     assert "THE TRACING MISSED PART OF THIS PAGE" in layout
+
+
+@pytest.mark.parametrize("number", [1, 2, 3])
+def test_a_page_that_names_no_clefs_is_placed_as_the_score_is_built(number):
+    unstated = (DATA / f"careful/dvorak-silhouette-1-page{number}.n1").read_text()
+    stated = re.sub(r"^(1\.1:)", r"\1 clef=G", re.sub(r"^(2\.1:)", r"\1 clef=F", unstated, count=1, flags=re.M), count=1, flags=re.M)
+    assert picture_check.read_page(unstated).bars == picture_check.read_page(stated).bars
