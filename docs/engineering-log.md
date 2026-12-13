@@ -5581,6 +5581,12 @@ The Claude wire records (`tests/golden/wire/claude.json`, `claude-code.json`, #6
 
 **What changed.** `author` in `plugin/.claude-plugin/plugin.json` is `{"name": "Vedat Ozkan"}` again, as in 1.11.0; version `1.12.1`; `dist/` rebuilt with `tools/build_skill.py`. The support address stays in the readme. The four "Unrecognized field" warnings were already there on 1.11.0 (the portal counts one new finding, the refusal) and are listing fields the directory reads, so they stay.
 
+### 286. Alerts that say when a user is hurt (2026-12-13, branch `better-alerts`)
+
+**Why.** In two weeks the five Cloud alerts sent about 13 emails, each twice (open, then resolved), and none was a user with a problem: billable time over an hour (5, busy days; normal is 1,100 to 3,600 s a day), more than 50 calls an hour (4, mostly our own tests), the daily limit (3). Nothing covered a failing server or a careful reading that never finished.
+
+**Change.** Dropped "Heavy usage". The cost guard fires above 7,200 s of billable time a day instead of 3,600. "Server errors" covers production only (it also counted staging). New "Requests failing": any 5xx response from production in 10 minutes (14 days before the change: 4, all Claude calls on 11-30). Outside the repo (sheet-music-gate/daily/cloud): a Cloud Run job mails the daily check every morning, and another checks every hour for careful readings started 40 to 100 minutes earlier and not handed in. About US$0.35 a month.
+
 ## Reproducing
 
 ```bash
