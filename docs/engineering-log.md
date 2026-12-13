@@ -5808,6 +5808,12 @@ Notes written that are not printed: 108 against 136. No bars left out on either 
 
 **Review (Fable, a different model).** Four points taken: docs.html no longer says Claude's 15 to 25 minutes came from real users (it is our own test readings at high effort; ChatGPT's 5 to 10 is from real users); the start note is an instruction ("tell them") instead of a "Note for the user", which INSTRUCTIONS defines as passed on with the analysis, so it would come after the wait; "usually takes" became "should take", since most ranges are estimates; where no helpers start, the user is also told the reading will take several times longer than named. Tests now pin the Claude start note, the over-20-pages note, and its absence from ordinary ChatGPT answers. Where the note lands in a real chat is NOT VERIFIED (no real chat run).
 
+### 286. Alerts that say when a user is hurt (2026-12-13, branch `better-alerts`)
+
+**Why.** In two weeks the five Cloud alerts sent about 13 emails, each twice (open, then resolved), and none was a user with a problem: billable time over an hour (5, busy days; normal is 1,100 to 3,600 s a day), more than 50 calls an hour (4, mostly our own tests), the daily limit (3). Nothing covered a failing server or a careful reading that never finished.
+
+**Change.** Dropped "Heavy usage". The cost guard fires above 7,200 s of billable time a day instead of 3,600. "Server errors" covers production only (it also counted staging). New "Requests failing": any 5xx response from production in 10 minutes (14 days before the change: 4, all Claude calls on 11-30). Outside the repo (sheet-music-gate/daily/cloud): a Cloud Run job mails the daily check every morning, and another checks every hour for careful readings started 40 to 100 minutes earlier and not handed in. About US$0.35 a month.
+
 ### 287. A drawing that leaves too many bars without a chord says which bars are bare (2026-12-07, branch `chord-coverage`)
 
 **Problem.** Real users got harmony drawings with long bare stretches: 1 chord mark on 78 bars (Claude, 7 Dec), 18 on 198 bars (ChatGPT, 6 Dec), 12 on a 48-bar hymn (Claude, 4 Dec), none at all on 34 bars (ChatGPT, 6 Dec, a first try). `render_analysis` drew whatever list it was given, so nothing told the chat that it had stopped partway or skipped bars.
