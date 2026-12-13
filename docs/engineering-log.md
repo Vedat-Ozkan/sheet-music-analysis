@@ -5840,6 +5840,14 @@ Two judges looked at 49 drawn pages (all firing ones and 12 near the threshold):
 
 **Not done here.** The drawn card of this score is one page 27,161 px tall: with 28 bars asked for, the card is laid out as one page, and one 30-staff system is taller than a card page may be. Shrinking the page to fit, as the PDF does, also shrinks the analysis labels by the same factor (they are drawn at a fixed size in page units), and on the first page the numerals then fell below the page. That design is open. The piano reduction's hand search (`piano._hands`) is the next largest cost and is left for a later step. **NOT RUN:** the full suite; the real PDF tests; staging.
 
+### 289. The unused registry cleanup file is deleted (2026-12-11, branch `remove-registry-cleanup-file`, nothing deployed)
+
+**Problem.** `server/registry-cleanup.json` was added on 2026-10-06 (`5210da1`) and applied once by hand. Two days later `server/deploy.sh` began writing its own cleanup policy and setting it on every deploy, and nothing has read the file since: no script, test, workflow or document names it. The file kept saying something different from what is live. It keeps the 2 newest `server` and `base` images and deletes everything else, tagged or not (`tagState: any`). Applied as "the policy", it would delete the `prod-*` images that a rollback needs [186] apart from the two newest. Two read-only reviews (2026-11-26 and 2026-12-03) listed it; the owner approved removing it.
+
+**What changed.** The file is deleted. Nothing else: no document named it, and `server/deploy.sh` and `docs/runbook.md` already describe the policy in use.
+
+**Checks.** A search of the whole repository for `registry-cleanup` finds nothing after the deletion except this entry; the only cleanup policy file named anywhere is the one `server/deploy.sh` writes to `/tmp`. The policy live on the production registry, read on 2026-12-11 with `gcloud artifacts repositories list-cleanup-policies`, is the script's: delete untagged images, delete `base` images older than 7 days, keep the 2 newest `base` and the 5 newest `server`. NOT RUN: the test suite (no code or test reads the file; CI runs on the pull request); the staging registry's policy was not read.
+
 ## Reproducing
 
 ```bash
