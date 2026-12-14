@@ -72,8 +72,8 @@
   show.querySelector('.show-next').addEventListener('click', () => go(current + 1));
   dots.forEach((dot, i) => dot.addEventListener('click', () => go(i)));
   pauseButton.addEventListener('click', () => setPaused(!paused));
-  show.addEventListener('mouseenter', () => { hovered = true; stopClock(); });
-  show.addEventListener('mouseleave', () => { hovered = false; left = Math.max(left, 2500); schedule(); });
+  show.addEventListener('pointerenter', (e) => { if (e.pointerType !== 'mouse') return; hovered = true; stopClock(); });
+  show.addEventListener('pointerleave', (e) => { if (e.pointerType !== 'mouse') return; hovered = false; left = Math.max(left, 2500); schedule(); });
 
   new IntersectionObserver(([entry]) => {
     const wasVisible = visible;
