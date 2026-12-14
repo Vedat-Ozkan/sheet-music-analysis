@@ -5862,6 +5862,16 @@ Two judges looked at 49 drawn pages (all firing ones and 12 near the threshold):
 
 **Checks.** `claude plugin validate dist/sheet-music-analysis` passes. NOT VERIFIED: that the directory shows the icon; the docs do not say whether an icon change needs a new version, so the version is raised as the submit page asks for every release.
 
+### 291. Site redesign: dark by default, the homepage shows real scans being analysed (2026-12-13, branch `site-redesign-2026-12-13`, nothing deployed)
+
+**Problem.** The owner found the homepage text-heavy, with no before and after of what the tool does to a user's PDF.
+
+**What changed.** The whole site is dark by default and every page uses the same 1200 px width. The homepage opens with the headline, a one-line description and two buttons that open the plugin's own pages in Claude's and ChatGPT's directories, beside a slideshow of six real examples: an original page (old scans of Mozart K. 545, Chopin's Mazurka Op. 67 No. 2 in a 1915 print, Bach's Prelude BWV 892 from the 19th-century complete edition and Parry, plus engraved PDFs of a Chopin Prelude and a Haydn song) on which a pen writes the Roman numerals and leading-tone arrows, then a fade to our drawn analysis of the same bars. Every "after" is a real careful reading and analysis through the production tools. The animation plays for everyone, with a pause button, and only while the slideshow is on screen. The details that were on the homepage moved to How to use (the full Chopin Nocturne example, the three views, the piano version); How to use gains the two buttons, a short section on the careful and quick readings, and links to both directories; Accuracy gains two charts of the existing figures (agreement by level and by style) and names Sonnet among the models not measured.
+
+**Readings.** Kinkel's "Trennung" was dropped (its third verse was read as a second voice). In the Chopin Prelude the reading put D for D-sharp in bar 3, so bars 4 to 7 are shown; Parry's tenor is stored an octave high (the drawing looks the same); Haydn's fermatas are not drawn. The first careful reading of the Bach page was refused for missing notes in bars 20 and 22 and was read again; bars 1 to 3, shown here, match the scan.
+
+**Checks.** Looked at in Chrome at 1400, 929, 390 and 360 px: no sideways overflow on any page, the slide controls stay on one row, the slideshow advances every 7 s, pause stops both the pen and the change of slide, and it freezes off screen. `tests/test_site_facts.py` and the other tests that read `site/`: 13 passed. NOT RUN: Safari and a real phone.
+
 ## Reproducing
 
 ```bash
