@@ -581,6 +581,25 @@ class ScoreIndex:
     def bars_drawn(self, measures: tuple[int, int] | None) -> int:
         return sum(not measure.is_pickup for measure in self.select(*(measures or (None, None))))
 
+    def bars_with_chords(self, measures: tuple[int, int] | None) -> list[Measure]:
+        chosen = {measure.number for measure in self.select(*(measures or (None, None))) if not measure.is_pickup}
+        with_chords, open_ties, start = [], set(), Fraction(0)
+        for measure in self.measures:
+            sounding = [event for event in measure.events if event.pitch and not event.grace]
+            struck = False
+            for event in sounding:
+                begin, held = start + event.onset, (event.staff, event.pitch, start + event.onset)
+                struck = struck or held not in open_ties
+                open_ties.discard(held)
+                if event.tied:
+                    open_ties.add((event.staff, event.pitch, begin + event.duration))
+            together = any(len({other.pitch for other in sounding if other.onset <= event.onset < other.onset + other.duration}) > 1
+                           for event in sounding)
+            if struck and together and measure.number in chosen:
+                with_chords.append(measure)
+            start += measure.length
+        return with_chords
+
     def measure_range(self, first: int, last: int, *, include_pickup: bool = True) -> str:
         chosen = self.select(first, last, include_pickup=include_pickup)
         return f"{self._drawn_position[chosen[0].index]}-{self._drawn_position[chosen[-1].last_index]}"

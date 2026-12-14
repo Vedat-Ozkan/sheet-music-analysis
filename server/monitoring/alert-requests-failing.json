@@ -1,0 +1,17 @@
+{
+  "displayName": "Requests failing",
+  "documentation": {"content": "Production answered a request with a 5xx status: the server crashed, could not start, or Cloud Run could not reach it, and the user saw an error in the chat. The request log (run.googleapis.com/requests) has the status and user agent; the server's log lines around it have the cause.", "mimeType": "text/markdown"},
+  "combiner": "OR",
+  "conditions": [{
+    "displayName": "a 5xx response in 10 minutes",
+    "conditionThreshold": {
+      "filter": "metric.type=\"run.googleapis.com/request_count\" AND resource.type=\"cloud_run_revision\" AND resource.label.service_name=\"sheet-music-analysis\" AND metric.label.response_code_class=\"5xx\"",
+      "aggregations": [{"alignmentPeriod": "600s", "perSeriesAligner": "ALIGN_SUM", "crossSeriesReducer": "REDUCE_SUM", "groupByFields": ["resource.label.service_name"]}],
+      "comparison": "COMPARISON_GT",
+      "thresholdValue": 0,
+      "duration": "0s",
+      "trigger": {"count": 1}
+    }
+  }],
+  "alertStrategy": {"autoClose": "86400s"}
+}

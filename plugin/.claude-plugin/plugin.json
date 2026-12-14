@@ -1,11 +1,12 @@
 {
   "name": "sheet-music-analysis",
   "displayName": "Sheet Music Analysis",
-  "version": "1.12.1",
+  "version": "1.12.2",
   "description": "See chords, cadences and phrases marked on your score. Ask Claude for an analysis, choose a MusicXML score or printed PDF in the card, then send the message in your reply box. A score link also works. Ask for a quick or careful PDF reading when available, a check of your chord labels, a piano version of a large score or playback in the chat.",
   "author": {
     "name": "Vedat Ozkan"
   },
+  "icon": "./.claude-plugin/icon.png",
   "homepage": "https://sheetmusicanalysis.com",
   "repository": "https://github.com/Vedat-Ozkan/sheet-music-analysis",
   "documentationUrl": "https://sheetmusicanalysis.com/docs.html",

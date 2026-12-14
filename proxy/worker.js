@@ -27,11 +27,11 @@ async function bodyWithinLimit(request) {
   return new Blob(chunks).arrayBuffer();
 }
 
-function serverOnly(url) {
+function route(url) {
   try {
-    return decodeURIComponent(url.pathname).replace(/\/+$/, "") === SERVER_ONLY;
+    return decodeURIComponent(url.pathname).replace(/\/+$/, "");
   } catch {
-    return true;
+    return null;
   }
 }
 
@@ -42,10 +42,11 @@ function refusedByCloudRun(response) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (serverOnly(url)) {
+    const path = route(url);
+    if (path === null || path === SERVER_ONLY) {
       return new Response(null, { status: 404 });
     }
-    const upload = request.method === "POST" && url.pathname === "/upload";
+    const upload = request.method === "POST" && path === "/upload";
     const key = upload ? await addressKey(request, env) : null;
     const sent = key ? await env.UPLOADS.get(key).catch(() => null) : null;
     if (Number(sent) >= UPLOADS_PER_ADDRESS) {
