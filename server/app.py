@@ -1662,7 +1662,7 @@ READ_CAREFULLY_STATUS = "Your PDF has already been read carefully."
 CAREFUL_HOW_TO_START = (
     "Note for the user: \"This analysis rests on the quick reading of your PDF, which makes more mistakes, and not all of them are "
     "shaded. The careful reading is more accurate: the chat reads each page itself. {warning} To start it, open a new "
-    "chat, switch from Chat to Work at the top, attach your PDF and ask {app} for the careful reading.\""
+    "chat and set it to Work, attach your PDF and ask {app} for the careful reading.\""
 )
 PDF_NOT_READ_YET = ("This id names a PDF that is not read yet, not a score: careful_reading takes it after the user's "
                     "yes to the careful reading; otherwise {again} reads it and returns a score_id.")
@@ -1744,8 +1744,8 @@ CHATGPT_APP_NAME = os.environ.get("CHATGPT_APP_NAME") or "Sheet Music Analysis"
 NEEDS_THE_AGENT = (
     "This ChatGPT turn cannot run the careful reading: it needs ChatGPT's agent, whose code sandbox reaches the "
     "internet and can start helper agents, and this turn's sandbox can do neither. No steps are given.\n"
-    "Note for the user: \"I can't start the careful reading in this chat. To start it, open a new chat, switch from "
-    "Chat to Work at the top, attach your PDF again and ask {app} for the careful reading.\"\n"
+    "Note for the user: \"I can't start the careful reading in this chat. To start it, open a new chat and set it "
+    "to Work, attach your PDF again and ask {app} for the careful reading.\"\n"
     "Meanwhile {meanwhile}."
 )
 TOLD_HOW_TO_START = "told"
