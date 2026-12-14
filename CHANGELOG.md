@@ -4,6 +4,10 @@ What changed for users, newest first. Numbers in brackets are entries in `docs/e
 
 ## Unreleased
 
+- Not released yet: the offer of a careful reading names how long it should take for the user's piece, by product and number of pages (ChatGPT 5 to 10 minutes up to 3 pages, Claude 15 to 25), and the chat says so again when the reading starts [285].
+- Not released yet: in a careful reading, a page with a different number of staves from the others keeps its music, placed on the right staves by their clefs or by the staff names the reader writes [281].
+- Not released yet: in Claude, a careful-reading page whose helper stopped is built from its last checked note list instead of being lost; the check asks for close-ups large enough to read, and a page the tracing cannot be trusted with is read from plain close-ups [278, 279].
+- Not released yet: a careful reading that writes the parts of separate staves as voices of one staff is sent back to be written on their own staves [276].
 - Not released yet: a very large score (a 30-part band) is drawn in about half the time [288].
 - Not released yet: a drawing meant to show harmony that leaves 8 bars in a row where notes sound together without a chord, or fewer than half of them with a chord and 4 bare in a row, tells the chat which bars are bare, so it fills them or tells the user which bars it analysed [287].
 - Not released yet: in Claude, the careful reading's tool asks for plain close-ups about a third of a system wide instead of a bar or two [283].
