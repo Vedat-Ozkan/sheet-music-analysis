@@ -4,7 +4,7 @@ What changed for users, newest first. Numbers in brackets are entries in `docs/e
 
 ## Unreleased
 
-- Not released yet (branch `ordinary-chat-quick-first`): in ChatGPT's ordinary chat, a reading with half or more of its bars shaded is analysed and drawn at once, shaded bars included. A request there for the careful reading is answered with the analysis of the quick reading, plus how to start the careful reading in Work mode. That note is given once [274].
+- Not released yet (branch `ordinary-chat-quick-first-2`): in ChatGPT's ordinary chat, a reading with half or more of its bars shaded is analysed and drawn at once, shaded bars included. A request there for the careful reading is answered with the analysis of the quick reading, plus how to start the careful reading in Work mode. That note is given once [292].
 - Not released yet: the offer of a careful reading names how long it should take for the user's piece, by product and number of pages (ChatGPT 5 to 10 minutes up to 3 pages, Claude 15 to 25), and the chat says so again when the reading starts [285].
 - Not released yet: in a careful reading, a page with a different number of staves from the others keeps its music, placed on the right staves by their clefs or by the staff names the reader writes [281].
 - Not released yet: in Claude, a careful-reading page whose helper stopped is built from its last checked note list instead of being lost; the check asks for close-ups large enough to read, and a page the tracing cannot be trusted with is read from plain close-ups [278, 279].

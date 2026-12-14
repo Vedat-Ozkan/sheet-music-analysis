@@ -1733,6 +1733,7 @@ ASK_BEFORE_THE_STEPS = {
 QUICK_STAYS, QUICK_FOLLOWS = ("the quick reading stays: score_id {score_id} is ready for draft_analysis",
                               "the quick reading follows: {again} reads the PDF")
 CAREFUL_STAYS = "the earlier careful reading stays: score_id {score_id} is ready for draft_analysis"
+QUICK_AS_IT_IS = "the quick reading stays as it is"
 NOT_DRAWN_TWICE = "only a page already drawn in this chat is not drawn again"
 DRAW_THE_READING = (
     "the user gets a marked page from the {kind} reading, score_id {score_id}: draft_analysis for the bars they asked "
