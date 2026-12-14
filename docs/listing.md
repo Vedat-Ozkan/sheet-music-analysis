@@ -50,7 +50,7 @@ Ask Claude for an analysis and choose the score in the card. Send the message in
 - **One-liner:** Harmonic analysis drawn on the score. Choose a MusicXML file or a PDF and get the chords, cadences and phrases marked on the engraved page.
 - **Description:**
 
-  > Ask Claude for an analysis, choose your MusicXML file or printed PDF in the card, then send the message it puts in your reply box. You can also paste a direct HTTPS file link or a shared Google Drive or Dropbox link. If careful reading is available, Claude asks how to read a PDF. The quick option reads up to 8 pages with music from the first 20 PDF pages and shades doubtful bars. The careful option reads up to the first 20 pages with music. Claude normally uses one helper per page on Sonnet at medium effort. This can use a large share of your plan allowance.
+  > Ask Claude for an analysis, choose your MusicXML file or printed PDF in the card, then send the message it puts in your reply box. You can also paste a direct HTTPS file link or a shared Google Drive or Dropbox link. If careful reading is available, Claude asks how to read a PDF. The quick option reads up to 8 pages with music from the first 20 PDF pages and shades doubtful bars. The careful option reads up to the first 20 pages with music. Claude normally uses one helper per page on Sonnet at high effort. This can use a large share of your plan allowance. A piece of up to 3 pages takes about 15 to 25 minutes, and longer pieces take longer; Claude says how long before it starts.
   >
   > Ask what happens in a passage or leave out the bar numbers for the whole piece. You get a marked score and a short explanation. Roman numerals name the chords in tonal passages. Brackets show their jobs and where phrases begin and end. Boxes mark cadences, where the music pauses or comes to rest. Circles pick out notes outside the chord. Arrows show how one note leads to the next. Numbers on the page match the explanation in the chat.
   >
@@ -84,12 +84,12 @@ Ask Claude for an analysis and choose the score in the card. Send the message in
 
 OpenAI now takes a plugin ZIP rather than a form: the text below lives in `openai-plugin/plugin.json` (see the README), and is uploaded at platform.openai.com/plugins.
 
-Package version 1.6.0.
+Package version 1.7.0.
 
 - **Name:** Sheet Music Analysis.
 - **Description:**
 
-  > Attach a MusicXML score or a PDF of printed music in ChatGPT. In Chat mode, a PDF gets a quick reading and analysis. Check the notes against your copy, starting with any shaded bars. For a careful reading, open a new chat, switch to Work, attach the PDF and ask Sheet Music Analysis to read it carefully. Where available, this reads up to the first 20 pages with music and uses your plan allowance. A quick reading uses up to 8 pages with music from the first 20 PDF pages.
+  > Attach a MusicXML score or a PDF of printed music in ChatGPT. In Chat mode, a PDF gets a quick reading and analysis. Check the notes against your copy, starting with any shaded bars. For a careful reading, open a new chat, switch to Work, attach the PDF and ask Sheet Music Analysis to read it carefully. Where available, this reads up to the first 20 pages with music and uses your plan allowance. A piece of up to 3 pages takes about 5 to 10 minutes, and longer pieces take longer; the chat says how long before it starts. A quick reading uses up to 8 pages with music from the first 20 PDF pages.
   >
   > Ask what happens in a passage or leave out the bar numbers for the whole piece. You get a marked score and a short explanation. Roman numerals name the chords in tonal passages. Brackets show their jobs and where phrases begin and end. Boxes mark cadences, where the music pauses or comes to rest. Circles pick out notes outside the chord. Arrows show how one note leads to the next. Numbers on the page match the explanation in the chat.
   >
@@ -106,11 +106,11 @@ Package version 1.6.0.
 3. [same chat] "What happens in bars 9–16?" → `draft_analysis`, then `render_analysis` → bars 9–16 annotated, with a commentary.
 4. [same chat] "Show the phrase structure of bars 1–16." → `render_analysis` with view `form` → phrase brackets and cadences.
 5. [same chat] "How do the voices move in bars 5-8?" → `render_analysis` with view `voice_leading` → bars 5–8 with arrows for the resolutions that matter.
-6. [new chat, Work mode, attach the printed PDF] "Can you analyse the harmony of this piece?" → `read_pdf` → nothing is read yet; the card says so, and the reply asks whether to read it carefully (recommended, more accurate, slower, on the user's own plan's usage) or quickly (more mistakes).
+6. [new chat, Work mode, attach the printed PDF] "Can you analyse the harmony of this piece?" → `read_pdf` → nothing is read yet; the card says so, and the reply asks whether to read it carefully (recommended, more accurate, about 5 to 10 minutes for this piece, on the user's own plan's usage) or quickly (more mistakes).
 7. [same chat] "Read it quickly." → `read_pdf`, `draft_analysis`, `render_analysis` → a card with the music read from the PDF, doubtful bars shaded, and an Analyse this score button; then, without waiting, a second card with the analysis, the same bars still shaded. If the reply stops after the reading, the button posts "Please analyse this score now." and the analysis follows.
 8. [new chat, Chat mode, attach the scan] "Can you analyse the harmony of this piece?" → `read_pdf`, `draft_analysis`, `render_analysis` → no question first: the quick reading and its analysis, and the reply says how to start the careful reading (open a new chat, switch from Chat to Work at the top, attach the PDF and ask Sheet Music Analysis for it).
 9. [same chat as 8, still Chat mode] "Please read this scan carefully." → `careful_reading` (or `read_pdf` again) → the careful reading does not start; the reply says how to start it.
-10. [same chat as 7, Work mode] "Now do the careful reading of the same PDF." → `careful_reading`, `use_careful_reading`, `draft_analysis`, `render_analysis` → ChatGPT may first ask whether to go ahead, since the careful reading downloads and runs a small measuring tool from Sheet Music Analysis in the chat; it reads the page itself, and a card shows the analysis drawn on that careful reading.
+10. [same chat as 7, Work mode] "Now do the careful reading of the same PDF." → `careful_reading`, `use_careful_reading`, `draft_analysis`, `render_analysis` → ChatGPT may first ask whether to go ahead, since the careful reading downloads and runs a small measuring tool from Sheet Music Analysis in the chat; the reply says it should take about 5 to 10 minutes; it reads the page itself, and a card shows the analysis drawn on that careful reading.
 
 **Should not use the app:**
 
@@ -119,4 +119,4 @@ Package version 1.6.0.
 3. "Transpose this score to D major and send me the new file." → no tool call; the app only analyses.
 
 - **Demo video:** a screen recording of cases 1–5 and one of the negative cases in ChatGPT, uploaded as an unlisted video.
-- **Release notes** (1.6.0): as `publication.release_notes` in `openai-plugin/plugin.json`.
+- **Release notes** (1.7.0): as `publication.release_notes` in `openai-plugin/plugin.json`.
