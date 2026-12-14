@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
 
+from engine import from_notes
 from kit import note_rules
 
 HEADS_NOT_WRITTEN = "every sure note head on the page is in the list"
@@ -60,7 +61,8 @@ def kit_version() -> str:
 
 
 def read_page(text: str) -> Page:
-    names, bars, opening, clefs, unjudged, div, staves = [], [], [], {}, None, 1, set()
+    names, bars, opening, unjudged, div, staves = [], [], [], None, 1, set()
+    clefs = from_notes.opening_clefs(text)
     for line in filter(None, map(str.strip, text.splitlines())):
         if head := note_rules.HEADER.fullmatch(line):
             div = int(head[2])

@@ -301,3 +301,12 @@ def test_a_public_link_that_redirects_to_a_private_address_is_refused(remote):
 def test_a_download_over_10_mb_is_refused(remote):
     result = call("fetch_score", {"url": f"{PUBLIC}/large.mxl"})
     assert result.is_error and "larger than 10 MB" in text_of(result)
+
+
+def test_a_link_counts_towards_the_callers_own_daily_limit_of_new_scores(server, monkeypatch, site):
+    monkeypatch.setattr(app, "PERSON_SCORE_LIMIT", 1)
+    monkeypatch.setattr(app, "caller", lambda: "0123456789abcdef")
+    first = call("fetch_score", {"url": f"{site}/public/prelude.pdf"})
+    second = call("fetch_score", {"url": f"{site}/public/nocturne.mxl"})
+    assert not first.is_error and second.is_error and app.PERSON_LIMIT_MESSAGE in text_of(second)
+    assert charged(server, "score") == 1

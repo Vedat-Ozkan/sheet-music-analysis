@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import codecs
+import functools
 import io
 import math
 import os
@@ -137,6 +138,7 @@ class Engraving:
     key_drawn: bool = field(default=False, kw_only=True)
     preview_key_drawn: bool = field(default=False, kw_only=True)
     callouts: list[int] = field(default_factory=list, kw_only=True)
+    spanned_bars: set[int] = field(default_factory=set, kw_only=True)
 
     @property
     def preview(self) -> Engraving:
@@ -245,6 +247,11 @@ def require_notes(score: bytes) -> None:
     text = musicxml_text(score)
     if SCORE_ROOT.search(text[:5000]) and not SOUNDING_NOTE.search(text):
         raise ScoreError(NO_NOTES)
+
+
+@functools.lru_cache(maxsize=2)
+def score_index(score: bytes) -> ScoreIndex:
+    return ScoreIndex(load_toolkit(score).getMEI())
 
 
 def load_toolkit(score: bytes, options: dict | None = None, *, keep_pedals: bool = False, labelled_bars: Collection[int] = (),

@@ -157,6 +157,7 @@ class PageLayout:
         self.staff_of: dict[int, int] = {}
         self.stems: dict[str, str] = {}
         self.shown: set[tuple[str, str]] = set()
+        self.spanned_bars: set[int] = set()
         self._remove("fing")
         self._remove("analysis-room")
         for group in self.canvas.iter(f"{S}g"):
@@ -526,6 +527,7 @@ class PageLayout:
                     else:
                         x1 = self.systems[system_index].right - 30
                     pieces.setdefault(system_index, []).append((x0, max(x1, entries[-1][3]), function, number > 0, number < len(spans) - 1))
+                    self._span(self.systems[system_index], x0, max(x1, entries[-1][3]))
             position = following
         words = all(text.width(FUNCTION_NAMES[f], FUNCTION_SIZE) + 2 * LABEL_PAD <= x1 - x0 for row in pieces.values() for x0, x1, f, _, _ in row)
         self.shown.update(("function", name) for row in pieces.values() for _, _, function, _, _ in row
@@ -1204,6 +1206,9 @@ class PageLayout:
         except NotOnPage:
             return
         self.shown.add((phrase.type, ""))
+        if isinstance(phrase, Region):
+            for piece in pieces:
+                self._span(piece.system, piece.x0, piece.x1)
         tick = -150 if below else 150
         string = phrase.label
         size = PHRASE_LETTER_SIZE if re.fullmatch(r"[A-Za-z][′']?", string) else LABEL_SIZE
@@ -1229,6 +1234,10 @@ class PageLayout:
                 label = self._text(x, y + label_y, string, size, anchor="middle")
                 box = Box(piece.x0, min(label.y, y + tick), piece.x1 - piece.x0, max(label.bottom, y + tick) - min(label.y, y + tick))
             piece.system.content.append(box)
+
+    def _span(self, system: System, x0: float, x1: float) -> None:
+        self.spanned_bars |= {self.index.locate_segment(measure.id)[0].number for measure in system.measures
+                              if measure.x1 > x0 and measure.x0 < x1}
 
     def _bracket_top(self, piece: Segment, staff: int | None) -> float:
         measures = [m for m in piece.system.measures if m.x1 > piece.x0 and m.x0 < piece.x1]
