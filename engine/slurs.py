@@ -148,13 +148,21 @@ def _collisions(toolkit) -> dict[str, float]:
         points = [_bezier(t / steps, x0, y0, x1, y1, x2, y2, x3, y3) for t in range(steps + 1)]
         middle = [p for p in points if x0 + (x3 - x0) * END_ZONE < p[0] < x3 - (x3 - x0) * END_ZONE]
         above = points[len(points) // 2][1] < (y0 + y3) / 2
-        obstacles = [b for b in boxes if b[0] != "note" or not any(b[1] - CLEAR <= x <= b[1] + b[3] + CLEAR for x in (x0, x3))]
         need = 0.0
+        if not middle:
+            result[slur] = need
+            continue
+        left, right = min(px for px, _ in middle), max(px for px, _ in middle)
+        top, bottom = min(py for _, py in middle) - CLEAR, max(py for _, py in middle) + CLEAR
+        obstacles = [b for b in boxes if b[1] - CLEAR <= right and left <= b[1] + b[3] + CLEAR and b[2] <= bottom and top <= b[2] + b[4]
+                     and (b[0] != "note" or not any(b[1] - CLEAR <= x <= b[1] + b[3] + CLEAR for x in (x0, x3)))]
+        near_beams = [beam for beam in beams if min(x for x, _ in beam) <= right and left <= max(x for x, _ in beam)
+                      and min(y for _, y in beam) <= bottom and top <= max(y for _, y in beam)]
         for px, py in middle:
             for _, bx, by, bw, bh in obstacles:
                 if bx - CLEAR <= px <= bx + bw + CLEAR and by - CLEAR <= py <= by + bh + CLEAR:
                     need = max(need, py - (by - CLEAR) if above else (by + bh + CLEAR) - py)
-            for beam in beams:
+            for beam in near_beams:
                 if any(_inside(px, py + dy, beam) for dy in (-CLEAR, 0, CLEAR)):
                     ys = [y for _, y in beam]
                     need = max(need, py - (min(ys) - CLEAR) if above else (max(ys) + CLEAR) - py)
