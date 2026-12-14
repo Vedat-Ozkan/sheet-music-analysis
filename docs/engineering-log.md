@@ -5854,6 +5854,14 @@ Two judges looked at 49 drawn pages (all firing ones and 12 near the threshold):
 
 **Checks.** A search of the whole repository for `registry-cleanup` finds nothing after the deletion except this entry; the only cleanup policy file named anywhere is the one `server/deploy.sh` writes to `/tmp`. The policy live on the production registry, read on 2026-12-11 with `gcloud artifacts repositories list-cleanup-policies`, is the script's: delete untagged images, delete `base` images older than 7 days, keep the 2 newest `base` and the 5 newest `server`. NOT RUN: the test suite (no code or test reads the file; CI runs on the pull request); the staging registry's policy was not read.
 
+### 290. Claude plugin 1.12.2: the listing's icon (2026-12-13, branch `claude-plugin-icon`)
+
+**Problem.** The owner saw no icon on the plugin's listing in Claude's directory. `dist/sheet-music-analysis/.claude-plugin/icon.png` (a 1024 x 1024 PNG) has been in the plugin since `e679f13`, but `plugin.json` has no `icon` field. Claude Code's manifest reference (code.claude.com/docs/en/plugins/manifest-reference, read 2026-12-13) says the directory reads the listing's icon from that field, a path inside the plugin such as `./logo.png`; Claude Code itself ignores it.
+
+**Changed.** `plugin/.claude-plugin/plugin.json` gains `"icon": "./.claude-plugin/icon.png"` and version 1.12.2; `dist/` rebuilt with `tools/build_skill.py`. `name`, `displayName` and `author` are untouched (the directory refused 1.12.0 for changing `author`, entry 280).
+
+**Checks.** `claude plugin validate dist/sheet-music-analysis` passes. NOT VERIFIED: that the directory shows the icon; the docs do not say whether an icon change needs a new version, so the version is raised as the submit page asks for every release.
+
 ## Reproducing
 
 ```bash
