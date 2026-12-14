@@ -611,11 +611,11 @@ def test_an_ordinary_chatgpt_turn_is_told_how_to_start_the_careful_reading_and_t
             call = {"name": "careful_reading", "arguments": {"score_id": "QUICK1N"}, "_meta": meta}
             answers[name] = json.loads(as_client(url, agent, "tools/call", call))["result"]["content"][0]["text"]
     for name in ("agent", "unknown", "claude"):
-        assert ("look_at_page" if name == "claude" else "kit/reader.md") in answers[name] and "switch from Chat to Work" not in answers[name], name
+        assert ("look_at_page" if name == "claude" else "kit/reader.md") in answers[name] and "set it to Work" not in answers[name], name
     ordinary = answers["ordinary"]
     assert "kit/" not in ordinary and "curl" not in ordinary and "is starting" not in ordinary
-    assert ('Note for the user: "I can\'t start the careful reading in this chat. To start it, open a new chat, '
-            'switch from Chat to Work at the top, attach your PDF again and ask Sheet Music Analysis for the careful '
+    assert ('Note for the user: "I can\'t start the careful reading in this chat. To start it, open a new chat '
+            'and set it to Work, attach your PDF again and ask Sheet Music Analysis for the careful '
             'reading."') in ordinary
     assert "thinking" not in ordinary
     assert "QUICK1N" not in ordinary
@@ -642,7 +642,7 @@ def test_a_second_ordinary_turn_is_told_the_careful_reading_cannot_run_in_this_c
             called(url, caller, "careful_reading", score_id="QUICK1N")["content"][0]["text"]
             for caller in (ORDINARY_TURN, ORDINARY_TURN, SOMEONE_ELSE, AGENT_TURN))
     for told_how in (first, someone_else):
-        assert "To start it, open a new chat, switch from Chat to Work at the top" in told_how
+        assert "To start it, open a new chat and set it to Work" in told_how
     assert "To start it" not in second and "kit/" not in second and "is starting" not in second
     assert ('Note for the user: "The careful reading runs only in ChatGPT\'s Work mode. If a new chat has no Chat | '
             'Work switch at the top, which can depend on your ChatGPT plan, the quick reading is what I can give you '
@@ -662,7 +662,7 @@ HOW_TO_START_AFTER_THE_ANALYSIS = (
     '\nNote for the user: "This analysis rests on the quick reading of your PDF, which makes more mistakes, and not all '
     'of them are shaded. The careful reading is more accurate: the chat reads each page itself. A careful reading of this '
     'piece\'s 1 page takes about 5 to 10 minutes, far longer than the quick one, uses your own plan\'s usage, and downloads and runs a small measuring tool from '
-    'Sheet Music Analysis in this chat. To start it, open a new chat, switch from Chat to Work at the top, attach your '
+    'Sheet Music Analysis in this chat. To start it, open a new chat and set it to Work, attach your '
     'PDF and ask Sheet Music Analysis for the careful reading."')
 
 
