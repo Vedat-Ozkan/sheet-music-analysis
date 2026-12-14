@@ -38,7 +38,7 @@ def test_every_folder_the_server_stores_in_is_deleted_by_a_rule_or_kept_on_purpo
 def test_users_files_are_deleted_after_the_days_the_privacy_page_names():
     [files] = [rule for rule in deletion_rules() if "scores/" in rule["matchesPrefix"]]
     assert files["age"] == DAYS
-    assert f"Every score you send us is kept for {DAYS} days" in (ROOT / "site" / "privacy.html").read_text()
+    assert f"Score files are kept for {DAYS} days from storage" in (ROOT / "site" / "privacy.html").read_text()
 
 
 def test_no_copy_of_a_users_file_is_kept_here_past_its_days():

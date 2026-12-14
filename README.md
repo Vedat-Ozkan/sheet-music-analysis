@@ -4,31 +4,31 @@
 
 See the [changelog](CHANGELOG.md) for what changed in each release.
 
-Attach a score (MusicXML or PDF) in ChatGPT, or choose it in a card in Claude, and get back the engraved page with the harmonic analysis drawn on it, the way a theory teacher pencils it in: Roman numerals, cadences, phrases, non-chord tones and voice leading, with numbered callouts that match a written commentary. It can also check a student's own Roman numerals and a chorale's part-writing. Live at **[sheetmusicanalysis.com](https://sheetmusicanalysis.com)**.
+Attach a score (MusicXML or PDF) in ChatGPT, or in Claude paste a score link or choose the file in the card and send the message it puts in your reply box, and get back the engraved page with the harmonic analysis drawn on it, the way a theory teacher pencils it in: Roman numerals, cadences, phrases, non-chord tones and voice leading, with numbered callouts that match a written commentary. It can also check a student's own Roman numerals and a chorale's part-writing. Live at **[sheetmusicanalysis.com](https://sheetmusicanalysis.com)**.
 
 ![Chopin, Nocturne Op. 9 No. 2, bars 1-8, analysed](site/gallery/chopin-nocturne-op9-no2-all.png)
 
 ## Install in Claude
 
-This repository is a plugin marketplace, so you can add the newest version of the plugin straight from it (paid Claude plans).
+This repository is a plugin marketplace, so you can add the newest version of the plugin straight from it.
 
-- **Web or desktop app:** Customize → Plugins → Add → Add marketplace, enter `Vedat-Ozkan/sheet-music-analysis`, add *Sheet Music Analysis* (remove any copy from Claude's directory first), then add the connector listed on the plugin's Connectors tab. It then also works in the phone app on the same account.
+- **Web or desktop app:** Open Plugins in the sidebar (or Customize → Plugins), choose Add → Add marketplace, enter `Vedat-Ozkan/sheet-music-analysis`, add *Sheet Music Analysis* (remove any copy from Claude's directory first), then add the connector listed on the plugin's Connectors tab. It then also works in the phone app on the same account.
 - **Claude Code:** `/plugin marketplace add Vedat-Ozkan/sheet-music-analysis`, then `/plugin install sheet-music-analysis@sheetmusicanalysis`.
 
 More detail, including Team and Enterprise settings, is on the [How to use](https://sheetmusicanalysis.com/docs.html#install) page.
 
 ## Results
 
-Scored on 36 pieces that two independent experts each analysed chord by chord (Bach chorales, Mozart and Beethoven sonatas, Chopin mazurkas), passages of 1,327 bars, no neural draft. By chord: each of the expert's chords counts once and is agreed when the other reading matches it over more than half of its length; the figure is the share of the expert's chords agreed (recall):
+Scored on 36 pieces that experts analysed separately, chord by chord (Bach chorales, Mozart and Beethoven sonatas, Chopin mazurkas), covering 1,327 bars in 61 passages. Claude Opus at medium effort worked from the notes in MusicXML files. PDF reading was outside this test. By chord: each of the expert's chords counts once and is agreed when the other reading matches it over more than half of its length; the figure is the share of the expert's chords agreed (recall):
 
 | By chord (recall) | Key, chord and bass all match | Root of the chord matches |
 |---|---|---|
 | Ours against an expert | **0.694** | 0.885 |
 | One expert against the other | 0.697 | 0.907 |
 
-Ours is 99% of the experts' figure at the strict level (0.6939 / 0.6974), with ours minus experts +0.012 (95% bootstrap interval over pieces −0.027 to +0.052). Precision, the share of our chords an expert agrees with, is 0.720. Scored by duration instead, the strict level is 0.74 for us against 0.70. How the test was run, in plain words: [`site/method.html`](site/method.html). The scores behind these figures, piece by piece: [`eval/results/ladder-multi-opus-medium-multi-alone-table.json`](eval/results/ladder-multi-opus-medium-multi-alone-table.json), read as described in [`eval/results/README.md`](eval/results/README.md).
+Ours is 99% of the experts' figure at the strict level (0.6939 / 0.6974), using pooled chord counts. Taking the difference piece by piece and weighting by bars gives +1.2 percentage points (95% range from resampling the pieces, −2.7 to +5.2). Precision, the share of our chords an expert agrees with, is 0.720. Scored by duration instead, the strict level is 0.74 for us against 0.70. How the test was run, in plain words: [`site/method.html`](site/method.html). The scores behind these figures, piece by piece: [`eval/results/ladder-multi-opus-medium-multi-alone-table.json`](eval/results/ladder-multi-opus-medium-multi-alone-table.json), read as described in [`eval/results/README.md`](eval/results/README.md).
 
-Where the two experts disagree, matching either one earns us half credit and earns the pair nothing, so the comparison favours us a little on Beethoven and the mazurkas. Measured with Claude Opus; ChatGPT has not been measured this way.
+Where the two experts disagree, matching either one earns us half credit and earns the pair nothing, so the comparison favours us a little on Beethoven and the mazurkas. Other models, including ChatGPT, have not been measured this way.
 
 Every experiment behind these numbers, including the ones that failed, is written up in [`docs/engineering-log.md`](docs/engineering-log.md).
 
@@ -36,15 +36,15 @@ Every experiment behind these numbers, including the ones that failed, is writte
 
 ```mermaid
 flowchart LR
-    A[MusicXML or PDF,<br/>attached in ChatGPT<br/>or chosen in a card in Claude] --> B[Note list<br/>made on the server]
-    B --> C[Beat-by-beat note table]
-    C --> D[Chat model analysis<br/>from the table]
-    D --> E[Deterministic checks<br/>positions, part-writing,<br/>labels against notes]
-    E --> F[Verovio engraving<br/>+ analysis overlay]
-    F --> G[PNG, PDF, MusicXML,<br/>MIDI, RomanText]
+    A[MusicXML score or printed PDF] --> B[Read the notes]
+    B --> C[Chat analyses the notes beat by beat]
+    C --> D[Draw the marks on the score]
+    D --> E[Image and printable PDF]
 ```
 
-The chat model analyses from a note table, and anything with a clear rule is done in code. The plans are in `docs/plan.md` (v1, with research in `docs/research-2026-10-01.md`) and `docs/plan-2026-10-11.md` (after v1).
+MusicXML contains the notes. A quick PDF reading works from the printed page and shades bars that may contain mistakes. Where careful reading is available, Claude or ChatGPT Work can read the pages closely using your plan allowance. Compare the result with your copy. If you spot a wrong note, ask for a correction and confirm the redrawn bars.
+
+Name the bars you want or leave them out for the whole piece. A large score may need separate passages. Ask for just the chords, the phrases or the movement of the parts. For scores with more than four staves, the chat offers a piano version after showing the full score. In Claude you can also ask to hear the passage. Downloads can include MusicXML with the chord labels, a blank worksheet, MIDI and the analysis as text.
 
 ## Thanks
 
