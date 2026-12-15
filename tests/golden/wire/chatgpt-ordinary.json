@@ -1734,7 +1734,7 @@
     "readOnlyHint": true,
     "title": "Start a careful reading of a PDF"
    },
-   "description": "Returns the steps for a careful reading of a PDF, from the reading id or score_id that read_pdf or read_fetched_pdf returned: the chat reads each page with its own helper agents in its code sandbox, using a small measuring script downloaded from this server, and hands the pages in with use_careful_reading. Because it runs a downloaded script and starts helper agents, it is for after the user's yes to a careful reading.",
+   "description": "Returns careful PDF reading steps in ChatGPT's Work mode, for after the user says yes to a careful reading. In its code sandbox the chat runs a measuring script downloaded from this server, and it starts helper agents. Takes the reading id from the question returned by read_pdf or read_fetched_pdf, or a quick score_id for an explicitly requested reread. Otherwise the score_id is ready for draft_analysis. Completed pages go to use_careful_reading.",
    "inputSchema": {
     "properties": {
      "score_id": {

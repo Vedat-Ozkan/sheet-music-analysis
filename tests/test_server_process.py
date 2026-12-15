@@ -845,7 +845,10 @@ def test_a_claude_caller_reads_a_page_carefully_with_tool_calls_only_and_chatgpt
     assert not handed_in.get("isError") and handed_in["content"][0]["text"].startswith("score_id: ")
     assert "in the chat's code sandbox" in steps[CHATGPT] and "curl -fsSL" in steps[CHATGPT] and "kit/reader.md" in steps[CHATGPT]
     assert "downloads and runs a small measuring tool from Sheet Music Analysis in this chat" in steps[CHATGPT]
-    assert "look_at_page" not in listed[CHATGPT] and "downloaded script" in listed[CHATGPT]["careful_reading"]["description"]
+    described = {agent: listed[agent]["careful_reading"]["description"] for agent in listed}
+    assert "look_at_page" not in listed[CHATGPT] and "measuring script downloaded from this server" in described[CHATGPT]
+    assert "ChatGPT's Work mode" in described[CHATGPT] and "Work mode" not in described[CLAUDE]
+    assert "ready for draft_analysis" in described[CHATGPT] and "new chat" not in described[CHATGPT]
     assert "python3 kit/notetool.py layout IMAGE overview.png" in kit_reader
 
 
