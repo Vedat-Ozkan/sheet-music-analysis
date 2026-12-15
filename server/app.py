@@ -996,7 +996,7 @@ async def render_analysis(
         with stage("parse"):
             index = await in_turn(lambda: score_index(score))
         measures = index.numbers(named)
-        chosen = {measure.number for measure in index.select(*(measures or (None, None)), include_pickup=False)}
+        chosen = {measure.number for measure in index.select(*(measures or (None, None)))}
         shaded = [bar for bar in await shaded_bars(score_id) if bar in chosen]
         if not await take("render", source):
             log("limit", tool="render_analysis", platform=source)
@@ -1260,8 +1260,7 @@ async def read_pdf_data(data: bytes, source: str, route: str | None, tool: str, 
     if question := await question_first(data, digest, source, route, tool, chosen):
         return question
     card_key = card_of(digest)
-    if card := await anyio.to_thread.run_sync(store.get, card_key):
-        card = json.loads(card)
+    if card := await stored_card(card_key):
         log(tool, platform=source, pages=card["pages"], cached="card")
         card.setdefault("of_pages", len((await anyio.to_thread.run_sync(pdf_reader.open_pdf, data)).pages))
         await anyio.to_thread.run_sync(store.put, reading_key(card["score_id"]), json.dumps({"pages": card["of_pages"], "pdf_digest": digest}).encode())
@@ -1293,8 +1292,7 @@ async def read_pdf_data(data: bytes, source: str, route: str | None, tool: str, 
                     task.add_done_callback(lambda _: pdfs_reading.pop(card_key, None))
             if not (started_here and token == LOST_TURN):
                 break
-        if card := await anyio.to_thread.run_sync(store.get, card_key):
-            card = json.loads(card)
+        if card := await stored_card(card_key):
             log(tool, platform=source, pages=card["pages"], cached="card")
             return pdf_card_result(card, tool, source)
         if time.time() - arrived_at >= min(SAME_FILE_WAIT, starter_wait):
@@ -1329,6 +1327,15 @@ async def read_pdf_data(data: bytes, source: str, route: str | None, tool: str, 
 
 def card_of(digest: str) -> str:
     return f"scores/pdf-card-{pdf_reader.READER}-{digest}.json"
+
+
+async def stored_card(card_key: str) -> dict | None:
+    if not (card := await anyio.to_thread.run_sync(store.get, card_key)):
+        return None
+    card = json.loads(card)
+    score = await anyio.to_thread.run_sync(store.get, f"scores/{card['score_id']}")
+    renumbered = score and await anyio.to_thread.run_sync(pdf_reader.number_packed_pickup, score)
+    return None if renumbered else card
 
 
 def marker_of(card_key: str) -> str:
@@ -1414,9 +1421,9 @@ class HttpServer(uvicorn.Server):
 async def wait_for_other_machine(card_key: str, since: float, source: str, tool: str, wait: float) -> CallToolResult:
     with anyio.move_on_after(wait):
         while True:
-            if card := await anyio.to_thread.run_sync(store.get, card_key):
+            if card := await stored_card(card_key):
                 log(tool, platform=source, other_machine=True)
-                return pdf_card_result(json.loads(card), tool, source)
+                return pdf_card_result(card, tool, source)
             found = json.loads(await anyio.to_thread.run_sync(store.get, failure_of(card_key)) or b"{}")
             if found.get("at", 0) >= since:
                 if found["error"] == "limit":
@@ -1595,6 +1602,8 @@ async def read_pdf_card(data: bytes, digest: str, source: str, arrived: bool, pe
         await anyio.to_thread.run_sync(store.put, cache_key, json.dumps(reading).encode())
     score, _ = await fetch_given_score(None, reading["score_id"])
     score_id = reading["score_id"] + "N"
+    if renumbered := await in_turn(pdf_reader.number_packed_pickup, score):
+        score, score_id = renumbered, score_id + "P"
     score = await in_turn(pdf_reader.without_slurs, score)
     await anyio.to_thread.run_sync(store.put, f"scores/{score_id}", score)
 

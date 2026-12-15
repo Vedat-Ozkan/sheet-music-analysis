@@ -8,6 +8,7 @@ import zipfile
 from pathlib import Path
 
 import pytest
+from mcp.client.client import Client
 
 from engine import notes
 from engine.export import export_musicxml
@@ -133,34 +134,133 @@ def test_a_score_with_no_bars_loads_with_no_bars(software):
 @pytest.mark.parametrize("path", READINGS, ids=lambda path: path.name)
 def test_only_the_scan_whose_pickup_the_reader_missed_is_renumbered(path):
     score = musicxml(path)
-    assert (number_packed_pickup(score) != score) == (path == SCAN)
+    assert (number_packed_pickup(score) is not None) == (path == SCAN)
 
 
 def test_a_short_opening_bar_with_its_notes_spread_out_stays_bar_1():
     spread = re.sub(rb'default-x="158"', b'default-x="300"', musicxml(SCAN), count=2)
-    assert number_packed_pickup(spread) == spread
+    assert number_packed_pickup(spread) is None
+
+def packed(musicxml: bytes) -> bytes:
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w") as content:
+        content.writestr("score.xml", musicxml)
+    return archive.getvalue()
 
 
-def test_a_missed_pickup_is_bar_0_in_the_notes_the_download_and_after_a_correction(tmp_path, monkeypatch):
-    packed = io.BytesIO()
-    with zipfile.ZipFile(packed, "w") as archive:
-        archive.writestr("score.xml", musicxml(SCAN))
+@pytest.fixture
+def server(tmp_path, monkeypatch):
+    reads, given = [], {"reading": musicxml(SCAN)}
+    read = read_pdf
 
     def raw(data, audiveris, setting, leland, deadline, stop):
-        return RawReading(packed.getvalue(), [], {"outcome": "done"})
+        return RawReading(packed(given["reading"]), [], {"outcome": "done"})
 
-    reading = without_slurs(read_pdf((DATA / "chopin-28-4-mutopia.pdf").read_bytes(), raw=raw).musicxml)
-    names = [str(number) for number in range(25)]
+    def counted(data):
+        reads.append(1)
+        return read(data, raw=raw)
+
+    async def download(url):
+        return (DATA / "chopin-28-4-mutopia.pdf").read_bytes()
+
+    monkeypatch.setattr(app, "store", app.LocalStore(tmp_path))
+    monkeypatch.setattr(app.pdf_reader, "read_pdf", counted)
+    monkeypatch.setattr(app, "download", download)
+    return reads, given
+
+
+def call(tool: str, **arguments):
+    async def once():
+        async with Client(app.mcp) as client:
+            return await client.call_tool(tool, arguments)
+
+    return asyncio.run(once())
+
+
+def read_the_pdf() -> str:
+    result = call("read_pdf", pdf_file={"download_url": "https://example.com/score.pdf", "file_id": "file-1"})
+    assert not result.is_error, result.content
+    return re.search(r"score_id: (\w+)", " ".join(part.text for part in result.content if part.type == "text"))[1]
+
+
+def bar_names(score_id: str) -> list[str]:
+    return [bar.name for bar in ScoreIndex(load_toolkit(app.store.get(f"scores/{score_id}")).getMEI()).measures]
+
+
+def test_a_missed_pickup_is_bar_0_in_the_notes_the_download_and_after_a_correction(server):
+    code = read_the_pdf()
+    reading, names = app.store.get(f"scores/{code}"), [str(number) for number in range(25)]
+    assert bar_names(code) == names
     index = ScoreIndex(load_toolkit(reading).getMEI())
-    assert [measure.name for measure in index.measures] == names
     assert [line.split()[0] for line in notes.encode(index).splitlines() if re.match(r"m\d", line)] == [f"m{name}" for name in names]
     downloaded = ET.fromstring(export_musicxml(reading, {"annotations": []}))
     assert [bar.get("number") for bar in downloaded.iter("measure")] == names
-    assert first_bar(reading) == (0, "0", True, True)
-
-    monkeypatch.setattr(app, "store", app.LocalStore(tmp_path))
-    app.store.put("scores/SCAN", reading)
-    app.store.put(app.shaded_key("SCAN"), json.dumps(problem_spots(reading)[0]).encode())
-    after, shaded, _ = corrected(correct_bars("SCAN", "m1 len=96\n1.1: 72 B4 24 C5\n2.1: 96 r"))
-    assert [measure.name for measure in ScoreIndex(load_toolkit(after).getMEI()).measures] == names
+    _, shaded, corrected_code = corrected(correct_bars(code, "m1 len=96\n1.1: 72 B4 24 C5\n2.1: 96 r"))
+    assert bar_names(corrected_code) == names
     assert 0 in shaded
+
+
+@pytest.mark.parametrize("measure_range", ["all", "0-4", "1-4"])
+def test_a_doubtful_bar_0_is_shaded_in_every_range_that_draws_it(server, measure_range):
+    harmony = {"type": "harmony", "at": {"measure": 1, "beat": 1}, "label": "i6", "key": "e"}
+    drawn = call("render_analysis", score_id=read_the_pdf(), measure_range=measure_range, annotations={"annotations": [harmony]})
+    assert drawn.structured_content["shaded_bars"][0] == 0
+
+
+def even_hands(reading: bytes) -> bytes:
+    root = ET.fromstring(reading)
+    first = root.find("part/measure")
+    for note in first.findall("note"):
+        if note.findtext("staff") == "2":
+            note.find("duration").text = "30"
+    return ET.tostring(root)
+
+
+def test_a_pickup_the_rule_made_is_doubtful_until_it_is_corrected_to_a_full_bar(server):
+    reads, given = server
+    given["reading"] = even_hands(musicxml(SCAN))
+    code = read_the_pdf()
+    assert 0 in json.loads(app.store.get(app.shaded_key(code)))
+    after, shaded, corrected_code = corrected(correct_bars(code, "m0 len=96\n1.1: 72 B4 24 C5\n2.1: 96 r"))
+    assert ScoreIndex(load_toolkit(after).getMEI()).measures[0].length == 4
+    assert bar_names(corrected_code) == bar_names(code)
+    assert 0 not in shaded
+
+
+def test_notes_in_almost_one_column_are_not_taken_for_a_pickup():
+    root = ET.fromstring(musicxml(SCAN))
+    for note in root.find("part/measure").findall("note"):
+        note.set("default-x", "118" if note.findtext("pitch/octave") == "3" else "140")
+    assert number_packed_pickup(ET.tostring(root)) is None
+
+
+def test_a_stored_reading_is_renumbered_without_reading_the_pdf_again(server, monkeypatch):
+    reads, _ = server
+    with monkeypatch.context() as before_the_rule:
+        before_the_rule.setattr(app.pdf_reader, "number_packed_pickup", lambda score: None)
+        old = read_the_pdf()
+    app.store.put(f"usage/{app.today()}.json", json.dumps({"pdf_page": 10**6, "score": 10**6}).encode())
+    new = read_the_pdf()
+    assert bar_names(old)[0] == "1" and bar_names(new)[0] == "0"
+    assert new != old and read_the_pdf() == new
+    assert len(reads) == 1
+
+
+def test_a_stored_reading_whose_numbers_stay_keeps_its_card(server, monkeypatch):
+    reads, given = server
+    given["reading"] = MARKED
+    code = read_the_pdf()
+
+    async def made_again(*_):
+        raise AssertionError("the card was made again")
+
+    monkeypatch.setattr(app, "read_pdf_card", made_again)
+    assert read_the_pdf() == code
+    assert len(reads) == 1
+
+
+def test_a_pickup_the_reader_marked_itself_cannot_be_filled_to_a_full_bar(stored):
+    app.store.put("scores/MARKED", without_slurs(MARKED))
+    result = correct_bars("MARKED", "m0 len=96\n1.1: 72 r 18 B3 6 B4\n2.1: 96 r")
+    assert result.is_error
+    assert "expected 1 quarter notes" in result.content[0].text
