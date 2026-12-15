@@ -13,6 +13,7 @@ from music21.duration import Duration
 from engine import notes, tint
 from engine.errors import UserError
 from engine.overlay import Box, PageLayout
+from engine.read_pdf import has_assumed_pickup
 from engine.render import Engraving, incoming_ties, load_toolkit, musicxml_text, score_index, shorten_ties
 from engine.score import PITCH, Mark, ScoreIndex, spelled
 
@@ -254,14 +255,16 @@ def replace_bars(score: bytes, corrected: str, *, part: str | None = None) -> by
                     timed = timed or element.tag in {"note", "backup", "forward"}
             if set(s for s, _ in voices) != set(range(1, staves + 1)):
                 raise CorrectionError(f"Bar {name}: include all {staves} staves")
+            filled = original.is_pickup and has_assumed_pickup(root) and supplied.length == original.full_length
+            expected = original.full_length if filled else original.length
             as_read = _durations(canonical)
             handed_out = _handed_out_voices(canonical, index.ppq, name)
             for label, (total, groups) in voices.items():
                 handed = handed_out.get(label)
                 if handed == (total, groups):
                     continue
-                if total != original.length and not (handed and total == handed[0]):
-                    raise CorrectionError(f"Bar {name}, voice {label[0]}.{label[1]} adds up to {total}; expected {original.length} quarter notes")
+                if total != expected and not (handed and total == handed[0]):
+                    raise CorrectionError(f"Bar {name}, voice {label[0]}.{label[1]} adds up to {total}; expected {expected} quarter notes")
                 for group in groups:
                     duration, grace = group.duration, group.grace
                     written = Duration(duration)
@@ -270,7 +273,7 @@ def replace_bars(score: bytes, corrected: str, *, part: str | None = None) -> by
                         raise CorrectionError(
                             f"Bar {name}: a duration of {duration * div} at div={div} cannot be written as one note; use plain "
                             "or dotted note values, notes of a simple tuplet such as a triplet, or tied notes")
-            if supplied.length != original.length:
+            if supplied.length != expected:
                 raise CorrectionError(f"Bar {name}: len must match the existing bar length")
     except CorrectionError:
         raise

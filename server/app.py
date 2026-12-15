@@ -1033,7 +1033,7 @@ async def render_analysis(
         with stage("parse"):
             index = await in_turn(lambda: score_index(score))
         measures = index.numbers(named)
-        chosen = {measure.number for measure in index.select(*(measures or (None, None)), include_pickup=False)}
+        chosen = {measure.number for measure in index.select(*(measures or (None, None)))}
         shaded = [bar for bar in await shaded_bars(score_id) if bar in chosen]
         if not await take("render", source):
             log("limit", tool="render_analysis", platform=source)
@@ -1649,6 +1649,8 @@ async def read_pdf_card(data: bytes, digest: str, source: str, arrived: bool, pe
         await anyio.to_thread.run_sync(store.put, cache_key, json.dumps(reading).encode())
     score, _ = await fetch_given_score(None, reading["score_id"])
     score_id = reading["score_id"] + "N"
+    if renumbered := await in_turn(pdf_reader.number_packed_pickup, score):
+        score, score_id = renumbered, score_id + "P"
     score = await in_turn(pdf_reader.without_slurs, score)
     await anyio.to_thread.run_sync(store.put, f"scores/{score_id}", score)
 

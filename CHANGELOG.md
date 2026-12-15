@@ -9,6 +9,7 @@ What changed for users, newest first. Numbers in brackets are entries in `docs/e
 - Not released yet: ChatGPT is told that the careful reading runs in its Work mode and that a PDF already read is ready to be analysed, so a chat in Chat mode should start fewer careful readings it cannot run [297].
 - Not released yet: after a PDF is read, the card offers the music as a MusicXML download (under "More downloads"), without waiting for an analysis; the file holds the reading as it is, misread bars included [300].
 - Not released yet: a typeset PDF with a small logo on every page is read as typeset, not as a scan. Before this, such PDFs got the scan warning and could be told falsely that the scan was too small to read well. A typeset PDF whose words are stored as many small pictures is still taken for a scan [293].
+- Not released yet: in a piece read from a PDF that opens with a short bar before bar 1 (a pickup), the bar numbers match the printed ones more often: when the PDF reader misses the pickup, it is now recognised by how close together its notes are printed, and it is always shaded as doubtful, also when only bars from 1 on are drawn [298].
 - Not released yet: ChatGPT's how-to for the careful reading says "open a new chat and set it to Work" instead of "switch from Chat to Work at the top", in the chat's notes, the listing and the How to use page.
 
 ## 2026-12-13: Claude plugin 1.12.2
