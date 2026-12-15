@@ -1261,7 +1261,7 @@ async def read_pdf_data(data: bytes, source: str, route: str | None, tool: str, 
         return question
     card_key = card_of(digest)
     if card := await anyio.to_thread.run_sync(store.get, card_key):
-        card = json.loads(card)
+        card = await with_musicxml(json.loads(card), card_key)
         log(tool, platform=source, pages=card["pages"], cached="card")
         card.setdefault("of_pages", len((await anyio.to_thread.run_sync(pdf_reader.open_pdf, data)).pages))
         await anyio.to_thread.run_sync(store.put, reading_key(card["score_id"]), json.dumps({"pages": card["of_pages"], "pdf_digest": digest}).encode())
@@ -1294,7 +1294,7 @@ async def read_pdf_data(data: bytes, source: str, route: str | None, tool: str, 
             if not (started_here and token == LOST_TURN):
                 break
         if card := await anyio.to_thread.run_sync(store.get, card_key):
-            card = json.loads(card)
+            card = await with_musicxml(json.loads(card), card_key)
             log(tool, platform=source, pages=card["pages"], cached="card")
             return pdf_card_result(card, tool, source)
         if time.time() - arrived_at >= min(SAME_FILE_WAIT, starter_wait):
@@ -1325,6 +1325,18 @@ async def read_pdf_data(data: bytes, source: str, route: str | None, tool: str, 
         log(tool, platform=source, outcome=details["outcome"],
             **{key: details[key] for key in ("busy", "error") if key in details})
     return pdf_card_result(result, tool, source) if isinstance(result, dict) else result
+
+
+def reading_musicxml(score: bytes) -> bytes:
+    return export_musicxml(score, {"annotations": []})
+
+
+async def with_musicxml(card: dict, card_key: str) -> dict:
+    if "musicxml_url" not in card:
+        score = await anyio.to_thread.run_sync(store.get, f"scores/{card['score_id']}")
+        card["musicxml_url"] = await in_turn(lambda: publish(reading_musicxml(score), "musicxml"))
+        await anyio.to_thread.run_sync(store.put, card_key, json.dumps(card).encode())
+    return card
 
 
 def card_of(digest: str) -> str:
@@ -1416,7 +1428,7 @@ async def wait_for_other_machine(card_key: str, since: float, source: str, tool:
         while True:
             if card := await anyio.to_thread.run_sync(store.get, card_key):
                 log(tool, platform=source, other_machine=True)
-                return pdf_card_result(json.loads(card), tool, source)
+                return pdf_card_result(await with_musicxml(json.loads(card), card_key), tool, source)
             found = json.loads(await anyio.to_thread.run_sync(store.get, failure_of(card_key)) or b"{}")
             if found.get("at", 0) >= since:
                 if found["error"] == "limit":
@@ -1624,12 +1636,13 @@ async def read_pdf_card(data: bytes, digest: str, source: str, arrived: bool, pe
 
     with stage("publish"):
         image, pdf, pages = await in_turn(files)
-        image_url, pdf_url = await in_turn(lambda: (publish(image, "png"), publish(pdf, "pdf")))
+        image_url, pdf_url, musicxml_url = await in_turn(
+            lambda: (publish(image, "png"), publish(pdf, "pdf"), publish(reading_musicxml(score), "musicxml")))
     log("read_pdf_work", pages=reading["pages"], scan=reading["scan"], skipped=reading["skipped"], no_music=reading.get("no_music"), cached=bool(cached),
         passes=passes, bars=bars, bars_shaded=len(uneven))
     await anyio.to_thread.run_sync(store.put, reading_key(score_id), json.dumps({"pages": reading.get("of_pages", reading["pages"]), "pdf_digest": digest}).encode())
     return {"score_id": score_id, "pages": reading["pages"], "of_pages": reading.get("of_pages", reading["pages"]), "scan": reading["scan"], "measures": measures, "bars": bars, "notice": notice, "image_url": image_url,
-            "pdf_url": pdf_url, "more_pages": more_pages, "shaded_bars": uneven_named, "page_images": [base64.b64encode(png).decode() for png in pages]}
+            "pdf_url": pdf_url, "musicxml_url": musicxml_url, "more_pages": more_pages, "shaded_bars": uneven_named, "page_images": [base64.b64encode(png).decode() for png in pages]}
 
 
 CAREFUL_COST = {"claude": "takes about {minutes} minutes with one helper per page on Sonnet at high effort, uses a lot "
@@ -1934,6 +1947,13 @@ def doubtful_reading(card: dict) -> str:
             "don't. The analysis may be wrong in those bars.\"\n")
 
 
+SHADED_STAY_IN_FILE = "Shaded bars may be misread; check them against your copy."
+
+
+def reading_download_text(url: str) -> str:
+    return f"{musicxml_text(url, AnnotationList(annotations=[]))}\nThe file is the reading as it is, without analysis. {SHADED_STAY_IN_FILE}\n"
+
+
 def pdf_card_result(card: dict, tool: str, source: str) -> CallToolResult:
     more_pages = card.get("more_pages")
     shown = (f"the first {CARD_PAGES} pages of the engraved score read from their {card.get('of_pages', card['pages'])}-page PDF; the PDF has every bar"
@@ -1946,11 +1966,12 @@ def pdf_card_result(card: dict, tool: str, source: str) -> CallToolResult:
         "Bars shaded in the reading stay shaded on the drawn page.\n"
         + f"{doubtful_reading(card)}"
         f"Note for the user about the reading (the card does not show it): \"{card['notice']}\"\n"
+        + reading_download_text(card["musicxml_url"])
     )
     go_on = f"score_id {card['score_id']} is ready for draft_analysis."
     return structured_result(
         f"{text}PDF of the engraved score: {card['pdf_url']}\n{go_on}",
-        {"image_url": card["image_url"], "pdf_url": card["pdf_url"],
+        {"image_url": card["image_url"], "pdf_url": card["pdf_url"], "musicxml_url": card["musicxml_url"],
          "caption": f"What I read from your PDF, first {CARD_PAGES} pages" if more_pages else "What I read from your PDF, every bar",
          "title": "What I read from your PDF", "shaded_bars": card.get("shaded_bars", [])},
         images=tuple(ImageContent(type="image", data=png, mime_type="image/png") for png in card["page_images"]),
@@ -2867,6 +2888,7 @@ async def use_careful_reading(ctx: Context, score_id: str, pages: list[str]) -> 
         "analysed and drawn as an attached MusicXML file is.\n" + (SEVERAL_PARTS.format(parts=parts) if parts > 1 else "") +
         "Note for the user: \"The page shows my careful reading of your PDF. It can still contain mistakes, so check "
         f"it against your copy.\"\n{in_doubt}"
+        f"{reading_download_text(await in_turn(lambda: publish(reading_musicxml(built.score), 'musicxml')))}"
         f"score_id {code} is ready for draft_analysis."))])
 
 

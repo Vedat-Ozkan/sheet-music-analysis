@@ -5872,6 +5872,18 @@ Two judges looked at 49 drawn pages (all firing ones and 12 near the threshold):
 
 **Checks.** Looked at in Chrome at 1400, 929, 390 and 360 px: no sideways overflow on any page, the slide controls stay on one row, the slideshow advances every 7 s, pause stops both the pen and the change of slide, and it freezes off screen. `tests/test_site_facts.py` and the other tests that read `site/`: 13 passed. NOT RUN: Safari and a real phone.
 
+### 300. The reading card offers the read score as a MusicXML download (2026-12-15, branch `editable-after-reading`, nothing deployed)
+
+**Why.** Some users only want an editable copy of their PDF. The MusicXML file was made only when an analysis was drawn, so some chats added a dummy mark to get one.
+
+**What changed.** `read_pdf_card` publishes the stored reading (the score without slurs, exactly what the card draws) as a MusicXML file through `export_musicxml` with no marks, and puts `musicxml_url` in the stored card and in the result's structured content. The card already shows a "MusicXML" button under "More downloads" when that address is present, so `server/card.html` and every card address are unchanged. The chat's result gets one line with the existing download wording ("MusicXML (open in MuseScore, Sibelius or Dorico): ...") and the card's own sentence "Shaded bars may be misread; check them against your copy." A careful reading has no card; `use_careful_reading` puts the same line in its result. Readings stored before this change get the file the first time they are returned (`with_musicxml` fills it in and saves the card again). A failed reading never reaches this code, so it has no button.
+
+**ChatGPT.** Tool list, descriptions and card addresses are unchanged, and the card page itself is unchanged, so no Refresh and no new card address is needed: the new address arrives in each result, not in the stored copy.
+
+**Numbers.** Making and storing the file: 17 ms median (22 ms worst) for the Chopin prelude reading; 1 ms median and 80 ms worst over the 41 MusicXML files in `tests/data` (the worst is a compressed 84 kB file). A reading takes a minute or more, and drawing its card 3 s, so the added time is not noticeable.
+
+**Checks.** `tests/test_chatgpt_flow.py::test_a_pdf_reading_offers_its_music_file_for_new_and_older_readings`: the file parses, has the same bars and the same number of notes in each bar as the stored reading, has no harmony, an older stored card gets a file, a second call reuses it. Careful reading: `tests/test_careful_reading.py`. Pictures of the card before and after, ChatGPT and Claude widths (assumed 700 and 420 px), light and dark: `/home/kema/sheet-music-gate/build-2026-12-15/editable-pictures/`.
+
 ## Reproducing
 
 ```bash

@@ -67,7 +67,7 @@ def test_a_scan_is_offered_a_careful_reading_and_the_pages_become_a_score(tmp_pa
     monkeypatch.setattr(app, "store", app.LocalStore(tmp_path))
     app.store.put("scores/QUICK1", QUICK_READING.read_bytes())
     card = {"score_id": "QUICK1", "pages": 3, "scan": True, "measures": "1 to 25", "bars": 25, "notice": "",
-            "image_url": "", "pdf_url": "", "page_images": []}
+            "image_url": "", "pdf_url": "", "musicxml_url": "", "page_images": []}
     reading, typeset, elsewhere = (text_of(app.pdf_card_result(given, "read_pdf", source)) for given, source in (
         (card, "other"), ({**card, "scan": False}, "other"), (card, "claude")))
     assert reading == typeset == elsewhere
@@ -84,7 +84,7 @@ def test_a_scan_is_offered_a_careful_reading_and_the_pages_become_a_score(tmp_pa
     assert "automatic reader" not in steps and "If they say no, the quick reading stays: score_id QUICK1 is ready" in steps
 
     result = asyncio.run(app.mcp.call_tool("use_careful_reading", {"score_id": "QUICK1", "pages": PAGES}))
-    assert not result.is_error and "It holds" not in text_of(result)
+    assert not result.is_error and "It holds" not in text_of(result) and "MusicXML (open in MuseScore, Sibelius or Dorico): " in text_of(result)
     first_page_only = text_of(asyncio.run(app.mcp.call_tool("use_careful_reading", {"score_id": "QUICK1", "pages": PAGES[:1]})))
     assert "It holds page 1 of the PDF's 3 pages; a page left out is taken to have no music." in first_page_only
     assert ('Note for the user, if a page with music cannot be read: "This careful reading covers only page 1 of your '
@@ -527,7 +527,7 @@ def test_a_careful_reading_covers_every_page_of_a_scan_longer_than_the_quick_rea
     assert f"A careful reading of this piece's {total} pages" in steps and f"page N of {total}" in steps
     pages = [f"N1 page={bar} div=1 ts=4/4 ks=0\nm{bar} len=4\n1.1: 4 C4" for bar in range(1, total + 1)]
     result = asyncio.run(app.mcp.call_tool("use_careful_reading", {"score_id": score_id, "pages": pages}))
-    assert not result.is_error and "It holds" not in text_of(result)
+    assert not result.is_error and "It holds" not in text_of(result) and "MusicXML (open in MuseScore, Sibelius or Dorico): " in text_of(result)
     assert f"read from their {total}-page PDF" in text_of(card)
     assert (f"Only pages 1-{pdf_reader.READ_PAGES} of the {total} were read, to keep the wait short; to analyse the rest, send those "
             "pages as a separate PDF, or ask for the careful reading if I offered it.") in text_of(card)

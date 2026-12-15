@@ -4,6 +4,7 @@ import io
 import json
 import re
 import zipfile
+import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -72,6 +73,30 @@ def test_a_pdf_reading_states_its_bars_so_the_model_can_ask_for_real_ranges(serv
     line = [line for line in logged(capsys, "read_pdf") if line.get("event") == "read_pdf_work"][-1]
     assert (line["bars"], line["bars_shaded"]) == (25, 1)
     assert line["page_points"] and line["image_pixels"] and "scan" in line
+
+
+def stored_file(url):
+    return app.store.get(f"files/{url.rsplit('/', 1)[1]}")
+
+
+def bars_and_notes(data):
+    root = ET.fromstring(data)
+    return [(bar.get("number"), len(bar.findall("note"))) for bar in root.find("part").findall("measure")]
+
+
+def test_a_pdf_reading_offers_its_music_file_for_new_and_older_readings(server):
+    first = call("read_pdf", ATTACHED)
+    url = first.structured_content["musicxml_url"]
+    assert url in text_of(first) and "Shaded bars may be misread" in text_of(first)
+    kept = server.get(f"scores/{score_id_of(first)}")
+    assert bars_and_notes(stored_file(url)) == bars_and_notes(kept) and "<harmony" not in stored_file(url).decode()
+    key = app.card_of(hashlib.sha256(PDF).hexdigest())
+    older = json.loads(server.get(key))
+    del older["musicxml_url"]
+    server.put(key, json.dumps(older).encode())
+    again = call("read_pdf", ATTACHED)
+    assert bars_and_notes(stored_file(again.structured_content["musicxml_url"])) == bars_and_notes(kept)
+    assert call("read_pdf", ATTACHED).structured_content["musicxml_url"] == again.structured_content["musicxml_url"]
 
 
 def test_drawing_with_no_marks_is_refused_and_points_to_the_analysis(server):
