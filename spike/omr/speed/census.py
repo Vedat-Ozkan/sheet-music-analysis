@@ -41,7 +41,7 @@ def describe(path: Path) -> dict:
                       if x.get("/Subtype") == "/Image")
     music = sorted({f"{name} ({kind})" for name, kind in fonts if any(key in name.lower() for key in MUSIC_FONTS)})
     return {"pdf": str(path.relative_to(ROOT)) if path.is_relative_to(ROOT) else path.name, "pages": len(pdf.pages),
-            "scan": is_scan(path.read_bytes()), "images": images, "music_fonts": music,
+            "scan": is_scan(pdf), "images": images, "music_fonts": music,
             "fonts": sorted({f"{name} ({kind})" for name, kind in fonts}), **info}
 
 

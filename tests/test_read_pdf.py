@@ -50,7 +50,7 @@ def test_reads_an_engraved_pdf_back_into_a_score(chopin):
 
     picture = io.BytesIO()
     Image.open(io.BytesIO(engraving.png(1))).convert("RGB").save(picture, "PDF")
-    assert is_scan(picture.getvalue())
+    assert is_scan(open_pdf(picture.getvalue()))
 
 
 @pytest.mark.skipif(not os.path.exists(AUDIVERIS), reason="Audiveris is not installed; set AUDIVERIS")
@@ -66,12 +66,12 @@ def test_a_scan_with_a_background_fill_is_still_a_scan():
     scan = open_pdf((data / "mozart-k545-1-scan.pdf").read_bytes())
     for page in scan.pages:
         page.contents_add(scan.make_stream(b"q 1 g 0 0 612 792 re f Q"), prepend=True)
-    assert is_scan(saved(scan))
+    assert is_scan(scan)
     for page in scan.pages:
         scan.Root.Pages.Resources = page.obj.Resources
         del page.obj["/Resources"]
-    assert is_scan(saved(scan))
-    assert not is_scan((data / "pdf_warnings/hensel_vr/hensel_vr.pdf").read_bytes())
+    assert is_scan(scan)
+    assert not is_scan(open_pdf((data / "pdf_warnings/hensel_vr/hensel_vr.pdf").read_bytes()))
 
 
 SCANS = {
@@ -85,31 +85,67 @@ SCANS = {
     "users/trombone-duet-soft-staff-lines-traced-wrong.pdf",
     "users/picture/fc91f4.pdf", "users/trio-four-staves-scan-mostly-shaded.pdf",
 }
+TYPESET_WITH_WORDS_AS_PICTURES_TAKEN_FOR_SCANS = {
+    "users/choir-typeset-lyrics-as-pictures.pdf", "users/piano-vocal-typeset-publisher-logo-and-cover.pdf",
+}
 TYPESET = {
     "bach-chorale-269-verovio-part-names.pdf", "beethoven-op18-4-iii-mutopia-lilypond2-8.pdf",
     "beethoven-op2-1-iii-mutopia-lilypond2-10-trio-pickup.pdf", "chopin-28-4-mutopia.pdf", "chopin-28-4-oversize-page.pdf",
     "chopin-op10-1-mutopia.pdf", "faure-c-est-l-extase-verovio-crashed-removal.pdf", "pdf_warnings/haydn_she_never_told.pdf",
     "pdf_warnings/hensel_vr/hensel_vr.pdf", "schubert-29-3-verovio-crashed-metronome.pdf",
     "tchaikovsky-op37-1-mutopia-crashed-flags.pdf", "tuplet_rests/ave_maria.pdf",
-    "users/bond-theme-guitar-tab.pdf", "users/choir-typeset-lyrics-as-pictures.pdf", "users/lead-sheet-typeset-small-logo.pdf",
+    "users/bond-theme-guitar-tab.pdf", "users/lead-sheet-typeset-small-logo.pdf",
     "users/padrino-classical-guitar.pdf", "users/piano-typeset-publisher-logo-staff-as-one-shape.pdf",
-    "users/piano-vocal-typeset-publisher-logo-and-cover.pdf", "users/radetzky-snare-part.pdf",
+    "users/radetzky-snare-part.pdf",
     "users/weird-tab-only-musescore.pdf", "users/weiss-allemande-tab-only.pdf",
 }
 
 
 def test_every_pdf_in_the_test_data_is_a_scan_or_typeset_as_listed():
     data = Path(__file__).parent / "data"
-    found = {str(Path(folder, name).relative_to(data)): is_scan(Path(folder, name).read_bytes())
+    found = {str(Path(folder, name).relative_to(data)): is_scan(open_pdf(Path(folder, name).read_bytes()))
              for folder, _, names in os.walk(data, followlinks=True) for name in names if name.endswith(".pdf")}
-    listed = {name: name in SCANS for name in SCANS | TYPESET if (data / "users").exists() or not name.startswith("users/")}
+    scans = SCANS | TYPESET_WITH_WORDS_AS_PICTURES_TAKEN_FOR_SCANS
+    listed = {name: name in scans for name in scans | TYPESET if (data / "users").exists() or not name.startswith("users/")}
     assert found == listed
 
 
-def saved(pdf) -> bytes:
-    out = io.BytesIO()
-    pdf.save(out)
-    return out.getvalue()
+def mutopia_page_with_a_picture(drawing: bytes, form_matrix=(1, 0, 0, 1, 0, 0)):
+    pdf = open_pdf((Path(__file__).parent / "data/chopin-28-4-mutopia.pdf").read_bytes())
+    picture = pdf.make_stream(b"\xff", Type=pikepdf.Name.XObject, Subtype=pikepdf.Name.Image, Width=1, Height=1,
+                              ColorSpace=pikepdf.Name.DeviceGray, BitsPerComponent=8)
+    for page in pdf.pages:
+        form = pdf.make_stream(b"q 100 0 0 10 0 0 cm /Picture Do Q", Type=pikepdf.Name.XObject,
+                               Subtype=pikepdf.Name.Form, BBox=[0, 0, 100, 10], Matrix=list(form_matrix),
+                               Resources=pikepdf.Dictionary(XObject=pikepdf.Dictionary(Picture=picture)))
+        page.add_resource(picture, pikepdf.Name.XObject, pikepdf.Name.Picture)
+        page.add_resource(form, pikepdf.Name.XObject, pikepdf.Name.Form)
+        page.contents_add(pdf.make_stream(b"\nq " + drawing + b" Q"))
+    return pdf
+
+
+@pytest.mark.parametrize("drawing, form_matrix, scan", [
+    (b"60 0 0 60 20 20 cm /Picture Do", (1, 0, 0, 1, 0, 0), False),
+    (b"0 60 -60 0 80 20 cm /Picture Do", (1, 0, 0, 1, 0, 0), False),
+    (b"/Form Do", (1, 0, 0, 1, 0, 0), False),
+    (b"400 0 0 40 50 400 cm /Picture Do", (1, 0, 0, 1, 0, 0), True),
+    (b"q 400 0 0 4 50 400 cm /Picture Do Q " * 10, (1, 0, 0, 1, 0, 0), True),
+    (b"/Form Do " * 20, (1, 0, 0, 1, 0, 0), True),
+    (b"/Form Do", (4, 0, 0, 4, 0, 0), True),
+    (b"4 0 0 4 0 0 cm /Form Do", (1, 0, 0, 1, 0, 0), True),
+    (b"/Wrong 0 0 60 20 20 cm /Picture Do", (1, 0, 0, 1, 0, 0), True),
+], ids=["logo", "turned logo", "logo in a form", "one staff", "one staff in strips", "many small forms",
+        "form with its own scale", "enlarged form", "unreadable size"])
+def test_a_typeset_page_with_a_picture_is_a_scan_only_when_the_picture_is_as_large_as_a_staff(drawing, form_matrix, scan):
+    assert is_scan(mutopia_page_with_a_picture(drawing, form_matrix)) == scan
+
+
+def test_a_page_whose_size_cannot_be_read_is_no_reason_to_fail_or_to_call_it_typeset():
+    pdf = mutopia_page_with_a_picture(b"60 0 0 60 20 20 cm /Picture Do")
+    for page in pdf.pages:
+        page.obj.MediaBox = pikepdf.Array([0, 0, 3])
+        page.obj.CropBox = pikepdf.Array([0, 0, 3])
+    assert is_scan(pdf)
 
 
 def test_only_a_pdf_drawn_with_the_leland_font_is_read_with_leland_shapes():

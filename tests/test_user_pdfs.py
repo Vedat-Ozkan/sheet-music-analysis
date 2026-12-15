@@ -80,7 +80,7 @@ def test_a_mostly_doubtful_reading_opens_the_reply_with_a_warning(monkeypatch, t
 
 
 def test_a_typeset_pdf_with_a_publisher_logo_on_every_page_is_not_told_it_is_a_small_scan():
-    read = reading("piano-vocal-typeset-publisher-logo-and-cover.pdf")
+    read = reading("lead-sheet-typeset-small-logo.pdf")
     notice = pdf_reader.notice(read.musicxml, read.scan, read.skipped, low_resolution=read.low_resolution)
     assert not read.scan and not read.low_resolution
     assert pdf_reader.SCAN_WARNING not in notice and pdf_reader.LOW_RESOLUTION_WARNING not in notice

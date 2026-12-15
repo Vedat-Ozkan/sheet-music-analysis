@@ -1888,7 +1888,7 @@ async def question_first(data: bytes, digest: str, source: str, route: str | Non
         return None
     try:
         pdf = await anyio.to_thread.run_sync(pdf_reader.open_pdf, data)
-        pages, scan = len(pdf.pages), await anyio.to_thread.run_sync(pdf_reader.is_scan, data)
+        pages, scan = len(pdf.pages), await anyio.to_thread.run_sync(pdf_reader.is_scan, pdf)
     except Exception as error:
         call["first_look"] = type(error).__name__
         return None

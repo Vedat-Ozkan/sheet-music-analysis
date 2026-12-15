@@ -5896,31 +5896,39 @@ Two judges looked at 49 drawn pages (all firing ones and 12 near the threshold):
 .venv/bin/python tools/robustness.py                               # 31-score robustness run
 ```
 
-### 293. A typeset PDF with a small picture on every page, such as a publisher's logo, is no longer read as a scan (2026-12-07, carried to branch `logo-typeset` on 2026-12-15)
+### 293. A typeset PDF with a small picture on every page, such as a publisher's logo, is no longer read as a scan (2026-12-07, rule replaced on 2026-12-15)
 
-**Why.** Three typeset PDFs from two ChatGPT users were read as scans (chatgpt-a6f92d14, a lead sheet with a 154x182 px logo on each page, 6 December; chatgpt-7f97e6a0, two Musicnotes piano scores with a 1600x372 px logo, 7 December). `is_scan` called a PDF a scan unless some page drew vector shapes and no picture at all, so a logo on every page was enough. The scan flag is costly. The resolution check runs only for scans, and `scan_staff_spacing` takes the widest picture on a page to be the scanned page, so it measured the logo: 1.4 px between staff lines for a6f92d14 and 10.7 px for "Maybe It's OK", both under 11. Both users were told "This scan is too small to read well, so expect many mistakes, including in bars that are not shaded" about a sharp engraved page, and all three readings got the scan warning. A failed reading on the same path would have said "This scan is too small to read". A scan also never gets the second set of reading settings that a typeset PDF gets when a beam is not measured. The careful-reading question calls it "a scan".
+**Why.** `is_scan` called a PDF a scan unless some page drew vector shapes and no picture at all, so a publisher's logo on every page was enough. The resolution check runs only for scans and takes the widest picture on a page to be the scanned page, so it measured the logo. Users with a sharp engraved page got the scan warning, and some were told falsely "This scan is too small to read well, so expect many mistakes, including in bars that are not shaded".
 
-**Rejected first: the share of the page covered by pictures.** chatgpt-9b8cabbd is engraved music pasted in as one picture per system, with vector text around it. For reading it is a scan, and its pictures cover 45 to 53% of each page. A 50% threshold sat inside that cluster with no margin.
+**Changed** (`engine/read_pdf.py`). A PDF with pictures also counts as typeset when some page draws vector shapes and on every page the pictures cover at most 2% of the page. The areas of all pictures on a page are added up, so strips, tiles and pasted systems count together, including pictures inside forms and at any turn or scale. Overlaps and parts outside the page count in full, which can only make a PDF a scan. A page or picture whose size cannot be read counts as large. A page of vector shapes only still makes the PDF typeset, as before, so no typeset PDF becomes a scan. The check reads the page's drawing instructions, as it always did, and does not use pdfium.
 
-**Changed** (`engine/read_pdf.py`). A PDF also counts as typeset when more than half of its pages each draw at least one staff in vector strokes, where a staff is five horizontal strokes, each longer than a tenth of the page width, with the same left and right ends (within 2 pt) and equal gaps of 2 to 20 pt (within 0.5 pt). Strokes are taken from inside each shape, because Musicnotes draws a whole staff as one shape of five strokes. They are read with pdfium, which the reader already uses. A PDF is still typeset when a page draws vector shapes only, and that old test for a page of vector shapes only is still applied first. The rule only adds a way to be typeset, so no PDF that was typeset can become a scan.
+**Why 2%.** Survey of 1,913 distinct PDFs (test data, user files, all review folders), of which 5 cannot be opened and 548 are scans by the old rule:
 
-**Rule narrowed on 2026-12-15 ("any page" became "more than half of the pages").** A new survey of 974 distinct PDFs (all folders under sheet-music-gate and tests/data) found a Korean harmony exam where page 1 draws its own answer staves and pages 2 and 3 are scanned music excerpts (the largest picture covers 65% of page 2). With "any page" it became typeset and would lose the scan warning and the resolution check for the scanned excerpts. With "more than half" it stays a scan (1 of 3 pages). With the narrowed rule 6 of the 974 change, all from scan to typeset and all with staves on at least 4 of 5 pages (5 of 5, 2 of 2, 4 of 4, 5 of 6, 4 of 5, 4 of 4), where "any page" changed 7. Scans go from 256 to 250. The exam is pinned as a scan in the test. Runtime of the new test on the longest PDF: 0.3 s. Left open: a one-page worksheet with its own staves and a scanned excerpt would still be typeset. `is_scan` now takes the PDF's bytes; its callers (`read_pdf`, `file_facts`, the careful-reading question, the census spike) pass them.
+| pictures on the fullest page | what it is |
+|---|---|
+| 0.3 to 0.6% | four typeset scores with a logo |
+| 3.7% and 8.5% | two typeset scores whose words are hundreds of tiny pictures |
+| 14.8% | a worksheet of four staves, each pasted in as a picture of about 4% |
+| 39% and more | every other scan that has a picture |
 
-**Numbers (first survey, any page).** Survey of 454 distinct PDFs: the test data, the private user files, every upload in the review folders of 4 and 7 December, the audit of 26 November, the roadblocks folder and user-43e484. Scans go from 94 to 90. Exactly 4 change, all from scan to typeset, and each was looked at:
-- the three files above;
-- chatgpt-f4443339, a Japanese two-part choral score whose lyrics are 200+ tiny pictures.
+Single pages come closer: the harmony exam has a page whose only music is a scanned excerpt, 11% with its other pictures, and another page with a picture of 8.9%. So 10% would separate today's whole files but not a worksheet with one excerpt, and one pasted staff (4%) is below the fuller typeset score. 2% lies between the logos (0.6%; 1.0% on any typeset page with a single picture) and one pasted staff (4%).
 
-No file that is a scan today has a vector staff, including chatgpt-fcada8e2 (a full-page scan picture with five stray vector lines) and chatgpt-9b8cabbd. Classifying all 34 PDFs in the test data takes under 3 s. `tools/diff_check.py pdfwarn`: 0 of 80 changed against `bundle-2026-12-03`, which this branch is built on. Against `main` 16 changed, and the bundle alone shows the same 16 (its own reading changes).
+**Numbers.** Scans go from 548 to 544. The 4 that change are the four scores with a logo, all from scan to typeset; none changes the other way.
+
+**Not fixed.** The two typeset scores with words as pictures still count as scans, as on `main`. One of them is from the first reports and still gets the scan warning and can get the false "too small" warning. They are listed by name in the test.
+
+**Rejected: looking for five drawn staff lines.** The first version of this branch did that with pdfium, and the review found three faults: two PDFs at once could crash the server, because pdfium must not run in two threads and the check runs outside the reading lock; a ruled table or a shaded band on a scan made it typeset; and 1,600 short lines in a 0.07 MB file took 34.5 s. All three went with the staff search.
 
 **Checks.**
-- New test: every PDF in `tests/data`, and in `tests/data/users` when present, is pinned as scan or typeset. A changed classification or an unlisted PDF fails. With the old rule it fails on exactly the four files.
-- A real reading of "Maybe It's OK" (in `tests/data/users`, with the reader) has no scan flag, no low-resolution flag and neither warning.
-- The five user files are in `tests/data/users` and the private bucket, never in git: the four plus the pictures-of-systems scan as a guard.
-- `tests/test_awkward.py`, `test_read_pdf.py`, `test_user_pdfs.py`, `test_careful_question.py` and `test_chatgpt_flow.py` with the reader: 603 passed, 2 expected failures. `ruff` clean.
+- The review's scripts again: every scan with a table, frame, hidden text or shaded band stays a scan, and the turned pages and scaled forms that the staff search missed are now typeset. The server race (1, 3 and 11 askers beside one reader, 20 s each) survived 7 of 7 runs with no question dropped.
+- Time against `main`: 3,200 lines 0.02 s and 0.02 s; 300 pages with a logo 12.8 s and 12.2 s; 1,000 pages 41.7 s and 39.4 s; extra memory the same.
+- Every PDF in `tests/data`, and in `tests/data/users` when present, is pinned as scan or typeset.
+- A real reading of a lead sheet with a logo has no scan flag, no low-resolution flag and neither warning.
+- `test_read_pdf.py`, `test_user_pdfs.py`, `test_careful_question.py`, `test_awkward.py` and `test_structured_results.py` with the reader: 597 passed, 2 expected failures. `tools/diff_check.py --base origin/main pdfwarn`: 0 of 80 changed.
 
 **Known, not changed.**
-- The opposite fault: chatgpt-3022cfbd (a German exam, 8 pages) has its music as pictures and its text pages as vector shapes. A text-only page makes it typeset, so it misses the scan warning and the resolution check. That needs a separate decision about mixed PDFs.
-- `scan_staff_spacing` still takes the widest picture on a page as the scanned page, which would be wrong for a scan that also carries a large extra picture; there is none in the survey.
-- Four typeset PDFs have no five-line vector staff (two tab-only test files, chatgpt-725cd4b0, chatgpt-3022cfbd). They stay typeset by the old test.
+- Time grows with the number of drawing instructions, page by page, as on `main`. There is no time limit, so a small file whose many pages share one long drawing is still slow (the 1,000 pages above are 0.37 MB).
+- A worksheet whose only picture of music is smaller than 2% of the page counts as typeset if it also draws shapes.
+- Scanned pages behind a cover of vector shapes only, and scans mixed with text-only pages, are typeset, as on `main`.
 
 **NOT RUN.** Staging or a real chat.
