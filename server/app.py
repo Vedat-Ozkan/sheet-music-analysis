@@ -725,7 +725,8 @@ async def fetch_given_score(score_file: AttachedFile | None, score_id: str | Non
                         raise ScoreError(PDF_ID_HAS_A_READING.format(kind="careful", score_id=asked["careful"]))
                     own_quick = source not in CAREFUL_PLATFORMS or await anyio.to_thread.run_sync(
                         store.get, fact_key(reading, "quick")) is not None
-                    if own_quick and (card := await anyio.to_thread.run_sync(store.get, card_of(digest))):
+                    if own_quick and (card := await anyio.to_thread.run_sync(
+                            lambda: store.get(card_of(digest, for_homr(pdf))))):
                         raise ScoreError(PDF_ID_HAS_A_READING.format(kind="quick", score_id=json.loads(card)["score_id"]))
                     raise ScoreError(f"This score is a PDF. read_fetched_pdf with pdf_id {code} reads it and returns "
                                      "the score_id to use here.")
