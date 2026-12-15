@@ -22,7 +22,7 @@ log = logging.getLogger(__name__)
 
 HOMR = "/opt/homr/bin/python"
 MOST_PAGES = 4
-SECONDS_A_PAGE_FOR_OUR_READER = 50
+HOMR_SECONDS = 280
 PAGE_WIDTH = 2480
 SHARP_SCAN_SPACING = 4.5
 WIDEST_PICKUP = 0.7
@@ -58,15 +58,14 @@ def read_pdf(data: bytes, homr: str = HOMR, audiveris: str = ours.AUDIVERIS) -> 
 
 
 def _read_scan(data: bytes, homr: str, passes: list[dict]) -> PdfReading:
+    deadline = time.monotonic() + HOMR_SECONDS
     pdf = ours.open_pdf(data)
-    seconds = ours.TIMEOUT - SECONDS_A_PAGE_FOR_OUR_READER * len(pdf.pages)
-    deadline = time.monotonic() + seconds
     with tempfile.TemporaryDirectory(prefix="read_homr_") as work:
         source = Path(work) / "score.pdf"
         source.write_bytes(data)
         env = {"PATH": os.defpath, "HOME": work}
         subprocess.run([homr, "-I", str(RENDER_PAGES), str(source), work, str(PAGE_WIDTH)],
-                       env=env, check=True, capture_output=True, timeout=seconds)
+                       env=env, check=True, capture_output=True, timeout=HOMR_SECONDS)
         images = {number: Path(work) / f"page-{number}.png" for number in range(1, len(pdf.pages) + 1)}
         passes += _read_images(homr, images, env, deadline)
         for record in passes:

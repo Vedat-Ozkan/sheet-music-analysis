@@ -229,14 +229,29 @@ def test_a_scan_too_long_for_both_readers_goes_straight_to_ours(monkeypatch, pag
     assert app.for_homr(pages_of_paper(pages)) is homr
 
 
-def test_homr_leaves_our_reader_time_for_every_page(tmp_path, monkeypatch):
-    allowed = []
+def test_our_reader_gets_the_time_homr_leaves_when_homr_never_answers(tmp_path, monkeypatch):
+    clock, given = [0.0], []
 
-    def too_slow(command, timeout, **_):
-        allowed.append(timeout)
+    def never_answers(command, timeout, **_):
+        clock[0] += timeout
         raise subprocess.TimeoutExpired(command, timeout)
 
-    monkeypatch.setattr(read_homr.subprocess, "run", too_slow)
-    monkeypatch.setattr(pdf_reader, "read_pdf", lambda *args, **kwargs: pdf_reader.PdfReading(READING, 3, True))
-    read_homr.read_pdf(THREE_PAGES)
-    assert allowed == [pdf_reader.TIMEOUT - 3 * read_homr.SECONDS_A_PAGE_FOR_OUR_READER]
+    monkeypatch.setattr(read_homr.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(read_homr.subprocess, "run", never_answers)
+    monkeypatch.setattr(pdf_reader, "read_pdf",
+                        lambda *args, seconds: given.append(seconds) or pdf_reader.PdfReading(READING, 1, True))
+    read_homr.read_pdf(pages_of_paper(1))
+    assert given == [200]
+
+
+@pytest.mark.parametrize("pages, homr", [(4, True), (5, False)])
+def test_the_question_about_a_scan_remembers_the_reader_that_will_read_it(monkeypatch, tmp_path, pages, homr):
+    monkeypatch.setattr(app, "store", app.LocalStore(tmp_path))
+    monkeypatch.setattr(app, "HOMR_READS_SCANS", True)
+    monkeypatch.setattr(app, "CAREFUL_PLATFORMS", {"claude"})
+    monkeypatch.setattr(app.pdf_reader, "is_scan", lambda pdf: True)
+    pdf = pages_of_paper(pages)
+    digest = hashlib.sha256(pdf).hexdigest()
+    assert anyio.run(app.question_first, pdf, digest, "claude", None, "read_fetched_pdf", "CARD")
+    asked = [json.loads(path.read_bytes()) for path in tmp_path.rglob("*") if path.is_file() and digest.encode() in path.read_bytes()]
+    assert [record["homr"] for record in asked] == [homr]
