@@ -55,6 +55,7 @@ NEXT_STEP = (
     "(.mxl or .musicxml) needs no reading at all."
 )
 PAINT_OPERATORS = {"S", "s", "f", "F", "f*", "B", "B*", "b", "b*"}
+SMALL_PICTURE_SHARE = 0.02
 CHECK = "This is what I read from your PDF; check it against your copy before I analyse it."
 SCAN_WARNING = "Scanned pages often have reading mistakes, so the analysis may be wrong where the reading is."
 SLURS_LEFT_OUT = "Slurs are not read, because they are often misread from PDFs."
@@ -484,30 +485,70 @@ def file_facts(data: bytes) -> dict:
 
 
 def is_scan(pdf: pikepdf.Pdf) -> bool:
+    shapes_drawn, all_small = False, True
+    for page in pdf.pages:
+        kinds, picture_area = _drawn_on(page)
+        if kinds == {"paths"}:
+            return False
+        shapes_drawn = shapes_drawn or "paths" in kinds
+        all_small = all_small and _is_small_on(page, picture_area)
+    return not (shapes_drawn and all_small)
+
+
+def _is_small_on(page: pikepdf.Page, picture_area: float) -> bool:
+    try:
+        width, height = page_width_height(page)
+    except UNUSUAL_PDF:
+        return False
+    return picture_area <= SMALL_PICTURE_SHARE * width * height
+
+
+def _drawn_on(page: pikepdf.Page) -> tuple[set, float]:
+    kinds, form_areas = set(), {}
 
     def inherited_resources(node):
         while node is not None and "/Resources" not in node:
             node = node.get("/Parent")
         return node.Resources if node is not None else {}
 
-    def drawn(stream, resources, seen: set, found: set) -> set:
+    def picture_area(stream, resources) -> float:
         xobjects = resources.get("/XObject", {}) or {}
+        area, scale, saved_scales = 0.0, 1.0, []
         for operands, operator in pikepdf.parse_content_stream(stream):
             name = str(operator)
             if name in PAINT_OPERATORS:
-                found.add("paths")
+                kinds.add("paths")
+            elif name == "q":
+                saved_scales.append(scale)
+            elif name == "Q" and saved_scales:
+                scale = saved_scales.pop()
+            elif name == "cm":
+                scale *= _area_scale(operands)
             elif name == "INLINE IMAGE":
-                found.add("image")
+                kinds.add("image")
+                area += scale
             elif name == "Do" and operands and str(operands[0]) in xobjects:
                 xobject = xobjects[str(operands[0])]
                 if xobject.get("/Subtype") == "/Image":
-                    found.add("image")
-                elif xobject.get("/Subtype") == "/Form" and xobject.objgen not in seen:
-                    seen.add(xobject.objgen)
-                    drawn(xobject, xobject.get("/Resources", resources), seen, found)
-        return found
+                    kinds.add("image")
+                    area += scale
+                elif xobject.get("/Subtype") == "/Form":
+                    if xobject.objgen not in form_areas:
+                        form_areas[xobject.objgen] = 0.0
+                        form_areas[xobject.objgen] = picture_area(xobject, xobject.get("/Resources", resources))
+                    if form_areas[xobject.objgen]:
+                        area += form_areas[xobject.objgen] * scale * _area_scale(xobject.get("/Matrix", (1, 0, 0, 1, 0, 0)))
+        return area
 
-    return not any(drawn(page.obj, inherited_resources(page.obj), set(), set()) == {"paths"} for page in pdf.pages)
+    return kinds, picture_area(page.obj, inherited_resources(page.obj))
+
+
+def _area_scale(matrix) -> float:
+    try:
+        a, b, c, d, _, _ = (float(value) for value in matrix)
+    except UNUSUAL_PDF:
+        return math.inf
+    return abs(a * d - b * c)
 
 
 def uses_leland(pdf: pikepdf.Pdf) -> bool:

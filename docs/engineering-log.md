@@ -5990,3 +5990,40 @@ The 6 files still failing are German-keyed calls whose labels use single-charact
 .venv/bin/python -m eval.pdf_compare --kind real                 # plain chats and our setup from the same PDF (entry 85)
 .venv/bin/python tools/robustness.py                               # 31-score robustness run
 ```
+
+### 293. A typeset PDF with a small picture on every page, such as a publisher's logo, is no longer read as a scan (2026-12-07, rule replaced on 2026-12-15)
+
+**Why.** `is_scan` called a PDF a scan unless some page drew vector shapes and no picture at all, so a publisher's logo on every page was enough. The resolution check runs only for scans and takes the widest picture on a page to be the scanned page, so it measured the logo. Users with a sharp engraved page got the scan warning, and some were told falsely "This scan is too small to read well, so expect many mistakes, including in bars that are not shaded".
+
+**Changed** (`engine/read_pdf.py`). A PDF with pictures also counts as typeset when some page draws vector shapes and on every page the pictures cover at most 2% of the page. The areas of all pictures on a page are added up, so strips, tiles and pasted systems count together, including pictures inside forms and at any turn or scale. Overlaps and parts outside the page count in full, which can only make a PDF a scan. A page or picture whose size cannot be read counts as large. A page of vector shapes only still makes the PDF typeset, as before, so no typeset PDF becomes a scan. The check reads the page's drawing instructions, as it always did, and does not use pdfium.
+
+**Why 2%.** Survey of 1,913 distinct PDFs (test data, user files, all review folders), of which 5 cannot be opened and 548 are scans by the old rule:
+
+| pictures on the fullest page | what it is |
+|---|---|
+| 0.3 to 0.6% | four typeset scores with a logo |
+| 3.7% and 8.5% | two typeset scores whose words are hundreds of tiny pictures |
+| 14.8% | a worksheet of four staves, each pasted in as a picture of about 4% |
+| 39% and more | every other scan that has a picture |
+
+Single pages come closer: the harmony exam has a page whose only music is a scanned excerpt, 11% with its other pictures, and another page with a picture of 8.9%. So 10% would separate today's whole files but not a worksheet with one excerpt, and one pasted staff (4%) is below the fuller typeset score. 2% lies between the logos (0.6%; 1.0% on any typeset page with a single picture) and one pasted staff (4%).
+
+**Numbers.** Scans go from 548 to 544. The 4 that change are the four scores with a logo, all from scan to typeset; none changes the other way.
+
+**Not fixed.** The two typeset scores with words as pictures still count as scans, as on `main`. One of them is from the first reports and still gets the scan warning and can get the false "too small" warning. They are listed by name in the test.
+
+**Rejected: looking for five drawn staff lines.** The first version of this branch did that with pdfium, and the review found three faults: two PDFs at once could crash the server, because pdfium must not run in two threads and the check runs outside the reading lock; a ruled table or a shaded band on a scan made it typeset; and 1,600 short lines in a 0.07 MB file took 34.5 s. All three went with the staff search.
+
+**Checks.**
+- The review's scripts again: every scan with a table, frame, hidden text or shaded band stays a scan, and the turned pages and scaled forms that the staff search missed are now typeset. The server race (1, 3 and 11 askers beside one reader, 20 s each) survived 7 of 7 runs with no question dropped.
+- Time against `main`: 3,200 lines 0.02 s and 0.02 s; 300 pages with a logo 12.8 s and 12.2 s; 1,000 pages 41.7 s and 39.4 s; extra memory the same.
+- Every PDF in `tests/data`, and in `tests/data/users` when present, is pinned as scan or typeset.
+- A real reading of a lead sheet with a logo has no scan flag, no low-resolution flag and neither warning.
+- `test_read_pdf.py`, `test_user_pdfs.py`, `test_careful_question.py`, `test_awkward.py` and `test_structured_results.py` with the reader: 597 passed, 2 expected failures. `tools/diff_check.py --base origin/main pdfwarn`: 0 of 80 changed.
+
+**Known, not changed.**
+- Time grows with the number of drawing instructions, page by page, as on `main`. There is no time limit, so a small file whose many pages share one long drawing is still slow (the 1,000 pages above are 0.37 MB).
+- A worksheet whose only picture of music is smaller than 2% of the page counts as typeset if it also draws shapes.
+- Scanned pages behind a cover of vector shapes only, and scans mixed with text-only pages, are typeset, as on `main`.
+
+**NOT RUN.** Staging or a real chat.
