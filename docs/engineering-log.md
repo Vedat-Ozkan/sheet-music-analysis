@@ -5955,6 +5955,18 @@ The 6 files still failing are German-keyed calls whose labels use single-charact
 
 **Checks.** The two ChatGPT records in `tests/golden/wire` failed on the new text and were rewritten by their generator; Claude's two did not change. A test through the running server checks that ChatGPT's description names Work mode and Claude's does not. Related files (`test_wire_contract`, `test_server_process`, `test_careful_reading`, `test_careful_question`, `test_chatgpt_flow`, `test_structured_results`, `test_site_facts`, `test_skill_build`): 946 passed, 1 skipped (the 40-minute duration pin). NOT RUN: any live chat, in ChatGPT or Claude, and staging. The first thing to try there is whether a Work-mode chat still starts a careful reading, since a chat that does not know its mode might now decline.
 
+### 300. The reading card offers the read score as a MusicXML download (2026-12-15, branch `editable-after-reading`, nothing deployed)
+
+**Why.** Some users only want an editable copy of their PDF. The MusicXML file was made only when an analysis was drawn, so some chats added a dummy mark to get one.
+
+**What changed.** `read_pdf_card` publishes the stored reading (the score without slurs, exactly what the card draws) as a MusicXML file through `export_musicxml` with no marks, and puts `musicxml_url` in the stored card and in the result's structured content only. The card already shows a "MusicXML" button under "More downloads" when that address is present, so `server/card.html` and every card address are unchanged. The result text for the chat is unchanged on purpose: entries 217, 226 and 243 measured that extra lines between the reading's facts and "score_id ... is ready for draft_analysis" make ChatGPT stop after the reading, so the link is on the card only. A careful reading is unchanged (no card, no file; its drawn page gives the MusicXML). A reading stored before this change comes back as it was stored, without the button: an earlier version added the file to those too, and the review showed that saving the card again kept a card alive after its picture and score had expired, that a storage error lost the reading, and that the call waited behind other people's drawings. If the file cannot be made, the card comes without the button and the failure is logged as `export_error` (as the analysis card does for its export); the reading itself never fails for it. A failed reading never reaches this code, so it has no button.
+
+**ChatGPT.** Tool list, descriptions and card addresses are unchanged, and the card page itself is unchanged, so no Refresh and no new card address is needed: the new address arrives in each result, not in the stored copy.
+
+**Numbers.** Making and storing the file: 17 ms median (22 ms worst) for the Chopin prelude reading; 1 ms median and 80 ms worst over the 41 MusicXML files in `tests/data` (the worst is a compressed 84 kB file). A reading takes a minute or more, and drawing its card 3 s, so the added time is not noticeable.
+
+**Checks.** Three tests in `tests/test_chatgpt_flow.py`: the file has the same bars and the same number of notes in each bar as the stored reading and no harmony, and the result text has no new line; a reading stored without a file comes back unchanged and is not saved again; an export that raises gives the card without the button and one log line. The review compared 17 files with their readings: only slurs are left out. Not known: whether ChatGPT minds the one new address in the structured data it can read; not tried in a real chat. Pictures of the card before and after, ChatGPT and Claude widths (assumed 700 and 420 px), light and dark: `/home/kema/sheet-music-gate/build-2026-12-15/editable-pictures/`.
+
 ## Reproducing
 
 ```bash

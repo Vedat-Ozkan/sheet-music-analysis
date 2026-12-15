@@ -1368,6 +1368,18 @@ async def read_pdf_data(data: bytes, source: str, route: str | None, tool: str, 
     return pdf_card_result(result, tool, source) if isinstance(result, dict) else result
 
 
+def reading_musicxml(score: bytes) -> bytes:
+    return export_musicxml(score, {"annotations": []})
+
+
+async def published_reading(score: bytes) -> str | None:
+    try:
+        return await in_turn(lambda: publish(reading_musicxml(score), "musicxml"))
+    except Exception as error:
+        log("read_pdf", export_error=type(error).__name__)
+        return None
+
+
 def card_of(digest: str) -> str:
     return f"scores/pdf-card-{pdf_reader.READER}-{digest}.json"
 
@@ -1667,11 +1679,12 @@ async def read_pdf_card(data: bytes, digest: str, source: str, arrived: bool, pe
     with stage("publish"):
         image, pdf, pages = await in_turn(files)
         image_url, pdf_url = await in_turn(lambda: (publish(image, "png"), publish(pdf, "pdf")))
+        musicxml_url = await published_reading(score)
     log("read_pdf_work", pages=reading["pages"], scan=reading["scan"], skipped=reading["skipped"], no_music=reading.get("no_music"), cached=bool(cached),
         passes=passes, bars=bars, bars_shaded=len(uneven))
     await anyio.to_thread.run_sync(store.put, reading_key(score_id), json.dumps({"pages": reading.get("of_pages", reading["pages"]), "pdf_digest": digest}).encode())
     return {"score_id": score_id, "pages": reading["pages"], "of_pages": reading.get("of_pages", reading["pages"]), "scan": reading["scan"], "measures": measures, "bars": bars, "notice": notice, "image_url": image_url,
-            "pdf_url": pdf_url, "more_pages": more_pages, "shaded_bars": uneven_named, "page_images": [base64.b64encode(png).decode() for png in pages]}
+            "pdf_url": pdf_url, **({"musicxml_url": musicxml_url} if musicxml_url else {}), "more_pages": more_pages, "shaded_bars": uneven_named, "page_images": [base64.b64encode(png).decode() for png in pages]}
 
 
 CAREFUL_COST = {"claude": "takes about {minutes} minutes with one helper per page on Sonnet at high effort, uses a lot "
@@ -1992,7 +2005,7 @@ def pdf_card_result(card: dict, tool: str, source: str) -> CallToolResult:
     go_on = f"score_id {card['score_id']} is ready for draft_analysis."
     return structured_result(
         f"{text}PDF of the engraved score: {card['pdf_url']}\n{go_on}",
-        {"image_url": card["image_url"], "pdf_url": card["pdf_url"],
+        {"image_url": card["image_url"], "pdf_url": card["pdf_url"], **({"musicxml_url": card["musicxml_url"]} if "musicxml_url" in card else {}),
          "caption": f"What I read from your PDF, first {CARD_PAGES} pages" if more_pages else "What I read from your PDF, every bar",
          "title": "What I read from your PDF", "shaded_bars": card.get("shaded_bars", [])},
         images=tuple(ImageContent(type="image", data=png, mime_type="image/png") for png in card["page_images"]),

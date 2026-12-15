@@ -51,6 +51,7 @@
    "structuredContent": [
     "caption",
     "image_url",
+    "musicxml_url",
     "pdf_url",
     "shaded_bars",
     "title"
