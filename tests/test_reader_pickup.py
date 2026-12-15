@@ -210,9 +210,9 @@ def test_a_doubtful_bar_0_is_shaded_in_every_range_that_draws_it(server, measure
 def even_hands(reading: bytes) -> bytes:
     root = ET.fromstring(reading)
     first = root.find("part/measure")
-    for note in first.findall("note"):
-        if note.findtext("staff") == "2":
-            note.find("duration").text = "30"
+    for element in first.findall("note"):
+        if element.findtext("staff") == "2":
+            element.find("duration").text = "30"
     return ET.tostring(root)
 
 
@@ -229,8 +229,8 @@ def test_a_pickup_the_rule_made_is_doubtful_until_it_is_corrected_to_a_full_bar(
 
 def test_notes_in_almost_one_column_are_not_taken_for_a_pickup():
     root = ET.fromstring(musicxml(SCAN))
-    for note in root.find("part/measure").findall("note"):
-        note.set("default-x", "118" if note.findtext("pitch/octave") == "3" else "140")
+    for element in root.find("part/measure").findall("note"):
+        element.set("default-x", "118" if element.findtext("pitch/octave") == "3" else "140")
     assert number_packed_pickup(ET.tostring(root)) is None
 
 
