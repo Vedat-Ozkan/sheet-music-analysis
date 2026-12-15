@@ -234,28 +234,16 @@ def test_notes_in_almost_one_column_are_not_taken_for_a_pickup():
     assert number_packed_pickup(ET.tostring(root)) is None
 
 
-def test_a_stored_reading_is_renumbered_without_reading_the_pdf_again(server, monkeypatch):
+def test_a_card_stored_before_the_rule_comes_back_with_its_old_numbers(server, monkeypatch, tmp_path):
     reads, _ = server
     with monkeypatch.context() as before_the_rule:
         before_the_rule.setattr(app.pdf_reader, "number_packed_pickup", lambda score: None)
         old = read_the_pdf()
-    app.store.put(f"usage/{app.today()}.json", json.dumps({"pdf_page": 10**6, "score": 10**6}).encode())
+    assert read_the_pdf() == old and bar_names(old)[0] == "1"
+    for card in tmp_path.glob("scores/pdf-card-*"):
+        card.unlink()
     new = read_the_pdf()
-    assert bar_names(old)[0] == "1" and bar_names(new)[0] == "0"
-    assert new != old and read_the_pdf() == new
-    assert len(reads) == 1
-
-
-def test_a_stored_reading_whose_numbers_stay_keeps_its_card(server, monkeypatch):
-    reads, given = server
-    given["reading"] = MARKED
-    code = read_the_pdf()
-
-    async def made_again(*_):
-        raise AssertionError("the card was made again")
-
-    monkeypatch.setattr(app, "read_pdf_card", made_again)
-    assert read_the_pdf() == code
+    assert new != old and bar_names(new)[0] == "0" and bar_names(old)[0] == "1"
     assert len(reads) == 1
 
 
