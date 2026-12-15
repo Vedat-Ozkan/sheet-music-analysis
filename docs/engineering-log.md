@@ -5899,6 +5899,13 @@ Two judges looked at 49 drawn pages (all firing ones and 12 near the threshold):
   - any real chat: whether claude.ai accepts a secret path and sends it unchanged on every request, and whether a card opens on the private connector, is unmeasured until both deploys.
 - Not covered: Cloudflare's own dashboard may show full request paths (owner only, not checked), `claude mcp list` prints the address, Claude Code writes the full address into its own log files (`~/.cache/claude-cli-nodejs/<project>/mcp-logs-sheet-music-ours/*.jsonl`, found by the review and kept after `claude mcp remove`; the runbook now lists them), and `tools/usage_report.py` still counts marked calls.
 
+### 296. Old research and outdated documents leave the tree, and the changelog gets its 13 December release (2026-12-15, branch `cleanup-2026-12-15`, nothing deployed)
+
+**Problem.** Old plans and the frozen reader's research sat beside current files, and `CHANGELOG.md` still called everything shipped in `prod-00074-6g4` "Not released yet". A 30 November branch that cleaned the same things was never merged and had fallen behind `main`, so each of its removals was decided again.
+
+**What changed.** The changelog has a section for 2026-12-13, and the scan note of [208], shipped since 26 November but listed as not merged, is under that release. The October plans, the audio and observability plans and the October research moved to `docs/archive/`; `docs/listing.md` stayed, as it is the current listing text. 194 files of the old reader's research left `spike/omr` (they are in git history up to 3e7a16b), after a search of the repo, the tests, the tools, the owner's working scripts and the skills found no test, tool or kept script reading them. Four names nothing used are gone. `score_from_pages`, deleted on the old branch, stayed: tests and a working script use it now.
+
+**Checks.** `tools/diff_check.py --base origin/main typed export render`: 225 inputs, 0 changed. `tests/test_check_analysis.py`, `tests/test_overlay_marks.py`, `tests/test_awkward.py`: 656 passed, 4 skipped (no ring codes), 2 expected failures. The benchmark scripts kept in `spike/omr` and `tools/reading_coverage.py` start. **NOT RUN:** a benchmark run of the kept scripts.
 
 ## Reproducing
 

@@ -388,10 +388,6 @@ def student_labels(text: str, score: bytes | None, index: ScoreIndex) -> list[La
     return from_text(text, index=index)
 
 
-def as_typed(labels: list[Label]) -> str:
-    return '; '.join(f"m{label.measure} b{label.beat:g} {label.key}: {label.figure}" for label in labels)
-
-
 def _chord(key: str, figure: str) -> roman.RomanNumeral:
     local = m21key.Key(m21key.convertKeyStringToMusic21KeyString(key))
     return roman.RomanNumeral(figure.replace('ø', '/o'), local, sixthMinor=roman.Minor67Default.CAUTIONARY,

@@ -1,4 +1,4 @@
-"""Audio research gate (docs/plans/audio-input.md, phase 1): score from a recording against the real score.
+"""Audio research gate (docs/archive/audio-input.md, phase 1): score from a recording against the real score.
 
     .venv/bin/python -m eval.audio --onnx DIR --work DIR [--only ASAP_FOLDER] [--calibrate RECORDING]
 
