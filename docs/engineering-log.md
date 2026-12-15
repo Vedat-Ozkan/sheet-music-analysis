@@ -6099,7 +6099,7 @@ homr has more exact bars on every one of the 30 scans. **On the fresh scans it l
 
 **On staging** (15 December, with the changes of entries 292 to 300, revision 00225-gst): the image built and homr read its test page inside it. Six public scans were read by homr without an error: 20 pages, mean 27 s a page, slowest 42 s; an 8-page scan took 262 s in all, 233 s of it reading. A seventh file, a clean one, went to our reader. One real ChatGPT chat in each mode ended with a marked page; that is a smoke test only.
 
-**Before production: long scans.** Production has run 1.6 to 1.9 times slower than staging [107], so those 8 pages would take 372 to 442 s, past the 300 s, and our reader would not have enough of the 480 s left. The second review proposes that only scans of up to 4 pages go to homr there, with 280 s for it. That is arithmetic; measure both readers first.
+**Before production: long scans.** Production has run 1.6 to 1.9 times slower than staging [107], so those 8 pages would take 372 to 442 s, past the 300 s, and our reader would not have enough of the 480 s left. So only scans of up to 4 pages go to homr, and it must be done in 480 s less 50 s for each page (280 s for 4 pages), which leaves our reader its time if homr fails; longer scans go straight to our reader. The numbers are arithmetic from the figures above, not a measurement in production: measure both readers there before raising the 4.
 
 **A failed page ends homr's turn.** homr used to go on with the later pages after one it could not read, although our reader then reads the whole PDF: 48 s wasted on a 3-page case. It now stops at the first such page.
 

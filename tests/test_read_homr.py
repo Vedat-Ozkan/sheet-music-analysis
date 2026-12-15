@@ -2,6 +2,7 @@ import hashlib
 import io
 import json
 import os
+import subprocess
 import sys
 import time
 import xml.etree.ElementTree as ET
@@ -219,3 +220,23 @@ def test_a_chosen_scan_homr_has_read_is_named_by_its_score(monkeypatch, tmp_path
             return await client.call_tool("draft_analysis", {"score_id": "CARD"})
 
     assert "READBYHOMR" in anyio.run(analyse).content[0].text
+
+
+@pytest.mark.parametrize("pages, homr", [(4, True), (5, False)])
+def test_a_scan_too_long_for_both_readers_goes_straight_to_ours(monkeypatch, pages, homr):
+    monkeypatch.setattr(app, "HOMR_READS_SCANS", True)
+    monkeypatch.setattr(app.pdf_reader, "is_scan", lambda pdf: True)
+    assert app.for_homr(pages_of_paper(pages)) is homr
+
+
+def test_homr_leaves_our_reader_time_for_every_page(tmp_path, monkeypatch):
+    allowed = []
+
+    def too_slow(command, timeout, **_):
+        allowed.append(timeout)
+        raise subprocess.TimeoutExpired(command, timeout)
+
+    monkeypatch.setattr(read_homr.subprocess, "run", too_slow)
+    monkeypatch.setattr(pdf_reader, "read_pdf", lambda *args, **kwargs: pdf_reader.PdfReading(READING, 3, True))
+    read_homr.read_pdf(THREE_PAGES)
+    assert allowed == [pdf_reader.TIMEOUT - 3 * read_homr.SECONDS_A_PAGE_FOR_OUR_READER]

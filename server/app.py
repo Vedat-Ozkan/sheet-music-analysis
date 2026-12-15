@@ -1386,7 +1386,8 @@ def for_homr(data: bytes) -> bool:
     if not HOMR_READS_SCANS:
         return False
     try:
-        return pdf_reader.is_scan(pdf_reader.open_pdf(data))
+        pdf = pdf_reader.open_pdf(data)
+        return read_homr.takes(pdf_reader.is_scan(pdf), len(pdf.pages))
     except Exception:
         return False
 
@@ -1973,7 +1974,7 @@ async def question_first(data: bytes, digest: str, source: str, route: str | Non
         call["first_look"] = type(error).__name__
         return None
     question = {"pages": pages, "again": CALL_AGAIN[tool], "digest": digest, "asked": time.time(),
-                "homr": HOMR_READS_SCANS and scan}
+                "homr": HOMR_READS_SCANS and read_homr.takes(scan, pages)}
     await anyio.to_thread.run_sync(store.put, reading_key(reading), json.dumps(question).encode())
     call.update(careful="asked", pages=pages, scan=scan)
     first_only = QUICK_FIRST_PAGES.format(count=pdf_reader.READ_PAGES) if pages > pdf_reader.READ_PAGES else ""
