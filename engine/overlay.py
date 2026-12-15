@@ -17,13 +17,11 @@ ET.register_namespace("xlink", "http://www.w3.org/1999/xlink")
 
 FUNCTION_NAMES = {"T": "tonic", "PD": "pre-dom.", "D": "dominant"}
 INK = "#1a1a1a"
-MUTED = "#555555"
 ERROR = "#D50000"
 ARROW = "#AA3377"
 
 NUMERAL_SIZE = 440
 LABEL_SIZE = 330
-SMALL_SIZE = 280
 LINE = 26
 NCT_NAMES = {
     "P": "PT", "PT": "PT", "PASSING": "PT", "N": "NT", "NT": "NT", "NEIGHBOR": "NT", "NEIGHBOUR": "NT",
