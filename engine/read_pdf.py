@@ -560,11 +560,11 @@ def uses_leland(pdf: pikepdf.Pdf) -> bool:
                and str(item.get("/BaseFont", "")).split("+")[-1].lstrip("/") == "Leland" for item in pdf.objects)
 
 
-def read_pdf(data: bytes, audiveris: str = AUDIVERIS, raw=None) -> PdfReading:
+def read_pdf(data: bytes, audiveris: str = AUDIVERIS, raw=None, seconds: float = TIMEOUT) -> PdfReading:
     pdf = open_pdf(data)
     pages, scan, leland = len(pdf.pages), is_scan(pdf), uses_leland(pdf)
     data = without_oversize_pages(data)
-    deadline = time.monotonic() + TIMEOUT
+    deadline = time.monotonic() + seconds
     try:
         return _resolution_checked(_read_with_every_setting(data, audiveris, raw, pages, scan, leland, deadline),
                                    data, scan)
@@ -635,12 +635,16 @@ def _read_with_every_setting(data: bytes, audiveris: str, raw, pages: int, scan:
     counts = [_pitched_notes(reading[0]) for reading in readings]
     complete = [reading for reading, count in zip(readings, counts) if count >= MIN_NOTES * max(counts)]
     musicxml, skipped, _ = min(complete, key=lambda reading: (len(reading[1]), len(reading[2])))
+    return PdfReading(repaired(musicxml), pages, scan, skipped, passes)
+
+
+def repaired(musicxml: bytes) -> bytes:
     for repair in (infer_tuplet_rests, infer_triplets):
         try:
             musicxml = repair(musicxml)
         except Exception:
             log.exception("PDF reading repair %s failed", repair.__name__)
-    return PdfReading(musicxml, pages, scan, skipped, passes)
+    return musicxml
 
 
 def _read_settings(data: bytes, audiveris: str, raw, leland: bool, deadline: float, settings: range) -> list:

@@ -49,7 +49,7 @@ from pydantic import BaseModel, ConfigDict
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
-from engine import correct, draft, from_notes, read_ahead, verovio_workers
+from engine import correct, draft, from_notes, read_ahead, read_homr, verovio_workers
 from engine import notes as note_list
 from engine import read_pdf as pdf_reader
 from engine import check_analysis, ledger, output_checks, page_pictures, part_writing, picture_check, reduce
@@ -85,6 +85,7 @@ CONNECTOR_URL = os.environ.get("CONNECTOR_URL", "https://mcp.sheetmusicanalysis.
 PROXY_KEYS = [key.encode() for key in (os.environ.get("PROXY_KEY"), os.environ.get("PROXY_KEY_PREVIOUS")) if key]
 REFUSED_BODY_SECONDS = 3
 OWN_ADDRESS = os.environ.get("OWN_ADDRESS", "").rstrip("/")
+HOMR_READS_SCANS = os.environ.get("SCAN_READER") == "homr"
 CLAUDE_UI_DOMAIN = hashlib.sha256(CONNECTOR_URL.encode()).hexdigest()[:32] + ".claudemcpcontent.com"
 HERE = Path(__file__).parent
 
@@ -1300,7 +1301,7 @@ async def read_pdf_data(data: bytes, source: str, route: str | None, tool: str, 
     await anyio.to_thread.run_sync(store.add, printed_key(digest), data)
     if question := await question_first(data, digest, source, route, tool, chosen):
         return question
-    card_key = card_of(digest)
+    card_key = card_of(digest, await anyio.to_thread.run_sync(for_homr, data))
     if card := await anyio.to_thread.run_sync(store.get, card_key):
         card = json.loads(card)
         log(tool, platform=source, pages=card["pages"], cached="card")
@@ -1380,8 +1381,25 @@ async def published_reading(score: bytes) -> str | None:
         return None
 
 
-def card_of(digest: str) -> str:
-    return f"scores/pdf-card-{pdf_reader.READER}-{digest}.json"
+def for_homr(data: bytes) -> bool:
+    if not HOMR_READS_SCANS:
+        return False
+    try:
+        return pdf_reader.is_scan(pdf_reader.open_pdf(data))
+    except Exception:
+        return False
+
+
+def reader_version(homr: bool) -> str:
+    return read_homr.READER if homr else pdf_reader.READER
+
+
+def card_of(digest: str, homr: bool = False) -> str:
+    return f"scores/pdf-card-{reader_version(homr)}-{digest}.json"
+
+
+def card_of_record(pdf: dict) -> str:
+    return card_of(pdf["digest"], pdf.get("homr", False))
 
 
 def marker_of(card_key: str) -> str:
@@ -1602,7 +1620,8 @@ async def recorded(data: bytes, digest: str, card_key: str, result: dict | CallT
 
 
 async def read_pdf_card(data: bytes, digest: str, source: str, arrived: bool, person: str | None) -> dict | CallToolResult:
-    cache_key = f"scores/pdf-{pdf_reader.READER}-{digest}.json"
+    homr = await anyio.to_thread.run_sync(for_homr, data)
+    cache_key = f"scores/pdf-{reader_version(homr)}-{digest}.json"
     cached = await anyio.to_thread.run_sync(store.get, cache_key)
     passes = None
     if cached:
@@ -1634,7 +1653,7 @@ async def read_pdf_card(data: bytes, digest: str, source: str, arrived: bool, pe
             log("read_pdf_work", **await anyio.to_thread.run_sync(pdf_reader.file_facts, data))
             try:
                 with stage("omr"):
-                    result = await anyio.to_thread.run_sync(pdf_reader.read_pdf, data)
+                    result = await anyio.to_thread.run_sync((read_homr if homr else pdf_reader).read_pdf, data)
             except pdf_reader.ReadError:
                 raise
             except Exception:
@@ -1912,7 +1931,7 @@ async def failed_for_good(card_key: str) -> dict | None:
 
 
 async def quick_score_id(pdf: dict) -> str | None:
-    card = "quick" in pdf and await anyio.to_thread.run_sync(store.get, card_of(pdf["digest"]))
+    card = "quick" in pdf and await anyio.to_thread.run_sync(store.get, card_of_record(pdf))
     return json.loads(card)["score_id"] if card else None
 
 
@@ -1921,7 +1940,7 @@ async def pdf_id_answer(pdf: dict) -> str:
         return PDF_ID_HAS_A_READING.format(kind="careful", score_id=pdf["careful"])
     if score_id := await quick_score_id(pdf):
         return PDF_ID_HAS_A_READING.format(kind="quick", score_id=score_id)
-    if await failed_for_good(card_of(pdf["digest"])):
+    if await failed_for_good(card_of_record(pdf)):
         return PDF_ID_UNREADABLE
     return (PDF_ID_WITHOUT_A_SCORE if "quick" in pdf else PDF_NOT_READ_YET).format(again=pdf["again"])
 
@@ -1949,7 +1968,8 @@ async def question_first(data: bytes, digest: str, source: str, route: str | Non
     except Exception as error:
         call["first_look"] = type(error).__name__
         return None
-    question = {"pages": pages, "again": CALL_AGAIN[tool], "digest": digest, "asked": time.time()}
+    question = {"pages": pages, "again": CALL_AGAIN[tool], "digest": digest, "asked": time.time(),
+                "homr": HOMR_READS_SCANS and scan}
     await anyio.to_thread.run_sync(store.put, reading_key(reading), json.dumps(question).encode())
     call.update(careful="asked", pages=pages, scan=scan)
     first_only = QUICK_FIRST_PAGES.format(count=pdf_reader.READ_PAGES) if pages > pdf_reader.READ_PAGES else ""
@@ -2564,7 +2584,7 @@ async def careful_reading(ctx: Context, score_id: str) -> CallToolResult:
     quick_id = await quick_score_id(pdf) if "digest" in pdf else clean_id(score_id)
     kept = (QUICK_STAYS.format(score_id=quick_id) if quick_id
             else CAREFUL_STAYS.format(score_id=pdf["careful"]) if "careful" in pdf else None)
-    if not kept and await failed_for_good(card_of(pdf["digest"])):
+    if not kept and await failed_for_good(card_of_record(pdf)):
         kept = NO_QUICK_AT_ALL
     if chatgpt_route(*request_parts(ctx)) == "ordinary":
         told = fact_key(clean_id(score_id), f"{TOLD_HOW_TO_START}-{caller() or ''}")
@@ -3169,7 +3189,7 @@ async def read_work(request: Request) -> Response:
     if asked.get("x-read-machine", MACHINE) != MACHINE:
         return Response(status_code=ANOTHER_MACHINE)
     digest = hashlib.sha256(data).hexdigest()
-    card_key = card_of(digest)
+    card_key = card_of(digest, await anyio.to_thread.run_sync(for_homr, data))
     held = json.loads(await anyio.to_thread.run_sync(store.get, marker_of(card_key)) or b"{}")
     if not asked.get("x-read-token") or held.get("token") != asked["x-read-token"]:
         return Response(status_code=403)
@@ -3204,7 +3224,7 @@ def main() -> None:
         read_ahead.save(SERVER_FILES, verovio_workers.library_files())
         return
     verovio_workers.start()
-    write_line({"severity": "INFO", "message": "server imported", "imports_s": round(STARTED - IMPORTS_BEGUN, 1),
+    write_line({"severity": "INFO", "message": "server imported", "imports_s": round(STARTED - IMPORTS_BEGUN, 1), "homr_reads_scans": HOMR_READS_SCANS,
                 "read_ahead": read_ahead.report})
     if service := os.environ.get("K_SERVICE"):
         start_tracing(service)

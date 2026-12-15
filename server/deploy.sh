@@ -4,6 +4,7 @@ cd "$(dirname "$0")/.."
 
 PROJECT=${1:?usage: server/deploy.sh PROJECT_ID [staging]}
 STAGE=${2:-production}
+SCAN_READER=${SCAN_READER:-}
 REGION=us-central1
 SERVICE=sheet-music-analysis
 BUCKET=$PROJECT-data
@@ -21,6 +22,9 @@ if [ "$STAGE" = staging ]; then
   APP_NAME=@CHATGPT_APP_NAME=sheet-music-staging
 elif [ "$STAGE" != production ]; then
   echo "unknown stage: $STAGE" >&2
+  exit 1
+elif [ -n "$SCAN_READER" ]; then
+  echo "SCAN_READER is for staging only" >&2
   exit 1
 else
   if [ -z "${CAREFUL_READING+set}" ]; then
@@ -93,11 +97,11 @@ cat > /tmp/$SERVICE-cleanup.json <<'EOF'
  {"name": "recent-servers", "action": {"type": "Keep"}, "mostRecentVersions": {"packageNamePrefixes": ["server"], "keepCount": 5}}]
 EOF
 gcloud artifacts repositories set-cleanup-policies "$SERVICE" --location="$REGION" --policy=/tmp/$SERVICE-cleanup.json --no-dry-run
-BASE=$REGION-docker.pkg.dev/$PROJECT/$SERVICE/base:$(cat Dockerfile.base pyproject.toml uv.lock | sha256sum | cut -c1-16)
+BASE=$REGION-docker.pkg.dev/$PROJECT/$SERVICE/base:$( (cat Dockerfile.base pyproject.toml uv.lock; [ -z "$SCAN_READER" ] || cat server/homr-requirements.txt server/homr-weights.sha256) | sha256sum | cut -c1-16)
 if ! gcloud artifacts docker images describe "$BASE" >/dev/null 2>&1; then
-  gcloud builds submit --config=cloudbuild.yaml --substitutions=_DOCKERFILE=Dockerfile.base,_IMAGE="$BASE"
+  gcloud builds submit --config=cloudbuild.yaml --substitutions=_DOCKERFILE=Dockerfile.base,_IMAGE="$BASE",_SCAN_READER="$SCAN_READER"
 fi
-gcloud builds submit --config=cloudbuild.yaml --substitutions=_BASE="$BASE",_IMAGE="$IMAGE"
+gcloud builds submit --config=cloudbuild.yaml --substitutions=_BASE="$BASE",_IMAGE="$IMAGE",_SCAN_READER="$SCAN_READER"
 DIGEST=$(gcloud artifacts docker images describe "$IMAGE" --format='value(image_summary.fully_qualified_digest)')
 cat > /tmp/$SERVICE-sources.json <<'EOF'
 {"rule": [{"action": {"type": "Delete"}, "condition": {"age": 7, "matchesPrefix": ["source/"]}}]}
@@ -113,7 +117,7 @@ gcloud run deploy "$RUN_SERVICE" --image="$DIGEST" --region="$REGION" \
   --service-account="$ACCOUNT" "${ACCESS[@]}" "${PROXY_KEY[@]}" \
   --execution-environment=gen2 --cpu=4 --memory=4Gi --concurrency=12 --min-instances=0 --max-instances=2 --timeout=900 \
   --startup-probe=tcpSocket.port=8080,timeoutSeconds=240,periodSeconds=240,failureThreshold=3 \
-  --set-env-vars="^@^BUCKET=$BUCKET@PUBLIC_BASE_URL=$PUBLIC_BASE_URL@CONNECTOR_URL=${CONNECTOR_URL:-$PUBLIC_BASE_URL/mcp}@KIT_ELSEWHERE=$KIT_ELSEWHERE@CAREFUL_READING=${CAREFUL_READING:-}@OWN_ADDRESS=$OWN_ADDRESS$LIMITS$APP_NAME"
+  --set-env-vars="^@^BUCKET=$BUCKET@PUBLIC_BASE_URL=$PUBLIC_BASE_URL@CONNECTOR_URL=${CONNECTOR_URL:-$PUBLIC_BASE_URL/mcp}@KIT_ELSEWHERE=$KIT_ELSEWHERE@CAREFUL_READING=${CAREFUL_READING:-}@OWN_ADDRESS=$OWN_ADDRESS@SCAN_READER=$SCAN_READER$LIMITS$APP_NAME"
 if [ "$STAGE" = production ]; then
   REVISION=$(gcloud run services describe "$RUN_SERVICE" --region="$REGION" --format='value(status.latestReadyRevisionName)')
   git tag "prod-${REVISION#$SERVICE-}"

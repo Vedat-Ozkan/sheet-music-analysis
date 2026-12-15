@@ -1,10 +1,19 @@
 # Used by server/deploy.sh for both images: the base (Dockerfile.base) and the server on top of it (Dockerfile).
 steps:
   - name: gcr.io/cloud-builders/docker
-    args: ["build", "-f", "${_DOCKERFILE}", "--build-arg", "BASE=${_BASE}", "-t", "${_IMAGE}", "."]
+    args: ["build", "-f", "${_DOCKERFILE}", "--build-arg", "BASE=${_BASE}", "--build-arg", "SCAN_READER=${_SCAN_READER}", "-t", "${_IMAGE}", "."]
+  - name: gcr.io/cloud-builders/docker
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        if [ "${_SCAN_READER}" = homr ] && [ "${_DOCKERFILE}" = Dockerfile ]; then
+          docker run --rm --network=none --memory=4g -v /workspace/tests/data:/pages:ro "${_IMAGE}" python -m server.check_homr /pages/chopin-op67-small-page-scan.pdf
+        fi
 images: ["${_IMAGE}"]
 substitutions:
   _DOCKERFILE: Dockerfile
   _BASE: ""
+  _SCAN_READER: ""
   _IMAGE: ""
 timeout: 2400s

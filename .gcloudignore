@@ -10,5 +10,10 @@
 !/skill/
 /skill/*
 !/skill/SKILL.md
+!/tests/
+/tests/*
+!/tests/data/
+/tests/data/*
+!/tests/data/chopin-op67-small-page-scan.pdf
 __pycache__/
 .uuid
