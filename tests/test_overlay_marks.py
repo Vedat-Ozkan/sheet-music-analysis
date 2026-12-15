@@ -582,3 +582,14 @@ def test_page_key_names_shaded_bars(chopin, chopin_annotations):
 def test_page_key_has_words_for_every_code_the_engine_draws():
     assert set(page_key.NCT_WORDS) == set(overlay.NCT_NAMES.values())
     assert set(page_key.fault_words()) == set(part_writing.LABELS.values())
+
+
+def test_a_non_chord_tone_code_stands_where_it_would_without_sung_words(layouts, monkeypatch):
+    mark = {"type": "nct", "note": _ref(1, 1.0, 1, "A4"), "label": "PT"}
+    _chorale("bwv419", [mark], (0, 4))
+    with_words = _word(layouts[-1], "PT")
+    assert any(system.words for system in layouts[-1].systems)
+    monkeypatch.setattr(PageLayout, "_obstacles", staticmethod(
+        lambda system, off_words=True: system.content + [box for measure in system.measures for box in measure.lines]))
+    _chorale("bwv419", [mark], (0, 4))
+    assert _word(layouts[-1], "PT") == with_words

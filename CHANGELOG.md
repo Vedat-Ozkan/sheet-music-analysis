@@ -4,7 +4,7 @@ What changed for users, newest first. Numbers in brackets are entries in `docs/e
 
 ## Unreleased
 
-- Not released yet: part-writing mistake labels and other small labels are placed off the sung words; a PDF chosen in Claude and already read can be analysed by its own id without being read again [292].
+- Not released yet: part-writing mistake labels are placed off the sung words; a PDF chosen in Claude and already read can be analysed by its own id without being read again [292].
 - Not released yet: a key the chat writes as words ("E minor", "Eb major", "f-moll") now reaches the Analysis as text download and keeps its figured-bass numerals; a key that cannot be read is drawn as written and the chat says why there is no text download [294].
 - Not released yet: ChatGPT is told that the careful reading runs in its Work mode and that a PDF already read is ready to be analysed, so a chat in Chat mode should start fewer careful readings it cannot run [297].
 - Not released yet: after a PDF is read, the card offers the music as a MusicXML download (under "More downloads"), without waiting for an analysis; the file holds the reading as it is, misread bars included [300].
