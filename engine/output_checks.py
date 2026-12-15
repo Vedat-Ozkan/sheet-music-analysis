@@ -8,6 +8,7 @@ import xml.etree.ElementTree as ET
 
 from engine.overlay import S, Box, PageLayout
 from engine.render import PAPER
+from engine.score import pitch_class, read_key
 
 log = logging.getLogger(__name__)
 SYSTEM_INSIDE_PAGE = "every system lies inside its page"
@@ -21,6 +22,8 @@ ANALYSIS_DRAWN = "at least one analysis mark is drawn"
 DOWNLOAD_READS_BACK = "the {kind} download reads back"
 READING_HAS_NOTES = "a reading has pitched notes"
 READING_PAGES = "a reading has at most twice the pages read"
+KEYS_READ = "every key in the analysis can be read"
+ROMANTEXT_BEAT = re.compile(r"(?:^|\s)b[\d.]+(?=\s)")
 CARD_SHEETS = 2.0
 LABELS_SHARE = 0.25
 CRUSHED_GAP = 1.0
@@ -164,14 +167,27 @@ def download_reads_back(kind: str, data: bytes) -> bool:
             return bool(midi_file.tracks)
         if kind == "MusicXML":
             return bool(converter.parseData(data.decode(), format="musicxml").recurse().notes)
-        return bool(converter.parseData(data.decode(), format="romantext").recurse().getElementsByClass("RomanNumeral"))
+        text = data.decode()
+        numerals = list(converter.parseData(text, format="romantext").recurse().getElementsByClass("RomanNumeral"))
+        heard = {(numeral.key.tonic.pitchClass, numeral.key.mode == "minor") for numeral in numerals if numeral.key}
+        return bool(numerals) and all(key and (pitch_class(key), key[0].islower()) in heard for key in romantext_keys(text))
     except Exception:
         return False
+
+
+def romantext_keys(text: str) -> list[str | None]:
+    bars = (re.match(r"m\d\S*(.*)", line) for line in text.splitlines())
+    return [read_key(chord.rsplit(":", 1)[0]) for bar in bars if bar for chord in ROMANTEXT_BEAT.split(bar[1]) if ":" in chord]
 
 
 @only_logs
 def check_download(kind: str, data: bytes) -> None:
     report(DOWNLOAD_READS_BACK.format(kind=kind), [] if download_reads_back(kind, data) else [1])
+
+
+@only_logs
+def check_keys(written: list[str]) -> None:
+    report(KEYS_READ, [] if all(map(read_key, written)) else [1])
 
 
 @only_logs

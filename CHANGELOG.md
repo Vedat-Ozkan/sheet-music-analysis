@@ -5,6 +5,7 @@ What changed for users, newest first. Numbers in brackets are entries in `docs/e
 ## Unreleased
 
 - Not released yet: part-writing mistake labels and other small labels are placed off the sung words; a PDF chosen in Claude and already read can be analysed by its own id without being read again [292].
+- Not released yet: a key the chat writes as words ("E minor", "Eb major", "f-moll") now reaches the Analysis as text download and keeps its figured-bass numerals; a key that cannot be read is drawn as written and the chat says why there is no text download [294].
 - Not released yet: ChatGPT's how-to for the careful reading says "open a new chat and set it to Work" instead of "switch from Chat to Work at the top", in the chat's notes, the listing and the How to use page.
 
 ## 2026-12-13: Claude plugin 1.12.2

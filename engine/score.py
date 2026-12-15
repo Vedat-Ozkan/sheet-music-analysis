@@ -173,6 +173,30 @@ def pitch_class(name: str) -> int:
     return (STEPS[name[0].upper()] + alteration(name[1:])) % 12
 
 
+KEY_LETTER = re.compile(r"(?P<letter>[A-Ga-g])(?P<signs>[#♯]{0,2}|[b♭]{0,2}|-{0,2})")
+KEY_IN_WORDS = re.compile(r"(?P<letter>[A-Ga-g])(?P<signs>[#♯]{0,2}|[b♭]{0,2}|-{1,2}(?=\s))(?:\s*(?P<mode>(?i:major|minor|maj|min))|(?P<m>m))")
+GERMAN_KEY = re.compile(r"(?P<letter>[A-Ha-h])(?P<signs>is|es|(?<=[AEae])s|[#♯b♭])?[- ]?(?P<mode>(?i:dur|moll))")
+GERMAN_SIGNS = {"is": "#", "es": "b", "s": "b", "#": "#", "♯": "#", "b": "b", "♭": "b"}
+PLAIN_SIGNS = str.maketrans("♭♯-", "b#b")
+
+
+def read_key(written: str | None) -> str | None:
+    text = (written or "").strip().removesuffix(":").strip()
+    if letters := KEY_LETTER.fullmatch(text):
+        return letters["letter"] + letters["signs"].translate(PLAIN_SIGNS)
+    if words := KEY_IN_WORDS.fullmatch(text):
+        minor = bool(words["m"]) or words["mode"].lower().startswith("min")
+        letter, signs = words["letter"], words["signs"].translate(PLAIN_SIGNS)
+    elif german := GERMAN_KEY.fullmatch(text):
+        minor = german["mode"].lower() == "moll"
+        letter = german["letter"].upper()
+        signs = GERMAN_SIGNS.get(german["signs"], "b" if letter == "B" else "")
+        letter = "B" if letter == "H" else letter
+    else:
+        return None
+    return (letter.lower() if minor else letter.upper()) + signs
+
+
 def normalise_pitch(pitch: str) -> str:
     return pitch[0].upper() + pitch[1:].replace("-", "b")
 
