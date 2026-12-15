@@ -7,6 +7,6 @@ Work that shaped the product but is not part of it. Nothing here runs on the ser
 
 The investigation scripts and notes of the 2026-11-04 reading review were removed from the tree on 2026-11-21. They are in git history up to commit 2953d5b (`git show 2953d5b:spike/omr/review-2026-11-04/...`).
 
-The reader research under `omr/speed/` (speed and pitch studies, ceilings, the solver trial, generated launchers, result files, the fork patches), the bench analysis scripts, the triplet evaluation and the first spike's page scripts were removed on 2026-12-15, as the old reader is frozen. They are in git history up to commit 3e7a16b (`git show 3e7a16b:spike/omr/speed/...`).
+The reader research under `omr/speed/` (speed and pitch studies, ceilings, the solver trial, generated launchers, result files, the fork patches), the bench analysis scripts, the triplet evaluation, the first spike's page scripts and the step 2 scripts (`omr/step2/bench.py`, `omr/step2/sandbox_probe.py`) were removed on 2026-12-15, as the old reader is frozen. They are in git history up to commit 3e7a16b (`git show 3e7a16b:spike/omr/speed/...`); the step 2 scripts are in the commit before 175692e (`git show 175692e^:spike/omr/step2/sandbox_probe.py`).
 
 What each experiment found is in `docs/engineering-log.md`.

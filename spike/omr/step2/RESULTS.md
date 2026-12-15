@@ -1,5 +1,7 @@
 # OMR step 2: where PDF reading runs (2026-10-11)
 
+> The scripts this document names, `bench.py` and `sandbox_probe.py`, were removed on 2026-12-15; they are in git history (`git show 175692e^:spike/omr/step2/sandbox_probe.py`).
+
 > Historical record of the 2026-10-11 spike. The reader in use today is described in `README.md` and `docs/engineering-log.md`.
 
 Local only. Nothing deployed, committed or changed in the Cloud. The production Dockerfile and the skill are untouched. Tool: Audiveris 5.11.0 (same `.deb` as the spike).

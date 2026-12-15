@@ -5,7 +5,10 @@ What changed for users, newest first. Numbers in brackets are entries in `docs/e
 ## Unreleased
 
 - Not released yet: ChatGPT's how-to for the careful reading says "open a new chat and set it to Work" instead of "switch from Chat to Work at the top", in the chat's notes, the listing and the How to use page.
-- Not released yet: Claude plugin 1.12.2 names its icon in plugin.json, so Claude's directory shows it on the listing; the icon file was already in the plugin but nothing pointed to it [290].
+
+## 2026-12-13: Claude plugin 1.12.2
+
+- Claude plugin 1.12.2 names its icon in plugin.json, so Claude's directory shows it on the listing; the icon file was already in the plugin but nothing pointed to it [290].
 
 ## 2026-12-13: server 00074-6g4
 
