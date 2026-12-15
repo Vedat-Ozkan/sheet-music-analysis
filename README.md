@@ -130,7 +130,7 @@ Draws nine analysed passages, from a Bach chorale to Dvořák's full orchestra, 
 .venv/bin/python -m eval.judge                                 # compare with what a teacher wrote about each piece
 ```
 
-`eval/pieces.py` lists 25 pieces from Bach to Ravel, each paired with a published human analysis (how they were chosen is in `reports/Scores with published analyses.md`). Thirteen have a chord-by-chord reading by a human analyst that a script can compare against; the rest have prose only. Scores, labels and results are kept in `out/eval/` and are not committed. The review and judge steps call `claude -p`. With `ANTHROPIC_API_KEY` in `.env` (not committed) they bill to that API key, and each run's cost is added to `out/api-spend.jsonl`; without it they use the account Claude Code is signed in with.
+`eval/pieces.py` lists 25 pieces from Bach to Ravel, each paired with a published human analysis (how they were chosen is in `docs/archive/reports/Scores with published analyses.md`). Thirteen have a chord-by-chord reading by a human analyst that a script can compare against; the rest have prose only. Scores, labels and results are kept in `out/eval/` and are not committed. The review and judge steps call `claude -p`. With `ANTHROPIC_API_KEY` in `.env` (not committed) they bill to that API key, and each run's cost is added to `out/api-spend.jsonl`; without it they use the account Claude Code is signed in with.
 
 Results, and the problems met along the way, are written up in `docs/engineering-log.md`.
 
