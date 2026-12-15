@@ -5872,6 +5872,41 @@ Two judges looked at 49 drawn pages (all firing ones and 12 near the threshold):
 
 **Checks.** Looked at in Chrome at 1400, 929, 390 and 360 px: no sideways overflow on any page, the slide controls stay on one row, the slideshow advances every 7 s, pause stops both the pen and the change of slide, and it freezes off screen. `tests/test_site_facts.py` and the other tests that read `site/`: 13 passed. NOT RUN: Safari and a real phone.
 
+### 299. homr on scans of music it has not been trained on: both versions pass a rule written beforehand (2026-12-15, branch `homr-1.0`, no code change, nothing released)
+
+**Question.** homr is a second PDF reader, tried on staging in November [169, 171, 172, 174]. It looked far better than ours on scans, but most test pages were of works in its training collections. Does the lead hold on other works, and is version 0.7.1 or 1.0 the better one?
+
+**Set and rule.** 23 scans already on this PC, 1,300 bars, 61 pages, 9 composers, each with the correct score made from the same edition (DCML collections, converted with MuseScore 4.7.7): 20 for piano (Medtner, Schulhoff, Rachmaninoff, Liszt, Poulenc, Wagner, Dvorak), a Mendelssohn quartet movement, and a violin and a cello part by Pleyel in a 1780s print. None was found in homr's training collections: every PDMX score (about 254,000) and the local OpenScore songs and quartets were searched for runs of 12 notes, and the same search does find Mozart K. 545, the Bach prelude and the Beethoven movement of our older scan set. GrandStaff is not on this PC; its published composers are not among the nine. The pass rule was written before any reader ran: more bars exact with a 95% range above zero, fewer wrong bass notes, no more scores with a wrong bar count, no larger share of bars wrong without a warning, at least 400 bars from 12 scores by 4 composers.
+
+| 23 scans, 1,300 bars | Ours (sma.8) | homr 0.7.1 | homr 1.0 |
+|---|---|---|---|
+| Bars exact | 133 (10.2%) | 585 (45.0%) | 698 (53.7%) |
+| Lead over ours, points, 95% range | | 29 to 40 | 30 to 56 |
+| Wrong bass notes at bar starts, of 1,273 | 781 | 207 | 228 |
+| Scores with a wrong bar count | 6 | 6 | 2 |
+| Bars wrong without a warning | 420 (32.3%) | 349 (26.8%) | 296 (22.8%) |
+| Piano, 963 bars, exact | 124 | 455 | 578 |
+| Not piano, 337 bars, exact | 9 | 130 | 120 |
+
+Both versions pass. By the rule 1.0 is the better: fewer wrong bar counts, and more exact bars. Our reader could not read two one-page scans and lost a page of a third; its Waltz (0 of 71 bars) has the opening bass clef of the left hand missed, checked on the drawn page.
+
+**Bar counts.** On the ten songs of entry 174, 1.0 miscounted two: it took the paper's lower edge for a staff (4 extra bars), and read a bar line after a small note in brackets in the voice staff only (1 extra). Finding this opened two songs of a set meant for totals only. On the new scans its two misses are the one-staff parts: it took three lines of the violin part for one system (0 of 108 bars exact; 0.7.1 got 47), and lost 5 bars of the cello part. 0.7.1 adds an empty bar at repeat signs and first and second endings; with bars that have no notes or rests in any part dropped, its wrong counts fall from 6 to 2 and nothing else moves. 1.0 also numbered one Medtner piece from bar 0 although it has no pickup, which is 48 of its 228 wrong bass notes.
+
+**Clean typeset PDFs.** 15 of the `bench` set (works homr may have trained on), then 6 typeset Bartok Bagatelles the search did not find, an extra check outside the rule:
+
+| Bars exact / wrong without a warning | Ours | homr 0.7.1 | homr 1.0 |
+|---|---|---|---|
+| `bench`, 534 bars | 438 / 33 | 425 / 82 | 467 / 41 |
+| Bartok, 310 bars | 248 / 36 | 229 / 58 | 272 / 26 |
+
+"homr for scans, ours for clean PDFs" holds against 0.7.1 and no longer against 1.0. The lead on `bench` could be chance (95% range -0.4 to 11.9 points; Bartok 0.0 to 12.3), and homr writes no lyrics or words, which this scoring does not count.
+
+**Note positions.** homr writes each note's place on the page as a comment, and our import drops comments. Turning them into the `default-x` our reader's files carry took about ten lines in the test script. With them our check that notes sounding together stand together also runs on homr's output: bars wrong without a warning fall from 296 to 223 for 1.0, but right bars shaded rise from 44 to 231, so its limits would have to be set again for homr.
+
+**Limits.** Three scores that are not for piano show a direction, not a result. The new set is late-romantic and modern piano music, harder than most uploads. Each page was read once. Our reader's time limit was raised four times, so a busy PC could not fail it. Lyrics, words and dynamics are not scored.
+
+**NOT RUN:** the staging adapter with 1.0; phone photos; the full suite (no code changed). Rule, scan list, scripts and readings are on the owner's PC in `sheet-music-gate/build-2026-12-15` (`HOMR-RULE.md`, `HOMR-SCANS.md`, `homr-work`).
+
 ## Reproducing
 
 ```bash
