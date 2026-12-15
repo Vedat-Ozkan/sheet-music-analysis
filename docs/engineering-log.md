@@ -5919,7 +5919,7 @@ Two judges looked at 49 drawn pages (all firing ones and 12 near the threshold):
 
 **Checks.** The new chorale test fails 3 of 18 on `main`; the two PDF-id tests fail on `main` too; all pass here. `tools/diff_check.py --base origin/main render partwriting`: 3 of 28 drawings changed, all Schubert's Lindenbaum (three numeral styles), 80 part-writing results unchanged.
 
-**Open.** In the Lindenbaum the two "PT" labels move from between the notes and the words to above the staff, with pointer lines that can be taken for note stems, one crossing the triplet's 3.
+**Codes of non-chord tones stay where they were** (branch `labels-nct-unchanged`). With words as obstacles for every label, the two "PT" labels in the Lindenbaum moved above the staff, with pointer lines that can be taken for note stems, one crossing the triplet's 3. Only fault labels now avoid the words: `tools/diff_check.py --base origin/main render` shows 0 of 28 drawings changed. The cost, from the review's count on 246 stepwise notes of 23 sung files: 2 "PT" labels touch a word, as before this entry.
 
 ### 294. A key written in words is understood by the text download and figured bass (2026-12-15, branch `keys-in-words`)
 

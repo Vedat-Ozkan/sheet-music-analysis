@@ -314,21 +314,21 @@ class PageLayout:
                 if (upper is None or box.bottom > upper) and (lower is None or box.y < lower)
             ]
 
-    def _is_free(self, system: System, box: Box) -> bool:
+    def _is_free(self, system: System, box: Box, off_words: bool = True) -> bool:
         return not any(
             other.x < box.right and other.right > box.x and other.y < box.bottom and other.bottom > box.y
-            for other in self._obstacles(system)
+            for other in self._obstacles(system, off_words)
         )
 
-    def _overlap(self, system: System, box: Box) -> float:
+    def _overlap(self, system: System, box: Box, off_words: bool = True) -> float:
         return sum(
             max(0.0, min(box.right, other.right) - max(box.x, other.x)) * max(0.0, min(box.bottom, other.bottom) - max(box.y, other.y))
-            for other in self._obstacles(system)
+            for other in self._obstacles(system, off_words)
         )
 
     @staticmethod
-    def _obstacles(system: System) -> list[Box]:
-        return system.content + system.words + [box for measure in system.measures for box in measure.lines]
+    def _obstacles(system: System, off_words: bool = True) -> list[Box]:
+        return system.content + (system.words if off_words else []) + [box for measure in system.measures for box in measure.lines]
 
     @staticmethod
     def _reserve(system: System, box: Box, pad: float = LABEL_PAD) -> None:
@@ -341,7 +341,7 @@ class PageLayout:
             self._reserve(system, Box(min(xa, xb), min(ya, yb), abs(xb - xa), abs(yb - ya)), pad=30)
 
     def _place_label(self, system: System, anchor: Box, width: float, height: float, below: bool = False,
-                     limit: float | None = None) -> tuple[float, float]:
+                     limit: float | None = None, off_words: bool = True) -> tuple[float, float]:
 
         def above(distance: float) -> tuple[float, float]:
             return anchor.cx, anchor.y - distance - height / 2
@@ -364,9 +364,9 @@ class PageLayout:
             kept = [spot for spot in spots if padded(spot).bottom <= limit]
             spots = kept or spots
         for spot in spots:
-            if self._is_free(system, padded(spot)):
+            if self._is_free(system, padded(spot), off_words):
                 return spot
-        return min(spots, key=lambda spot: self._overlap(system, padded(spot)))
+        return min(spots, key=lambda spot: self._overlap(system, padded(spot), off_words))
 
     def x_at(self, measure_number: int, offset: Fraction) -> tuple[System, float]:
         measure = self.index.measure(measure_number)
@@ -685,7 +685,7 @@ class PageLayout:
         string = NCT_NAMES.get(string.strip().upper(), string)
         self.shown.add(("nct", string))
         width, height = text.width(string, LABEL_SIZE), LABEL_SIZE
-        cx, cy = self._place_label(system, circle, width, height, below=event.staff > 1)
+        cx, cy = self._place_label(system, circle, width, height, below=event.staff > 1, off_words=False)
         label = Box(cx - width / 2, cy - height / 2, width, height)
         over = label.x < circle.right and label.right > circle.x
         level = label.y < circle.bottom and label.bottom > circle.y
