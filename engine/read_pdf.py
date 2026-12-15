@@ -63,6 +63,7 @@ DEFAULT_PART_NAMES = {"Voice", "NoName"}
 INSTRUMENT_NAMES = sorted({kind().instrumentName for _, kind in inspect.getmembers(instrument, inspect.isclass)
                            if issubclass(kind, instrument.Instrument) and kind().instrumentName} - DEFAULT_PART_NAMES)
 SAME_BAR_WIDTH = 0.02
+PICKUP_SPREAD = 1 / 3
 DOUBLE_BARS = {"light-light", "light-heavy", "heavy-light", "heavy-heavy"}
 _SWITCH = "org.audiveris.omr.sheet.ProcessingSwitches."
 _BASE = ["-option", _SWITCH + "indentations=false",
@@ -75,7 +76,7 @@ SETTINGS = [_BASE, _BASE + _SMALL + ["-option", _SWITCH + "implicitTuplets=true"
 THIN_BEAM_SETTINGS = [setting + ["-option", "org.audiveris.omr.sheet.ScaleBuilder.beamMinFraction=0.2"]
                       for setting in SETTINGS]
 _LELAND = ["-option", "org.audiveris.omr.ui.symbol.MusicFont.defaultMusicFamily=Leland"]
-READER = "5.11.0-sma.8-best2-tuplet-rests-eight-leland-ocr-r9-page-size-marks-thin-beams-fingering"
+READER = "5.11.0-sma.8-best2-tuplet-rests-eight-leland-ocr-r9-page-size-marks-thin-beams-fingering-packed-pickup"
 MIN_NOTES = 0.95
 RETRY_ABOVE = 3
 
@@ -191,6 +192,10 @@ def _problem_spots(score: bytes, *, timing: bool) -> tuple[list[int], bool]:
             guessed = True
             part_bars = [(position, number, common[0][0], voices) for position, number, _, voices in part_bars]
         bars.extend((*bar, guessed) for bar in part_bars if bar[2])
+    opening_lengths = {max(length for (staff, *_), length in voices.items() if staff == each)
+                       for position, _, _, voices, _ in bars if position == 1 for each in {staff for staff, *_ in voices}}
+    if len(opening_lengths) > 1 and measures[0].is_pickup:
+        timing_errors.add(measures[0].number)
     uneven = []
     for i, (position, number, full, voices, guessed) in enumerate(bars):
         longest = max(voices.values())
@@ -590,7 +595,7 @@ def _read_with_every_setting(data: bytes, audiveris: str, raw, pages: int, scan:
     counts = [_pitched_notes(reading[0]) for reading in readings]
     complete = [reading for reading, count in zip(readings, counts) if count >= MIN_NOTES * max(counts)]
     musicxml, skipped, _ = min(complete, key=lambda reading: (len(reading[1]), len(reading[2])))
-    for repair in (infer_tuplet_rests, infer_triplets):
+    for repair in (infer_tuplet_rests, infer_triplets, number_packed_pickup):
         try:
             musicxml = repair(musicxml)
         except Exception:
@@ -764,7 +769,7 @@ def _append_movement(joined: ET.Element, movement: ET.Element) -> None:
     bars_beside = _longest_part(movement)
     offset = max(_bar_number(bar) for bar in bars_before) + 1 - min(_bar_number(bar) for bar in bars_beside)
     for bar in movement.iter("measure"):
-        bar.set("number", re.sub(r"\d+", lambda number: str(int(number.group()) + offset), bar.get("number"), count=1))
+        _shift_number(bar, offset)
     unmatched = list(parts)
     silent = list(parts)
     for part in movement.findall("part"):
@@ -1098,13 +1103,47 @@ def _share_numbers_of_split_bars(root: ET.Element) -> None:
         length = max(Fraction(_bar_length(bar), each) for bar, each in zip(bars, divisions))
         if shift:
             for bar in bars:
-                bar.set("number", re.sub(r"\d+", lambda number: str(int(number.group()) - shift), bar.get("number"), count=1))
+                _shift_number(bar, -shift)
         if before is not None and _second_half(before, (bars, length, full)):
             for bar in bars:
                 bar.set("number", "X" + before[0][0].get("number"))
                 bar.set("implicit", "yes")
             shift += 1
         before = (bars, length, full)
+
+
+def _shift_number(bar: ET.Element, offset: int) -> None:
+    bar.set("number", re.sub(r"\d+", lambda number: str(int(number.group()) + offset), bar.get("number"), count=1))
+
+
+def number_packed_pickup(score: bytes) -> bytes:
+    root = ET.fromstring(score)
+    parts = root.findall("part")
+    opening = list(zip(*(part.findall("measure") for part in parts)))[:3]
+    if len(opening) < 3 or opening[0][0].get("number") != "1" or opening[0][0].get("implicit") == "yes":
+        return score
+    divisions = [int(part.findtext("measure/attributes/divisions") or 1) for part in parts]
+    missing, full = [], None
+    for bars in opening:
+        full = _full_bar(bars[0]) or full
+        if full is None:
+            return score
+        missing.append(full - max(Fraction(_bar_length(bar), each) for bar, each in zip(bars, divisions)))
+    short_then_full = TOLERANCE < missing[0] < full and all(abs(length) <= TOLERANCE for length in missing[1:])
+    spread, *next_spreads = map(_notes_spread, opening)
+    if not short_then_full or not 0 < spread < PICKUP_SPREAD * min(next_spreads):
+        return score
+    for part in parts:
+        for bar in part.findall("measure"):
+            _shift_number(bar, -1)
+        part.find("measure").set("implicit", "yes")
+    return ET.tostring(root, encoding="utf-8", xml_declaration=True)
+
+
+def _notes_spread(bars: tuple[ET.Element, ...]) -> float:
+    places = [float(note.get("default-x")) for bar in bars for note in bar.findall("note")
+              if note.find("pitch") is not None and note.find("grace") is None and note.get("default-x")]
+    return max(places) - min(places) if places else 0
 
 
 def _second_half(before: tuple, after: tuple) -> bool:

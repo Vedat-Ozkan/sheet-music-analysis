@@ -5872,6 +5872,28 @@ Two judges looked at 49 drawn pages (all firing ones and 12 near the threshold):
 
 **Checks.** Looked at in Chrome at 1400, 929, 390 and 360 px: no sideways overflow on any page, the slide controls stay on one row, the slideshow advances every 7 s, pause stops both the pen and the change of slide, and it freezes off screen. `tests/test_site_facts.py` and the other tests that read `site/`: 13 passed. NOT RUN: Safari and a real phone.
 
+### 298. A pickup the PDF reader did not mark is bar 0 (2026-12-15, branch `pdf-pickup-numbers`, nothing deployed)
+
+**Problem.** In the Schirmer scan of Chopin's Prelude Op. 28 No. 4 the pickup was bar 1 and every later number was one above print. The reader gave the pickup 2.5 beats in the right hand and 1 in the left, left it unmarked and lost the last bar.
+
+**Why PDFs were left out of the pickup guess.** Entry 190 did it as a precaution, not for a failure it had seen: a short first bar in a reading may be a misread whole bar. The precaution was right. The guess made for uploaded files (all staves end together, or the last bar completes the first) would miss this Chopin and number five normal openings as pickups in the stored runs of our reader (Viardot, Ravel, two prints of one Rachmaninoff song, Hensel).
+
+**Rule.** `number_packed_pickup` in `engine/read_pdf.py`, the last step of a reading: the reader left the first bar unmarked as bar 1; it is shorter than its known meter; the next two bars are exactly full; and its first and last notes lie less than a third as far apart as in either of those bars. It looks at where the notes are printed because the note lengths are what was misread. The bar is written into the stored score as the reader writes its own pickups (`number="0" implicit="yes"`, later bars one lower), so the note table, drawing, card, corrections and downloads read one number. Uploaded files do not pass through it.
+
+**Measured** on 301 stored readings of our reader with a correct score (179 pieces, 13,170 bars; some pieces are there in several prints). Before and after: pickups found 76 and 79, missed 9 and 6, false 5 and 5. Bars with the wrong number: 1,724 and 1,481 of 13,065 matched.
+- Changed, all three real pickups: the Chopin scan (25 of its 26 bars now numbered as printed, 0 before), Tchaikovsky Op. 37 No. 8 in an old LilyPond print (199 of 199), Faltis "Zeig mir" in a Verovio print (19 of 19).
+- Still missed: Fauré "C'est l'extase" (bar 2 or 3 not full), Webern "Noch zwingt mich Treue" and Beethoven Op. 49 No. 1 ii (long pickups, notes too spread out), three with no time signature read or a badly misread opening.
+- The 5 false ones (3 pieces) are marked as pickups by the reader itself. The same distance test cannot undo them: real pickups the reader marked are as spread out.
+- Stress test: the rule tried on every later bar of 375 stored readings (13,454 bars, one-line clips included) as if it opened the piece hit 1 bar that is whole in print. With a limit of one half instead of one third it hit 8. Over 11,170 stored openings from older builds of the reader, the same pieces read many times, it marked 110 of the 292 real pickups left unmarked (the same three prints) and no normal bar; but only 6 different normal openings there were misread as short, so that evidence is thin.
+
+**homr.** Its output has no reader stamp, so the guess for uploads applies and nothing changes: 82 readings, 23 pickups found, 0 missed, 1 false (a 4/4 piece read as 5/4). homr 1.0 writes each note's place as a comment, which our import drops. With those places put back, the new rule marks 2 of the 3 pickups in its 15 stored openings, none falsely; a pickup of one note has no distance to measure. Without them the page says 0 and the downloaded MusicXML keeps homr's own 1, as for uploads today.
+
+**The warning stays.** A pickup in which the staves end at different times is now a doubtful bar, so this Chopin's bar 0 is still shaded. `tools/diff_check.py --base origin/main pdfwarn`: 80 inputs, 0 changed.
+
+**Not fixed: lost or invented bars later in a piece.** With the opening right, they shift the numbers in 53 of the 301 readings, 953 bars (7% of all matched bars), against 528 bars in the 11 readings whose opening is still wrong.
+
+**Effect on stored readings.** The reader's version name changed, so a PDF sent again is read again once. Scores already stored keep their numbers.
+
 ## Reproducing
 
 ```bash

@@ -46,3 +46,7 @@ Uneven-parts fixture (2026-11-22):
   Licence: work public domain; encoding from the music21 corpus, whose per-file licences are not uniform (not individually verified).
   SHA256 (uncompressed): `4b34ed2c07b3e6c6ead0f2e33c9d7c9010f5609b181aa1d839ef79be5c8739b3`.
 - `whole_bar_rest_after_notes.musicxml`: the shape of that bar 45 in a file of its own, so CI checks the rule: one piano part on two staves in 3/4, bar 1 with three quarters above and a half and a quarter below, then a whole-bar rest (no voice, not printed) of 4 quarters written after the notes; bar 2 plain. Constructed valid MusicXML, not an OMR output. SHA256: `607ae441992ebccf421eecc1621c3421c06d4a21dafe4f81ccfaad047a87f9b9`.
+
+Missed-pickup fixture (2026-12-15):
+
+- `chopin_prelude_4_schirmer_scan_reading.musicxml.gz`: gzip of the unchanged stored reading `speed/cache/runs/marks1/bench--chopin-prelude-4--real-scan-schirmer.musicxml`, read from a real scan of Chopin's Prelude Op. 28 No. 4 (G. Schirmer, 1915, public domain in the US). The reader left the pickup unmarked, gave its hands 2.5 and 1 beats, and lost the last bar.

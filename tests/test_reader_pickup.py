@@ -1,13 +1,17 @@
 import asyncio
 import gzip
+import io
 import json
 import re
+import xml.etree.ElementTree as ET
+import zipfile
 from pathlib import Path
 
 import pytest
 
 from engine import notes
-from engine.read_pdf import problem_spots, without_slurs
+from engine.export import export_musicxml
+from engine.read_pdf import RawReading, number_packed_pickup, problem_spots, read_pdf, without_slurs
 from engine.render import load_toolkit, musicxml_file, written_by_the_pdf_reader
 from engine.score import ScoreIndex
 from server import app
@@ -32,6 +36,9 @@ def musicxml(path: Path) -> bytes:
 
 READINGS = [path for path in sorted(DATA.rglob("*")) if path.name.endswith((".musicxml", ".mxl", ".musicxml.gz"))
             and "verovio-crashes" not in path.parts and written_by_the_pdf_reader(musicxml(path).decode("utf-8", "replace"))]
+
+
+SCAN = DATA / "pdf_warnings/chopin_prelude_4_schirmer_scan_reading.musicxml.gz"
 
 
 def first_bar(musicxml: bytes) -> tuple[int, str, bool, bool]:
@@ -121,3 +128,39 @@ def test_a_score_with_no_bars_loads_with_no_bars(software):
              '<part-name>P</part-name></score-part></part-list><part id="P1"></part></score-partwise>').encode()
     assert ScoreIndex(load_toolkit(empty).getMEI()).measures == []
     assert problem_spots(empty)[0] == []
+
+
+@pytest.mark.parametrize("path", READINGS, ids=lambda path: path.name)
+def test_only_the_scan_whose_pickup_the_reader_missed_is_renumbered(path):
+    score = musicxml(path)
+    assert (number_packed_pickup(score) != score) == (path == SCAN)
+
+
+def test_a_short_opening_bar_with_its_notes_spread_out_stays_bar_1():
+    spread = re.sub(rb'default-x="158"', b'default-x="300"', musicxml(SCAN), count=2)
+    assert number_packed_pickup(spread) == spread
+
+
+def test_a_missed_pickup_is_bar_0_in_the_notes_the_download_and_after_a_correction(tmp_path, monkeypatch):
+    packed = io.BytesIO()
+    with zipfile.ZipFile(packed, "w") as archive:
+        archive.writestr("score.xml", musicxml(SCAN))
+
+    def raw(data, audiveris, setting, leland, deadline, stop):
+        return RawReading(packed.getvalue(), [], {"outcome": "done"})
+
+    reading = without_slurs(read_pdf((DATA / "chopin-28-4-mutopia.pdf").read_bytes(), raw=raw).musicxml)
+    names = [str(number) for number in range(25)]
+    index = ScoreIndex(load_toolkit(reading).getMEI())
+    assert [measure.name for measure in index.measures] == names
+    assert [line.split()[0] for line in notes.encode(index).splitlines() if re.match(r"m\d", line)] == [f"m{name}" for name in names]
+    downloaded = ET.fromstring(export_musicxml(reading, {"annotations": []}))
+    assert [bar.get("number") for bar in downloaded.iter("measure")] == names
+    assert first_bar(reading) == (0, "0", True, True)
+
+    monkeypatch.setattr(app, "store", app.LocalStore(tmp_path))
+    app.store.put("scores/SCAN", reading)
+    app.store.put(app.shaded_key("SCAN"), json.dumps(problem_spots(reading)[0]).encode())
+    after, shaded, _ = corrected(correct_bars("SCAN", "m1 len=96\n1.1: 72 B4 24 C5\n2.1: 96 r"))
+    assert [measure.name for measure in ScoreIndex(load_toolkit(after).getMEI()).measures] == names
+    assert 0 in shaded
