@@ -5872,6 +5872,20 @@ Two judges looked at 49 drawn pages (all firing ones and 12 near the threshold):
 
 **Checks.** Looked at in Chrome at 1400, 929, 390 and 360 px: no sideways overflow on any page, the slide controls stay on one row, the slideshow advances every 7 s, pause stops both the pen and the change of slide, and it freezes off screen. `tests/test_site_facts.py` and the other tests that read `site/`: 13 passed. NOT RUN: Safari and a real phone.
 
+### 297. ChatGPT's description of the careful reading names Work mode and says a read PDF is ready to analyse (2026-12-15, branch `chatgpt-ordinary-chat`, nothing released)
+
+**Why.** From 1 to 14 December 13 ChatGPT users in an ordinary chat (Chat mode) reached `careful_reading`, which runs only in Work mode, and were refused 17 times (16 `needs_the_agent`, 1 `not_in_this_chat`). Only 2 of the 17 refusals were followed by a drawn page without the PDF being read again first. 6 of the 13 never got a drawn page at all. At least one call looks unasked for: a user tapped the card's button, which sends "Please analyse this score now.", and `careful_reading` came within the same minute. The log has no chat text and the copy used here is by the minute, so what each user asked for is not known.
+
+**Cause: inferred, not proven.** Before a drawing, an ordinary chat reads about the careful reading in the tool list, and in the reading's note when a PDF has more than 8 pages. ChatGPT keeps one tool list for Chat and Work, and the description of `careful_reading` did not say that it needs Work mode. No test has shown that the description is what starts these calls.
+
+**What changed.** The description of `careful_reading` that ChatGPT and other clients get, and nothing else. It names Work mode, says the user's yes comes first, what each kind of id is for, and that otherwise the score_id is ready for `draft_analysis`. It does not say how to switch to Work, because that might make a chat explain modes instead of drawing (an outside advisor's point, not measured); the first drawn page still says it. Claude has its own description, unchanged. The refusal, the question in Work mode and the routing are unchanged: rewording the refusal was tried in pull request #97, and ChatGPT drew nothing in 2 of 2 staging chats.
+
+**What it does not address.** 4 of the 6 users without a drawn page had already had their notes fetched, and not drawn, before the refusal. 11 of the 18 ChatGPT users with a PDF read and notes but no drawing never called `careful_reading`. 4 more users got the careful reading's steps, so not in an ordinary chat, and handed nothing in.
+
+**Release.** A changed description reaches users only after OpenAI's check; until then the old one stays, and the server works with both.
+
+**Checks.** The two ChatGPT records in `tests/golden/wire` failed on the new text and were rewritten by their generator; Claude's two did not change. A test through the running server checks that ChatGPT's description names Work mode and Claude's does not. Related files (`test_wire_contract`, `test_server_process`, `test_careful_reading`, `test_careful_question`, `test_chatgpt_flow`, `test_structured_results`, `test_site_facts`, `test_skill_build`): 946 passed, 1 skipped (the 40-minute duration pin). NOT RUN: any live chat, in ChatGPT or Claude, and staging. The first thing to try there is whether a Work-mode chat still starts a careful reading, since a chat that does not know its mode might now decline.
+
 ## Reproducing
 
 ```bash
