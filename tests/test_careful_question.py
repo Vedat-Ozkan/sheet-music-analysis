@@ -209,3 +209,32 @@ def test_a_chosen_pdf_read_carefully_names_its_careful_reading_when_its_id_is_gi
     careful = score_id_of(read_carefully("ann", reading))
     answer = text_of(as_person("ann", "draft_analysis", score_id="CARD"))
     assert f"its careful reading is score_id {careful}" in answer and quick not in answer
+
+
+def test_a_chosen_pdf_asked_about_and_not_answered_is_sent_back_to_the_reading_that_asks(server):
+    server.put("scores/CARD.pdf", PDF)
+    assert asked(read("ann", pdf_id="CARD"))
+    for tool, argument in (("careful_reading", "score_id"), ("draft_analysis", "score_id")):
+        answer = text_of(as_person("ann", tool, **{argument: "CARD"}))
+        assert "read_fetched_pdf with pdf_id CARD reads it" in answer and "takes this id" not in answer
+        assert "careful_reading takes it" not in answer
+
+
+def test_a_chosen_pdf_whose_quick_reading_failed_for_good_is_sent_back_to_the_reading(server, monkeypatch):
+    monkeypatch.setattr(app.pdf_reader, "read_pdf", unreadable_for(lasting=True))
+    server.put("scores/CARD.pdf", PDF)
+    read("ann", pdf_id="CARD")
+    read("ann", pdf_id="CARD")
+    for tool in ("careful_reading", "draft_analysis"):
+        answer = text_of(as_person("ann", tool, score_id="CARD"))
+        assert "read_fetched_pdf with pdf_id CARD reads it" in answer and "takes this id" not in answer
+
+
+def test_a_person_never_asked_about_a_pdf_is_not_given_the_quick_reading_another_person_chose(server):
+    server.put("scores/ANN.pdf", PDF)
+    server.put("scores/BOB.pdf", PDF)
+    reading_id(read("ann", pdf_id="ANN"))
+    quick = score_id_of(read("ann", pdf_id="ANN"))
+    for tool in ("careful_reading", "draft_analysis"):
+        answer = text_of(as_person("bob", tool, score_id="BOB"))
+        assert "read_fetched_pdf with pdf_id BOB reads it" in answer and quick not in answer
