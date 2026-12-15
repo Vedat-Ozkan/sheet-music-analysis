@@ -1332,8 +1332,8 @@ def reading_musicxml(score: bytes) -> bytes:
 
 
 async def with_musicxml(card: dict, card_key: str) -> dict:
-    if "musicxml_url" not in card:
-        score = await anyio.to_thread.run_sync(store.get, f"scores/{card['score_id']}")
+    score = None if "musicxml_url" in card else await anyio.to_thread.run_sync(store.get, f"scores/{card['score_id']}")
+    if score is not None:
         card["musicxml_url"] = await in_turn(lambda: publish(reading_musicxml(score), "musicxml"))
         await anyio.to_thread.run_sync(store.put, card_key, json.dumps(card).encode())
     return card
@@ -1966,12 +1966,12 @@ def pdf_card_result(card: dict, tool: str, source: str) -> CallToolResult:
         "Bars shaded in the reading stay shaded on the drawn page.\n"
         + f"{doubtful_reading(card)}"
         f"Note for the user about the reading (the card does not show it): \"{card['notice']}\"\n"
-        + reading_download_text(card["musicxml_url"])
+        + (reading_download_text(card["musicxml_url"]) if "musicxml_url" in card else "")
     )
     go_on = f"score_id {card['score_id']} is ready for draft_analysis."
     return structured_result(
         f"{text}PDF of the engraved score: {card['pdf_url']}\n{go_on}",
-        {"image_url": card["image_url"], "pdf_url": card["pdf_url"], "musicxml_url": card["musicxml_url"],
+        {"image_url": card["image_url"], "pdf_url": card["pdf_url"], **({"musicxml_url": card["musicxml_url"]} if "musicxml_url" in card else {}),
          "caption": f"What I read from your PDF, first {CARD_PAGES} pages" if more_pages else "What I read from your PDF, every bar",
          "title": "What I read from your PDF", "shaded_bars": card.get("shaded_bars", [])},
         images=tuple(ImageContent(type="image", data=png, mime_type="image/png") for png in card["page_images"]),
