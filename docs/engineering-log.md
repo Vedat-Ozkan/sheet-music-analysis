@@ -5929,7 +5929,7 @@ Both versions pass. By the rule 1.0 is the better: fewer wrong bar counts, and m
 
 homr has more exact bars on every one of the 30 scans. **On the fresh scans it leaves more wrong bars without a warning than our reader**, which shades most of what it reads there. Of the bars left unshaded on the fresh scans, 64% are exact with homr and 35% with ours. 73 of the 89 wrong bass notes are in one violin part whose bar numbers slipped.
 
-**Warnings.** Note positions stay out. Thirteen settings of the column check were tried on entry 299's readings; the gentlest catches 9 more wrong bars and shades 17 more right ones, today's catches 73 and shades 187.
+**Warnings.** Note positions stay out. Twelve settings of the column check were tried on entry 299's readings; the gentlest catches 9 more wrong bars and shades 17 more right ones, today's catches 73 and shades 187.
 
 **Time and memory.** Through the server with 4 processors, sharing the PC: 54, 68 and 98 seconds for 4, 7 and 4 pages (our reader 40, 59 and 91); peak memory of everything 2.0 GB (ours 2.9 GB). homr's folder is 549 MB, about 310 MB compressed, estimated from the installed files.
 
