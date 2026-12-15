@@ -274,8 +274,7 @@ def _make_room_for_checks(toolkit, relayout, index, ties, results) -> None:
 
 
 def _make_room_for_codes(toolkit, relayout, index, ties, annotations, view, role) -> list[PageLayout] | None:
-    if not any(isinstance(a, VoiceLeading) and (a.kind == "ring" and a.label or a.kind == "arrow" and "R" in (a.label or ""))
-               for a in annotations.annotations):
+    if not any(isinstance(a, VoiceLeading) and a.label for a in annotations.annotations):
         return None
     base = toolkit.getMEI()
     lines: dict[tuple[str, str, int, str], int] = {}

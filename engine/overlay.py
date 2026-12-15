@@ -3,7 +3,7 @@ from __future__ import annotations
 import math
 import re
 import xml.etree.ElementTree as ET
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
 from engine import notation, text
@@ -217,6 +217,8 @@ class PageLayout:
             elif child.tag == f"{S}text":
                 boxes = list(filter(None, (self._rect_box(rect) for rect in child.iter(f"{S}rect"))))
                 system.content.extend(boxes) if boxes else system.words.extend(self._text_boxes(child))
+            elif child.tag == f"{S}rect" and "syl" in classes and (line := self._rect_box(child)):
+                system.words.append(line)
 
     def _read_stem(self, group: ET.Element) -> list[Box]:
         for child in group:
@@ -326,7 +328,7 @@ class PageLayout:
 
     @staticmethod
     def _obstacles(system: System) -> list[Box]:
-        return system.content + [box for measure in system.measures for box in measure.lines]
+        return system.content + system.words + [box for measure in system.measures for box in measure.lines]
 
     @staticmethod
     def _reserve(system: System, box: Box, pad: float = LABEL_PAD) -> None:
@@ -903,10 +905,11 @@ class PageLayout:
         ]
 
     def _draw_parallel_pair(self, group: list) -> None:
-        centres, system, labels, staves = [], None, [], []
+        centres, system, labels, staves, events = [], None, [], [], []
         for mark, own in group:
             system_a, a, event = self.note_box(mark.from_note)
             staves.append(event.staff)
+            events.append(event)
             system_b, b, _ = self.note_box(mark.to_note)
             shafts = self._shafts(system_a, a, system_b, b)
             for number, (shaft_system, x0, y0, x1, y1) in enumerate(shafts):
@@ -923,7 +926,16 @@ class PageLayout:
         for label in labels:
             width = text.width(label, LABEL_SIZE)
             cx, cy = self._place_label(system, middle, width, LABEL_SIZE, below=True, limit=self._numeral_top(system))
-            self._error_text(system, cx, cy, label, width, LABEL_SIZE)
+            self._ask_room_if_on_words(system, self._error_text(system, cx, cy, label, width, LABEL_SIZE), events[0])
+
+    def _ask_room_if_on_words(self, system: System, label: Box, event: Event) -> None:
+        if not any(self._meets(label, word) for word in system.words):
+            return
+        staves = sorted(self.measures[event.segment].numbered.items(), key=lambda item: item[1].y)
+        above = [number for number, staff in staves if staff.bottom <= label.cy]
+        staff, side = (above[-1], "below") if above else (staves[0][0], "above")
+        lines = math.ceil((label.height + 2 * LABEL_PAD) / ROOM_LINE)
+        self.code_room.append((replace(event, staff=staff), side, lines, lines))
 
     def _numeral_top(self, system: System) -> float | None:
         return self.numeral_tops.get(system.index)
@@ -953,7 +965,7 @@ class PageLayout:
             system, x0, y0, x1, y1 = shafts[0]
             middle = Box((x0 + x1) / 2 - 20, (y0 + y1) / 2 - 20, 40, 40)
             cx, cy = self._place_label(system, middle, width, height, below=True, limit=self._numeral_top(system))
-            self._error_text(system, cx, cy, label, width, height)
+            self._ask_room_if_on_words(system, self._error_text(system, cx, cy, label, width, height), self.note_box(line.from_note)[2])
 
     def _draw_unresolved(self, mark: VoiceLeading, system: System, note: Box) -> None:
         up = mark.direction == "up"
@@ -1051,8 +1063,7 @@ class PageLayout:
             self._add("polygon", points=" ".join(f"{round(px)},{round(py)}" for px, py in points), fill=colour)
 
     def _error_text(self, system: System, cx: float, cy: float, string: str, width: float, height: float, colour: str = ERROR) -> Box:
-        self._text(cx, cy + LABEL_SIZE * 0.34, string, LABEL_SIZE, fill=colour, anchor="middle", halo=True)
-        box = Box(cx - width / 2, cy - height / 2, width, height)
+        box = self._text(cx, cy + LABEL_SIZE * 0.34, string, LABEL_SIZE, fill=colour, anchor="middle", halo=True)
         self._reserve(system, box)
         return box
 
