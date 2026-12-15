@@ -1475,7 +1475,7 @@ async def started_read(data: bytes, digest: str, source: str, card_key: str,
             return await read_in_its_own_request(data, source, token, arrived, person)
         except ReadNotTaken as refused:
             write_line({"severity": "WARNING", "message": "read_pdf_work was not taken as a request of its own; reading here",
-                        "reason": str(refused)})
+                        "reason": str(refused), **ours()})
         except Exception:
             details = {"event": "read_pdf_work", "platform": source, **ours(), "stack_trace": traceback.format_exc(),
                        "reference": secrets.token_hex(4)}

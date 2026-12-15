@@ -5883,7 +5883,8 @@ Two judges looked at 49 drawn pages (all firing ones and 12 near the threshold):
 - Two scripts for the owner: `proxy/set-own-test-path.sh` and `proxy/add-own-claude-code.sh`. Neither prints the secret or puts it in a process's arguments.
 
 **Found while bringing it over.**
-- MCP clients look for sign-in details at `/.well-known/…/<connector path>`; production's request logs show such requests (from Codex clients and `python-httpx`, none with a Claude user agent). Such a path does not start with `/own/`, so the Worker of 29 November would have sent it on with the secret in it, into Cloud Run's request logs. The Worker now answers 404 itself to any path that still holds `/own`.
+- MCP clients look for sign-in details at `/.well-known/…/<connector path>`; production's request logs show such requests (from Codex clients and `python-httpx`, none with a Claude user agent). Such a path does not start with `/own/`, so the Worker of 29 November would have sent it on with the secret in it, into Cloud Run's request logs. The Worker now answers 404 itself to any path that still holds `/own`. After review, it also refuses any request whose address, query included, holds the secret once the allowed prefix is removed (found sent on: `/OWN/<secret>/mcp`, `/own%252F<secret>/mcp`, the secret in a query); only altered spellings of the secret still pass.
+- The line "read_pdf_work was not taken as a request of its own" carried no mark when our call set it.
 - The `rejected arguments` line, which the daily check counts from users, carried no mark.
 - `claude mcp add-json … -` is refused inside a Claude Code session (2.1.347), so that script is for an ordinary terminal.
 - `main` now refuses `/read-work` at the Worker on the decoded path; that check runs after the private prefix is removed.
@@ -5896,7 +5897,7 @@ Two judges looked at 49 drawn pages (all firing ones and 12 near the threshold):
   - the full suite (GitHub runs it on the pull request);
   - the real `wrangler secret put` and the real `claude mcp add-json`;
   - any real chat: whether claude.ai accepts a secret path and sends it unchanged on every request, and whether a card opens on the private connector, is unmeasured until both deploys.
-- Not covered: Cloudflare's own dashboard may show full request paths (owner only, not checked), `claude mcp list` prints the address, and `tools/usage_report.py` still counts marked calls.
+- Not covered: Cloudflare's own dashboard may show full request paths (owner only, not checked), `claude mcp list` prints the address, Claude Code writes the full address into its own log files (`~/.cache/claude-cli-nodejs/<project>/mcp-logs-sheet-music-ours/*.jsonl`, found by the review and kept after `claude mcp remove`; the runbook now lists them), and `tools/usage_report.py` still counts marked calls.
 
 
 ## Reproducing

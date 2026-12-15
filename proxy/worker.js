@@ -53,6 +53,16 @@ function route(url) {
   }
 }
 
+function holdsSecret(url, env) {
+  if (!env.OWN_TEST_PATH) return false;
+  const address = url.pathname + url.search;
+  let decoded = address;
+  try {
+    decoded = decodeURIComponent(address);
+  } catch {}
+  return address.includes(env.OWN_TEST_PATH) || decoded.includes(env.OWN_TEST_PATH);
+}
+
 function refusedByCloudRun(response) {
   return REFUSALS.includes(response.status) && !response.headers.has(ANSWERED_HERE);
 }
@@ -62,7 +72,7 @@ export default {
     const url = new URL(request.url);
     const marks = await ownTestMarks(url, env);
     const path = route(url);
-    if (path === null || path === SERVER_ONLY || PRIVATE_PATH.test(path)) {
+    if (path === null || path === SERVER_ONLY || PRIVATE_PATH.test(path) || holdsSecret(url, env)) {
       return new Response(null, { status: 404 });
     }
     const upload = request.method === "POST" && path === "/upload";

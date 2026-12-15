@@ -188,7 +188,9 @@ test("a call by our private address reaches Cloud Run at the public path, marked
 });
 
 for (const path of [`/.well-known/oauth-protected-resource/own/${SECRET}/mcp`, `/.well-known/oauth-authorization-server/own/${SECRET}`,
-                    `/own/${SECRET}`, `//own/${SECRET}/mcp`, `/%6Fwn/${SECRET}/mcp`, `/own%2F${SECRET}/mcp`, `/own/${SECRET.slice(1)}/mcp`]) {
+                    `/own/${SECRET}`, `//own/${SECRET}/mcp`, `/%6Fwn/${SECRET}/mcp`, `/own%2F${SECRET}/mcp`, `/own/${SECRET.slice(1)}/mcp`,
+                    `/OWN/${SECRET}/mcp`, `/own%252F${SECRET}/mcp`, `/mcp?next=${SECRET}`, `/own/${SECRET}/mcp?resource=%2Fown%2F${SECRET}`,
+                    `/.well-known/oauth-protected-resource?resource=https%3A%2F%2Fmcp.sheetmusicanalysis.com%2Fown%2F${SECRET}%2Fmcp`]) {
   test(`a path that could carry the secret is never sent on to the server (${path.replace(SECRET, "<secret>")})`, async () => {
     const seen = origin(answered);
     const response = await worker.fetch(ownCall(path), { ...env(), OWN_TEST_PATH: SECRET });
