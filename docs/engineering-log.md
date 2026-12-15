@@ -5909,33 +5909,37 @@ Both versions pass. By the rule 1.0 is the better: fewer wrong bar counts, and m
 
 ### 301. Scans read by homr on staging, our reader as the fallback (2026-12-15, branch `homr-1.0`, nothing deployed)
 
-**What.** With `SCAN_READER=homr` (staging only; `server/deploy.sh` refuses it for production) a PDF that `is_scan` calls a scan is read by homr at commit c9e60c0, every other PDF by our reader. If homr fails, passes its 300 seconds or finds two pages side by side, our reader reads the scan in what is left of the 480 seconds. Readings of scans are stored under a name of their own, so stored readings of other PDFs keep their cards and scans are read again when sent again. The one-reading-at-a-time lock and the daily limits are the same code as before.
+**What.** With `SCAN_READER=homr` (staging only; `server/deploy.sh` refuses it for production) a PDF that `is_scan` calls a scan is read by homr at commit c9e60c0, every other PDF by our reader. A page is left out only when homr itself says it has no music. Anything else that goes wrong, in homr or in our handling of what it writes, its 300 seconds running out, or two pages side by side: our reader reads the PDF in what is left of the 480 seconds. Readings of scans are stored under a name of their own, so stored readings of other PDFs keep their cards and scans are read again when sent again. The one-reading-at-a-time lock and the daily limits are the same code as before.
 
 **One-staff pages.** homr decides by a small model which staves belong together. On 339 scanned pages it joined staves on 71 of the 90 one-staff pages (Pleyel's parts). A first rule, splitting when most staves stood alone, missed about a third of those. The rule now: in music for several staves a line joins them at the left edge; if no two neighbouring staves on a page are joined by one, each staff stands alone. It held on all 90 one-staff pages and fired on none of the 247 others. The violin part went from 0 to 38 of 108 bars exact, the cello part stayed at 16 of 98 (our reader: 9 and 0), so one-staff scans stay with homr.
 
-**Bar 0.** An opening bar counts as a pickup only if its notes take at most 0.7 of the width of the bars after it. Over 56 readings this removed the one false bar 0 (Medtner Op. 26 No. 2, wrong bass notes 49 to 1) and changed no other. On the fresh scans below one false bar 0 remains, in a violin part.
+**Bar 0.** An opening bar counts as a pickup only if its notes take at most 0.7 of the width of the bars after it. Over 56 readings this removed the one false bar 0 (Medtner Op. 26 No. 2, wrong bass notes 49 to 1) and changed no other. On the fresh scans below one false bar 0 remains, in a violin part. The cost: a real pickup wider than that becomes bar 1 and every later number is one too high. Of 150 songs and pieces with a pickup, measured in our own engraving, two cross the limit (Brahms, "Regenlied" Op. 59 No. 3, and "Zum Ossa sprach der Pelion" Op. 5 No. 5).
 
 **Other guards.** A staff that begins left of the music and is short is dropped (one known case, the paper's edge in a song; no other staff on the 339 pages). Two pages on one sheet: homr reads only the left one, without saying so; all 15 such sheets now go to our reader, and no other page does.
 
 **Results.** Tuned on the 23 scans of entry 299, then 449 bars of seven scans kept back, read once:
 
-| | Ours, 23 scans | homr | Ours, 7 fresh scans | homr |
-|---|---|---|---|---|
-| Bars exact | 133 of 1,300 | 734 | 48 of 449 | 225 |
-| Wrong bass notes at bar starts | 781 of 1,273 | 149 | 150 of 429 | 89 |
-| Scores with a wrong bar count | 6 | 2 | 3 | 2 |
-| Bars wrong without a warning | 420 (32.3%) | 274 (21.1%) | 71 (15.8%) | 125 (27.8%) |
-| Right bars shaded | 21 | 34 | 15 | 17 |
+| | Ours, 23 scans | homr | Ours, 7 fresh scans | homr, first reading | homr, staves levelled |
+|---|---|---|---|---|---|
+| Bars exact | 133 of 1,300 | 734 | 48 of 449 | 225 | 261 |
+| Wrong bass notes at bar starts | 781 of 1,273 | 149 | 150 of 429 | 89 | 79 |
+| Scores with a wrong bar count | 6 | 2 | 3 | 2 | 2 |
+| Bars wrong without a warning | 420 (32.3%) | 274 (21.1%) | 71 (15.8%) | 125 (27.8%) | 87 (19.4%) |
+| Right bars shaded | 21 | 34 | 15 | 17 | 25 |
 
-homr has more exact bars on every one of the 30 scans. **On the fresh scans it leaves more wrong bars without a warning than our reader**, which shades most of what it reads there. Of the bars left unshaded on the fresh scans, 64% are exact with homr and 35% with ours. 73 of the 89 wrong bass notes are in one violin part whose bar numbers slipped.
+homr has more exact bars on every one of the 30 scans. **On the fresh scans it leaves more wrong bars without a warning than our reader**, which shades most of what it reads there. On the first reading, 64% of the bars left unshaded on the fresh scans were exact with homr and 35% with ours, and 73 of the 89 wrong bass notes were in one violin part whose bar numbers slipped.
+
+**A bar lost in one staff.** A review found that homr can read fewer bars in one staff than in the staves beside it, and that our joining then moved that staff one bar early to the end of the piece. Now each line of music is made equally long: the short staff gets an empty bar at the end of the line, and all bars of that line are shaded, because where the bar was lost is not known. It fires on one of the 30 scans (Mendelssohn Op. 44 No. 3, second movement: 57 to 93 of 102 bars exact, wrong without a warning 42 to 4) and changes none of the 23 tuning scans. Shading the whole page instead would catch 2 more wrong bars and shade 34 more right ones. The last column of the table was read after the fault was found on these scans, so they are no longer fresh.
 
 **Warnings.** Note positions stay out. Twelve settings of the column check were tried on entry 299's readings; the gentlest catches 9 more wrong bars and shades 17 more right ones, today's catches 73 and shades 187.
 
 **Time and memory.** Through the server with 4 processors, sharing the PC: 54, 68 and 98 seconds for 4, 7 and 4 pages (our reader 40, 59 and 91); peak memory of everything 2.0 GB (ours 2.9 GB). homr's folder is 549 MB, about 310 MB compressed, estimated from the installed files.
 
+**Licence, open before production.** homr's code is AGPL-3.0, whose section 13 asks whoever changes homr to offer its users the source. `engine/homr_read.py` replaces functions inside homr while it runs, which can be read as a change; the source is public on GitHub, but nothing a user sees offers it. homr's own licence notes say its weights started from ImageNet models, whose terms allow non-commercial research use, and call it open whether those terms carry over. They also say the licence of the GrandStaff training set is not stated where it was downloaded, and that a copy elsewhere is marked MIT.
+
 **What is lost.** homr writes no words: no sung words, tempo words, expression words or chord symbols, and no hairpins or pedal marks.
 
-**NOT RUN:** the image build (no downloads allowed; it checks the weights and reads a test page without a network), start time, a hard 4 GB limit, phone photos, the full suite on this PC.
+**NOT RUN:** the image build (no downloads allowed; it checks the weights and the Python packages against checksums and reads a test page without a network), speed on Cloud Run, where an older homr took 14 to 46 s a page [107], so 8 pages may not fit in 300 s, start time, a hard 4 GB limit, phone photos, the full suite on this PC.
 
 ## Reproducing
 

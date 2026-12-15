@@ -98,6 +98,7 @@ class PdfReading:
     skipped: list[int] = field(default_factory=list)
     passes: list[dict] = field(default_factory=list)
     low_resolution: bool = False
+    doubtful: list[int] = field(default_factory=list)
 
 SCAN_TOO_SMALL = ("This scan is too small to read: its staff lines are only about {} apart, and a sharp scan "
                   "has at least {}. Scanning the pages again at a higher resolution should let them be read")
