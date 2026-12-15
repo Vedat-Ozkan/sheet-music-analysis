@@ -5872,6 +5872,14 @@ Two judges looked at 49 drawn pages (all firing ones and 12 near the threshold):
 
 **Checks.** Looked at in Chrome at 1400, 929, 390 and 360 px: no sideways overflow on any page, the slide controls stay on one row, the slideshow advances every 7 s, pause stops both the pen and the change of slide, and it freezes off screen. `tests/test_site_facts.py` and the other tests that read `site/`: 13 passed. NOT RUN: Safari and a real phone.
 
+### 296. Old research and outdated documents leave the tree, and the changelog gets its 13 December release (2026-12-15, branch `cleanup-2026-12-15`, nothing deployed)
+
+**Problem.** Old plans and the frozen reader's research sat beside current files, and `CHANGELOG.md` still called everything shipped in `prod-00074-6g4` "Not released yet". A 30 November branch that cleaned the same things was never merged and had fallen behind `main`, so each of its removals was decided again.
+
+**What changed.** The changelog has a section for 2026-12-13, and the scan note of [208], shipped since 26 November but listed as not merged, is under that release. The October plans, the audio and observability plans and the October research moved to `docs/archive/`; `docs/listing.md` stayed, as it is the current listing text. 194 files of the old reader's research left `spike/omr` (they are in git history up to 3e7a16b), after a search of the repo, the tests, the tools, the owner's working scripts and the skills found no test, tool or kept script reading them. Four names nothing used are gone. `score_from_pages`, deleted on the old branch, stayed: tests and a working script use it now.
+
+**Checks.** `tools/diff_check.py --base origin/main typed export render`: 225 inputs, 0 changed. `tests/test_check_analysis.py`, `tests/test_overlay_marks.py`, `tests/test_awkward.py`: 656 passed, 4 skipped (no ring codes), 2 expected failures. The benchmark scripts kept in `spike/omr` and `tools/reading_coverage.py` start. **NOT RUN:** a benchmark run of the kept scripts.
+
 ## Reproducing
 
 ```bash
