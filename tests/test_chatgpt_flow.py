@@ -84,39 +84,42 @@ def bars_and_notes(data):
     return [(bar.get("number"), len(bar.findall("note"))) for bar in root.find("part").findall("measure")]
 
 
-def test_a_pdf_reading_offers_its_music_file_for_new_and_older_readings(server):
+def without_the_music_file(server):
+    key = app.card_of(hashlib.sha256(PDF).hexdigest())
+    card = json.loads(server.get(key))
+    del card["musicxml_url"]
+    server.put(key, json.dumps(card).encode())
+    return key
+
+
+def test_a_new_pdf_reading_offers_its_music_file_on_the_card_only(server):
     first = call("read_pdf", ATTACHED)
     url = first.structured_content["musicxml_url"]
-    assert url not in text_of(first)
-    assert text_of(app.pdf_card_result({**json.loads(server.get(app.card_of(hashlib.sha256(PDF).hexdigest()))), "musicxml_url": "x"}, "read_pdf", "other")) \
-        == text_of(app.pdf_card_result({k: v for k, v in json.loads(server.get(app.card_of(hashlib.sha256(PDF).hexdigest()))).items() if k != "musicxml_url"}, "read_pdf", "other"))
     kept = server.get(f"scores/{score_id_of(first)}")
     assert bars_and_notes(stored_file(url)) == bars_and_notes(kept) and "<harmony" not in stored_file(url).decode()
-    key = app.card_of(hashlib.sha256(PDF).hexdigest())
-    older = json.loads(server.get(key))
-    del older["musicxml_url"]
-    server.put(key, json.dumps(older).encode())
     again = call("read_pdf", ATTACHED)
-    assert bars_and_notes(stored_file(again.structured_content["musicxml_url"])) == bars_and_notes(kept)
-    assert call("read_pdf", ATTACHED).structured_content["musicxml_url"] == again.structured_content["musicxml_url"]
+    assert again.structured_content["musicxml_url"] == url
+    without_the_music_file(server)
+    assert text_of(call("read_pdf", ATTACHED)) == text_of(again) and url not in text_of(again)
+
+
+def test_a_reading_stored_without_a_music_file_comes_back_as_it_was_stored(server, monkeypatch):
+    call("read_pdf", ATTACHED)
+    key = without_the_music_file(server)
+    stored = server.get(key)
+    monkeypatch.setattr(app, "reading_musicxml", lambda score: pytest.fail("a stored reading made a file"))
+    result = call("read_pdf", ATTACHED)
+    assert not result.is_error and "musicxml_url" not in result.structured_content and server.get(key) == stored
 
 
 def test_a_music_file_that_cannot_be_made_never_costs_the_reading(server, monkeypatch, capsys):
     def broken(score):
         raise ValueError("no")
 
-    key = app.card_of(hashlib.sha256(PDF).hexdigest())
-    call("read_pdf", ATTACHED)
-    older = json.loads(server.get(key))
-    del older["musicxml_url"]
-    server.put(key, json.dumps(older).encode())
     monkeypatch.setattr(app, "reading_musicxml", broken)
-    stored = call("read_pdf", ATTACHED)
-    assert not stored.is_error and "musicxml_url" not in stored.structured_content and stored.structured_content["image_url"]
-    server.delete(key)
     new = call("read_pdf", ATTACHED)
     assert not new.is_error and "musicxml_url" not in new.structured_content and new.structured_content["image_url"]
-    assert len([line for line in logged(capsys, "read_pdf") if line.get("export_error") == "ValueError"]) == 2
+    assert [line["export_error"] for line in logged(capsys, "read_pdf") if "export_error" in line] == ["ValueError"]
 
 
 def test_drawing_with_no_marks_is_refused_and_points_to_the_analysis(server):

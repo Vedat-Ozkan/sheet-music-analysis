@@ -1261,7 +1261,7 @@ async def read_pdf_data(data: bytes, source: str, route: str | None, tool: str, 
         return question
     card_key = card_of(digest)
     if card := await anyio.to_thread.run_sync(store.get, card_key):
-        card = await with_musicxml(json.loads(card), card_key)
+        card = json.loads(card)
         log(tool, platform=source, pages=card["pages"], cached="card")
         card.setdefault("of_pages", len((await anyio.to_thread.run_sync(pdf_reader.open_pdf, data)).pages))
         await anyio.to_thread.run_sync(store.put, reading_key(card["score_id"]), json.dumps({"pages": card["of_pages"], "pdf_digest": digest}).encode())
@@ -1294,7 +1294,7 @@ async def read_pdf_data(data: bytes, source: str, route: str | None, tool: str, 
             if not (started_here and token == LOST_TURN):
                 break
         if card := await anyio.to_thread.run_sync(store.get, card_key):
-            card = await with_musicxml(json.loads(card), card_key)
+            card = json.loads(card)
             log(tool, platform=source, pages=card["pages"], cached="card")
             return pdf_card_result(card, tool, source)
         if time.time() - arrived_at >= min(SAME_FILE_WAIT, starter_wait):
@@ -1331,23 +1331,12 @@ def reading_musicxml(score: bytes) -> bytes:
     return export_musicxml(score, {"annotations": []})
 
 
-async def published_reading(score: bytes | None) -> str | None:
-    if score is None:
-        return None
+async def published_reading(score: bytes) -> str | None:
     try:
         return await in_turn(lambda: publish(reading_musicxml(score), "musicxml"))
     except Exception as error:
         log("read_pdf", export_error=type(error).__name__)
         return None
-
-
-async def with_musicxml(card: dict, card_key: str) -> dict:
-    if "musicxml_url" not in card:
-        score = await anyio.to_thread.run_sync(store.get, f"scores/{card['score_id']}")
-        if url := await published_reading(score):
-            card["musicxml_url"] = url
-            await anyio.to_thread.run_sync(store.put, card_key, json.dumps(card).encode())
-    return card
 
 
 def card_of(digest: str) -> str:
@@ -1439,7 +1428,7 @@ async def wait_for_other_machine(card_key: str, since: float, source: str, tool:
         while True:
             if card := await anyio.to_thread.run_sync(store.get, card_key):
                 log(tool, platform=source, other_machine=True)
-                return pdf_card_result(await with_musicxml(json.loads(card), card_key), tool, source)
+                return pdf_card_result(json.loads(card), tool, source)
             found = json.loads(await anyio.to_thread.run_sync(store.get, failure_of(card_key)) or b"{}")
             if found.get("at", 0) >= since:
                 if found["error"] == "limit":
