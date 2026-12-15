@@ -6097,7 +6097,15 @@ homr has more exact bars on every one of the 30 scans. **On the fresh scans it l
 
 **What is lost.** homr writes no words: no sung words, tempo words, expression words or chord symbols, and no hairpins or pedal marks.
 
-**NOT RUN:** the image build (no downloads allowed; it checks the weights and the Python packages against checksums and reads a test page without a network), speed on Cloud Run, where an older homr took 14 to 46 s a page [107], so 8 pages may not fit in 300 s, start time, a hard 4 GB limit, phone photos, the full suite on this PC.
+**On staging** (15 December, with the changes of entries 292 to 300, revision 00225-gst): the image built and homr read its test page inside it. Six public scans were read by homr without an error: 20 pages, mean 27 s a page, slowest 42 s; an 8-page scan took 262 s in all, 233 s of it reading. A seventh file, a clean one, went to our reader. One real ChatGPT chat in each mode ended with a marked page; that is a smoke test only.
+
+**Before production: long scans.** Production has run 1.6 to 1.9 times slower than staging [107], so those 8 pages would take 372 to 442 s, past the 300 s, and our reader would not have enough of the 480 s left. The second review proposes that only scans of up to 4 pages go to homr there, with 280 s for it. That is arithmetic; measure both readers first.
+
+**A failed page ends homr's turn.** homr used to go on with the later pages after one it could not read, although our reader then reads the whole PDF: 48 s wasted on a 3-page case. It now stops at the first such page.
+
+**Known gap.** When one staff has a bar too many rather than too few, the right staves get the empty bar, so their later bars are numbered one too high. Seen on one song page; the line is shaded.
+
+**NOT RUN:** start time, a hard 4 GB limit, speed in production, phone photos.
 
 ## Reproducing
 

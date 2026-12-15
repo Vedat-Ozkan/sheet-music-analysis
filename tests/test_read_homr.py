@@ -3,6 +3,7 @@ import io
 import json
 import os
 import sys
+import time
 import xml.etree.ElementTree as ET
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -152,6 +153,16 @@ def test_homr_reads_a_real_scan():
     assert len(ET.fromstring(reading.musicxml).find("part").findall("measure")) > 10
 
 
+@with_homr
+def test_homr_stops_at_the_first_page_it_cannot_read(tmp_path):
+    for page in (1, 2):
+        (tmp_path / f"page-{page}.png").write_bytes(b"not a picture")
+    images = {page: tmp_path / f"page-{page}.png" for page in (1, 2)}
+    env = {"PATH": os.defpath, "HOME": str(tmp_path)}
+    read = read_homr._read_images(HOMR, images, env, time.monotonic() + 120)
+    assert [record["outcome"] for record in read] == ["failed", "crashed"]
+
+
 @with_audiveris
 def test_our_reader_reads_a_scan_that_homr_cannot():
     reading = read_homr.read_pdf(SCAN.read_bytes(), "/homr/is/not/here", AUDIVERIS)
@@ -194,3 +205,17 @@ def test_bars_homr_leaves_in_doubt_are_shaded_on_the_card_and_after_a_correction
 
     shaded, kept = anyio.run(read)
     assert set(doubtful) <= set(shaded) and kept == doubtful
+
+
+def test_a_chosen_scan_homr_has_read_is_named_by_its_score(monkeypatch, tmp_path):
+    monkeypatch.setattr(app, "store", app.LocalStore(tmp_path))
+    monkeypatch.setattr(app, "HOMR_READS_SCANS", True)
+    scan = SCAN.read_bytes()
+    app.store.put("scores/CARD.pdf", scan)
+    app.store.put(app.card_of(hashlib.sha256(scan).hexdigest(), homr=True), json.dumps({"score_id": "READBYHOMR"}).encode())
+
+    async def analyse():
+        async with Client(app.mcp) as client:
+            return await client.call_tool("draft_analysis", {"score_id": "CARD"})
+
+    assert "READBYHOMR" in anyio.run(analyse).content[0].text

@@ -120,5 +120,5 @@ for image in images:
         width = cropped_widths[-1]
         record["note_head"] = round(float(note_head.group(1)) * width / calc_target_image_size(width, 1)[0], 1)
     print(json.dumps({"image": image, **record, "seconds": round(time.monotonic() - started, 1)}), flush=True)
-    if TwoPagesSideBySide.__name__ in record.get("problem", ""):
+    if record["outcome"] == "failed":
         break
