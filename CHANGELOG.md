@@ -4,6 +4,7 @@ What changed for users, newest first. Numbers in brackets are entries in `docs/e
 
 ## Unreleased
 
+- Not released yet: part-writing mistake labels and other small labels are placed off the sung words; a PDF chosen in Claude and already read can be analysed by its own id without being read again [292].
 - Not released yet: ChatGPT's how-to for the careful reading says "open a new chat and set it to Work" instead of "switch from Chat to Work at the top", in the chat's notes, the listing and the How to use page.
 - Not released yet: the offer of a careful reading names how long it should take for the user's piece, by product and number of pages (ChatGPT 5 to 10 minutes up to 3 pages, Claude 15 to 25), and the chat says so again when the reading starts [285].
 - Not released yet: in a careful reading, a page with a different number of staves from the others keeps its music, placed on the right staves by their clefs or by the staff names the reader writes [281].

@@ -200,3 +200,12 @@ def test_a_pdf_whose_first_look_fails_is_read_without_the_question_and_the_log_n
     result = read()
     assert not asked(result) and score_id_of(result)
     assert [line.get("first_look") for line in logged(capsys, "read_pdf") if line.get("event") == "read_pdf"] == ["RuntimeError"]
+
+
+def test_a_chosen_pdf_read_carefully_names_its_careful_reading_when_its_id_is_given_for_analysis(server):
+    server.put("scores/CARD.pdf", PDF)
+    reading = reading_id(read("ann", pdf_id="CARD"))
+    quick = score_id_of(read("ann", pdf_id="CARD"))
+    careful = score_id_of(read_carefully("ann", reading))
+    answer = text_of(as_person("ann", "draft_analysis", score_id="CARD"))
+    assert f"its careful reading is score_id {careful}" in answer and quick not in answer

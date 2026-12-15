@@ -5872,6 +5872,20 @@ Two judges looked at 49 drawn pages (all firing ones and 12 near the threshold):
 
 **Checks.** Looked at in Chrome at 1400, 929, 390 and 360 px: no sideways overflow on any page, the slide controls stay on one row, the slideshow advances every 7 s, pause stops both the pen and the change of slide, and it freezes off screen. `tests/test_site_facts.py` and the other tests that read `site/`: 13 passed. NOT RUN: Safari and a real phone.
 
+### 292. Mistake labels stay off the sung words; a chosen PDF's id names its reading (2026-12-04 and 2026-12-15, branch `labels-off-words`)
+
+**Why.** A user's SATB piece had part-writing labels printed over the lyrics. Separately, two Claude sessions on 28 November chose a PDF in the card, read it, gave the PDF's id to `draft_analysis`, were told to read the PDF again, and stopped.
+
+**Cause.** `PageLayout._obstacles` listed our marks and the staff lines but not the score's words or their extender lines, so a spot on the lyrics counted as free. A fault label also reserved a box 30 units above its drawn text. `fetch_given_score` never looked for a reading of a chosen PDF.
+
+**Change.** Words are obstacles for every label placed by `_place_label`; a fault label reserves the box its text is drawn in; a parallel or direct line whose drawn label still meets a word asks for room on the staff it landed under. A chosen PDF's id is answered with its careful reading if there is one, else its quick one, in existing sentences. This is the branch `user-fixes-2026-12-04`, review fixes included, brought onto `main`.
+
+**Measured** (the 18 committed Bach chorales, with fault lines placed by a script, `main` then this branch): drawings with a label meeting other text, one line pair per bar 3 then 0, every voice pair in every bar 3 then 0, three labels per lower line 6 then 5; drawing time 6.4 s then 6.5 s for the densest. Room was never asked for in any of these, nor on seven four-verse chorales: moving the label was enough. With labels forced onto words, room was asked under the staff the label sat below in all 4,038 cases, at up to 6 drawing passes. No real input is known that reaches that step.
+
+**Checks.** The new chorale test fails 3 of 18 on `main`; the two PDF-id tests fail on `main` too; all pass here. `tools/diff_check.py --base origin/main render partwriting`: 3 of 28 drawings changed, all Schubert's Lindenbaum (three numeral styles), 80 part-writing results unchanged.
+
+**Open.** In the Lindenbaum the two "PT" labels move from between the notes and the words to above the staff, with pointer lines that can be taken for note stems, one crossing the triplet's 3.
+
 ## Reproducing
 
 ```bash
