@@ -5872,6 +5872,26 @@ Two judges looked at 49 drawn pages (all firing ones and 12 near the threshold):
 
 **Checks.** Looked at in Chrome at 1400, 929, 390 and 360 px: no sideways overflow on any page, the slide controls stay on one row, the slideshow advances every 7 s, pause stops both the pen and the change of slide, and it freezes off screen. `tests/test_site_facts.py` and the other tests that read `site/`: 13 passed. NOT RUN: Safari and a real phone.
 
+### 294. A key written in words is understood by the text download and figured bass (2026-12-15, branch `keys-in-words`)
+
+**Problem.** A chat may write a key as words ("E minor", "Eb major", "f-moll") instead of a letter. The page drew it as written, but the Analysis as text download did not open or lost keys, and figured bass left out every numeral under such a key.
+
+**Cause.** Each reader of a chat's key had its own rule, and only a letter passed all of them.
+
+**Changed.** `engine.score.read_key` turns a written key into a letter, and the text download, figured bass, the alternative reading's key, the student's numerals and the comparison of annotation lists all use it. The page and the MusicXML keep the key as written. A key it cannot read is drawn as written, the result says why there is no text download, and the server logs `output check failed: every key in the analysis can be read`. The check that a text download reads back now wants every written key read back. The draft's annotation format says how a key is written.
+
+**Numbers** (143 stored text downloads of real calls, their mark lists rebuilt from the files and run on main and on this branch; 2 had no score of the same call):
+
+| Users' files | before | after |
+|---|---|---|
+| Keys in words: the download opens with every key (of 23) | 0 | 17 |
+| Keys in words: figured-bass marks left out | 293 | 0 |
+| Letter keys: text download and MusicXML the same as main's (of 99) | | 99 |
+
+The 6 files still failing are German-keyed calls whose labels use single-character numerals, which the text format cannot read. Not fixed. Under the stricter check, 21 of the 101 stored files with letter keys fail too (their content is unchanged; chord symbols written as labels are one cause), so expect this log line more often.
+
+**Checks.** `tools/diff_check.py --base origin/main typed export render partwriting`: 305 inputs, none changed. Three real calls in figured bass, marks drawn before and after: 6 of 30 and 30 of 30, 210 and 218 of 218, 0 and 49 of 49; first pages looked at. `engine/key_readings.py` (used by `eval/` and its test only) now gets a `KeyError` for an unreadable key instead of a guessed tonic. NOT RUN: a real chat, staging, MuseScore.
+
 ## Reproducing
 
 ```bash
