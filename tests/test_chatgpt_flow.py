@@ -87,7 +87,9 @@ def bars_and_notes(data):
 def test_a_pdf_reading_offers_its_music_file_for_new_and_older_readings(server):
     first = call("read_pdf", ATTACHED)
     url = first.structured_content["musicxml_url"]
-    assert url in text_of(first) and "Shaded bars may be misread" in text_of(first)
+    assert url not in text_of(first)
+    assert text_of(app.pdf_card_result({**json.loads(server.get(app.card_of(hashlib.sha256(PDF).hexdigest()))), "musicxml_url": "x"}, "read_pdf", "other")) \
+        == text_of(app.pdf_card_result({k: v for k, v in json.loads(server.get(app.card_of(hashlib.sha256(PDF).hexdigest()))).items() if k != "musicxml_url"}, "read_pdf", "other"))
     kept = server.get(f"scores/{score_id_of(first)}")
     assert bars_and_notes(stored_file(url)) == bars_and_notes(kept) and "<harmony" not in stored_file(url).decode()
     key = app.card_of(hashlib.sha256(PDF).hexdigest())
@@ -97,6 +99,24 @@ def test_a_pdf_reading_offers_its_music_file_for_new_and_older_readings(server):
     again = call("read_pdf", ATTACHED)
     assert bars_and_notes(stored_file(again.structured_content["musicxml_url"])) == bars_and_notes(kept)
     assert call("read_pdf", ATTACHED).structured_content["musicxml_url"] == again.structured_content["musicxml_url"]
+
+
+def test_a_music_file_that_cannot_be_made_never_costs_the_reading(server, monkeypatch, capsys):
+    def broken(score):
+        raise ValueError("no")
+
+    key = app.card_of(hashlib.sha256(PDF).hexdigest())
+    call("read_pdf", ATTACHED)
+    older = json.loads(server.get(key))
+    del older["musicxml_url"]
+    server.put(key, json.dumps(older).encode())
+    monkeypatch.setattr(app, "reading_musicxml", broken)
+    stored = call("read_pdf", ATTACHED)
+    assert not stored.is_error and "musicxml_url" not in stored.structured_content and stored.structured_content["image_url"]
+    server.delete(key)
+    new = call("read_pdf", ATTACHED)
+    assert not new.is_error and "musicxml_url" not in new.structured_content and new.structured_content["image_url"]
+    assert len([line for line in logged(capsys, "read_pdf") if line.get("export_error") == "ValueError"]) == 2
 
 
 def test_drawing_with_no_marks_is_refused_and_points_to_the_analysis(server):
