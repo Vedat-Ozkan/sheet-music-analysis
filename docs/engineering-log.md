@@ -5872,6 +5872,34 @@ Two judges looked at 49 drawn pages (all firing ones and 12 near the threshold):
 
 **Checks.** Looked at in Chrome at 1400, 929, 390 and 360 px: no sideways overflow on any page, the slide controls stay on one row, the slideshow advances every 7 s, pause stops both the pen and the change of slide, and it freezes off screen. `tests/test_site_facts.py` and the other tests that read `site/`: 13 passed. NOT RUN: Safari and a real phone.
 
+### 295. Our own Claude tests are logged as ours (2026-12-15, branch `mark-own-tests`)
+
+**Problem.** Claude sends nothing that tells one person from another, so every test we run in production through Claude is counted with users' calls. On 28 November there were 31 Claude calls from three kinds of client, and no way to say which were ours. The owner agreed to a private address for our own connector. Built on 2026-11-29 on `own-test-calls`, never merged; brought onto today's `main` here.
+
+**Change.** How it works and how to turn it on: the runbook, "Our own Claude tests are logged as ours".
+- A path `/own/<OWN_TEST_PATH>/` on the Worker is removed before Cloud Run, and the request is marked with `x-own-test` and `x-own-ui-domain`. The Worker removes both headers from everything that arrives from outside.
+- The server believes the mark only behind the proxy key and only with a 32-hex domain. It writes `"ours": true` on the call line, every upload line of the card (through the waiting marker), the reading lines (through the read-work forward) and its other lines written during the call.
+- The marked call's cards declare the private address's `ui.domain`, which Claude matches against the connector address.
+- Two scripts for the owner: `proxy/set-own-test-path.sh` and `proxy/add-own-claude-code.sh`. Neither prints the secret or puts it in a process's arguments.
+
+**Found while bringing it over.**
+- MCP clients look for sign-in details at `/.well-known/…/<connector path>`; production's request logs show such requests (from Codex clients and `python-httpx`, none with a Claude user agent). Such a path does not start with `/own/`, so the Worker of 29 November would have sent it on with the secret in it, into Cloud Run's request logs. The Worker now answers 404 itself to any path that still holds `/own`. After review, it also refuses any request whose address, query included, holds the secret once the allowed prefix is removed (found sent on: `/OWN/<secret>/mcp`, `/own%252F<secret>/mcp`, the secret in a query); only altered spellings of the secret still pass.
+- The line "read_pdf_work was not taken as a request of its own" carried no mark when our call set it.
+- The `rejected arguments` line, which the daily check counts from users, carried no mark.
+- `claude mcp add-json … -` is refused inside a Claude Code session (2.1.347), so that script is for an ordinary terminal.
+- `main` now refuses `/read-work` at the Worker on the decoded path; that check runs after the private prefix is removed.
+
+**Checks.**
+- `node --test proxy/worker.test.mjs`: 31 passed. The 7 new paths that could carry the secret were sent on to the origin before the fix.
+- `tests/test_own_tests.py`, `test_server_process.py`, `test_read_in_own_request.py`, `test_call_log.py`, `test_awkward.py`: 507 passed, 2 expected failures.
+- Both scripts run in a throwaway home folder with stand-ins for `npx` and `claude`: the secret reaches wrangler on standard input only, no arguments hold it, the file is mode 600, and neither failure leaves a file behind. `shellcheck` passes.
+- NOT RUN:
+  - the full suite (GitHub runs it on the pull request);
+  - the real `wrangler secret put` and the real `claude mcp add-json`;
+  - any real chat: whether claude.ai accepts a secret path and sends it unchanged on every request, and whether a card opens on the private connector, is unmeasured until both deploys.
+- Not covered: Cloudflare's own dashboard may show full request paths (owner only, not checked), `claude mcp list` prints the address, Claude Code writes the full address into its own log files (`~/.cache/claude-cli-nodejs/<project>/mcp-logs-sheet-music-ours/*.jsonl`, found by the review and kept after `claude mcp remove`; the runbook now lists them), and `tools/usage_report.py` still counts marked calls.
+
+
 ## Reproducing
 
 ```bash
