@@ -5,23 +5,27 @@ What changed for users, newest first. Numbers in brackets are entries in `docs/e
 ## Unreleased
 
 - Not released yet: ChatGPT's how-to for the careful reading says "open a new chat and set it to Work" instead of "switch from Chat to Work at the top", in the chat's notes, the listing and the How to use page.
-- Not released yet: the offer of a careful reading names how long it should take for the user's piece, by product and number of pages (ChatGPT 5 to 10 minutes up to 3 pages, Claude 15 to 25), and the chat says so again when the reading starts [285].
-- Not released yet: in a careful reading, a page with a different number of staves from the others keeps its music, placed on the right staves by their clefs or by the staff names the reader writes [281].
-- Not released yet: in Claude, a careful-reading page whose helper stopped is built from its last checked note list instead of being lost; the check asks for close-ups large enough to read, and a page the tracing cannot be trusted with is read from plain close-ups [278, 279].
-- Not released yet: a careful reading that writes the parts of separate staves as voices of one staff is sent back to be written on their own staves [276].
-- Not released yet: a very large score (a 30-part band) is drawn in about half the time [288].
-- Not released yet: a drawing meant to show harmony that leaves 8 bars in a row where notes sound together without a chord, or fewer than half of them with a chord and 4 bare in a row, tells the chat which bars are bare, so it fills them or tells the user which bars it analysed [287].
-- Not released yet: in Claude, the careful reading's tool asks for plain close-ups about a third of a system wide instead of a bar or two [283].
-- Not released yet: in Claude, while part of a page has not been seen in a close-up, the careful reading's page check also shows the next such part as a close-up, until every staff has been seen [282].
 - Not released yet: Claude plugin 1.12.2 names its icon in plugin.json, so Claude's directory shows it on the listing; the icon file was already in the plugin but nothing pointed to it [290].
-- Not released yet: Claude plugin 1.12.1 is 1.12.0 with the author entry put back to the live version's (name only), because Claude's directory refused 1.12.0 for changing it [280].
-- Not released yet: Claude plugin 1.12.0 brings the Claude plugin readme, manifest and directory listing up to match the ChatGPT version (careful vs. quick PDF reading, single-layer views, piano reductions, student numeral checking, measured accuracy and limits, and remote-server data disclosure) [277].
-- Not released yet: in Claude the careful reading's helpers run on Sonnet at high effort; a page the measuring tool cannot trace is shown as it is and read from plain close-ups, and a page whose notes cannot be made out is named to the user instead of being dropped; the tool says when the key signature it counts differs from the one a helper gave, and a helper is told that a number above a system is its bar number, not an octave sign. On the six weakest answer-key pages notes read right went from 87% (medium) to 98% [275].
-- Not released yet: Claude plugin 1.11.0, submitted to the Claude directory as a new plugin. It asks whether to read a PDF carefully before reading it, analyses the whole piece when no bars are named, and writes for a player unless the user's words say otherwise; its readme gives the working install command and says scores are kept 90 days [274].
-- Not released yet: in the careful reading, a note tied from the bar before keeps its sharp or flat; the reading kit's own check had told the reader to drop it (Chopin's Prelude op. 28 no. 4, bar 9) [269].
-- Not released yet: the picture check of a careful reading places a staff with no clef written as the score is built (a bass staff at the bottom of a piano page), instead of sending back bars the reader had right [270].
-- Not released yet: a score sent again counts once against the daily limit even when the file is rewritten [268] (#80).
-- Not merged yet (branch `go-on-wording`): the note on a scan's reading says the analysis may be wrong where the reading is, instead of asking the user to check carefully [208].
+
+## 2026-12-13: server 00074-6g4
+
+Claude plugin 1.12.1. ChatGPT app unchanged (1.5.0); package 1.6.0 built, not uploaded.
+
+- The offer of a careful reading names how long it should take for the user's piece, by product and number of pages (ChatGPT 5 to 10 minutes up to 3 pages, Claude 15 to 25), and the chat says so again when the reading starts [285].
+- In a careful reading, a page with a different number of staves from the others keeps its music, placed on the right staves by their clefs or by the staff names the reader writes [281].
+- In Claude, a careful-reading page whose helper stopped is built from its last checked note list instead of being lost; the check asks for close-ups large enough to read, and a page the tracing cannot be trusted with is read from plain close-ups [278, 279].
+- A careful reading that writes the parts of separate staves as voices of one staff is sent back to be written on their own staves [276].
+- A very large score (a 30-part band) is drawn in about half the time [288].
+- A drawing meant to show harmony that leaves 8 bars in a row where notes sound together without a chord, or fewer than half of them with a chord and 4 bare in a row, tells the chat which bars are bare, so it fills them or tells the user which bars it analysed [287].
+- In Claude, the careful reading's tool asks for plain close-ups about a third of a system wide instead of a bar or two [283].
+- In Claude, while part of a page has not been seen in a close-up, the careful reading's page check also shows the next such part as a close-up, until every staff has been seen [282].
+- Claude plugin 1.12.1 is 1.12.0 with the author entry put back to the live version's (name only), because Claude's directory refused 1.12.0 for changing it [280].
+- Claude plugin 1.12.0 brings the Claude plugin readme, manifest and directory listing up to match the ChatGPT version (careful vs. quick PDF reading, single-layer views, piano reductions, student numeral checking, measured accuracy and limits, and remote-server data disclosure) [277].
+- In Claude the careful reading's helpers run on Sonnet at high effort; a page the measuring tool cannot trace is shown as it is and read from plain close-ups, and a page whose notes cannot be made out is named to the user instead of being dropped; the tool says when the key signature it counts differs from the one a helper gave, and a helper is told that a number above a system is its bar number, not an octave sign. On the six weakest answer-key pages notes read right went from 87% (medium) to 98% [275].
+- Claude plugin 1.11.0, submitted to the Claude directory as a new plugin. It asks whether to read a PDF carefully before reading it, analyses the whole piece when no bars are named, and writes for a player unless the user's words say otherwise; its readme gives the working install command and says scores are kept 90 days [274].
+- In the careful reading, a note tied from the bar before keeps its sharp or flat; the reading kit's own check had told the reader to drop it (Chopin's Prelude op. 28 no. 4, bar 9) [269].
+- The picture check of a careful reading places a staff with no clef written as the score is built (a bass staff at the bottom of a piano page), instead of sending back bars the reader had right [270].
+- A score sent again counts once against the daily limit even when the file is rewritten [268] (#80).
 
 ## 2026-12-02: server 00073-97r
 
@@ -56,6 +60,7 @@ Claude plugin unchanged (1.10.3). ChatGPT app unchanged (1.5.0); package 1.5.1 b
 - A score file with no notes in it is answered with one plain sentence instead of an empty analysis job [213].
 - A careful reading of a scan keeps the chord symbols printed in the score; before, a lead sheet read carefully lost them [214].
 - The tests on GitHub run as four parallel jobs, a text-only change runs only the tests that read texts, and a deploy accepts the pull request's full test run when main holds exactly what it tested, and never a text-only run [209].
+- The note on a scan's reading says the analysis may be wrong where the reading is, instead of asking the user to check carefully [208].
 
 ## 2026-11-25: server 00070-555
 
