@@ -5,6 +5,10 @@ cd "$(dirname "$0")/.."
 PROJECT=${1:?usage: server/deploy.sh PROJECT_ID [staging]}
 STAGE=${2:-production}
 SCAN_READER=${SCAN_READER:-}
+if [ -n "$SCAN_READER" ] && [ "$SCAN_READER" != homr ]; then
+  echo "SCAN_READER is homr or empty, not $SCAN_READER" >&2
+  exit 1
+fi
 REGION=us-central1
 SERVICE=sheet-music-analysis
 BUCKET=$PROJECT-data

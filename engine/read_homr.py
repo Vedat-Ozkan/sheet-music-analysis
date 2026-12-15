@@ -15,8 +15,7 @@ from pathlib import Path
 from statistics import median
 
 from engine import read_pdf as ours
-from engine import verovio_workers
-from engine.read_pdf import PdfReading, ScoreError
+from engine.read_pdf import PdfReading
 from engine.render import HOMR_READING, score_index
 
 log = logging.getLogger(__name__)
@@ -26,7 +25,7 @@ HOMR_SECONDS = 300
 PAGE_WIDTH = 2480
 SHARP_SCAN_SPACING = 4.5
 WIDEST_PICKUP = 0.7
-READER = f"homr-1.0-c9e60c0-a1-else-{ours.READER}"
+READER = f"homr-1.0-c9e60c0-a2-else-{ours.READER}"
 RENDER_PAGES = Path(__file__).with_name("homr_pages.py")
 READ_IMAGES = Path(__file__).with_name("homr_read.py")
 TIMED = {"note", "backup", "forward"}
@@ -41,9 +40,9 @@ def read_pdf(data: bytes, homr: str = HOMR, audiveris: str = ours.AUDIVERIS) -> 
     passes: list[dict] = []
     try:
         return _read_scan(data, homr, passes)
-    except (HomrFailed, ScoreError, verovio_workers.VerovioFailed, ET.ParseError, subprocess.SubprocessError, OSError) as error:
-        log.warning("homr did not read this scan, so our reader does: %s", error)
-        passes.append({"reader": "homr", "outcome": "given up", "problem": str(error)[-300:]})
+    except Exception as error:
+        log.warning("homr did not read this scan, so our reader does", exc_info=True)
+        passes.append({"reader": "homr", "outcome": "given up", "problem": f"{type(error).__name__}: {error}"[-300:]})
     try:
         reading = ours.read_pdf(data, audiveris, seconds=ours.TIMEOUT - (time.monotonic() - started))
     except ours.ReadError as error:
@@ -64,17 +63,17 @@ def _read_scan(data: bytes, homr: str, passes: list[dict]) -> PdfReading:
                        env=env, check=True, capture_output=True, timeout=HOMR_SECONDS)
         images = {number: Path(work) / f"page-{number}.png" for number in range(1, len(pdf.pages) + 1)}
         passes += _read_images(homr, images, env, deadline)
-        pages = {record["page"]: images[record["page"]].with_suffix(".musicxml").read_bytes()
-                 for record in passes if record["outcome"] == "done"}
-    for record in passes:
-        if record["outcome"] in ("crashed", "timeout") or "TwoPagesSideBySide" in record.get("problem", ""):
-            raise HomrFailed(f"page {record['page']}: {record.get('problem', record['outcome'])}")
-    musicxml, skipped = joined_pages(pages, len(images))
+        for record in passes:
+            if record["outcome"] not in ("done", "no music"):
+                raise HomrFailed(f"page {record['page']}: {record.get('problem', record['outcome'])}")
+        skipped = [record["page"] for record in passes if record["outcome"] == "no music"]
+        musicxml, doubtful = joined_pages([image.with_suffix(".musicxml").read_bytes()
+                                           for page, image in images.items() if page not in skipped])
     heads = [record["note_head"] * ours.page_width_height(pdf.pages[record["page"] - 1])[0] * ours.READER_DPI / 72 / PAGE_WIDTH
              for record in passes if "note_head" in record]
     spacing = ours.scan_staff_spacing(data, heads)
     return PdfReading(musicxml, len(images), True, skipped, passes,
-                      low_resolution=spacing is not None and spacing < SHARP_SCAN_SPACING)
+                      low_resolution=spacing is not None and spacing < SHARP_SCAN_SPACING, doubtful=doubtful)
 
 
 def _read_images(homr: str, images: dict[int, Path], env: dict, deadline: float) -> list[dict]:
@@ -88,18 +87,54 @@ def _read_images(homr: str, images: dict[int, Path], env: dict, deadline: float)
     return [{"reader": "homr", "page": page, "outcome": unread, **records.get(str(image), {})} for page, image in images.items()]
 
 
-def joined_pages(pages: dict[int, bytes], count: int) -> tuple[bytes, list[int]]:
-    scores = {page: ET.fromstring(pages[page], parser=ET.XMLParser(target=ET.TreeBuilder(insert_comments=True))) for page in sorted(pages)}
-    scores = {page: score for page, score in scores.items() if score.find("part/measure") is not None}
+def joined_pages(pages: list[bytes]) -> tuple[bytes, list[int]]:
+    scores = [ET.fromstring(page, parser=ET.XMLParser(target=ET.TreeBuilder(insert_comments=True))) for page in pages]
     if not scores:
         raise HomrFailed("no music on any page")
-    widths = _bar_widths(scores[min(scores)])
-    for score in scores.values():
+    if any(score.find("part/measure") is None for score in scores):
+        raise HomrFailed("a page without bars")
+    widths = _bar_widths(scores[0])
+    doubtful, bars_before = set(), 0
+    for score in scores:
         _without_comments(score)
+        doubtful |= {bars_before + position for position in _make_staves_equally_long(score)}
+        bars_before += len(score.find("part").findall("measure"))
         for measure in score.iter("measure"):
             regroup_voices(measure)
-    musicxml = ours.repaired(ours.clean(ours.join_movements([_archive(score) for score in scores.values()])))
-    return _opening_numbered(musicxml, widths), [page for page in range(1, count + 1) if page not in scores]
+    musicxml = ours.repaired(ours.clean(ours.join_movements([_archive(score) for score in scores])))
+    musicxml = _opening_numbered(musicxml, widths)
+    return musicxml, [measure.number for measure in score_index(musicxml).measures
+                      if any(segment.index in doubtful for segment in measure.segments)]
+
+
+def _make_staves_equally_long(page: ET.Element) -> set[int]:
+    parts = page.findall("part")
+    lines = [_lines_of_music(part) for part in parts]
+    if len({len(of_part) for of_part in lines}) > 1:
+        lines = [[part.findall("measure")] for part in parts]
+    doubtful, bars_before = set(), 0
+    for beside in zip(*lines):
+        longest = max(len(bars) for bars in beside)
+        for bars in beside:
+            if len(bars) < longest:
+                doubtful.update(range(bars_before + 1, bars_before + longest + 1))
+                bars.extend(ET.Element("measure") for _ in range(longest - len(bars)))
+        bars_before += longest
+    if doubtful:
+        for part, of_part in zip(parts, lines):
+            part[:] = [bar for bars in of_part for bar in bars]
+            for number, bar in enumerate(part, start=1):
+                bar.set("number", str(number))
+    return doubtful
+
+
+def _lines_of_music(part: ET.Element) -> list[list[ET.Element]]:
+    lines = [[]]
+    for bar in part.findall("measure"):
+        if bar.find("print[@new-system='yes']") is not None and lines[-1]:
+            lines.append([])
+        lines[-1].append(bar)
+    return lines
 
 
 def _without_comments(score: ET.Element) -> None:

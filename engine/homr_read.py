@@ -13,7 +13,7 @@ import homr.main
 import homr.staff_detection
 import numpy as np
 import onnxruntime
-from homr.main import ProcessingConfig, process_image
+from homr.main import NoStaffDetectedError, ProcessingConfig, process_image
 from homr.model import MultiStaff
 from homr.music_xml_generator import XmlGeneratorArguments, last_time_signatures
 from homr.resize import calc_target_image_size
@@ -111,6 +111,8 @@ for image in images:
             read = process_image(image, config, XmlGeneratorArguments(), meters)
         meters = last_time_signatures(ET.parse(read).getroot())
         record = {"outcome": "done"}
+    except NoStaffDetectedError:
+        record = {"outcome": "no music"}
     except Exception as error:
         record = {"outcome": "failed", "problem": f"{type(error).__name__}: {error}"[-300:]}
     note_head = re.search(r"Average note head height: ([\d.]+)", printed.getvalue())

@@ -1664,7 +1664,7 @@ async def read_pdf_card(data: bytes, digest: str, source: str, arrived: bool, pe
         passes = result.passes
         reading = {"score_id": secrets.token_hex(8).upper(), "pages": result.pages, "scan": result.scan,
                    "skipped": [read[page - 1] for page in result.skipped], "of_pages": pages,
-                   "low_resolution": result.low_resolution, "read_pages": read, "no_music": no_music}
+                   "low_resolution": result.low_resolution, "doubtful": result.doubtful, "read_pages": read, "no_music": no_music}
         await anyio.to_thread.run_sync(store.put, f"scores/{reading['score_id']}", result.musicxml)
         await anyio.to_thread.run_sync(store.put, cache_key, json.dumps(reading).encode())
     score, _ = await fetch_given_score(None, reading["score_id"])
@@ -1675,7 +1675,8 @@ async def read_pdf_card(data: bytes, digest: str, source: str, arrived: bool, pe
     await anyio.to_thread.run_sync(store.put, f"scores/{score_id}", score)
 
     def card_drawings():
-        spots = pdf_reader.problem_spots(score)
+        misread, inferred = pdf_reader.problem_spots(score)
+        spots = sorted({*misread, *reading.get("doubtful", [])}), inferred
         index = score_index(score)
         named = ([index.measure(bar).printed for bar in spots[0]], spots[1])
         plain = render(score, AnnotationList(annotations=[]))
@@ -1687,6 +1688,8 @@ async def read_pdf_card(data: bytes, digest: str, source: str, arrived: bool, pe
     with stage("render"):
         shaded, engraving, notice, measures, bars, uneven, uneven_named = await in_turn(card_drawings)
     await anyio.to_thread.run_sync(store.put, shaded_key(score_id), json.dumps(uneven).encode())
+    if reading.get("doubtful"):
+        await anyio.to_thread.run_sync(store.put, doubted_key(score_id), json.dumps(reading["doubtful"]).encode())
     more_pages = shaded.page_count > CARD_PAGES
     if more_pages:
         notice += f" This shows the first {CARD_PAGES} pages; download the PDF to check the rest."
