@@ -3153,7 +3153,7 @@ async def health(request: Request) -> Response:
 
 class JsonFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
-        entry = {"severity": record.levelname, "message": record.getMessage(), "logger": record.name}
+        entry = {"severity": record.levelname, "message": record.getMessage(), "logger": record.name, **ours()}
         if record.exc_info:
             entry["stack_trace"] = self.formatException(record.exc_info)
         return json.dumps(entry)

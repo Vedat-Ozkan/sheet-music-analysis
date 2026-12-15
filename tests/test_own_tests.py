@@ -5,8 +5,6 @@ import urllib.parse
 import urllib.request
 
 import pytest
-from starlette.applications import Starlette
-from starlette.routing import Mount
 
 from server import app
 from tests.test_read_in_own_request import READ_WORK, READING, lines_of, read_the_pdf, reader, serving
@@ -69,6 +67,15 @@ def test_our_own_upload_refused_as_too_large_is_logged_as_ours(locked):
     assert [line.get("ours") for line in logged(store, "upload") if line.get("error") == "too large"][-1] is True
 
 
+def test_our_own_call_with_arguments_the_tool_does_not_take_is_logged_as_ours(locked):
+    server, store = locked
+    for marks in (MARKED, {"X-Proxy-Key": KEY}):
+        claude(server, "tools/call", {"name": "render_analysis", "arguments": {}}, **marks)
+    rejected = [line for line in map(json.loads, (store / "server-log.jsonl").read_text().splitlines())
+                if "rejected arguments" in line.get("message", "")]
+    assert [line.get("ours") for line in rejected[-2:]] == [True, None]
+
+
 @pytest.mark.parametrize("marks", [
     {},
     {"X-Own-Test": "1"},
@@ -97,7 +104,7 @@ def test_without_a_proxy_key_set_no_mark_is_trusted(tmp_path):
 
 def test_a_reading_started_by_our_own_call_is_logged_as_ours_on_the_machine_that_reads_it(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(app, "PROXY_KEYS", [KEY.encode()])
-    with serving([Mount("", app=app.own_tests_known(Starlette(routes=READ_WORK)))]) as (address, _):
+    with serving(app.own_tests_known(READ_WORK)) as (address, _):
         reads = reader(monkeypatch, tmp_path, reading=READING)
         monkeypatch.setattr(app, "OWN_ADDRESS", address)
         token = app.own_ui_domain_name.set(NAME)

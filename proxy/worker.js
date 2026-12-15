@@ -9,6 +9,7 @@ const ANSWERED_HERE = "x-answered-by";
 const REFUSALS = [429, 500];
 const OWN_TEST = "x-own-test";
 const OWN_UI_DOMAIN = "x-own-ui-domain";
+const PRIVATE_PATH = /\/own(\/|$)/;
 
 async function claudeUiDomainName(connectorUrl) {
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(connectorUrl)));
@@ -61,7 +62,7 @@ export default {
     const url = new URL(request.url);
     const marks = await ownTestMarks(url, env);
     const path = route(url);
-    if (path === null || path === SERVER_ONLY) {
+    if (path === null || path === SERVER_ONLY || PRIVATE_PATH.test(path)) {
       return new Response(null, { status: 404 });
     }
     const upload = request.method === "POST" && path === "/upload";

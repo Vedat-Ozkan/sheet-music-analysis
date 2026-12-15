@@ -187,21 +187,30 @@ test("a call by our private address reaches Cloud Run at the public path, marked
   assert.deepEqual(seen.map((s) => [s.url, s.ownTest, s.ownUiDomain]), [[`${CLOUD_RUN}/mcp`, "1", digest.slice(0, 32)]]);
 });
 
-test("marks sent from outside are removed, on the public address and on a wrong private one", async () => {
-  const seen = origin(answered, answered);
+for (const path of [`/.well-known/oauth-protected-resource/own/${SECRET}/mcp`, `/.well-known/oauth-authorization-server/own/${SECRET}`,
+                    `/own/${SECRET}`, `//own/${SECRET}/mcp`, `/%6Fwn/${SECRET}/mcp`, `/own%2F${SECRET}/mcp`, `/own/${SECRET.slice(1)}/mcp`]) {
+  test(`a path that could carry the secret is never sent on to the server (${path.replace(SECRET, "<secret>")})`, async () => {
+    const seen = origin(answered);
+    const response = await worker.fetch(ownCall(path), { ...env(), OWN_TEST_PATH: SECRET });
+    assert.equal(response.status, 404);
+    assert.equal(seen.length, 0);
+  });
+}
+
+test("marks sent from outside are removed", async () => {
+  const seen = origin(answered);
   const forged = { "x-own-test": "1", "x-own-ui-domain": "f".repeat(32) };
-  const settings = { ...env(), OWN_TEST_PATH: SECRET };
-  await worker.fetch(ownCall("/mcp", forged), settings);
-  await worker.fetch(ownCall(`/own/${"0".repeat(32)}/mcp`, forged), settings);
-  assert.deepEqual(seen.map((s) => [s.url, s.ownTest, s.ownUiDomain]),
-                   [[`${CLOUD_RUN}/mcp`, null, null], [`${CLOUD_RUN}/own/${"0".repeat(32)}/mcp`, null, null]]);
+  await worker.fetch(ownCall("/mcp", forged), { ...env(), OWN_TEST_PATH: SECRET });
+  assert.deepEqual(seen.map((s) => [s.url, s.ownTest, s.ownUiDomain]), [[`${CLOUD_RUN}/mcp`, null, null]]);
 });
 
 test("with the secret unset no address is private", async () => {
-  const seen = origin(answered, answered);
-  await worker.fetch(ownCall("/own/undefined/mcp"), env());
-  await worker.fetch(ownCall("/own//mcp"), { ...env(), OWN_TEST_PATH: "" });
-  assert.ok(seen.every((s) => s.ownTest === null && s.ownUiDomain === null && s.url.includes("/own/")));
+  const seen = origin();
+  for (const [path, secret] of [["/own/undefined/mcp", undefined], ["/own//mcp", ""]]) {
+    const response = await worker.fetch(ownCall(path), { ...env(), OWN_TEST_PATH: secret });
+    assert.equal(response.status, 404);
+  }
+  assert.equal(seen.length, 0);
 });
 
 test("a refused call by our private address is logged with the public path only", async () => {
