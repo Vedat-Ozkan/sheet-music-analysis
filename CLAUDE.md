@@ -1,6 +1,6 @@
 # Sheet Music Analysis: rules for working in this repo
 
-These are the owner's standing rules. Older detail is in the memory notes for this folder; where they disagree, this file wins.
+These are the owner's standing rules. Older detail is in the owner's memory notes for the projects folder above this repo; where they disagree, this file wins.
 
 ## Before calling anything done
 - Find the root cause of every defect, then add a check that runs across the whole test corpus for that kind of defect before fixing it. A second patch round on the same code means stop and fix the design.
@@ -9,11 +9,11 @@ These are the owner's standing rules. Older detail is in the memory notes for th
 - Run `tests/test_awkward.py` and the real-world inputs in `tests/data/` for any change to reading, analysis or drawing. Every file that crashed for a user goes into the test data.
 - Look at produced pages full size against the original before reporting that they work. Use real inputs only, never invented demo ones.
 - A different model or agent reviews a branch before it is merged.
-- For the full suite, have a subagent run it (`.venv/bin/python -m pytest -q -rs -n auto`, about 8 minutes; set `AUDIVERIS` to run the real PDF tests) and report only failures. Report checks that could not run as NOT RUN.
+- For the full suite, have a helper run it (`.venv/bin/python -m pytest -q -rs -n auto`, about 8 minutes; set `AUDIVERIS` to run the real PDF tests) and report only failures. Report checks that could not run as NOT RUN.
 
 ## Deploying
 - Production deploys only from a clean, committed tree on `main` that CI has passed. Staging may run a branch.
-- Measure and quote any change that adds Cloud Run compute before deploying it. Running cost target is about US$5 a month; the Google Cloud account is on a free trial that ends 2027-01-05.
+- Measure and quote any change that adds Cloud Run compute before deploying it. Running cost target is about US$5 a month; the Google Cloud account is a paid account, and its welcome credit ends 2027-01-05, after which costs are real charges.
 - Never raise max instances or the daily limits without asking. Daily limits are shared by everyone by design; ask before changing anything about usage counting or limits.
 - After a deploy, check the new revision's startup lines and errors in the logs.
 - The published Claude plugin is `dist/sheet-music-analysis` on GitHub `main`, read by Claude's directory and by our own marketplace (`.claude-plugin/marketplace.json`): pushing a changed `dist/` is a plugin release. Ask first, rebuild it with `tools/build_skill.py` and bump the version in `plugin/.claude-plugin/plugin.json`.
