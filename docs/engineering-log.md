@@ -5872,30 +5872,6 @@ Two judges looked at 49 drawn pages (all firing ones and 12 near the threshold):
 
 **Checks.** Looked at in Chrome at 1400, 929, 390 and 360 px: no sideways overflow on any page, the slide controls stay on one row, the slideshow advances every 7 s, pause stops both the pen and the change of slide, and it freezes off screen. `tests/test_site_facts.py` and the other tests that read `site/`: 13 passed. NOT RUN: Safari and a real phone.
 
-## Reproducing
-
-```bash
-.venv/bin/python -m eval.run                                       # draft alone, scored against expert chord labels
-.venv/bin/python -m eval.review                                    # Opus 5.5 at medium effort reviews each passage
-.venv/bin/python -m eval.review --model sonnet --effort none       # the Sonnet runs in this log
-.venv/bin/python -m eval.run --reviewed out/eval/reviewed/opus-medium   # score the reviewed readings
-.venv/bin/python -m eval.judge                                     # compare with published prose analyses
-.venv/bin/python -m eval.judge --reviewer RUN --claims-from opus-medium [--repeats 3]   # re-mark the same claims (challenges 8-9)
-.venv/bin/python -m eval.review --tag NAME [--image] [--overview] [--alternatives]     # a variant run in its own folder
-.venv/bin/python -m eval.run --set heldout                         # draft on pieces the draft model never saw (challenge 58)
-.venv/bin/python -m eval.review --set heldout --only ID --passages 2 --tag NAME   # review two passages per held-out piece
-.venv/bin/python -m eval.ceiling                                   # expert against expert, 151 pairs by style (challenges 14, 59, 62, 63)
-.venv/bin/python -m eval.review --set heldout --only ID --passages 2 --no-draft --source musicxml --tag NAME   # Claude alone (challenge 60)
-.venv/bin/python -m eval.plain --only ID [--only ID]                 # plain Sonnet and Opus chats, two runs each (challenge 61)
-.venv/bin/python -m eval.survey                                    # draft over 300 When in Rome pieces (challenge 15)
-.venv/bin/python -m eval.bass_check                                # the rejected bass rule (challenge 11)
-.venv/bin/python -m eval.review --tag NAME --selfcheck --start-from opus-medium   # the self-check alone (challenge 16)
-.venv/bin/python -m eval.key_readings                              # second readings of key, by rule (challenge 72)
-.venv/bin/python -m eval.review --set heldout --only ID --passages 2 --selfcheck --start-from opus-medium-2026-10-24 --tag selfcheck-b   # the reworded check (challenge 74)
-.venv/bin/python -m eval.pdf_compare --kind real                 # plain chats and our setup from the same PDF (entry 85)
-.venv/bin/python tools/robustness.py                               # 31-score robustness run
-```
-
 ### 293. A typeset PDF with a small picture on every page, such as a publisher's logo, is no longer read as a scan (2026-12-07, rule replaced on 2026-12-15)
 
 **Why.** `is_scan` called a PDF a scan unless some page drew vector shapes and no picture at all, so a publisher's logo on every page was enough. The resolution check runs only for scans and takes the widest picture on a page to be the scanned page, so it measured the logo. Users with a sharp engraved page got the scan warning, and some were told falsely "This scan is too small to read well, so expect many mistakes, including in bars that are not shaded".
@@ -5932,3 +5908,29 @@ Single pages come closer: the harmony exam has a page whose only music is a scan
 - Scanned pages behind a cover of vector shapes only, and scans mixed with text-only pages, are typeset, as on `main`.
 
 **NOT RUN.** Staging or a real chat.
+
+**Known gaps, left on purpose.** The second review built two files on which a real scan is called typeset: a scan painted through a tiling pattern beside a small picture, and a page whose crop box is far larger than its media box. None of the 1,933 PDFs on this PC does either, and the only effect is that the sender of such a file gets no scan warning.
+
+## Reproducing
+
+```bash
+.venv/bin/python -m eval.run                                       # draft alone, scored against expert chord labels
+.venv/bin/python -m eval.review                                    # Opus 5.5 at medium effort reviews each passage
+.venv/bin/python -m eval.review --model sonnet --effort none       # the Sonnet runs in this log
+.venv/bin/python -m eval.run --reviewed out/eval/reviewed/opus-medium   # score the reviewed readings
+.venv/bin/python -m eval.judge                                     # compare with published prose analyses
+.venv/bin/python -m eval.judge --reviewer RUN --claims-from opus-medium [--repeats 3]   # re-mark the same claims (challenges 8-9)
+.venv/bin/python -m eval.review --tag NAME [--image] [--overview] [--alternatives]     # a variant run in its own folder
+.venv/bin/python -m eval.run --set heldout                         # draft on pieces the draft model never saw (challenge 58)
+.venv/bin/python -m eval.review --set heldout --only ID --passages 2 --tag NAME   # review two passages per held-out piece
+.venv/bin/python -m eval.ceiling                                   # expert against expert, 151 pairs by style (challenges 14, 59, 62, 63)
+.venv/bin/python -m eval.review --set heldout --only ID --passages 2 --no-draft --source musicxml --tag NAME   # Claude alone (challenge 60)
+.venv/bin/python -m eval.plain --only ID [--only ID]                 # plain Sonnet and Opus chats, two runs each (challenge 61)
+.venv/bin/python -m eval.survey                                    # draft over 300 When in Rome pieces (challenge 15)
+.venv/bin/python -m eval.bass_check                                # the rejected bass rule (challenge 11)
+.venv/bin/python -m eval.review --tag NAME --selfcheck --start-from opus-medium   # the self-check alone (challenge 16)
+.venv/bin/python -m eval.key_readings                              # second readings of key, by rule (challenge 72)
+.venv/bin/python -m eval.review --set heldout --only ID --passages 2 --selfcheck --start-from opus-medium-2026-10-24 --tag selfcheck-b   # the reworded check (challenge 74)
+.venv/bin/python -m eval.pdf_compare --kind real                 # plain chats and our setup from the same PDF (entry 85)
+.venv/bin/python tools/robustness.py                               # 31-score robustness run
+```
