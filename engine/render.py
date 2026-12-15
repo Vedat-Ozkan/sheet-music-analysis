@@ -463,8 +463,11 @@ def _name_drawn_bars(mei: str, bar_names: dict[int, str] | None) -> str:
     return re.sub(r"<measure\b[^>]*>", renamed, mei)
 
 
+HOMR_READING = "homr, read from a PDF"
+
+
 def written_by_the_pdf_reader(musicxml: str) -> bool:
-    return "<software>Audiveris" in musicxml
+    return "<software>Audiveris" in musicxml or f"<software>{HOMR_READING}<" in musicxml
 
 
 def _opening_bar(mei: str, musicxml: str) -> str:
