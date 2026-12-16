@@ -6,8 +6,8 @@ import re
 import sys
 import time
 import xml.etree.ElementTree as ET
-from collections import defaultdict
-from itertools import pairwise
+from collections import defaultdict, namedtuple
+from itertools import pairwise, zip_longest
 from statistics import median
 
 import cv2
@@ -24,12 +24,16 @@ from homr.staff_parsing import _assign_parts
 
 LEFT_OF_THE_MUSIC = 3
 SHORT_STAFF = 0.75
-JOINING_LINE = 0.8
-EMPTY_EDGE = 0.5
-PAPER_AT_THE_LEFT = 2
-LINES_THAT_SHOW = 0.5
 STAFF_ENDS = 4
-IN_ONE_SYSTEM = 2 / 3
+IN_PLACE = 0.5
+JOINING_LINE = 0.8
+DARKER_THAN_AROUND = (51, 20)
+AT_THE_LEFT = (-4, 2)
+AT_A_BAR_LINE = (-0.5, 0.5)
+BAR_LINE_IN_PLACE, BAR_LINE_OUT_OF_PLACE = 1, 2
+JOINED, NOT_JOINED = 4, 4
+ENOUGH = 2
+TOGETHER, APART = 1, -1
 
 threads, images = int(sys.argv[1]), sys.argv[2:]
 open_model = onnxruntime.InferenceSession
@@ -40,6 +44,7 @@ left_page = homr.staff_detection._left_page
 join_pieces = homr.staff_relations.join_pieces_with_model
 cropped_widths = []
 staffs_before_grouping = []
+Boundary = namedtuple("Boundary", "in_place out_of_place joined_at_the_left joined")
 
 
 class TwoPagesSideBySide(Exception):
@@ -89,61 +94,48 @@ def line_height(staff, line, x):
     return int(np.interp(x, [point.x for point in staff.grid], [point.y[line] for point in staff.grid]))
 
 
-def line_at_the_left(upper, lower, ink):
-    space, left = upper.average_unit_size, min(upper.min_x, lower.min_x)
-    gap = ink[line_height(upper, -1, left):line_height(lower, 0, left),
-              max(0, int(left - 4 * space)):int(left + 2 * space)]
-    if gap.shape[0] < space:
-        return 0
-    return cv2.dilate(gap, np.ones((3, int(space / 2) | 1), np.uint8)).mean(axis=0).max()
+def slope_of_the_page(staffs):
+    return median(np.polyfit([point.x for point in staff.grid], [point.y[2] for point in staff.grid], 1)[0] for staff in staffs)
 
 
-def left_edge_shows(staff, ink):
-    space, thick = staff.average_unit_size, cv2.dilate(ink, np.ones((5, 1), np.uint8))
-    contrast = []
-    for x in range(int(staff.min_x + space), int(staff.min_x + 12 * space)):
-        lines = [line_height(staff, line, x) for line in range(5)]
-        contrast.append(np.mean([thick[y, x] for y in lines]) - np.mean([ink[(y + below) // 2, x] for y, below in pairwise(lines)]))
-    return staff.min_x > PAPER_AT_THE_LEFT * space and np.mean(contrast) > LINES_THAT_SHOW
+def line_joins(upper, lower, x, y, reach, slope, ink):
+    rows = np.arange(line_height(upper, -1, x), line_height(lower, 0, x))
+    space = upper.average_unit_size
+    if len(rows) < space:
+        return False
+    columns = np.arange(int(x + reach[0] * space), int(x + reach[1] * space) + 1) - np.rint((rows - y) * slope).astype(int)[:, None]
+    gap = np.where((columns >= 0) & (columns < ink.shape[1]), ink[rows[:, None], columns.clip(0, ink.shape[1] - 1)], 0).astype(np.uint8)
+    return cv2.dilate(gap, np.ones((3, int(space / 2) | 1), np.uint8)).mean(axis=0).max() >= JOINING_LINE
 
 
-def bar_line_places(staff):
-    ends, width = STAFF_ENDS * staff.average_unit_size, staff.max_x - staff.min_x
-    places = [symbol.center[0] for symbol in staff.symbols if isinstance(symbol, BarLine)]
-    return [(x - staff.min_x) / width for x in places if staff.min_x + ends < x < staff.max_x - ends]
+def inner_bar_lines(staff):
+    ends = STAFF_ENDS * staff.average_unit_size
+    return [symbol.center for symbol in staff.symbols
+            if isinstance(symbol, BarLine) and staff.min_x + ends < symbol.center[0] < staff.max_x - ends]
 
 
-def bar_lines_in_line(neighbours):
-    in_line = compared = 0
-    for upper, lower in neighbours:
-        fewer, more = sorted((bar_line_places(upper), bar_line_places(lower)), key=len)
-        space = upper.average_unit_size / (upper.max_x - upper.min_x)
-        in_line += sum(any(abs(place - other) <= space for other in more) for place in fewer)
-        compared += len(fewer)
-    return in_line, compared
+def boundary_between(upper, lower, slope, ink):
+    bar_lines = [inner_bar_lines(upper), inner_bar_lines(lower)]
+    fewer, more = sorted(([x + y * slope for x, y in of_staff] for of_staff in bar_lines), key=len)
+    in_place = sum(any(abs(place - other) <= IN_PLACE * upper.average_unit_size for other in more) for place in fewer)
+    joined_at_the_left = any(line_joins(upper, lower, staff.min_x, line_height(staff, 2, staff.min_x), AT_THE_LEFT, slope, ink)
+                             for staff in (upper, lower))
+    joined = joined_at_the_left or any(line_joins(upper, lower, *center, AT_A_BAR_LINE, slope, ink) for center in sum(bar_lines, []))
+    return Boundary(in_place, len(fewer) - in_place, joined_at_the_left, joined)
 
 
-def in_line_as_in_a_system(neighbours):
-    in_line, compared = bar_lines_in_line(neighbours)
-    return compared > 0 and in_line >= IN_ONE_SYSTEM * compared
+def evidence_for_together(pool, page):
+    bar_lines = sum(BAR_LINE_IN_PLACE * boundary.in_place - BAR_LINE_OUT_OF_PLACE * boundary.out_of_place for boundary in pool)
+    if 2 * sum(boundary.joined for boundary in pool) > len(pool):
+        return bar_lines + JOINED
+    if any(boundary.joined_at_the_left for boundary in page):
+        return bar_lines - NOT_JOINED
+    return bar_lines if any(boundary.joined for boundary in page) else min(bar_lines, 0)
 
 
-def clearly_not_in_line(neighbours):
-    in_line, compared = bar_lines_in_line(neighbours)
-    standard_error = (compared * IN_ONE_SYSTEM * (1 - IN_ONE_SYSTEM)) ** 0.5
-    return in_line < IN_ONE_SYSTEM * compared - 2 * standard_error
-
-
-def mostly_joined(neighbours, ink):
-    return median(line_at_the_left(*pair, ink) for pair in neighbours) >= JOINING_LINE
-
-
-def each_staff_stands_alone(staffs, ink):
-    neighbours = list(pairwise(staffs))
-    if all(clearly_not_in_line(pairs) for pairs in (neighbours[::2], neighbours[1::2]) if pairs):
-        return True
-    return (all(left_edge_shows(staff, ink) for staff in staffs)
-            and all(line_at_the_left(*pair, ink) < EMPTY_EDGE and not in_line_as_in_a_system([pair]) for pair in neighbours))
+def all_are(answer, pools, page):
+    return all(answer * evidence_for_together(pool, page) >= ENOUGH
+               and all(answer * evidence_for_together([boundary], page) > -ENOUGH for boundary in pool) for pool in pools)
 
 
 def staffs_by_place(system, parts, staffs):
@@ -155,29 +147,33 @@ def staffs_by_place(system, parts, staffs):
             for number, piece in enumerate(staff.is_grandstaff and staff.split() or [staff])]
 
 
-def staffs_belong_together(systems, staffs, ink):
+def boundaries_by_place(systems, staffs, page):
     parts = _assign_parts(systems)
     if parts is None:
-        return False
+        return None
     rows = [staffs_by_place(system, of_system, staffs) for system, of_system in zip(systems, parts)]
-    maybe_one_system = [(upper[-1][1], lower[0][1]) for upper, lower in pairwise(rows)
-                        if len(upper) + len(lower) <= max(map(len, rows))]
-    if in_line_as_in_a_system(maybe_one_system):
-        return False
-    neighbours = defaultdict(list)
-    for row in rows:
-        for (place, upper), (next_place, lower) in pairwise(row):
-            neighbours[place, next_place].append((upper, lower))
-    return len(neighbours) > 0 and all(in_line_as_in_a_system(pairs) or mostly_joined(pairs, ink) for pairs in neighbours.values())
+    if [id(staff) for row in rows for _, staff in row] != [id(staff) for staff in staffs]:
+        return None
+    inside, between, boundaries = defaultdict(list), defaultdict(list), iter(page)
+    for row, following in zip_longest(rows, rows[1:]):
+        for (place, _), (next_place, _) in pairwise(row):
+            inside[place, next_place].append(next(boundaries))
+        if following:
+            between[row[-1][0], following[0][0], len(row), len(following)].append(next(boundaries))
+    return inside.values(), between.values()
 
 
 def systems_of_the_page(debug, systems):
+    staffs = staffs_before_grouping
     grey = cv2.cvtColor(debug.original_image, cv2.COLOR_BGR2GRAY)
-    ink = cv2.threshold(grey, 0, 1, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)[1]
-    if each_staff_stands_alone(staffs_before_grouping, ink):
-        return [MultiStaff([staff], []) for staff in staffs_before_grouping]
+    ink = cv2.adaptiveThreshold(grey, 1, cv2.ADAPTIVE_THRESH_MEAN_C, cv2.THRESH_BINARY_INV, *DARKER_THAN_AROUND)
+    slope = slope_of_the_page(staffs)
+    page = [boundary_between(upper, lower, slope, ink) for upper, lower in pairwise(staffs)]
+    if all_are(APART, [pool for pool in (page[::2], page[1::2]) if pool], page):
+        return [MultiStaff([staff], []) for staff in staffs]
     repaired = repair_systems(debug, systems)
-    if staffs_belong_together(repaired, staffs_before_grouping, ink):
+    by_place = boundaries_by_place(repaired, staffs, page)
+    if by_place and all_are(TOGETHER, by_place[0], page) and all_are(APART, by_place[1], page):
         return repaired
     raise GroupingNotKnown("nothing shows for certain which staves belong together")
 
