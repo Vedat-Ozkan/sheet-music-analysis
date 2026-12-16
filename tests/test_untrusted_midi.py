@@ -155,7 +155,7 @@ def test_a_damaged_real_midi_file_is_rebuilt_or_refused_plainly(seed):
             midi_score.rebuild(mutated(seed.read_bytes(), rng))
         except UserError:
             pass
-        assert time.monotonic() - started < 5
+        assert time.monotonic() - started < midi_score.SECONDS
 
 
 def test_a_midi_file_too_large_to_analyse_gets_one_sentence_and_the_log_says_which_limit(monkeypatch, tmp_path, capsys):
