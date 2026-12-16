@@ -56,6 +56,9 @@ NEXT_STEP = (
 )
 PAINT_OPERATORS = {"S", "s", "f", "F", "f*", "B", "B*", "b", "b*"}
 SMALL_PICTURE_SHARE = 0.02
+STAFF_POINTS = 50
+SAME_SHARPNESS = 1.1
+MOST_DRAWING_STEPS = 200_000
 CHECK = "This is what I read from your PDF; check it against your copy before I analyse it."
 SCAN_WARNING = "Scanned pages often have reading mistakes, so the analysis may be wrong where the reading is."
 SLURS_LEFT_OUT = "Slurs are not read, because they are often misread from PDFs."
@@ -392,17 +395,27 @@ def pages_to_read(data: bytes) -> tuple[list[int], list[int]]:
 
 
 def has_staves(page) -> bool:
-    return page.get_width() > 0 and any(_staves_at(page, width) for width in STAFF_CHECK_WIDTHS)
+    return bool(_points_on_staves(page))
 
 
-def _staves_at(page, width: int) -> bool:
+def _points_on_staves(page) -> list[tuple[float, float]]:
+    if page.get_width() <= 0:
+        return []
+    return next((points for width in STAFF_CHECK_WIDTHS if (points := _points_on_staves_at(page, width))), [])
+
+
+def _points_on_staves_at(page, width: int) -> list[tuple[float, float]]:
     from kit import notetool
 
-    grey = page.render(scale=width / page.get_width(), grayscale=True).to_numpy()
+    drawn = page.render(scale=width / page.get_width(), grayscale=True)
+    grey = drawn.to_numpy()
     columns, lines, spacings = notetool.line_fives(notetool.flat(grey, grey.shape[1] // 20) < 0.7)
-    if len(set(columns.tolist())) >= 0.2 * grey.shape[1]:
-        return True
-    return _longest_straight_staff(columns.tolist(), lines[0].tolist(), spacings.tolist()) >= 1
+    if (len(set(columns.tolist())) < 0.2 * grey.shape[1]
+            and _longest_straight_staff(columns.tolist(), lines[0].tolist(), spacings.tolist()) < 1):
+        return []
+    on_page = drawn.get_posconv(page)
+    few = slice(None, None, max(1, len(columns) // STAFF_POINTS))
+    return [on_page.to_page(int(x), int(y)) for x, y in zip(columns[few], lines[2][few])]
 
 
 def _longest_straight_staff(columns: list[int], tops: list[float], spacings: list[float]) -> float:
@@ -511,11 +524,6 @@ def _is_small_on(page: pikepdf.Page, picture_area: float) -> bool:
 def _drawn_on(page: pikepdf.Page) -> tuple[set, float]:
     kinds, form_areas = set(), {}
 
-    def inherited_resources(node):
-        while node is not None and "/Resources" not in node:
-            node = node.get("/Parent")
-        return node.Resources if node is not None else {}
-
     def picture_area(stream, resources) -> float:
         xobjects = resources.get("/XObject", {}) or {}
         area, scale, saved_scales = 0.0, 1.0, []
@@ -545,7 +553,64 @@ def _drawn_on(page: pikepdf.Page) -> tuple[set, float]:
                         area += form_areas[xobject.objgen] * scale * _area_scale(xobject.get("/Matrix", (1, 0, 0, 1, 0, 0)))
         return area
 
-    return kinds, picture_area(page.obj, inherited_resources(page.obj))
+    return kinds, picture_area(page.obj, _inherited_resources(page.obj))
+
+
+def _inherited_resources(node):
+    while node is not None and "/Resources" not in node:
+        node = node.get("/Parent")
+    return node.Resources if node is not None else {}
+
+
+def _pictures_on(page: pikepdf.Page) -> list[tuple[pikepdf.Matrix, float]]:
+    pictures, steps = [], 0
+
+    def place(stream, resources, matrix) -> None:
+        nonlocal steps
+        xobjects, saved, drawing = resources.get("/XObject", {}) or {}, [], pikepdf.parse_content_stream(stream)
+        steps += 1 + len(drawing)
+        if steps > MOST_DRAWING_STEPS:
+            raise ValueError("too many drawing steps on one page")
+        for operands, operator in drawing:
+            name = str(operator)
+            if name == "q":
+                saved.append(matrix)
+            elif name == "Q" and saved:
+                matrix = saved.pop()
+            elif name == "cm":
+                matrix = pikepdf.Matrix(*map(float, operands)) @ matrix
+            elif name == "INLINE IMAGE":
+                pictures.append((matrix, operands[0].width * operands[0].height))
+            elif name == "Do" and str(operands[0]) in xobjects:
+                drawn = xobjects[str(operands[0])]
+                if drawn.get("/Subtype") == "/Image":
+                    layers = [drawn, *(drawn[mask] for mask in ("/SMask", "/Mask") if isinstance(drawn.get(mask), pikepdf.Stream))]
+                    pictures.append((matrix, max(int(layer.Width) * int(layer.Height) for layer in layers)))
+                elif drawn.get("/Subtype") == "/Form":
+                    own = pikepdf.Matrix(*map(float, drawn.get("/Matrix", (1, 0, 0, 1, 0, 0))))
+                    place(drawn, drawn.get("/Resources", resources), own @ matrix)
+
+    place(page.obj, _inherited_resources(page.obj), pikepdf.Matrix())
+    return [(matrix, (pixels / area) ** 0.5) for matrix, pixels in pictures if (area := abs(matrix.a * matrix.d - matrix.b * matrix.c))]
+
+
+def _points_all_over(page: pikepdf.Page) -> list[tuple[float, float]]:
+    left, bottom, right, top = map(float, page.cropbox)
+    steps = [(step + 0.5) / 10 for step in range(10)]
+    return [(left + across * (right - left), bottom + up * (top - bottom)) for across in steps for up in steps]
+
+
+def _pixels_per_point_of_the_music(on_staves: list[tuple[float, float]], page: pikepdf.Page) -> float | None:
+    points = on_staves or _points_all_over(page)
+    pictures = [(matrix.inverse(), sharpness) for matrix, sharpness in _pictures_on(page)]
+    under = []
+    for point in points:
+        sharpest = max((sharpness for inside, sharpness in pictures if all(0 <= side <= 1 for side in inside.transform(point))), default=None)
+        if sharpest:
+            under.append(sharpest)
+    if 2 * len(under) <= len(points) or (not on_staves and max(under) > SAME_SHARPNESS * min(under)):
+        return None
+    return statistics.median(under)
 
 
 def _area_scale(matrix) -> float:
@@ -587,13 +652,21 @@ def read_pdf(data: bytes, audiveris: str = AUDIVERIS, raw=None, seconds: float =
 
 
 def _resolution_checked(reading: PdfReading, data: bytes, scan: bool) -> PdfReading:
-    spacing = scan_staff_spacing(data, [value for record in reading.passes for value in record.get("interlines", [])])
-    reading.low_resolution = scan and spacing is not None and spacing < SHARP_SCAN_INTERLINE
+    spacing = scan_staff_spacing(data, _interlines_by_page(reading.passes)) if scan else None
+    reading.low_resolution = spacing is not None and spacing < SHARP_SCAN_INTERLINE
     return reading
 
 
+def _interlines_by_page(passes: list[dict]) -> dict[int, float]:
+    found = defaultdict(list)
+    for record in passes:
+        for page, interlines in record.get("interlines", {}).items():
+            found[page] += interlines
+    return {page: statistics.median(interlines) for page, interlines in found.items()}
+
+
 def _explained(error: ReadError, scan: bool, *attempts: tuple[bytes, list[dict]]) -> ReadError:
-    spacings = [scan_staff_spacing(data, [value for record in passes for value in record.get("interlines", [])])
+    spacings = [scan_staff_spacing(data, _interlines_by_page(passes))
                 for data, passes in attempts] if scan else []
     spacing = min((value for value in spacings if value), default=None)
     if spacing is None or spacing >= SHARP_SCAN_INTERLINE:
@@ -606,18 +679,22 @@ def _pixels(count: int) -> str:
     return f"{count} pixel{'' if count == 1 else 's'}"
 
 
-def scan_staff_spacing(data: bytes, drawn_interlines: list[int]) -> float | None:
-    try:
-        pdf = open_pdf(data)
-        shares = [max(int(image.Width) for image in page.get_images().values())
-                  / (page_width_height(page)[0] * READER_DPI / 72)
-                  for page in pdf.pages if page.get_images()]
-    except UNUSUAL_PDF:
-        log.exception("Scan resolution not read")
-        return None
-    if not shares or not drawn_interlines:
-        return None
-    return statistics.median(drawn_interlines) * min(shares)
+def scan_staff_spacing(data: bytes, drawn_spacings: dict[int, float],
+                       drawn_pixels_per_point=lambda page: READER_DPI / 72) -> float | None:
+    import pypdfium2
+
+    pdf, drawn = open_pdf(data), pypdfium2.PdfDocument(data)
+    spacings = []
+    for number, spacing in drawn_spacings.items():
+        page = drawn[number - 1]
+        try:
+            sharpness = _pixels_per_point_of_the_music(_points_on_staves(page), pdf.pages[number - 1])
+        except (*UNUSUAL_PDF, IndexError, RecursionError, pypdfium2.PdfiumError):
+            log.exception("Scan resolution of page %s not read", number)
+            continue
+        if sharpness:
+            spacings.append(spacing / drawn_pixels_per_point(page) * sharpness)
+    return min(spacings, default=None)
 
 
 def _read_with_every_setting(data: bytes, audiveris: str, raw, pages: int, scan: bool, leland: bool,
@@ -948,13 +1025,20 @@ def run(audiveris: str, options: list[str], setting: int, source: Path, work: st
                         {name: round(seconds, 1) for name, seconds in steps.items()})
 
 
+def _interlines(output: str) -> dict[int, list[int]]:
+    found = defaultdict(list)
+    for page, interline in re.findall(r"\[score(?:#(\d+))?\].*?\binterline\(\d+,(\d+),\d+\)", output):
+        found[int(page or 1)].append(int(interline))
+    return dict(found)
+
+
 def audiveris_facts(run_: AudiverisRun) -> dict:
     output = run_.output
     problems = set(re.findall(r"Error processing stub (?:\S+\.)?(\w+)", output))
     problems |= {label for marker, label in KNOWN_PROBLEMS.items() if marker in output}
     return {"outcome": run_.ending, "exit_code": run_.exit_code,
             "images": re.findall(r"Loaded image #\d+ (\d+x\d+)", output),
-            "interlines": [int(value) for value in re.findall(r"interline\(\d+,(\d+),\d+\)", output)],
+            "interlines": _interlines(output),
             "too_close_interlines": [int(value) for value in re.findall(r"too low interline value of (\d+)", output)],
             "beam_unmeasured": "No reliable beam height" in output or any(
                 int(share) < 100 for share in re.findall(r"Beam measured height.* at (\d+)% of needed quorum", output)),

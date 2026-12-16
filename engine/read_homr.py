@@ -77,9 +77,8 @@ def _read_scan(data: bytes, homr: str, passes: list[dict]) -> PdfReading:
         skipped = [record["page"] for record in passes if record["outcome"] == "no music"]
         musicxml, doubtful = joined_pages([image.with_suffix(".musicxml").read_bytes()
                                            for page, image in images.items() if page not in skipped])
-    heads = [record["note_head"] * ours.page_width_height(pdf.pages[record["page"] - 1])[0] * ours.READER_DPI / 72 / PAGE_WIDTH
-             for record in passes if "note_head" in record]
-    spacing = ours.scan_staff_spacing(data, heads)
+    heads = {record["page"]: record["note_head"] for record in passes if record["outcome"] == "done" and "note_head" in record}
+    spacing = ours.scan_staff_spacing(data, heads, lambda page: PAGE_WIDTH / page.get_width())
     if spacing is not None and spacing < SMALLEST_USEFUL_SPACING:
         raise ours.ScanTooSmall(ours.SCAN_TOO_SMALL.format(ours._pixels(max(1, round(spacing))), ours.SHARP_SCAN_INTERLINE), passes, lasting=True)
     return PdfReading(musicxml, len(images), True, skipped, passes,
