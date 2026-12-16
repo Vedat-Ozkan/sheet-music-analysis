@@ -4,8 +4,7 @@ cd "$(dirname "$0")/.."
 
 PROJECT=${1:?usage: server/deploy.sh PROJECT_ID [staging]}
 STAGE=${2:-production}
-SCAN_READER=${SCAN_READER:-}
-if [ -n "$SCAN_READER" ] && [ "$SCAN_READER" != homr ]; then
+if [ -n "${SCAN_READER:-}" ] && [ "$SCAN_READER" != homr ]; then
   echo "SCAN_READER is homr or empty, not $SCAN_READER" >&2
   exit 1
 fi
@@ -32,6 +31,10 @@ else
     echo "production deploys name where the careful reading is offered: CAREFUL_READING=chatgpt,claude server/deploy.sh $PROJECT (CAREFUL_READING= offers it nowhere)" >&2
     exit 1
   fi
+  if [ -z "${SCAN_READER+set}" ]; then
+    echo "production deploys name the reader of scans: SCAN_READER=homr, or SCAN_READER= for our reader" >&2
+    exit 1
+  fi
   git fetch -q origin main
   if [ -n "$(git status --porcelain -- Dockerfile Dockerfile.base cloudbuild.yaml pyproject.toml uv.lock engine server skill kit)" ] \
     || [ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ]; then
@@ -47,6 +50,8 @@ else
     exit 1
   fi
 fi
+SCAN_READER=${SCAN_READER:-}
+echo "Deploying to $STAGE: scans will be read by ${SCAN_READER:-our reader}"
 ACCOUNT=$RUN_SERVICE@$PROJECT.iam.gserviceaccount.com
 PROXY_KEY=()
 

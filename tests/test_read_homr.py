@@ -349,6 +349,15 @@ def test_a_question_stored_by_the_release_before_homr_finds_its_reading(asked_ab
     assert_both_ids_name(quick or quick_reading(), reading)
 
 
+def test_a_question_asked_with_homr_finds_the_reading_made_after_rolling_back_to_the_release_before_homr(asked_about_a_scan, monkeypatch):
+    reading = asked_about_a_scan(True)
+    monkeypatch.setattr(app, "HOMR_READS_SCANS", False)
+    quick = quick_reading()
+    app.store.put(app.fact_key(reading, "quick"), b"")
+    monkeypatch.setattr(app, "HOMR_READS_SCANS", True)
+    assert_both_ids_name(quick, reading)
+
+
 MISSING_WORDS = ("If the user asks about missing words or symbols: the quick reading of this scan leaves out lyrics, tempo words, "
                  "printed chord symbols, pedal marks and the long wedges for getting louder or softer. Otherwise this is not mentioned.")
 
