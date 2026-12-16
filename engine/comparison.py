@@ -12,7 +12,7 @@ from music21 import roman
 from music21.exceptions21 import Music21Exception
 
 from engine.score import midi
-from engine.score import BEAT_DENOMINATOR, ScoreIndex, beat_length
+from engine.score import BEAT_DENOMINATOR, ScoreIndex, beat_length, read_key
 
 FUNCTIONS = {"1": "T", "3": "T", "6": "T", "2": "PD", "4": "PD", "5": "D", "7": "D"}
 MEASURE_LINE = re.compile(r"^m(\d+)(var\d+)?([a-z])?(?:-(\d+))?\s*(?:=\s*m(\d+)(?:-(\d+))?)?\s*(.*)$")
@@ -123,7 +123,7 @@ def from_annotations(annotations: dict) -> list[Label]:
     harmonies = [item for item in annotations["annotations"] if item["type"] == "harmony"]
     for item in sorted(harmonies, key=lambda item: (item["at"]["measure"], item["at"].get("beat", 1))):
         key = item.get("key", key)
-        found.append(Label(item["at"]["measure"], float(item["at"].get("beat", 1)), key, item["label"].split(" ")[0]))
+        found.append(Label(item["at"]["measure"], float(item["at"].get("beat", 1)), read_key(key) or key, item["label"].split(" ")[0]))
     return found
 
 

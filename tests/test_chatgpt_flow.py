@@ -4,6 +4,7 @@ import io
 import json
 import re
 import zipfile
+import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -72,6 +73,53 @@ def test_a_pdf_reading_states_its_bars_so_the_model_can_ask_for_real_ranges(serv
     line = [line for line in logged(capsys, "read_pdf") if line.get("event") == "read_pdf_work"][-1]
     assert (line["bars"], line["bars_shaded"]) == (25, 1)
     assert line["page_points"] and line["image_pixels"] and "scan" in line
+
+
+def stored_file(url):
+    return app.store.get(f"files/{url.rsplit('/', 1)[1]}")
+
+
+def bars_and_notes(data):
+    root = ET.fromstring(data)
+    return [(bar.get("number"), len(bar.findall("note"))) for bar in root.find("part").findall("measure")]
+
+
+def without_the_music_file(server):
+    key = app.card_of(hashlib.sha256(PDF).hexdigest())
+    card = json.loads(server.get(key))
+    del card["musicxml_url"]
+    server.put(key, json.dumps(card).encode())
+    return key
+
+
+def test_a_new_pdf_reading_offers_its_music_file_on_the_card_only(server):
+    first = call("read_pdf", ATTACHED)
+    url = first.structured_content["musicxml_url"]
+    kept = server.get(f"scores/{score_id_of(first)}")
+    assert bars_and_notes(stored_file(url)) == bars_and_notes(kept) and "<harmony" not in stored_file(url).decode()
+    again = call("read_pdf", ATTACHED)
+    assert again.structured_content["musicxml_url"] == url
+    without_the_music_file(server)
+    assert text_of(call("read_pdf", ATTACHED)) == text_of(again) and url not in text_of(again)
+
+
+def test_a_reading_stored_without_a_music_file_comes_back_as_it_was_stored(server, monkeypatch):
+    call("read_pdf", ATTACHED)
+    key = without_the_music_file(server)
+    stored = server.get(key)
+    monkeypatch.setattr(app, "reading_musicxml", lambda score: pytest.fail("a stored reading made a file"))
+    result = call("read_pdf", ATTACHED)
+    assert not result.is_error and "musicxml_url" not in result.structured_content and server.get(key) == stored
+
+
+def test_a_music_file_that_cannot_be_made_never_costs_the_reading(server, monkeypatch, capsys):
+    def broken(score):
+        raise ValueError("no")
+
+    monkeypatch.setattr(app, "reading_musicxml", broken)
+    new = call("read_pdf", ATTACHED)
+    assert not new.is_error and "musicxml_url" not in new.structured_content and new.structured_content["image_url"]
+    assert [line["export_error"] for line in logged(capsys, "read_pdf") if "export_error" in line] == ["ValueError"]
 
 
 def test_drawing_with_no_marks_is_refused_and_points_to_the_analysis(server):
@@ -329,6 +377,33 @@ def test_the_worksheet_is_made_when_first_opened_and_the_other_downloads_with_th
     response = opened(names["worksheet_url"])
     assert response.status_code == 200 and response.body.startswith(b"%PDF")
     assert server.get(f"files/{names['worksheet_url']}") == response.body
+
+
+def drawn_with_keys(first: str, second: str, style: str):
+    score_id = score_id_of(call("read_pdf", ATTACHED))
+    marks = [{"type": "harmony", "at": {"measure": 1, "beat": 1}, "label": "i", "key": first},
+             {"type": "harmony", "at": {"measure": 3, "beat": 1}, "label": "V", "key": second},
+             {"type": "alternative", "start": {"measure": 3, "beat": 1}, "end": {"measure": 3}, "label": f"{first}: ii"}]
+    return call("render_analysis", {"score_id": score_id, "annotations": {"style": style, "annotations": marks}, "measure_range": "1-4"})
+
+
+@pytest.mark.parametrize("style", ["current", "figured_bass"])
+def test_keys_written_in_words_are_drawn_as_written_and_exported_as_letters(server, style, caplog):
+    result = drawn_with_keys("E minor", "G-dur", style)
+    assert not result.is_error and "Left out" not in text_of(result) and "could not be read" not in text_of(result)
+    exported = server.get(f"files/{result.structured_content['romantext_url'].rsplit('/', 1)[1]}").decode()
+    assert "m1 e: i" in exported and "m3 G: V" in exported
+    musicxml = server.get(f"files/{result.structured_content['musicxml_url'].rsplit('/', 1)[1]}").decode()
+    assert "E minor: i" in musicxml
+    assert not [message for message in caplog.messages if "reads back" in message or "key" in message]
+
+
+def test_a_key_that_cannot_be_read_is_drawn_and_said_and_gets_no_text_download(server, caplog):
+    result = drawn_with_keys("e", "D / modal", "current")
+    assert not result.is_error and "romantext_url" not in result.structured_content
+    assert app.NO_TEXT_DOWNLOAD.format(keys="\u201cD / modal\u201d") in text_of(result)
+    assert "Analysis as text (" not in text_of(result)
+    assert "output check failed: every key in the analysis can be read (pages 1)" in caplog.messages
 
 
 @pytest.mark.parametrize("name, plan", [

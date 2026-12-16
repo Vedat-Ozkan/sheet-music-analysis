@@ -104,7 +104,7 @@ def check(annotations: AnnotationList, index: ScoreIndex) -> None:
             last = where(annotation.end.measure, annotation.end.beat if annotation.end.beat is not None else math.inf)
             count = sum(where(annotation.start.measure, annotation.start.beat) <= where(h.at.measure, h.at.beat) <= last
                         for h in harmonies)
-            tokens = len(re.sub(r"^\S+: ", "", annotation.label).split())
+            tokens = len(annotation.key_and_chords()[1].split())
             if tokens != count:
                 problems.append(f"annotations[{number}] (alternative): its label has {tokens} chords but those bars have {count} "
                                 "harmony labels; give one chord per harmony label, '-' where unchanged")
@@ -274,8 +274,7 @@ def _make_room_for_checks(toolkit, relayout, index, ties, results) -> None:
 
 
 def _make_room_for_codes(toolkit, relayout, index, ties, annotations, view, role) -> list[PageLayout] | None:
-    if not any(isinstance(a, VoiceLeading) and (a.kind == "ring" and a.label or a.kind == "arrow" and "R" in (a.label or ""))
-               for a in annotations.annotations):
+    if not any(isinstance(a, VoiceLeading) and a.label for a in annotations.annotations):
         return None
     base = toolkit.getMEI()
     lines: dict[tuple[str, str, int, str], int] = {}

@@ -60,7 +60,7 @@ from engine.errors import UserError
 from engine.export import export_midi, export_musicxml, export_romantext
 from server.measuring import Busy, Measuring
 from engine.render import ScoreError, load_toolkit, parse_measures, require_notes, score_index, xml_text
-from engine.score import Measure, PositionError, ScoreIndex
+from engine.score import Measure, PositionError, ScoreIndex, read_key
 from kit import note_rules
 from server import IMPORTS_BEGUN, SERVER_FILES
 
@@ -80,6 +80,7 @@ HELD_CARD_URIS = {"ui://sheet-music-analysis/card-v2.html": ("Analysis card", "c
                   "ui://sheet-music-analysis/pdf-card-v3.html": ("PDF reading card", "pdf-card-v3.html")}
 PLAYER_URI = "ui://sheet-music-analysis/player-v3.html"
 UPLOAD_CARD_URI = "ui://sheet-music-analysis/upload-card-v1.html"
+OWN_TEST_CARD = b"ours"
 CONNECTOR_URL = os.environ.get("CONNECTOR_URL", "https://mcp.sheetmusicanalysis.com/mcp")
 PROXY_KEYS = [key.encode() for key in (os.environ.get("PROXY_KEY"), os.environ.get("PROXY_KEY_PREVIOUS")) if key]
 REFUSED_BODY_SECONDS = 3
@@ -269,6 +270,7 @@ PROJECT = os.environ.get("GOOGLE_CLOUD_PROJECT", "sheet-music-analysis")
 STARTED = time.monotonic()
 SEVERITY = {"ok": "INFO", "degraded": "ERROR", "user_error": "WARNING", "limit": "WARNING", "busy": "WARNING", "server_error": "ERROR", "cancelled": "WARNING"}
 current_call: contextvars.ContextVar[dict | None] = contextvars.ContextVar("current_call", default=None)
+own_ui_domain_name: contextvars.ContextVar[str | None] = contextvars.ContextVar("own_ui_domain_name", default=None)
 calls_served = 0
 
 
@@ -352,6 +354,26 @@ def only_through_the_proxy(app):
     return checking_the_key
 
 
+def own_tests_known(app):
+    async def knowing(scope, receive, send):
+        if scope["type"] != "http":
+            return await app(scope, receive, send)
+        sent = dict(scope["headers"])
+        name = sent.get(b"x-own-ui-domain", b"").decode("latin-1")
+        ours = bool(PROXY_KEYS) and sent.get(b"x-own-test") == b"1" and re.fullmatch(r"[0-9a-f]{32}", name) is not None
+        token = own_ui_domain_name.set(name if ours else None)
+        try:
+            await app(scope, receive, send)
+        finally:
+            own_ui_domain_name.reset(token)
+
+    return knowing
+
+
+def ours() -> dict:
+    return {"ours": True} if own_ui_domain_name.get() else {}
+
+
 def without_event_stream(app):
     refusal = Response("This server sends no event stream; use POST.", status_code=405, headers={"Allow": "POST"})
 
@@ -399,6 +421,7 @@ def observed(fn):
                 "meta_keys": sorted(meta), "header_names": sorted(dict(headers or {})), "reference": secrets.token_hex(4)}
         if route := chatgpt_route(headers, meta):
             call["route"] = route
+        call.update(ours())
         if subject := meta.get("openai/subject"):
             try:
                 call["user"] = await anyio.to_thread.run_sync(user_code, str(subject))
@@ -693,7 +716,16 @@ async def fetch_given_score(score_file: AttachedFile | None, score_id: str | Non
             code = clean_id(score_id)
             data = await anyio.to_thread.run_sync(store.get, f"scores/{code}")
             if data is None:
-                if await anyio.to_thread.run_sync(store.get, f"scores/{code}.pdf") is not None:
+                if (pdf := await anyio.to_thread.run_sync(store.get, f"scores/{code}.pdf")) is not None:
+                    digest = hashlib.sha256(pdf).hexdigest()
+                    reading = await anyio.to_thread.run_sync(question_id, source, caller(), code, digest)
+                    asked = await pdf_record(reading)
+                    if "careful" in asked:
+                        raise ScoreError(PDF_ID_HAS_A_READING.format(kind="careful", score_id=asked["careful"]))
+                    own_quick = source not in CAREFUL_PLATFORMS or await anyio.to_thread.run_sync(
+                        store.get, fact_key(reading, "quick")) is not None
+                    if own_quick and (card := await anyio.to_thread.run_sync(store.get, card_of(digest))):
+                        raise ScoreError(PDF_ID_HAS_A_READING.format(kind="quick", score_id=json.loads(card)["score_id"]))
                     raise ScoreError(f"This score is a PDF. read_fetched_pdf with pdf_id {code} reads it and returns "
                                      "the score_id to use here.")
                 if await anyio.to_thread.run_sync(store.get, f"scores/{code}.waiting") is not None:
@@ -762,6 +794,7 @@ ANNOTATION_FORMAT = (
     "{\"type\": \"cadence\", \"at\": {\"measure\": 8, \"beat\": 1}, \"label\": \"PAC\"}, "
     "{\"type\": \"phrase\", \"start\": {\"measure\": 1, \"beat\": 1}, \"end\": {\"measure\": 8}}, "
     "{\"type\": \"callout\", \"at\": {\"measure\": 3, \"beat\": 2}, \"number\": 1}.\n"
+    "A key is a letter, capital for major and small for minor, as in \"Eb\" or \"f\".\n"
 )
 DRAW_BUDGET = 2000
 
@@ -939,6 +972,10 @@ def chord_gaps_text(stretches: list[list[Measure]], needed: int) -> str:
     return CHORD_GAPS.format(bars=bars, marked=needed - sum(map(len, stretches)), needed=needed)
 
 
+NO_TEXT_DOWNLOAD = ("Note for the user: \"There is no Analysis as text download, because {keys} could not be read as a key; "
+                    "a key is written as a letter, capital for major and small for minor, as in Eb or f.\"")
+
+
 def shaded_key(score_id: str) -> str:
     return f"scores/{clean_id(score_id)}.shaded"
 
@@ -996,11 +1033,12 @@ async def render_analysis(
         with stage("parse"):
             index = await in_turn(lambda: score_index(score))
         measures = index.numbers(named)
-        chosen = {measure.number for measure in index.select(*(measures or (None, None)), include_pickup=False)}
+        chosen = {measure.number for measure in index.select(*(measures or (None, None)))}
         shaded = [bar for bar in await shaded_bars(score_id) if bar in chosen]
         if not await take("render", source):
             log("limit", tool="render_analysis", platform=source)
             return error_result(LIMIT_MESSAGE)
+        output_checks.check_keys(annotations.written_keys())
         with stage("render"):
             engraving, annotations, left_out = await draw(score, annotations, index, measures, view, piano, shaded)
     except AnnotationError as error:
@@ -1061,6 +1099,9 @@ async def render_analysis(
         left_out.append(KEY_ON_PAGE)
     if shaded:
         left_out.append(SHADED_ON_PAGE.format(bars=", ".join(map(str, shaded))))
+    unread = [key for key in dict.fromkeys(annotations.harmony_keys()) if not read_key(key)]
+    if unread and "romantext_url" not in links:
+        left_out.append(NO_TEXT_DOWNLOAD.format(keys=" and ".join(f"\u201c{key}\u201d" for key in unread)))
     return structured_result(
         "".join(f"{note}\n\n" for note in left_out)
         + f"{caption}, shown in a card. PDF: {pdf_url}\nPNG: {links['image_url']}{more_pages}\n"
@@ -1327,6 +1368,18 @@ async def read_pdf_data(data: bytes, source: str, route: str | None, tool: str, 
     return pdf_card_result(result, tool, source) if isinstance(result, dict) else result
 
 
+def reading_musicxml(score: bytes) -> bytes:
+    return export_musicxml(score, {"annotations": []})
+
+
+async def published_reading(score: bytes) -> str | None:
+    try:
+        return await in_turn(lambda: publish(reading_musicxml(score), "musicxml"))
+    except Exception as error:
+        log("read_pdf", export_error=type(error).__name__)
+        return None
+
+
 def card_of(digest: str) -> str:
     return f"scores/pdf-card-{pdf_reader.READER}-{digest}.json"
 
@@ -1452,9 +1505,9 @@ async def started_read(data: bytes, digest: str, source: str, card_key: str,
             return await read_in_its_own_request(data, source, token, arrived, person)
         except ReadNotTaken as refused:
             write_line({"severity": "WARNING", "message": "read_pdf_work was not taken as a request of its own; reading here",
-                        "reason": str(refused)})
+                        "reason": str(refused), **ours()})
         except Exception:
-            details = {"event": "read_pdf_work", "platform": source, "stack_trace": traceback.format_exc(),
+            details = {"event": "read_pdf_work", "platform": source, **ours(), "stack_trace": traceback.format_exc(),
                        "reference": secrets.token_hex(4)}
             return await recorded(data, digest, card_key, our_error(details["reference"], "read_pdf", source),
                                   "server_error", details, {}, time.perf_counter(), None)
@@ -1464,7 +1517,8 @@ async def started_read(data: bytes, digest: str, source: str, card_key: str,
 async def read_in_its_own_request(data: bytes, source: str, token: str, arrived: bool,
                                   person: str | None) -> tuple[dict | CallToolResult, dict]:
     asked = {"x-read-source": source, "x-read-token": token, "x-read-arrived": str(int(arrived)),
-             **({"x-read-person": person} if person else {}), **({"x-proxy-key": PROXY_KEYS[0].decode()} if PROXY_KEYS else {})}
+             **({"x-read-person": person} if person else {}), **({"x-proxy-key": PROXY_KEYS[0].decode()} if PROXY_KEYS else {}),
+             **({"x-own-test": "1", "x-own-ui-domain": name} if (name := own_ui_domain_name.get()) else {})}
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(REQUEST_SECONDS, connect=10)) as client:
             for _ in range(OWN_MACHINE_TRIES):
@@ -1484,7 +1538,7 @@ async def read_in_its_own_request(data: bytes, source: str, token: str, arrived:
 
 async def pdf_work(data: bytes, digest: str, source: str, card_key: str,
                    token: str, arrived: bool, person: str | None) -> tuple[dict | CallToolResult, dict]:
-    details = {"event": "read_pdf_work", "platform": source}
+    details = {"event": "read_pdf_work", "platform": source, **ours()}
     timings = {}
     current_call.set(details)
     draft.timings.set(timings)
@@ -1595,6 +1649,8 @@ async def read_pdf_card(data: bytes, digest: str, source: str, arrived: bool, pe
         await anyio.to_thread.run_sync(store.put, cache_key, json.dumps(reading).encode())
     score, _ = await fetch_given_score(None, reading["score_id"])
     score_id = reading["score_id"] + "N"
+    if renumbered := await in_turn(pdf_reader.number_packed_pickup, score):
+        score, score_id = renumbered, score_id + "P"
     score = await in_turn(pdf_reader.without_slurs, score)
     await anyio.to_thread.run_sync(store.put, f"scores/{score_id}", score)
 
@@ -1625,11 +1681,12 @@ async def read_pdf_card(data: bytes, digest: str, source: str, arrived: bool, pe
     with stage("publish"):
         image, pdf, pages = await in_turn(files)
         image_url, pdf_url = await in_turn(lambda: (publish(image, "png"), publish(pdf, "pdf")))
+        musicxml_url = await published_reading(score)
     log("read_pdf_work", pages=reading["pages"], scan=reading["scan"], skipped=reading["skipped"], no_music=reading.get("no_music"), cached=bool(cached),
         passes=passes, bars=bars, bars_shaded=len(uneven))
     await anyio.to_thread.run_sync(store.put, reading_key(score_id), json.dumps({"pages": reading.get("of_pages", reading["pages"]), "pdf_digest": digest}).encode())
     return {"score_id": score_id, "pages": reading["pages"], "of_pages": reading.get("of_pages", reading["pages"]), "scan": reading["scan"], "measures": measures, "bars": bars, "notice": notice, "image_url": image_url,
-            "pdf_url": pdf_url, "more_pages": more_pages, "shaded_bars": uneven_named, "page_images": [base64.b64encode(png).decode() for png in pages]}
+            "pdf_url": pdf_url, **({"musicxml_url": musicxml_url} if musicxml_url else {}), "more_pages": more_pages, "shaded_bars": uneven_named, "page_images": [base64.b64encode(png).decode() for png in pages]}
 
 
 CAREFUL_COST = {"claude": "takes about {minutes} minutes with one helper per page on Sonnet at high effort, uses a lot "
@@ -1950,7 +2007,7 @@ def pdf_card_result(card: dict, tool: str, source: str) -> CallToolResult:
     go_on = f"score_id {card['score_id']} is ready for draft_analysis."
     return structured_result(
         f"{text}PDF of the engraved score: {card['pdf_url']}\n{go_on}",
-        {"image_url": card["image_url"], "pdf_url": card["pdf_url"],
+        {"image_url": card["image_url"], "pdf_url": card["pdf_url"], **({"musicxml_url": card["musicxml_url"]} if "musicxml_url" in card else {}),
          "caption": f"What I read from your PDF, first {CARD_PAGES} pages" if more_pages else "What I read from your PDF, every bar",
          "title": "What I read from your PDF", "shaded_bars": card.get("shaded_bars", [])},
         images=tuple(ImageContent(type="image", data=png, mime_type="image/png") for png in card["page_images"]),
@@ -2038,7 +2095,7 @@ def without_arguments(schema: dict, hidden: set[str]) -> dict:
 def with_claude_domain(meta: dict | None) -> dict | None:
     if not meta or "domain" not in meta.get("ui", {}):
         return meta
-    return {**meta, "ui": {**meta["ui"], "domain": CLAUDE_UI_DOMAIN}}
+    return {**meta, "ui": {**meta["ui"], "domain": f"{name}.claudemcpcontent.com" if (name := own_ui_domain_name.get()) else CLAUDE_UI_DOMAIN}}
 
 
 def with_its_text(result):
@@ -2201,7 +2258,7 @@ ATTACHED_FILE_SENTENCE = (
 async def choose_score(ctx: Context) -> CallToolResult:
     log("choose_score", platform=platform(ctx))
     code = secrets.token_hex(8).upper()
-    await anyio.to_thread.run_sync(store.put, f"scores/{code}.waiting", b"")
+    await anyio.to_thread.run_sync(store.put, f"scores/{code}.waiting", OWN_TEST_CARD if ours() else b"")
     return structured_result(
         f"The user now sees a card in which to choose their score file, which will be kept under the id {code}. "
         "The file arrives when the user chooses it in the card, so the next step comes with their message that "
@@ -2483,10 +2540,11 @@ async def correct_bars(
 @mcp.tool(
     title="Start a careful reading of a PDF",
     description=(
-        "Returns the steps for a careful reading of a PDF, from the reading id or score_id that read_pdf or "
-        "read_fetched_pdf returned: the chat reads each page with its own helper agents in its code sandbox, using a small measuring "
-        "script downloaded from this server, and hands the pages in with use_careful_reading. Because it runs a "
-        "downloaded script and starts helper agents, it is for after the user's yes to a careful reading."
+        "Returns careful PDF reading steps in ChatGPT's Work mode, for after the user says yes to a careful reading. In "
+        "its code sandbox the chat runs a measuring script downloaded from this server, and it starts helper agents. "
+        "Takes the reading id from the question returned by read_pdf or read_fetched_pdf, or a quick score_id for an "
+        "explicitly requested reread. Otherwise the score_id is ready for draft_analysis. Completed pages go to "
+        "use_careful_reading."
     ),
     annotations=read_only("Start a careful reading of a PDF"),
 )
@@ -3067,36 +3125,38 @@ async def upload(request: Request) -> Response:
     if request.method == "OPTIONS":
         return Response(status_code=204, headers=UPLOAD_HEADERS)
     source = "claude" if (request.headers.get("origin") or "").endswith(".claudemcpcontent.com") else "other"
+    code = clean_id(request.query_params.get("id", ""))
+    waiting = await anyio.to_thread.run_sync(store.get, f"scores/{code}.waiting") if code else None
+    mark = {"ours": True} if waiting == OWN_TEST_CARD else {}
     try:
         with anyio.fail_after(DOWNLOAD_SECONDS):
             data = await body_within_limit(request)
     except TimeoutError:
-        log("upload", platform=source, error="too slow")
+        log("upload", platform=source, **mark, error="too slow")
         return upload_refused(f"The file took longer than {DOWNLOAD_SECONDS} seconds to arrive. Choose it again.", 408)
     if data is None:
-        log("upload", platform=source, error="too large")
+        log("upload", platform=source, **mark, error="too large")
         return upload_refused("This file is larger than 10 MB. Choose a smaller one.", 413)
-    code = clean_id(request.query_params.get("id", ""))
-    if not code or await anyio.to_thread.run_sync(store.get, f"scores/{code}.waiting") is None:
+    if waiting is None:
         log("upload", platform=source, error="no card")
         return upload_refused("This card has expired. Ask Claude for a new one.", 404)
     for key in (f"scores/{code}", f"scores/{code}.pdf"):
         if await anyio.to_thread.run_sync(store.get, key) is not None:
-            log("upload", platform=source, error="already chosen")
+            log("upload", platform=source, **mark, error="already chosen")
             return upload_refused("A file was already chosen in this card. To choose another, ask Claude for a new card.", 409)
     kind = score_kind(bytes(data))
     if kind is None:
-        log("upload", platform=source, error="not a score", score_bytes=len(data))
+        log("upload", platform=source, **mark, error="not a score", score_bytes=len(data))
         return upload_refused("This is not a MusicXML file or a PDF. Choose a .mxl, .musicxml or .pdf file.", 415)
     device = request.headers.get("x-device") or request.query_params.get("device", "")
     person = f"device:{device}" if re.fullmatch(r"[0-9a-f]{32}", device) else None
     if not await sent_before(person, bytes(data)):
         if refused := await take_score(person, source):
-            log("upload", platform=source, error=f"{refused} limit")
+            log("upload", platform=source, **mark, error=f"{refused} limit")
             return upload_refused(UPLOAD_PERSON_MESSAGE if refused == "person" else UPLOAD_LIMIT_MESSAGE, 429)
         await remember_sent(person, bytes(data), code)
     await keep_score(bytes(data), kind, code)
-    log("upload", platform=source, kind=kind, score_bytes=len(data))
+    log("upload", platform=source, **mark, kind=kind, score_bytes=len(data))
     return JSONResponse({"kind": kind}, headers=UPLOAD_HEADERS)
 
 
@@ -3127,7 +3187,7 @@ async def health(request: Request) -> Response:
 
 class JsonFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
-        entry = {"severity": record.levelname, "message": record.getMessage(), "logger": record.name}
+        entry = {"severity": record.levelname, "message": record.getMessage(), "logger": record.name, **ours()}
         if record.exc_info:
             entry["stack_trace"] = self.formatException(record.exc_info)
         return json.dumps(entry)
@@ -3159,7 +3219,7 @@ def main() -> None:
     tool_calls = logging.getLogger("mcp.server.mcpserver.server")
     tool_calls.setLevel(logging.INFO)
     tool_calls.addFilter(lambda record: record.levelno > logging.INFO or record.msg.startswith("Tool %r rejected arguments"))
-    server = HttpServer(uvicorn.Config(marked_as_ours(traced(only_through_the_proxy(without_event_stream(app)))), host="0.0.0.0", port=PORT, log_level="warning",
+    server = HttpServer(uvicorn.Config(marked_as_ours(traced(only_through_the_proxy(own_tests_known(without_event_stream(app))))), host="0.0.0.0", port=PORT, log_level="warning",
                                        log_config=None))
     server.run()
     if not server.started:

@@ -1,3 +1,4 @@
+import itertools
 import json
 import re
 from pathlib import Path
@@ -6,6 +7,7 @@ import pytest
 
 from engine import annotate, output_checks
 from engine.annotations import AnnotationList
+from engine.export import export_romantext
 from engine.render import engrave, load_toolkit, musicxml_text
 from engine.score import ScoreIndex
 from server.app import CARD_PAGES
@@ -121,6 +123,12 @@ def drawn_failures(score: bytes, marks: list[dict], caplog, measures=None, view:
     return failed_rules(caplog)
 
 
+def without_our_labels(exported: bytes) -> bytes:
+    score = re.sub(rb'<lyric\b[^>]*name="roman-analysis[^"]*"[^>]*>.*?</lyric>', b"", exported, flags=re.S)
+    return re.sub(rb'<direction placement="below"><direction-type><words>[^<]*</words></direction-type><offset>[^<]*</offset>'
+                  rb'<staff>\d+</staff></direction>', b"", score)
+
+
 def user_call(name: str) -> tuple[bytes, list[dict], tuple[int, int] | None]:
     from engine.comparison import from_romantext
     from engine.render import parse_measures
@@ -128,10 +136,7 @@ def user_call(name: str) -> tuple[bytes, list[dict], tuple[int, int] | None]:
     folder = USERS / name
     if not folder.exists():
         pytest.skip(f"{folder} is a user's call kept out of the repository")
-    exported = next(folder.glob("*.musicxml")).read_bytes()
-    score = re.sub(rb'<lyric\b[^>]*name="roman-analysis[^"]*"[^>]*>.*?</lyric>', b"", exported, flags=re.S)
-    score = re.sub(rb'<direction placement="below"><direction-type><words>[^<]*</words></direction-type><offset>[^<]*</offset>'
-                   rb'<staff>\d+</staff></direction>', b"", score)
+    score = without_our_labels(next(folder.glob("*.musicxml")).read_bytes())
     marks, key = [], None
     for label in from_romantext(next(folder.glob("*.rntxt")).read_text() if list(folder.glob("*.rntxt")) else ""):
         mark = {"type": "harmony", "at": {"measure": label.measure, "beat": label.beat}, "label": label.figure}
@@ -213,6 +218,31 @@ def test_a_download_that_does_not_read_back_is_logged(caplog):
                                "output check failed: the RomanText download reads back (pages 1)"]
 
 
+KEY_CALLS = DATA / "users" / "key-words"
+
+
+@pytest.mark.parametrize("call, opens_now", [("2026-11-23-125856", True), ("2026-11-23-132735", False), ("2026-11-25-115556", True)],
+                         ids=["words", "german-and-numeral-characters", "short-form"])
+def test_a_real_call_with_keys_in_words_keeps_them_in_its_text_download_and_in_figured_bass(call, opens_now):
+    folder = KEY_CALLS / call
+    if not folder.exists():
+        pytest.skip(f"{folder} is a user's call kept out of the repository")
+    score = without_our_labels(next(folder.glob("*.musicxml")).read_bytes())
+    marks = json.loads((folder / "annotations.json").read_text())
+    exported = export_romantext(score, marks)
+    assert not output_checks.download_reads_back("RomanText", next(folder.glob("*.rntxt")).read_bytes())
+    assert all(output_checks.romantext_keys(exported.decode()))
+    assert output_checks.download_reads_back("RomanText", exported) == opens_now
+    annotate.check(AnnotationList.model_validate({"style": "figured_bass", **marks}), ScoreIndex(load_toolkit(score).getMEI()))
+
+
+@pytest.mark.parametrize("keys, logged", [(["e", "F minor", "As-dur"], []), (["e", "D / modal"], [output_checks.KEYS_READ])])
+def test_a_key_that_cannot_be_read_is_logged(keys, logged, caplog):
+    caplog.set_level("WARNING", logger="engine.output_checks")
+    output_checks.check_keys(keys)
+    assert [message.removeprefix("output check failed: ").removesuffix(" (pages 1)") for message in caplog.messages] == logged
+
+
 @pytest.mark.parametrize("reading, read, rule", [
     ("5FAF171233037E83N", 2, output_checks.READING_HAS_NOTES),
     ("3ED952D76B623E3BN", 4, output_checks.READING_PAGES),
@@ -231,3 +261,33 @@ def test_a_check_that_cannot_read_its_input_is_logged_and_stops_nothing(caplog):
     caplog.set_level("WARNING", logger="engine.output_checks")
     output_checks.check_reading((Path(__file__).parent / "data" / "chopin_nocturne_op9_no2.mxl").read_bytes(), 1, 1)
     assert caplog.messages == ["output check not run: check_reading (ParseError)"]
+
+
+def a_fault_line_in_every_bar(score: bytes, bars: int) -> tuple[list[dict], tuple[int, int]]:
+    from engine import part_writing
+
+    index = ScoreIndex(load_toolkit(score).getMEI())
+    table = part_writing._chorale(index)
+    pairs = list(itertools.combinations(table.voices, 2))
+    numbers = [bar.number for bar in index.measures if not bar.is_pickup][:bars]
+    marks = []
+    for bar in numbers:
+        upper, lower = pairs[bar % len(pairs)]
+        moments = [(place, row) for place, row in table.rows if place[0] == bar and row[upper] and row[lower]][:2]
+        if len(moments) < 2:
+            continue
+        for number, voice in enumerate((upper, lower)):
+            ends = [{"measure": bar, "beat": place[1], "staff": voice[0], "pitch": row[voice][0].pitch} for place, row in moments]
+            marks.append({"type": "voice_leading", "kind": "line", "from_note": ends[0], "to_note": ends[1], **({"label": "P5"} if number else {})})
+    return marks, (numbers[0], numbers[-1])
+
+
+CHORALES = sorted(DATA.glob("part_writing_bwv*.musicxml"))
+
+
+@pytest.mark.parametrize("path", CHORALES, ids=lambda path: path.stem)
+def test_part_writing_labels_on_a_sung_chorale_meet_no_words(path, caplog):
+    score = path.read_bytes()
+    marks, measures = a_fault_line_in_every_bar(score, 8)
+    failures = drawn_failures(score, marks, caplog, measures, view="voice_leading")
+    assert output_checks.TEXTS_APART not in {rule for rule, _ in failures}

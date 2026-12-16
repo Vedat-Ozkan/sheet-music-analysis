@@ -5872,6 +5872,164 @@ Two judges looked at 49 drawn pages (all firing ones and 12 near the threshold):
 
 **Checks.** Looked at in Chrome at 1400, 929, 390 and 360 px: no sideways overflow on any page, the slide controls stay on one row, the slideshow advances every 7 s, pause stops both the pen and the change of slide, and it freezes off screen. `tests/test_site_facts.py` and the other tests that read `site/`: 13 passed. NOT RUN: Safari and a real phone.
 
+### 295. Our own Claude tests are logged as ours (2026-12-15, branch `mark-own-tests`)
+
+**Problem.** Claude sends nothing that tells one person from another, so every test we run in production through Claude is counted with users' calls. On 28 November there were 31 Claude calls from three kinds of client, and no way to say which were ours. The owner agreed to a private address for our own connector. Built on 2026-11-29 on `own-test-calls`, never merged; brought onto today's `main` here.
+
+**Change.** How it works and how to turn it on: the runbook, "Our own Claude tests are logged as ours".
+- A path `/own/<OWN_TEST_PATH>/` on the Worker is removed before Cloud Run, and the request is marked with `x-own-test` and `x-own-ui-domain`. The Worker removes both headers from everything that arrives from outside.
+- The server believes the mark only behind the proxy key and only with a 32-hex domain. It writes `"ours": true` on the call line, every upload line of the card (through the waiting marker), the reading lines (through the read-work forward) and its other lines written during the call.
+- The marked call's cards declare the private address's `ui.domain`, which Claude matches against the connector address.
+- Two scripts for the owner: `proxy/set-own-test-path.sh` and `proxy/add-own-claude-code.sh`. Neither prints the secret or puts it in a process's arguments.
+
+**Found while bringing it over.**
+- MCP clients look for sign-in details at `/.well-known/…/<connector path>`; production's request logs show such requests (from Codex clients and `python-httpx`, none with a Claude user agent). Such a path does not start with `/own/`, so the Worker of 29 November would have sent it on with the secret in it, into Cloud Run's request logs. The Worker now answers 404 itself to any path that still holds `/own`. After review, it also refuses any request whose address, query included, holds the secret once the allowed prefix is removed (found sent on: `/OWN/<secret>/mcp`, `/own%252F<secret>/mcp`, the secret in a query); only altered spellings of the secret still pass.
+- The line "read_pdf_work was not taken as a request of its own" carried no mark when our call set it.
+- The `rejected arguments` line, which the daily check counts from users, carried no mark.
+- `claude mcp add-json … -` is refused inside a Claude Code session (2.1.347), so that script is for an ordinary terminal.
+- `main` now refuses `/read-work` at the Worker on the decoded path; that check runs after the private prefix is removed.
+
+**Checks.**
+- `node --test proxy/worker.test.mjs`: 31 passed. The 7 new paths that could carry the secret were sent on to the origin before the fix.
+- `tests/test_own_tests.py`, `test_server_process.py`, `test_read_in_own_request.py`, `test_call_log.py`, `test_awkward.py`: 507 passed, 2 expected failures.
+- Both scripts run in a throwaway home folder with stand-ins for `npx` and `claude`: the secret reaches wrangler on standard input only, no arguments hold it, the file is mode 600, and neither failure leaves a file behind. `shellcheck` passes.
+- NOT RUN:
+  - the full suite (GitHub runs it on the pull request);
+  - the real `wrangler secret put` and the real `claude mcp add-json`;
+  - any real chat: whether claude.ai accepts a secret path and sends it unchanged on every request, and whether a card opens on the private connector, is unmeasured until both deploys.
+- Not covered: Cloudflare's own dashboard may show full request paths (owner only, not checked), `claude mcp list` prints the address, Claude Code writes the full address into its own log files (`~/.cache/claude-cli-nodejs/<project>/mcp-logs-sheet-music-ours/*.jsonl`, found by the review and kept after `claude mcp remove`; the runbook now lists them), and `tools/usage_report.py` still counts marked calls.
+
+### 296. Old research and outdated documents leave the tree, and the changelog gets its 13 December release (2026-12-15, branch `cleanup-2026-12-15`, nothing deployed)
+
+**Problem.** Old plans and the frozen reader's research sat beside current files, and `CHANGELOG.md` still called everything shipped in `prod-00074-6g4` "Not released yet". A 30 November branch that cleaned the same things was never merged and had fallen behind `main`, so each of its removals was decided again.
+
+**What changed.** The changelog has a section for 2026-12-13, and the scan note of [208], shipped since 26 November but listed as not merged, is under that release. The October plans, the audio and observability plans and the October research moved to `docs/archive/`; `docs/listing.md` stayed, as it is the current listing text. 194 files of the old reader's research left `spike/omr` (they are in git history up to 3e7a16b), after a search of the repo, the tests, the tools, the owner's working scripts and the skills found no test, tool or kept script reading them. Four names nothing used are gone. `score_from_pages`, deleted on the old branch, stayed: tests and a working script use it now.
+
+**Checks.** `tools/diff_check.py --base origin/main typed export render`: 225 inputs, 0 changed. `tests/test_check_analysis.py`, `tests/test_overlay_marks.py`, `tests/test_awkward.py`: 656 passed, 4 skipped (no ring codes), 2 expected failures. The benchmark scripts kept in `spike/omr` and `tools/reading_coverage.py` start. **NOT RUN:** a benchmark run of the kept scripts.
+
+### 292. Mistake labels stay off the sung words; a chosen PDF's id names its reading (2026-12-04 and 2026-12-15, branch `labels-off-words`)
+
+**Why.** A user's SATB piece had part-writing labels printed over the lyrics. Separately, two Claude sessions on 28 November chose a PDF in the card, read it, gave the PDF's id to `draft_analysis`, were told to read the PDF again, and stopped.
+
+**Cause.** `PageLayout._obstacles` listed our marks and the staff lines but not the score's words or their extender lines, so a spot on the lyrics counted as free. A fault label also reserved a box 30 units above its drawn text. `fetch_given_score` never looked for a reading of a chosen PDF.
+
+**Change.** Words are obstacles for every label placed by `_place_label`; a fault label reserves the box its text is drawn in; a parallel or direct line whose drawn label still meets a word asks for room on the staff it landed under. A chosen PDF's id is answered with its careful reading if there is one, else its quick one, in existing sentences. This is the branch `user-fixes-2026-12-04`, review fixes included, brought onto `main`.
+
+**Measured** (the 18 committed Bach chorales, with fault lines placed by a script, `main` then this branch): drawings with a label meeting other text, one line pair per bar 3 then 0, every voice pair in every bar 3 then 0, three labels per lower line 6 then 5; drawing time 6.4 s then 6.5 s for the densest. Room was never asked for in any of these, nor on seven four-verse chorales: moving the label was enough. With labels forced onto words, room was asked under the staff the label sat below in all 4,038 cases, at up to 6 drawing passes. No real input is known that reaches that step.
+
+**Checks.** The new chorale test fails 3 of 18 on `main`; the two PDF-id tests fail on `main` too; all pass here. `tools/diff_check.py --base origin/main render partwriting`: 3 of 28 drawings changed, all Schubert's Lindenbaum (three numeral styles), 80 part-writing results unchanged.
+
+**Codes of non-chord tones stay where they were** (branch `labels-nct-unchanged`). With words as obstacles for every label, the two "PT" labels in the Lindenbaum moved above the staff, with pointer lines that can be taken for note stems, one crossing the triplet's 3. Only fault labels now avoid the words: `tools/diff_check.py --base origin/main render` shows 0 of 28 drawings changed. The cost, from the review's count on 246 stepwise notes of 23 sung files: 2 "PT" labels touch a word, as before this entry.
+
+### 294. A key written in words is understood by the text download and figured bass (2026-12-15, branch `keys-in-words`)
+
+**Problem.** A chat may write a key as words ("E minor", "Eb major", "f-moll") instead of a letter. The page drew it as written, but the Analysis as text download did not open or lost keys, and figured bass left out every numeral under such a key.
+
+**Cause.** Each reader of a chat's key had its own rule, and only a letter passed all of them.
+
+**Changed.** `engine.score.read_key` turns a written key into a letter, and the text download, figured bass, the alternative reading's key, the student's numerals and the comparison of annotation lists all use it. The page and the MusicXML keep the key as written. A key it cannot read is drawn as written, the result says why there is no text download, and the server logs `output check failed: every key in the analysis can be read`. The check that a text download reads back now wants every written key read back. The draft's annotation format says how a key is written.
+
+**Numbers** (143 stored text downloads of real calls, their mark lists rebuilt from the files and run on main and on this branch; 2 had no score of the same call):
+
+| Users' files | before | after |
+|---|---|---|
+| Keys in words: the download opens with every key (of 23) | 0 | 17 |
+| Keys in words: figured-bass marks left out | 293 | 0 |
+| Letter keys: text download and MusicXML the same as main's (of 99) | | 99 |
+
+The 6 files still failing are German-keyed calls whose labels use single-character numerals, which the text format cannot read. Not fixed. Under the stricter check, 21 of the 101 stored files with letter keys fail too (their content is unchanged; chord symbols written as labels are one cause), so expect this log line more often.
+
+**Checks.** `tools/diff_check.py --base origin/main typed export render partwriting`: 305 inputs, none changed. Three real calls in figured bass, marks drawn before and after: 6 of 30 and 30 of 30, 210 and 218 of 218, 0 and 49 of 49; first pages looked at. `engine/key_readings.py` (used by `eval/` and its test only) now gets a `KeyError` for an unreadable key instead of a guessed tonic. NOT RUN: a real chat, staging, MuseScore.
+
+### 297. ChatGPT's description of the careful reading names Work mode and says a read PDF is ready to analyse (2026-12-15, branch `chatgpt-ordinary-chat`, nothing released)
+
+**Why.** From 1 to 14 December 13 ChatGPT users in an ordinary chat (Chat mode) reached `careful_reading`, which runs only in Work mode, and were refused 17 times (16 `needs_the_agent`, 1 `not_in_this_chat`). Only 2 of the 17 refusals were followed by a drawn page without the PDF being read again first. 6 of the 13 never got a drawn page at all. At least one call looks unasked for: a user tapped the card's button, which sends "Please analyse this score now.", and `careful_reading` came within the same minute. The log has no chat text and the copy used here is by the minute, so what each user asked for is not known.
+
+**Cause: inferred, not proven.** Before a drawing, an ordinary chat reads about the careful reading in the tool list, and in the reading's note when a PDF has more than 8 pages. ChatGPT keeps one tool list for Chat and Work, and the description of `careful_reading` did not say that it needs Work mode. No test has shown that the description is what starts these calls.
+
+**What changed.** The description of `careful_reading` that ChatGPT and other clients get, and nothing else. It names Work mode, says the user's yes comes first, what each kind of id is for, and that otherwise the score_id is ready for `draft_analysis`. It does not say how to switch to Work, because that might make a chat explain modes instead of drawing (an outside advisor's point, not measured); the first drawn page still says it. Claude has its own description, unchanged. The refusal, the question in Work mode and the routing are unchanged: rewording the refusal was tried in pull request #97, and ChatGPT drew nothing in 2 of 2 staging chats.
+
+**What it does not address.** 4 of the 6 users without a drawn page had already had their notes fetched, and not drawn, before the refusal. 11 of the 18 ChatGPT users with a PDF read and notes but no drawing never called `careful_reading`. 4 more users got the careful reading's steps, so not in an ordinary chat, and handed nothing in.
+
+**Release.** A changed description reaches users only after OpenAI's check; until then the old one stays, and the server works with both.
+
+**Checks.** The two ChatGPT records in `tests/golden/wire` failed on the new text and were rewritten by their generator; Claude's two did not change. A test through the running server checks that ChatGPT's description names Work mode and Claude's does not. Related files (`test_wire_contract`, `test_server_process`, `test_careful_reading`, `test_careful_question`, `test_chatgpt_flow`, `test_structured_results`, `test_site_facts`, `test_skill_build`): 946 passed, 1 skipped (the 40-minute duration pin). NOT RUN: any live chat, in ChatGPT or Claude, and staging. The first thing to try there is whether a Work-mode chat still starts a careful reading, since a chat that does not know its mode might now decline.
+
+### 300. The reading card offers the read score as a MusicXML download (2026-12-15, branch `editable-after-reading`, nothing deployed)
+
+**Why.** Some users only want an editable copy of their PDF. The MusicXML file was made only when an analysis was drawn, so some chats added a dummy mark to get one.
+
+**What changed.** `read_pdf_card` publishes the stored reading (the score without slurs, exactly what the card draws) as a MusicXML file through `export_musicxml` with no marks, and puts `musicxml_url` in the stored card and in the result's structured content only. The card already shows a "MusicXML" button under "More downloads" when that address is present, so `server/card.html` and every card address are unchanged. The result text for the chat is unchanged on purpose: entries 217, 226 and 243 measured that extra lines between the reading's facts and "score_id ... is ready for draft_analysis" make ChatGPT stop after the reading, so the link is on the card only. A careful reading is unchanged (no card, no file; its drawn page gives the MusicXML). A reading stored before this change comes back as it was stored, without the button: an earlier version added the file to those too, and the review showed that saving the card again kept a card alive after its picture and score had expired, that a storage error lost the reading, and that the call waited behind other people's drawings. If the file cannot be made, the card comes without the button and the failure is logged as `export_error` (as the analysis card does for its export); the reading itself never fails for it. A failed reading never reaches this code, so it has no button.
+
+**ChatGPT.** Tool list, descriptions and card addresses are unchanged, and the card page itself is unchanged, so no Refresh and no new card address is needed: the new address arrives in each result, not in the stored copy.
+
+**Numbers.** Making and storing the file: 17 ms median (22 ms worst) for the Chopin prelude reading; 1 ms median and 80 ms worst over the 41 MusicXML files in `tests/data` (the worst is a compressed 84 kB file). A reading takes a minute or more, and drawing its card 3 s, so the added time is not noticeable.
+
+**Checks.** Three tests in `tests/test_chatgpt_flow.py`: the file has the same bars and the same number of notes in each bar as the stored reading and no harmony, and the result text has no new line; a reading stored without a file comes back unchanged and is not saved again; an export that raises gives the card without the button and one log line. The review compared 17 files with their readings: only slurs are left out. Not known: whether ChatGPT minds the one new address in the structured data it can read; not tried in a real chat. Pictures of the card before and after, ChatGPT and Claude widths (assumed 700 and 420 px), light and dark: `/home/kema/sheet-music-gate/build-2026-12-15/editable-pictures/`.
+
+### 298. A pickup the PDF reader did not mark is bar 0 (2026-12-15, branch `pdf-pickup-numbers`, nothing deployed)
+
+**Problem.** In the Schirmer scan of Chopin's Prelude Op. 28 No. 4 the pickup was bar 1 and every later number was one too high. The reader gave the pickup 2.5 beats in the right hand and 1 in the left, left it unmarked and lost the last bar.
+
+**Why PDFs were left out of the pickup guess.** Entry 190 did it as a precaution, not for a failure it had seen: a short first bar in a reading may be a misread whole bar. The precaution was right. The guess made for uploaded files (all staves end together, or the last bar completes the first) would miss this Chopin and number five normal openings as pickups in the stored runs of our reader (Viardot, Ravel, two prints of one Rachmaninoff song, Hensel).
+
+**Rule.** `number_packed_pickup` in `engine/read_pdf.py`: the reader left the first bar unmarked as bar 1; it is shorter than its known meter; the next two bars are exactly full; and its first and last notes lie less than a third as far apart as in either of those bars, but further apart than notes of one column can (`SAME_TIME_APART`). It looks at where the notes are printed because the note lengths are what was misread. The server applies it when it makes the card of a reading and writes the result into the score it hands out (`number="0" implicit="yes"`, later bars one lower), so the note table, drawing, card, corrections and downloads read one number. Uploaded files do not pass through it.
+
+**Measured** on 301 stored readings of our reader with a correct score (179 pieces, 13,170 bars; some pieces are there in several prints). Before and after: pickups found 76 and 79, missed 9 and 6, false 5 and 5. Bars with the wrong number: 1,724 and 1,481 of 13,065 matched.
+- Changed, all three real pickups: the Chopin scan (25 of its 26 bars now numbered as in the correct score, 0 before), Tchaikovsky Op. 37 No. 8 in an old LilyPond print (199 of 199), Faltis "Zeig mir" in a Verovio print (19 of 19).
+- Still missed: Fauré "C'est l'extase" (bar 2 or 3 not full), Webern "Noch zwingt mich Treue" and Beethoven Op. 49 No. 1 ii (long pickups, notes too spread out), three with no time signature read or a badly misread opening.
+- The 5 false ones (3 pieces) are marked as pickups by the reader itself. The same distance test cannot undo them: real pickups the reader marked are as spread out.
+- Stress test: the rule tried on every later bar of 375 stored readings (13,454 bars, one-line clips included) as if it opened the piece hit 1 bar that is whole in print. Over 11,170 stored openings from older builds of the reader, the same pieces read many times, it marked 110 of the 292 real pickups left unmarked (the same three prints) and no normal bar; but only 6 different normal openings there were misread as short, so that evidence is thin.
+
+**homr.** Its output has no reader stamp, so the guess for uploads applies and nothing changes: 82 readings, 23 pickups found, 0 missed, 1 false (a 4/4 piece read as 5/4). homr 1.0 writes each note's place as a comment, which our import drops. With those places put back, the new rule marks 1 of the 3 pickups in its 15 stored openings (the Chopin), none falsely; a pickup of one note, or of notes very close together, gives no distance to measure. Without them the page says 0 and the downloaded MusicXML keeps homr's own 1, as for uploads today.
+
+**When the rule is wrong.** A whole bar misread as short and packed would become bar 0 and make every later number one too low. The review built such cases: a real 200 dpi reading of Mozart K. 545 cut to open at bar 12 or 57, and readings with a large part of bar 1 removed. So a pickup this rule made is always shaded; the score carries the note `assumed-pickup`, which a correction keeps. `correct_bars` accepts a full bar for it and the shade then goes. The bar keeps the number 0: turning it back into bar 1 would renumber the whole score in the middle of a correction. Cutting bar 1 at every note (3,524 damaged openings), the rule fired on 47 with the end lost and 173 with the start lost; with lost rests, lost dots or whole notes read as halves it fired on none.
+
+**A range from bar 1 shades bar 0 too.** Such a range draws the pickup, but its shaded bars were chosen without it, so a doubtful bar 0 was drawn white. They are now chosen from the bars drawn. The other two places that leave the pickup out (the part-writing check and the pictures of corrected bars) do it for what they show as well.
+
+**Not fixed: lost or invented bars later in a piece.** With the opening right, they shift the numbers in 53 of the 301 readings, 953 bars (7% of all matched bars), against 528 bars in the 11 readings whose opening is still wrong.
+
+**Stored readings.** The reader's version name is unchanged, so no PDF is read again and stored failures stay. The rule runs when a card is made. A card stored before this change comes back as it was, with its old numbers, until it expires after at most 90 days; a card made again from a stored reading gets the new numbers and a new score_id (ending in NP instead of N), and the old score_id keeps its old ones. An earlier version of the branch checked every stored card and remade the ones the rule would renumber. The review showed that a storage error in that check lost a reading the user already had, so it was taken out.
+
+### 293. A typeset PDF with a small picture on every page, such as a publisher's logo, is no longer read as a scan (2026-12-07, rule replaced on 2026-12-15)
+
+**Why.** `is_scan` called a PDF a scan unless some page drew vector shapes and no picture at all, so a publisher's logo on every page was enough. The resolution check runs only for scans and takes the widest picture on a page to be the scanned page, so it measured the logo. Users with a sharp engraved page got the scan warning, and some were told falsely "This scan is too small to read well, so expect many mistakes, including in bars that are not shaded".
+
+**Changed** (`engine/read_pdf.py`). A PDF with pictures also counts as typeset when some page draws vector shapes and on every page the pictures cover at most 2% of the page. The areas of all pictures on a page are added up, so strips, tiles and pasted systems count together, including pictures inside forms and at any turn or scale. Overlaps and parts outside the page count in full, which can only make a PDF a scan. A page or picture whose size cannot be read counts as large. A page of vector shapes only still makes the PDF typeset, as before, so no typeset PDF becomes a scan. The check reads the page's drawing instructions, as it always did, and does not use pdfium.
+
+**Why 2%.** Survey of 1,913 distinct PDFs (test data, user files, all review folders), of which 5 cannot be opened and 548 are scans by the old rule:
+
+| pictures on the fullest page | what it is |
+|---|---|
+| 0.3 to 0.6% | four typeset scores with a logo |
+| 3.7% and 8.5% | two typeset scores whose words are hundreds of tiny pictures |
+| 14.8% | a worksheet of four staves, each pasted in as a picture of about 4% |
+| 39% and more | every other scan that has a picture |
+
+Single pages come closer: the harmony exam has a page whose only music is a scanned excerpt, 11% with its other pictures, and another page with a picture of 8.9%. So 10% would separate today's whole files but not a worksheet with one excerpt, and one pasted staff (4%) is below the fuller typeset score. 2% lies between the logos (0.6%; 1.0% on any typeset page with a single picture) and one pasted staff (4%).
+
+**Numbers.** Scans go from 548 to 544. The 4 that change are the four scores with a logo, all from scan to typeset; none changes the other way.
+
+**Not fixed.** The two typeset scores with words as pictures still count as scans, as on `main`. One of them is from the first reports and still gets the scan warning and can get the false "too small" warning. They are listed by name in the test.
+
+**Rejected: looking for five drawn staff lines.** The first version of this branch did that with pdfium, and the review found three faults: two PDFs at once could crash the server, because pdfium must not run in two threads and the check runs outside the reading lock; a ruled table or a shaded band on a scan made it typeset; and 1,600 short lines in a 0.07 MB file took 34.5 s. All three went with the staff search.
+
+**Checks.**
+- The review's scripts again: every scan with a table, frame, hidden text or shaded band stays a scan, and the turned pages and scaled forms that the staff search missed are now typeset. The server race (1, 3 and 11 askers beside one reader, 20 s each) survived 7 of 7 runs with no question dropped.
+- Time against `main`: 3,200 lines 0.02 s and 0.02 s; 300 pages with a logo 12.8 s and 12.2 s; 1,000 pages 41.7 s and 39.4 s; extra memory the same.
+- Every PDF in `tests/data`, and in `tests/data/users` when present, is pinned as scan or typeset.
+- A real reading of a lead sheet with a logo has no scan flag, no low-resolution flag and neither warning.
+- `test_read_pdf.py`, `test_user_pdfs.py`, `test_careful_question.py`, `test_awkward.py` and `test_structured_results.py` with the reader: 597 passed, 2 expected failures. `tools/diff_check.py --base origin/main pdfwarn`: 0 of 80 changed.
+
+**Known, not changed.**
+- Time grows with the number of drawing instructions, page by page, as on `main`. There is no time limit, so a small file whose many pages share one long drawing is still slow (the 1,000 pages above are 0.37 MB).
+- A worksheet whose only picture of music is smaller than 2% of the page counts as typeset if it also draws shapes.
+- Scanned pages behind a cover of vector shapes only, and scans mixed with text-only pages, are typeset, as on `main`.
+
+**NOT RUN.** Staging or a real chat.
+
+**Known gaps, left on purpose.** The second review built two files on which a real scan is called typeset: a scan painted through a tiling pattern beside a small picture, and a page whose crop box is far larger than its media box. None of the 1,933 PDFs on this PC does either, and the only effect is that the sender of such a file gets no scan warning.
+
 ## Reproducing
 
 ```bash

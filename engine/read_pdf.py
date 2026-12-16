@@ -55,6 +55,7 @@ NEXT_STEP = (
     "(.mxl or .musicxml) needs no reading at all."
 )
 PAINT_OPERATORS = {"S", "s", "f", "F", "f*", "B", "B*", "b", "b*"}
+SMALL_PICTURE_SHARE = 0.02
 CHECK = "This is what I read from your PDF; check it against your copy before I analyse it."
 SCAN_WARNING = "Scanned pages often have reading mistakes, so the analysis may be wrong where the reading is."
 SLURS_LEFT_OUT = "Slurs are not read, because they are often misread from PDFs."
@@ -63,6 +64,8 @@ DEFAULT_PART_NAMES = {"Voice", "NoName"}
 INSTRUMENT_NAMES = sorted({kind().instrumentName for _, kind in inspect.getmembers(instrument, inspect.isclass)
                            if issubclass(kind, instrument.Instrument) and kind().instrumentName} - DEFAULT_PART_NAMES)
 SAME_BAR_WIDTH = 0.02
+PICKUP_SPREAD = 1 / 3
+ASSUMED_PICKUP = "assumed-pickup"
 DOUBLE_BARS = {"light-light", "light-heavy", "heavy-light", "heavy-heavy"}
 _SWITCH = "org.audiveris.omr.sheet.ProcessingSwitches."
 _BASE = ["-option", _SWITCH + "indentations=false",
@@ -142,7 +145,8 @@ def _problem_spots(score: bytes, *, timing: bool) -> tuple[list[int], bool]:
     inferred = False
     columns = defaultdict(list)
     empty, last_filled = [], 0
-    for part_index, part in enumerate(ET.fromstring(score).iter("part")):
+    root = ET.fromstring(score)
+    for part_index, part in enumerate(root.iter("part")):
         divisions, full = 1, None
         part_bars, guessed = [], False
         for position, measure in enumerate(part.iter("measure"), start=1):
@@ -191,6 +195,7 @@ def _problem_spots(score: bytes, *, timing: bool) -> tuple[list[int], bool]:
             guessed = True
             part_bars = [(position, number, common[0][0], voices) for position, number, _, voices in part_bars]
         bars.extend((*bar, guessed) for bar in part_bars if bar[2])
+    sure_pickup = bool(measures) and measures[0].is_pickup and not has_assumed_pickup(root)
     uneven = []
     for i, (position, number, full, voices, guessed) in enumerate(bars):
         longest = max(voices.values())
@@ -203,7 +208,7 @@ def _problem_spots(score: bytes, *, timing: bool) -> tuple[list[int], bool]:
         short = longest < full - TOLERANCE and not guessed
         neighbours = [bars[j] for j in (i - 1, i + 1) if 0 <= j < len(bars) and bars[j][0] != position]
         halves = any(abs(longest + max(other[3].values()) - full) <= TOLERANCE for other in neighbours)
-        first, last = position == 1 and measures[0].is_pickup, position == max(bar[0] for bar in bars)
+        first, last = position == 1 and sure_pickup, position == max(bar[0] for bar in bars)
         pickup = max(bars[0][3].values()) if measures[0].is_pickup and max(bars[0][3].values()) < bars[0][2] else Fraction(0)
         completes = last and abs(pickup + longest - full) <= TOLERANCE
         if longest > full + TOLERANCE or overlapping or (short and not (first or completes or halves)):
@@ -484,30 +489,70 @@ def file_facts(data: bytes) -> dict:
 
 
 def is_scan(pdf: pikepdf.Pdf) -> bool:
+    shapes_drawn, all_small = False, True
+    for page in pdf.pages:
+        kinds, picture_area = _drawn_on(page)
+        if kinds == {"paths"}:
+            return False
+        shapes_drawn = shapes_drawn or "paths" in kinds
+        all_small = all_small and _is_small_on(page, picture_area)
+    return not (shapes_drawn and all_small)
+
+
+def _is_small_on(page: pikepdf.Page, picture_area: float) -> bool:
+    try:
+        width, height = page_width_height(page)
+    except UNUSUAL_PDF:
+        return False
+    return picture_area <= SMALL_PICTURE_SHARE * width * height
+
+
+def _drawn_on(page: pikepdf.Page) -> tuple[set, float]:
+    kinds, form_areas = set(), {}
 
     def inherited_resources(node):
         while node is not None and "/Resources" not in node:
             node = node.get("/Parent")
         return node.Resources if node is not None else {}
 
-    def drawn(stream, resources, seen: set, found: set) -> set:
+    def picture_area(stream, resources) -> float:
         xobjects = resources.get("/XObject", {}) or {}
+        area, scale, saved_scales = 0.0, 1.0, []
         for operands, operator in pikepdf.parse_content_stream(stream):
             name = str(operator)
             if name in PAINT_OPERATORS:
-                found.add("paths")
+                kinds.add("paths")
+            elif name == "q":
+                saved_scales.append(scale)
+            elif name == "Q" and saved_scales:
+                scale = saved_scales.pop()
+            elif name == "cm":
+                scale *= _area_scale(operands)
             elif name == "INLINE IMAGE":
-                found.add("image")
+                kinds.add("image")
+                area += scale
             elif name == "Do" and operands and str(operands[0]) in xobjects:
                 xobject = xobjects[str(operands[0])]
                 if xobject.get("/Subtype") == "/Image":
-                    found.add("image")
-                elif xobject.get("/Subtype") == "/Form" and xobject.objgen not in seen:
-                    seen.add(xobject.objgen)
-                    drawn(xobject, xobject.get("/Resources", resources), seen, found)
-        return found
+                    kinds.add("image")
+                    area += scale
+                elif xobject.get("/Subtype") == "/Form":
+                    if xobject.objgen not in form_areas:
+                        form_areas[xobject.objgen] = 0.0
+                        form_areas[xobject.objgen] = picture_area(xobject, xobject.get("/Resources", resources))
+                    if form_areas[xobject.objgen]:
+                        area += form_areas[xobject.objgen] * scale * _area_scale(xobject.get("/Matrix", (1, 0, 0, 1, 0, 0)))
+        return area
 
-    return not any(drawn(page.obj, inherited_resources(page.obj), set(), set()) == {"paths"} for page in pdf.pages)
+    return kinds, picture_area(page.obj, inherited_resources(page.obj))
+
+
+def _area_scale(matrix) -> float:
+    try:
+        a, b, c, d, _, _ = (float(value) for value in matrix)
+    except UNUSUAL_PDF:
+        return math.inf
+    return abs(a * d - b * c)
 
 
 def uses_leland(pdf: pikepdf.Pdf) -> bool:
@@ -764,7 +809,7 @@ def _append_movement(joined: ET.Element, movement: ET.Element) -> None:
     bars_beside = _longest_part(movement)
     offset = max(_bar_number(bar) for bar in bars_before) + 1 - min(_bar_number(bar) for bar in bars_beside)
     for bar in movement.iter("measure"):
-        bar.set("number", re.sub(r"\d+", lambda number: str(int(number.group()) + offset), bar.get("number"), count=1))
+        _shift_number(bar, offset)
     unmatched = list(parts)
     silent = list(parts)
     for part in movement.findall("part"):
@@ -1098,13 +1143,56 @@ def _share_numbers_of_split_bars(root: ET.Element) -> None:
         length = max(Fraction(_bar_length(bar), each) for bar, each in zip(bars, divisions))
         if shift:
             for bar in bars:
-                bar.set("number", re.sub(r"\d+", lambda number: str(int(number.group()) - shift), bar.get("number"), count=1))
+                _shift_number(bar, -shift)
         if before is not None and _second_half(before, (bars, length, full)):
             for bar in bars:
                 bar.set("number", "X" + before[0][0].get("number"))
                 bar.set("implicit", "yes")
             shift += 1
         before = (bars, length, full)
+
+
+def _shift_number(bar: ET.Element, offset: int) -> None:
+    bar.set("number", re.sub(r"\d+", lambda number: str(int(number.group()) + offset), bar.get("number"), count=1))
+
+
+def number_packed_pickup(score: bytes) -> bytes | None:
+    root = ET.fromstring(score)
+    parts = root.findall("part")
+    opening = list(zip(*(part.findall("measure") for part in parts)))[:3]
+    if len(opening) < 3 or opening[0][0].get("number") != "1" or opening[0][0].get("implicit") == "yes":
+        return None
+    divisions = [int(part.findtext("measure/attributes/divisions") or 1) for part in parts]
+    missing, full = [], None
+    for bars in opening:
+        full = _full_bar(bars[0]) or full
+        if full is None:
+            return None
+        missing.append(full - max(Fraction(_bar_length(bar), each) for bar, each in zip(bars, divisions)))
+    short_then_full = TOLERANCE < missing[0] < full and all(abs(length) <= TOLERANCE for length in missing[1:])
+    spread, *next_spreads = map(_notes_spread, opening)
+    if not short_then_full or not SAME_TIME_APART < spread < PICKUP_SPREAD * min(next_spreads):
+        return None
+    for part in parts:
+        for bar in part.findall("measure"):
+            _shift_number(bar, -1)
+        part.find("measure").set("implicit", "yes")
+    identification = root.find("identification")
+    details = identification.find("miscellaneous")
+    if details is None:
+        details = ET.SubElement(identification, "miscellaneous")
+    ET.SubElement(details, "miscellaneous-field", name=ASSUMED_PICKUP)
+    return ET.tostring(root, encoding="utf-8", xml_declaration=True)
+
+
+def has_assumed_pickup(root: ET.Element) -> bool:
+    return root.find(f"identification/miscellaneous/miscellaneous-field[@name='{ASSUMED_PICKUP}']") is not None
+
+
+def _notes_spread(bars: tuple[ET.Element, ...]) -> float:
+    places = [float(note.get("default-x")) for bar in bars for note in bar.findall("note")
+              if note.find("pitch") is not None and note.find("grace") is None and note.get("default-x")]
+    return max(places) - min(places) if places else 0
 
 
 def _second_half(before: tuple, after: tuple) -> bool:

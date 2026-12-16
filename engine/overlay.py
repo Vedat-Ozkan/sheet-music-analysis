@@ -3,7 +3,7 @@ from __future__ import annotations
 import math
 import re
 import xml.etree.ElementTree as ET
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
 from engine import notation, text
@@ -17,13 +17,11 @@ ET.register_namespace("xlink", "http://www.w3.org/1999/xlink")
 
 FUNCTION_NAMES = {"T": "tonic", "PD": "pre-dom.", "D": "dominant"}
 INK = "#1a1a1a"
-MUTED = "#555555"
 ERROR = "#D50000"
 ARROW = "#AA3377"
 
 NUMERAL_SIZE = 440
 LABEL_SIZE = 330
-SMALL_SIZE = 280
 LINE = 26
 NCT_NAMES = {
     "P": "PT", "PT": "PT", "PASSING": "PT", "N": "NT", "NT": "NT", "NEIGHBOR": "NT", "NEIGHBOUR": "NT",
@@ -219,6 +217,8 @@ class PageLayout:
             elif child.tag == f"{S}text":
                 boxes = list(filter(None, (self._rect_box(rect) for rect in child.iter(f"{S}rect"))))
                 system.content.extend(boxes) if boxes else system.words.extend(self._text_boxes(child))
+            elif child.tag == f"{S}rect" and "syl" in classes and (line := self._rect_box(child)):
+                system.words.append(line)
 
     def _read_stem(self, group: ET.Element) -> list[Box]:
         for child in group:
@@ -314,21 +314,21 @@ class PageLayout:
                 if (upper is None or box.bottom > upper) and (lower is None or box.y < lower)
             ]
 
-    def _is_free(self, system: System, box: Box) -> bool:
+    def _is_free(self, system: System, box: Box, off_words: bool = True) -> bool:
         return not any(
             other.x < box.right and other.right > box.x and other.y < box.bottom and other.bottom > box.y
-            for other in self._obstacles(system)
+            for other in self._obstacles(system, off_words)
         )
 
-    def _overlap(self, system: System, box: Box) -> float:
+    def _overlap(self, system: System, box: Box, off_words: bool = True) -> float:
         return sum(
             max(0.0, min(box.right, other.right) - max(box.x, other.x)) * max(0.0, min(box.bottom, other.bottom) - max(box.y, other.y))
-            for other in self._obstacles(system)
+            for other in self._obstacles(system, off_words)
         )
 
     @staticmethod
-    def _obstacles(system: System) -> list[Box]:
-        return system.content + [box for measure in system.measures for box in measure.lines]
+    def _obstacles(system: System, off_words: bool = True) -> list[Box]:
+        return system.content + (system.words if off_words else []) + [box for measure in system.measures for box in measure.lines]
 
     @staticmethod
     def _reserve(system: System, box: Box, pad: float = LABEL_PAD) -> None:
@@ -341,7 +341,7 @@ class PageLayout:
             self._reserve(system, Box(min(xa, xb), min(ya, yb), abs(xb - xa), abs(yb - ya)), pad=30)
 
     def _place_label(self, system: System, anchor: Box, width: float, height: float, below: bool = False,
-                     limit: float | None = None) -> tuple[float, float]:
+                     limit: float | None = None, off_words: bool = True) -> tuple[float, float]:
 
         def above(distance: float) -> tuple[float, float]:
             return anchor.cx, anchor.y - distance - height / 2
@@ -364,9 +364,9 @@ class PageLayout:
             kept = [spot for spot in spots if padded(spot).bottom <= limit]
             spots = kept or spots
         for spot in spots:
-            if self._is_free(system, padded(spot)):
+            if self._is_free(system, padded(spot), off_words):
                 return spot
-        return min(spots, key=lambda spot: self._overlap(system, padded(spot)))
+        return min(spots, key=lambda spot: self._overlap(system, padded(spot), off_words))
 
     def x_at(self, measure_number: int, offset: Fraction) -> tuple[System, float]:
         measure = self.index.measure(measure_number)
@@ -685,7 +685,7 @@ class PageLayout:
         string = NCT_NAMES.get(string.strip().upper(), string)
         self.shown.add(("nct", string))
         width, height = text.width(string, LABEL_SIZE), LABEL_SIZE
-        cx, cy = self._place_label(system, circle, width, height, below=event.staff > 1)
+        cx, cy = self._place_label(system, circle, width, height, below=event.staff > 1, off_words=False)
         label = Box(cx - width / 2, cy - height / 2, width, height)
         over = label.x < circle.right and label.right > circle.x
         level = label.y < circle.bottom and label.bottom > circle.y
@@ -905,10 +905,11 @@ class PageLayout:
         ]
 
     def _draw_parallel_pair(self, group: list) -> None:
-        centres, system, labels, staves = [], None, [], []
+        centres, system, labels, staves, events = [], None, [], [], []
         for mark, own in group:
             system_a, a, event = self.note_box(mark.from_note)
             staves.append(event.staff)
+            events.append(event)
             system_b, b, _ = self.note_box(mark.to_note)
             shafts = self._shafts(system_a, a, system_b, b)
             for number, (shaft_system, x0, y0, x1, y1) in enumerate(shafts):
@@ -925,7 +926,16 @@ class PageLayout:
         for label in labels:
             width = text.width(label, LABEL_SIZE)
             cx, cy = self._place_label(system, middle, width, LABEL_SIZE, below=True, limit=self._numeral_top(system))
-            self._error_text(system, cx, cy, label, width, LABEL_SIZE)
+            self._ask_room_if_on_words(system, self._error_text(system, cx, cy, label, width, LABEL_SIZE), events[0])
+
+    def _ask_room_if_on_words(self, system: System, label: Box, event: Event) -> None:
+        if not any(self._meets(label, word) for word in system.words):
+            return
+        staves = sorted(self.measures[event.segment].numbered.items(), key=lambda item: item[1].y)
+        above = [number for number, staff in staves if staff.bottom <= label.cy]
+        staff, side = (above[-1], "below") if above else (staves[0][0], "above")
+        lines = math.ceil((label.height + 2 * LABEL_PAD) / ROOM_LINE)
+        self.code_room.append((replace(event, staff=staff), side, lines, lines))
 
     def _numeral_top(self, system: System) -> float | None:
         return self.numeral_tops.get(system.index)
@@ -955,7 +965,7 @@ class PageLayout:
             system, x0, y0, x1, y1 = shafts[0]
             middle = Box((x0 + x1) / 2 - 20, (y0 + y1) / 2 - 20, 40, 40)
             cx, cy = self._place_label(system, middle, width, height, below=True, limit=self._numeral_top(system))
-            self._error_text(system, cx, cy, label, width, height)
+            self._ask_room_if_on_words(system, self._error_text(system, cx, cy, label, width, height), self.note_box(line.from_note)[2])
 
     def _draw_unresolved(self, mark: VoiceLeading, system: System, note: Box) -> None:
         up = mark.direction == "up"
@@ -1053,8 +1063,7 @@ class PageLayout:
             self._add("polygon", points=" ".join(f"{round(px)},{round(py)}" for px, py in points), fill=colour)
 
     def _error_text(self, system: System, cx: float, cy: float, string: str, width: float, height: float, colour: str = ERROR) -> Box:
-        self._text(cx, cy + LABEL_SIZE * 0.34, string, LABEL_SIZE, fill=colour, anchor="middle", halo=True)
-        box = Box(cx - width / 2, cy - height / 2, width, height)
+        box = self._text(cx, cy + LABEL_SIZE * 0.34, string, LABEL_SIZE, fill=colour, anchor="middle", halo=True)
         self._reserve(system, box)
         return box
 
@@ -1171,7 +1180,7 @@ class PageLayout:
             return
         if not pieces:
             return
-        key, _, rest = alternative.label.partition(": ") if re.match(r"^\S+: ", alternative.label) else ("", "", alternative.label)
+        key, rest = alternative.key_and_chords()
         lines = {piece.system.index: piece.system.bottom(piece.x0, piece.x1) + 230 for piece in pieces}
         rows = {piece.system.index: (piece, lines[piece.system.index] + 90 + LABEL_SIZE * 0.75) for piece in pieces}
         self._draw_phrase(bracket, below=True)
