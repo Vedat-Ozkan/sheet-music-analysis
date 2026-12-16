@@ -121,6 +121,13 @@ def test_a_hostile_midi_file_is_refused_plainly_and_quickly(name):
     assert time.monotonic() - started < 5
 
 
+def test_a_midi_file_that_takes_too_much_memory_is_refused_before_it_takes_it():
+    signatures = track([(1, meter(3 + i % 5, 2)) for i in range(1999)])
+    tracks = 24_000_000 // len(signatures)
+    with pytest.raises(midi_score.TooLarge, match="memory"):
+        midi_score.rebuild_apart(header(tracks=tracks + 1) + signatures * tracks + track(SCALE))
+
+
 @pytest.mark.parametrize("name", REBUILT)
 def test_an_odd_but_readable_midi_file_is_rebuilt(name):
     assert midi_score.rebuild(REBUILT[name])

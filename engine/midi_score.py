@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import bisect
 import re
+import resource
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
@@ -29,6 +30,7 @@ PICKUP_STEP = Fraction(1, 2)
 CLEAR_PICKUP = 1.5
 KEY_WINDOW = 2
 SECONDS = 30
+MEMORY = 400_000_000
 REFUSED = 3
 MAJOR = (6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88)
 MINOR = (6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17)
@@ -524,9 +526,18 @@ def rebuild_apart(data: bytes) -> bytes:
     return made.stdout
 
 
-if __name__ == "__main__":
+def rebuild_within_memory(sent) -> bytes:
     try:
-        sys.stdout.buffer.write(rebuild(sys.stdin.buffer.read()))
+        return rebuild(sent.read())
+    except MemoryError:
+        pass
+    raise TooLarge(f"took over {MEMORY:,} bytes of memory")
+
+
+if __name__ == "__main__":
+    resource.setrlimit(resource.RLIMIT_AS, (MEMORY, MEMORY))
+    try:
+        sys.stdout.buffer.write(rebuild_within_memory(sys.stdin.buffer))
     except UserError as refusal:
         print(f"{type(refusal).__name__}: {refusal}", file=sys.stderr)
         sys.exit(REFUSED)
