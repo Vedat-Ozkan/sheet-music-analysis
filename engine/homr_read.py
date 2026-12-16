@@ -22,6 +22,8 @@ from homr.music_xml_generator import XmlGeneratorArguments, last_time_signatures
 from homr.resize import calc_target_image_size
 from homr.staff_parsing import _assign_parts
 
+LEVEL_ENOUGH = 1
+MOST_OUT_OF_LEVEL = 10
 LEFT_OF_THE_MUSIC = 3
 SHORT_STAFF = 0.75
 STAFF_ENDS = 4
@@ -62,8 +64,34 @@ def open_without_busy_waiting(*args, **kwargs):
     return open_model(*args, sess_options=options, **kwargs)
 
 
-def crop_and_keep_width(image):
+def degrees_out_of_level(image):
+    small = cv2.resize(cv2.cvtColor(image, cv2.COLOR_BGR2GRAY), (1000, round(1000 * image.shape[0] / image.shape[1])),
+                       interpolation=cv2.INTER_AREA)
+    y, x = np.nonzero(cv2.adaptiveThreshold(small, 1, cv2.ADAPTIVE_THRESH_MEAN_C, cv2.THRESH_BINARY_INV, 25, 15))
+
+    def lines_in_rows(degrees):
+        rows = np.rint(y - x * np.tan(np.radians(degrees))).astype(int)
+        return (np.diff(np.bincount(rows - rows.min()).astype(float)) ** 2).sum() if len(rows) else 0
+
+    nearest = max(np.arange(-MOST_OUT_OF_LEVEL, MOST_OUT_OF_LEVEL + 0.25, 0.25), key=lines_in_rows)
+    return max(np.arange(nearest - 0.25, nearest + 0.3, 0.05), key=lines_in_rows)
+
+
+def levelled(image):
+    degrees = degrees_out_of_level(image)
+    if abs(degrees) < LEVEL_ENOUGH:
+        return image
+    height, width = image.shape[:2]
+    turn = cv2.getRotationMatrix2D((width / 2, height / 2), degrees, 1)
+    cosine, sine = abs(turn[0, 0]), abs(turn[0, 1])
+    size = round(height * sine + width * cosine), round(height * cosine + width * sine)
+    turn[:, 2] += (size[0] - width) / 2, (size[1] - height) / 2
+    return cv2.warpAffine(image, turn, size, flags=cv2.INTER_CUBIC, borderValue=(255, 255, 255))
+
+
+def crop_level_and_keep_width(image):
     cropped, offset = crop(image)
+    cropped = levelled(cropped)
     cropped_widths.append(cropped.shape[1])
     return cropped, offset
 
@@ -180,7 +208,7 @@ def systems_of_the_page(debug, systems):
 
 onnxruntime.InferenceSession = open_without_busy_waiting
 onnxruntime.set_default_logger_severity(3)
-homr.main.autocrop_with_offset = crop_and_keep_width
+homr.main.autocrop_with_offset = crop_level_and_keep_width
 homr.main.detect_staff = staffs_of_the_music
 homr.main.repair_systems = systems_of_the_page
 homr.staff_relations.join_pieces_with_model = join_pieces_and_keep_staffs
