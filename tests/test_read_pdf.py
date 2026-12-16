@@ -78,6 +78,7 @@ SCANS = {
     "chopin-op67-joseffy-80dpi-scan.pdf", "chopin-op67-joseffy-two-mazurkas-scan.pdf", "chopin-op67-small-page-scan.pdf",
     "mozart-k545-1-scan.pdf", "mozart-sonatas-peters-title-pages-scan.pdf", "olimpic-6377942-p7-s2-scan-crashed-divisions.pdf",
     "homr/mendelssohn-op44-3-iii-p1-left-edge-cut.pdf",
+    "homr/mendelssohn-op44-3-iii-p2-tilted-close-up.pdf",
     "homr/ravel-jeux-deau-p4-left-edge-cut.pdf",
     "parry-who-can-dwell-false-movement-scan.pdf", "pdf_warnings/kinkel_trennung_scan.pdf",
     "ravel-oiseaux-tristes-scan-verovio-crashed-beam.pdf",
