@@ -6107,37 +6107,47 @@ homr has more exact bars on every one of the 30 scans. **On the fresh scans it l
 
 **NOT RUN:** start time, a hard 4 GB limit, speed in production, phone photos.
 
-### 302. A page goes to homr's reading only when it shows which staves belong together (2026-12-15, branch `homr-collapse`, nothing deployed)
+### 302. A page goes to homr's reading only when every boundary between its staves is clear (2026-12-15, rewritten 2026-12-16, branch `homr-grouping`, nothing deployed)
 
-**What was wrong.** A two-page photo of a song came back as 77 bars, where about 43 are printed; a quartet page came back as one part of 137 bars instead of four staves of 38. In both, the staves of one system were read one after another, and the result reached the user as a normal reading.
+**What was wrong.** A two-page photo of a song came back as 77 bars, where about 43 are printed; a quartet page came back as one part of 137 bars instead of four staves of 38. The staves of one system were read one after another, and the result reached the user as a normal reading. One cause is in homr itself: when the systems of a page do not fit one layout (one staff missed or found twice is enough), it drops all grouping and reads every staff on its own without reporting it.
 
-**Two causes.** Our own rule of entry 301 took "no line found at the left edge" for "single part", and so split page 2 of the photo, which homr had grouped correctly. And homr itself, when the systems of a page do not fit one layout (one staff missed or found twice is enough), drops all grouping and reads every staff on its own without reporting it.
+**Two rules that did not last.** The first took "no line found at the left edge" for "single part". The second compared bar lines as well, but measured their places from each staff's own ends, which a crop or a slant moves, and looked at the evidence in some places only. A review broke it with 28 of 416 damaged pages: an upright quartet cropped just past its left line was read as systems of 3 and 1 staves, 102 bars, twice the printed number, and tilted close-ups were read staff after staff.
 
-**First attempt, replaced the same day.** The share of bar lines that neighbouring staves have in common joined the left edge as a second sign. It caught every known case, but "neither sign found" still meant "single part": a review cropped a Ravel page just past its left edge and got 17 single bars back as a normal reading. The share was also measured on homr's merged piano staves, which are cut to a common width, so a tilted page looked as if its bar lines disagreed; and a bar line homr had missed in one staff counted as a disagreement.
+**Now one question at every boundary**, that is between each staff and the next: together, apart, or not known.
+- Bar lines are compared by their places on the page. "Straight down the page" is taken from the bar lines' own angles, as a line fitted across the page, because in a photo taken from the side they fan out. The staves' direction counts as little more than a start, for pages with hardly any bar lines.
+- The answer is one sum. A bar line in place (within half a staff space) counts 1 for together, one out of place 2 for apart. A line that joins the two staves, at the left edge or through a bar line, counts 4 for together; no such line counts 4 for apart if the page shows a left line elsewhere. A sum of 2 or more either way is an answer.
+- Boundaries at the same place in the systems are judged together, and none may by itself say the opposite. "The same place" includes the number of staves of both systems, so a boundary between 3 and 1 staves is not mixed with one between 3 and 3.
+- Each staff is read alone if every boundary says apart. homr's grouping is taken if some line joins staves on the page, every boundary inside a system says together and every one between systems says apart. Otherwise homr has failed on the scan and our reader takes over.
 
-**Now three outcomes, each on evidence of its own**, measured on the staves before homr merges any:
-- *Each staff stands alone* if, over the whole page, clearly fewer than two thirds of the bar lines agree between neighbours (beyond twice the standard error, in both sets of every other pair), or if the left edge can be seen, nothing joins any two staves there and no two neighbours agree.
-- *Staves belong together* if every place inside homr's systems is confirmed, by two thirds of its bar lines or by the line at the left edge in most systems, and the systems fit one layout.
-- *Not known* otherwise: homr has failed on this scan and our reader takes over. If it cannot read the page either, the user gets the message that already exists.
+On flat survey pages 98.8% of the compared bar lines inside systems stand within half a space of each other, between systems 11%. A line through the gap at a bar line is the strongest new sign: 96% of the true piano boundaries, 99% of the quartet's, half of the song's (the voice is not joined to the piano), and 60 of 3,785 false ones. With it no test for an intact left edge is needed. A line is ink darker than 0.85 of its surroundings: one threshold for the whole page took the dark spine of a curved page for a joining line, and a fixed difference lost the lines of a dark photo.
 
-**Measured on the survey of 339 pages** (staff positions found by homr, saved, and judged by the new rule): 
+**A page more than 1 degree out of level is turned level and looked at again**, by the slope of the staves homr found, and only if they all agree within 2 degrees. Tilted by 3 degrees, two excerpts of a Mendelssohn quartet went from 99 to 134 exact bars of 162; Dvorak, Medtner and a cello part, tilted 2 to 5 degrees, read as before within 4 bars (measured with the first form below).
 
-| | One-staff pages read as such | Pages with several staves: accepted | refused |
+**A first form of this rule failed on photos.** It took the direction from the staves, and the levelling angle from the dark pixels. It passed no page wrongly in the half of the damaged pages that had been set aside (0 of 199, the rule before 20), but none of those was a photo. The hymn photo, one of the known cases, came back as 99 bars, and a second review found 17 of 22 pages leaning by 5 degrees read staff after staff.
+
+**Measured with the final form, through homr's real staff finder.** The set-aside half had been run once with the first form; the simulated photos and the reviewer's pages played no part in choosing the numbers.
+
+| Pages | Right | Refused | Wrongly passed |
 |---|---|---|---|
-| Upright | 90 of 90 | 230 | 2 |
-| Tilted 4 degrees, one way | 90 of 90 | 229 | 3 |
-| Tilted 4 degrees, the other way | 90 of 90 | 230 | 2 |
-| Left edge cut off | 90 of 90 | 169 | 37 |
+| Set-aside damaged pages, 199: rule before | 107 | 72 | 20 |
+| now | 100 | 98 | 1 |
+| Reviewer's damaged pages, 550 | 250 | 300 | 0 |
+| Reviewer's leaning pages (2, 5, 8 degrees, narrowing, photo-like), 140 | 135 | 5 | 0 |
+| Simulated photos and curved pages from 13 pages not damaged before, 39 | 37 | 2 | 0 |
+| Undamaged survey pages with several staves, 218 | 215 | 3 | 0 |
+| Undamaged one-staff pages, 85 | 84 | 1 | 0 |
 
-No page with several staves was read as single staves. The rest of the 339 are 15 sheets with two pages side by side and 2 pages on which homr finds no staff; 28 pages could not be cut automatically.
+The pages of the final test are left out everywhere; on 2 more survey pages homr finds no staff. Of the hymn photo, page 1 is grouped rightly and page 2 refused, so our reader gets it and says that the scan is too small.
 
-Both upright refusals are right: one page prints an alternative version under the main staves, in the other homr missed a staff. So are the 37 cut ones, where homr left staves over. Of the 5 tilted ones, 2 are false alarms (songs that homr had grouped correctly). Where a trimmed or tilted page is accepted, its systems have as many staves as on the upright page in every case compared (1,738 images); in 11 more homr missed or split a whole line, which this rule does not look for. The 23 tuning scans of entry 299: 736 of 1,300 bars exact, before 734; only the violin part by Pleyel changed (38 to 40 of 108), because its staves are now read at the width homr found. None went to our reader.
+The one wrong page prints an alternative version (ossia) under the main staves, curved and shaded; the two versions are read one after the other. The rule before failed on it too. Not refused because the ossia is joined to the main staves by a dotted line only.
+
+**Tuning scans of entry 299:** 735 of 1,300 bars exact (734 in entry 301's run), none sent to our reader. `tests/test_read_homr.py`: 42 passed with both real readers; a tilted quartet page the rule before misread is added.
+
+**Cost.** Most close crops go to our reader, because homr's own grouping fails there. On 66 of 192 refused pages of the first form every boundary was clear by itself, so building the systems from the answers would read them; not done. A whole system that homr misses is not seen by this rule.
 
 **Very tall pages** are refused before they are drawn, at our reader's own limit of 19.9 million pixels. Shrinking the picture would not have helped: homr scales every page to 1,920 pixels across, whatever its height.
 
-**Given up.** Single-line music with the bars evenly spaced under each other, such as a study, looks like a system and goes to our reader. The photo is no longer collapsed, but it is not a good reading: 37 of about 43 bars, and nothing tells the user that bars are missing.
-
-**NOT RUN:** speed on Cloud Run, other phone photos, the full suite.
+**NOT RUN:** speed on Cloud Run, other real phone photos, the full suite.
 
 ### 303. What production needs around homr: the deploy, stored questions, missing words, credits and a speed test (2026-12-15, branch `homr-details`, nothing deployed)
 
