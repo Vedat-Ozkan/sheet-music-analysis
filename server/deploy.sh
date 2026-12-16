@@ -27,9 +27,6 @@ if [ "$STAGE" = staging ]; then
 elif [ "$STAGE" != production ]; then
   echo "unknown stage: $STAGE" >&2
   exit 1
-elif [ -n "$SCAN_READER" ]; then
-  echo "SCAN_READER is for staging only" >&2
-  exit 1
 else
   if [ -z "${CAREFUL_READING+set}" ]; then
     echo "production deploys name where the careful reading is offered: CAREFUL_READING=chatgpt,claude server/deploy.sh $PROJECT (CAREFUL_READING= offers it nowhere)" >&2
@@ -57,6 +54,7 @@ gcloud config set project "$PROJECT"
 if [ "$STAGE" = staging ] && gcloud run services describe "$RUN_SERVICE" --region="$REGION" >/dev/null 2>&1; then
   ACCESS=()
 fi
+SOURCE=https://github.com/Vedat-Ozkan/sheet-music-analysis/tree/$(git rev-parse HEAD)
 KIT_ELSEWHERE=https://raw.githubusercontent.com/Vedat-Ozkan/sheet-music-analysis/$(git rev-parse HEAD)/kit
 if [ -n "${CAREFUL_READING:-}" ] && ! curl -sfI --max-time 15 "$KIT_ELSEWHERE/notetool.py" >/dev/null; then
   echo "the careful reading's kit is not on GitHub at $(git rev-parse --short HEAD): push this commit first ($KIT_ELSEWHERE)" >&2
@@ -121,7 +119,7 @@ gcloud run deploy "$RUN_SERVICE" --image="$DIGEST" --region="$REGION" \
   --service-account="$ACCOUNT" "${ACCESS[@]}" "${PROXY_KEY[@]}" \
   --execution-environment=gen2 --cpu=4 --memory=4Gi --concurrency=12 --min-instances=0 --max-instances=2 --timeout=900 \
   --startup-probe=tcpSocket.port=8080,timeoutSeconds=240,periodSeconds=240,failureThreshold=3 \
-  --set-env-vars="^@^BUCKET=$BUCKET@PUBLIC_BASE_URL=$PUBLIC_BASE_URL@CONNECTOR_URL=${CONNECTOR_URL:-$PUBLIC_BASE_URL/mcp}@KIT_ELSEWHERE=$KIT_ELSEWHERE@CAREFUL_READING=${CAREFUL_READING:-}@OWN_ADDRESS=$OWN_ADDRESS@SCAN_READER=$SCAN_READER$LIMITS$APP_NAME"
+  --set-env-vars="^@^BUCKET=$BUCKET@PUBLIC_BASE_URL=$PUBLIC_BASE_URL@CONNECTOR_URL=${CONNECTOR_URL:-$PUBLIC_BASE_URL/mcp}@SOURCE=$SOURCE@KIT_ELSEWHERE=$KIT_ELSEWHERE@CAREFUL_READING=${CAREFUL_READING:-}@OWN_ADDRESS=$OWN_ADDRESS@SCAN_READER=$SCAN_READER$LIMITS$APP_NAME"
 if [ "$STAGE" = production ]; then
   REVISION=$(gcloud run services describe "$RUN_SERVICE" --region="$REGION" --format='value(status.latestReadyRevisionName)')
   git tag "prod-${REVISION#$SERVICE-}"
@@ -130,4 +128,5 @@ if [ "$STAGE" = production ]; then
   gcloud artifacts docker tags list "$IMAGE" --filter='tag~/prod-' --format='value(tag.basename())' \
     | sort -r | tail -n +4 | while read -r old; do gcloud artifacts docker tags delete "$IMAGE:$old" --quiet; done
 fi
+echo "Scans are read by ${SCAN_READER:-our reader}"
 echo "Connector URL: ${CONNECTOR_URL:-$PUBLIC_BASE_URL/mcp}"

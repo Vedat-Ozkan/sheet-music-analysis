@@ -2,6 +2,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -20,6 +21,7 @@ from engine.read_homr import joined_pages, regroup_voices
 from engine.read_pdf import preview, problem_spots, without_slurs
 from engine.render import score_index
 from server import app
+from tests.test_chatgpt_flow import text_of
 
 
 def pages_of_paper(count: int) -> bytes:
@@ -244,14 +246,103 @@ def test_our_reader_gets_the_time_homr_leaves_when_homr_never_answers(tmp_path, 
     assert given == [200]
 
 
-@pytest.mark.parametrize("pages, homr", [(4, True), (5, False)])
-def test_the_question_about_a_scan_remembers_the_reader_that_will_read_it(monkeypatch, tmp_path, pages, homr):
+def ask_in_chat(tool, **arguments):
+    async def go():
+        async with Client(app.mcp) as client:
+            return await client.call_tool(tool, arguments, meta={"openai/subject": "ann"})
+
+    return text_of(anyio.run(go))
+
+
+@pytest.fixture
+def asked_about_a_scan(monkeypatch, tmp_path):
     monkeypatch.setattr(app, "store", app.LocalStore(tmp_path))
+    monkeypatch.setattr(app, "CAREFUL_PLATFORMS", {"other"})
+    joined = joined_pages([PICKUP])[0]
+    monkeypatch.setattr(app.read_homr, "read_pdf", lambda data: pdf_reader.PdfReading(joined, 1, True))
+    monkeypatch.setattr(app.pdf_reader, "read_pdf", lambda data: pdf_reader.PdfReading(READING, 1, True))
+    app.store.put("scores/CARD.pdf", SCAN.read_bytes())
+
+    def ask(homr):
+        monkeypatch.setattr(app, "HOMR_READS_SCANS", homr)
+        question = ask_in_chat("read_fetched_pdf", pdf_id="CARD")
+        return re.search(r"careful_reading with the reading id (\w+)\.", question)[1]
+
+    return ask
+
+
+def quick_reading():
+    return re.search(r"score_id: (\w+)", ask_in_chat("read_fetched_pdf", pdf_id="CARD"))[1]
+
+
+def assert_both_ids_name(quick, reading):
+    for code in (reading, "CARD"):
+        assert f"its quick reading is score_id {quick}," in ask_in_chat("draft_analysis", score_id=code)
+    assert f"score_id {quick} is ready for draft_analysis" in ask_in_chat("careful_reading", score_id=reading)
+
+
+@pytest.mark.parametrize("homr", [False, True], ids=["switched-on", "switched-off"])
+def test_a_question_finds_the_reading_made_after_the_reader_changed(asked_about_a_scan, monkeypatch, homr):
+    reading = asked_about_a_scan(homr)
+    monkeypatch.setattr(app, "HOMR_READS_SCANS", not homr)
+    assert_both_ids_name(quick_reading(), reading)
+
+
+@pytest.mark.parametrize("homr", [False, True], ids=["switched-on", "switched-off"])
+def test_a_question_finds_the_reading_made_before_the_reader_changed(asked_about_a_scan, monkeypatch, homr):
+    reading = asked_about_a_scan(homr)
+    quick = quick_reading()
+    monkeypatch.setattr(app, "HOMR_READS_SCANS", not homr)
+    assert_both_ids_name(quick, reading)
+    again = quick_reading()
+    assert again != quick
+    assert_both_ids_name(again, reading)
+
+
+@pytest.mark.parametrize("read_before", [False, True])
+def test_a_question_stored_by_the_release_before_homr_finds_its_reading(asked_about_a_scan, monkeypatch, read_before):
+    reading = asked_about_a_scan(False)
+    quick = quick_reading() if read_before else None
+    stored = app.reading_key(reading)
+    question = json.loads(app.store.get(stored))
+    del question["card"]
+    app.store.put(stored, json.dumps(question).encode())
+    if read_before:
+        app.store.put(app.fact_key(reading, "quick"), b"")
     monkeypatch.setattr(app, "HOMR_READS_SCANS", True)
-    monkeypatch.setattr(app, "CAREFUL_PLATFORMS", {"claude"})
-    monkeypatch.setattr(app.pdf_reader, "is_scan", lambda pdf: True)
-    pdf = pages_of_paper(pages)
-    digest = hashlib.sha256(pdf).hexdigest()
-    assert anyio.run(app.question_first, pdf, digest, "claude", None, "read_fetched_pdf", "CARD")
-    asked = [json.loads(path.read_bytes()) for path in tmp_path.rglob("*") if path.is_file() and digest.encode() in path.read_bytes()]
-    assert [record["homr"] for record in asked] == [homr]
+    assert_both_ids_name(quick or quick_reading(), reading)
+
+
+MISSING_WORDS = ("If the user asks about missing words or symbols: the quick reading of this scan leaves out lyrics, tempo words, "
+                 "printed chord symbols, pedal marks and the long wedges for getting louder or softer. Otherwise this is not mentioned.")
+
+
+@pytest.mark.parametrize("chat", ["claude", "chatgpt"])
+@pytest.mark.parametrize("read_by, times", [("homr", 1), ("ours", 0)])
+def test_only_the_chat_is_told_which_words_are_missing_when_homr_read_the_scan(asked_about_a_scan, monkeypatch, chat, read_by, times):
+    monkeypatch.setattr(app, "HOMR_READS_SCANS", True)
+    monkeypatch.setattr(app, "client_of", lambda headers: chat)
+    if read_by == "ours":
+        monkeypatch.setattr(app.read_homr, "read_pdf", lambda data: pdf_reader.PdfReading(READING, 1, True))
+
+    async def go():
+        async with Client(app.mcp) as client:
+            reading = await client.call_tool("read_fetched_pdf", {"pdf_id": "CARD"})
+            quick = re.search(r"score_id: (\w+)", text_of(reading))[1]
+            score = app.store.get(f"scores/{quick}")
+            bar = app.note_list.encode(app.marked_index(score), 3, 3)
+            changed = re.sub(r"\b([A-G])(#|b)?(\d)\b", lambda note: f"{note[1]}{note[2] or ''}{int(note[3]) + 1}", bar, count=1)
+            corrected = await client.call_tool("correct_bars", {"score_id": quick, "replacement_bars": changed})
+            after = corrected.structured_content["score_id"]
+            assert after != quick
+            return [reading, *[await client.call_tool("draft_analysis", {"score_id": score_id}) for score_id in (quick, after)]]
+
+    reading, *drafts = anyio.run(go)
+    for answer in (reading, *drafts):
+        assert text_of(answer).count(MISSING_WORDS) == times
+    for_the_user = dict(reading.structured_content)
+    if chat == "claude":
+        assert for_the_user.pop("message").count(MISSING_WORDS) == times
+    assert "missing words" not in json.dumps(for_the_user)
+    note = re.search(r'Note for the user about the reading .*?: "(.*?)"\n', text_of(reading))[1]
+    assert "lyrics" not in note and "chord symbols" not in note

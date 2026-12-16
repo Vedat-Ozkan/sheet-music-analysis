@@ -47,7 +47,7 @@ from opentelemetry.sdk.trace.export import BatchSpanProcessor
 from opentelemetry.trace import NonRecordingSpan, SpanContext, StatusCode, TraceFlags
 from pydantic import BaseModel, ConfigDict
 from starlette.requests import Request
-from starlette.responses import JSONResponse, Response
+from starlette.responses import JSONResponse, RedirectResponse, Response
 
 from engine import correct, draft, from_notes, read_ahead, read_homr, verovio_workers
 from engine import notes as note_list
@@ -59,7 +59,7 @@ from engine.annotations import AnnotationList, view_named
 from engine.errors import UserError
 from engine.export import export_midi, export_musicxml, export_romantext
 from server.measuring import Busy, Measuring
-from engine.render import ScoreError, load_toolkit, parse_measures, require_notes, score_index, xml_text
+from engine.render import ScoreError, load_toolkit, parse_measures, read_by_homr, require_notes, score_index, xml_text
 from engine.score import Measure, PositionError, ScoreIndex, read_key
 from kit import note_rules
 from server import IMPORTS_BEGUN, SERVER_FILES
@@ -86,6 +86,7 @@ PROXY_KEYS = [key.encode() for key in (os.environ.get("PROXY_KEY"), os.environ.g
 REFUSED_BODY_SECONDS = 3
 OWN_ADDRESS = os.environ.get("OWN_ADDRESS", "").rstrip("/")
 HOMR_READS_SCANS = os.environ.get("SCAN_READER") == "homr"
+SOURCE = os.environ.get("SOURCE", "https://github.com/Vedat-Ozkan/sheet-music-analysis")
 CLAUDE_UI_DOMAIN = hashlib.sha256(CONNECTOR_URL.encode()).hexdigest()[:32] + ".claudemcpcontent.com"
 HERE = Path(__file__).parent
 
@@ -723,10 +724,12 @@ async def fetch_given_score(score_file: AttachedFile | None, score_id: str | Non
                     asked = await pdf_record(reading)
                     if "careful" in asked:
                         raise ScoreError(PDF_ID_HAS_A_READING.format(kind="careful", score_id=asked["careful"]))
-                    own_quick = source not in CAREFUL_PLATFORMS or await anyio.to_thread.run_sync(
-                        store.get, fact_key(reading, "quick")) is not None
-                    if own_quick and (card := await anyio.to_thread.run_sync(
-                            lambda: store.get(card_of(digest, for_homr(pdf))))):
+                    if source in CAREFUL_PLATFORMS:
+                        chosen = await anyio.to_thread.run_sync(store.get, fact_key(reading, "quick"))
+                        card_key = None if chosen is None else chosen.decode() or card_of(digest)
+                    else:
+                        card_key = card_of(digest, await anyio.to_thread.run_sync(for_homr, pdf))
+                    if card_key and (card := await anyio.to_thread.run_sync(store.get, card_key)):
                         raise ScoreError(PDF_ID_HAS_A_READING.format(kind="quick", score_id=json.loads(card)["score_id"]))
                     raise ScoreError(f"This score is a PDF. read_fetched_pdf with pdf_id {code} reads it and returns "
                                      "the score_id to use here.")
@@ -839,6 +842,12 @@ NOTES_GUIDE = (
 METHOD = "## Method" + SKILL_RULES
 
 
+WORDS_LEFT_OUT = (
+    "If the user asks about missing words or symbols: the quick reading of this scan leaves out lyrics, tempo words, "
+    "printed chord symbols, pedal marks and the long wedges for getting louder or softer. Otherwise this is not mentioned.\n"
+)
+
+
 def make_draft(score: bytes, code: str, named: tuple[str, str] | None, student_analysis: str | None = None) -> str:
     with stage("parse"):
         mei = load_toolkit(score).getMEI()
@@ -856,6 +865,7 @@ def make_draft(score: bytes, code: str, named: tuple[str, str] | None, student_a
         return (
             f"score_id: {code}\n" + DRAFT_IS_MATERIAL
             + f"The score has measures {numbers}. One beat = {float(unit):g} quarter notes.\n"
+            + (WORDS_LEFT_OUT if read_by_homr(xml_text(score)) else "")
             + ANNOTATION_FORMAT + drawing_plan(mei, index) + "\n"
             + NOTES_GUIDE
             + "".join("\n" + text + "\n" for text in (optional(name, make) for name, make in sections) if text)
@@ -1300,9 +1310,9 @@ async def read_pdf(ctx: Context, pdf_file: AttachedFile) -> CallToolResult:
 async def read_pdf_data(data: bytes, source: str, route: str | None, tool: str, chosen: str = "") -> CallToolResult:
     digest = hashlib.sha256(data).hexdigest()
     await anyio.to_thread.run_sync(store.add, printed_key(digest), data)
-    if question := await question_first(data, digest, source, route, tool, chosen):
-        return question
     card_key = card_of(digest, await anyio.to_thread.run_sync(for_homr, data))
+    if question := await question_first(data, digest, card_key, source, route, tool, chosen):
+        return question
     if card := await anyio.to_thread.run_sync(store.get, card_key):
         card = json.loads(card)
         log(tool, platform=source, pages=card["pages"], cached="card")
@@ -1401,7 +1411,7 @@ def card_of(digest: str, homr: bool = False) -> str:
 
 
 def card_of_record(pdf: dict) -> str:
-    return card_of(pdf["digest"], pdf.get("homr", False))
+    return pdf.get("quick") or pdf.get("card") or card_of(pdf["digest"])
 
 
 def marker_of(card_key: str) -> str:
@@ -1709,7 +1719,7 @@ async def read_pdf_card(data: bytes, digest: str, source: str, arrived: bool, pe
     log("read_pdf_work", pages=reading["pages"], scan=reading["scan"], skipped=reading["skipped"], no_music=reading.get("no_music"), cached=bool(cached),
         passes=passes, bars=bars, bars_shaded=len(uneven))
     await anyio.to_thread.run_sync(store.put, reading_key(score_id), json.dumps({"pages": reading.get("of_pages", reading["pages"]), "pdf_digest": digest}).encode())
-    return {"score_id": score_id, "pages": reading["pages"], "of_pages": reading.get("of_pages", reading["pages"]), "scan": reading["scan"], "measures": measures, "bars": bars, "notice": notice, "image_url": image_url,
+    return {"score_id": score_id, "pages": reading["pages"], "of_pages": reading.get("of_pages", reading["pages"]), "scan": reading["scan"], "measures": measures, "bars": bars, "notice": notice, **({"words_left_out": True} if read_by_homr(xml_text(score)) else {}), "image_url": image_url,
             "pdf_url": pdf_url, **({"musicxml_url": musicxml_url} if musicxml_url else {}), "more_pages": more_pages, "shaded_bars": uneven_named, "page_images": [base64.b64encode(png).decode() for png in pages]}
 
 
@@ -1950,7 +1960,7 @@ async def pdf_id_answer(pdf: dict) -> str:
     return (PDF_ID_WITHOUT_A_SCORE if "quick" in pdf else PDF_NOT_READ_YET).format(again=pdf["again"])
 
 
-async def question_first(data: bytes, digest: str, source: str, route: str | None, tool: str, chosen: str) -> CallToolResult | None:
+async def question_first(data: bytes, digest: str, card_key: str, source: str, route: str | None, tool: str, chosen: str) -> CallToolResult | None:
     if source not in CAREFUL_PLATFORMS:
         return None
     asks = asks_first(source, route)
@@ -1960,12 +1970,13 @@ async def question_first(data: bytes, digest: str, source: str, route: str | Non
         log(tool, platform=source, cached="careful")
         return reading_status(READ_CAREFULLY.format(score_id=record["careful"]), READ_CAREFULLY_STATUS)
     if await anyio.to_thread.run_sync(store.get, fact_key(reading, "quick")) is not None:
+        await keep_fact(reading, "quick", card_key)
         return None
     call = current_call.get() or {}
     if not asks or "yes" in record or time.time() - record.get("asked", 0) < ASKED_FOR_SECONDS:
         if asks:
             call["careful"] = "no"
-        await keep_fact(reading, "quick")
+        await keep_fact(reading, "quick", card_key)
         return None
     try:
         pdf = await anyio.to_thread.run_sync(pdf_reader.open_pdf, data)
@@ -1973,8 +1984,7 @@ async def question_first(data: bytes, digest: str, source: str, route: str | Non
     except Exception as error:
         call["first_look"] = type(error).__name__
         return None
-    question = {"pages": pages, "again": CALL_AGAIN[tool], "digest": digest, "asked": time.time(),
-                "homr": HOMR_READS_SCANS and read_homr.takes(scan, pages)}
+    question = {"pages": pages, "again": CALL_AGAIN[tool], "digest": digest, "asked": time.time(), "card": card_key}
     await anyio.to_thread.run_sync(store.put, reading_key(reading), json.dumps(question).encode())
     call.update(careful="asked", pages=pages, scan=scan)
     first_only = QUICK_FIRST_PAGES.format(count=pdf_reader.READ_PAGES) if pages > pdf_reader.READ_PAGES else ""
@@ -2028,6 +2038,7 @@ def pdf_card_result(card: dict, tool: str, source: str) -> CallToolResult:
         "Bars shaded in the reading stay shaded on the drawn page.\n"
         + f"{doubtful_reading(card)}"
         f"Note for the user about the reading (the card does not show it): \"{card['notice']}\"\n"
+        + (WORDS_LEFT_OUT if card.get("words_left_out") else "")
     )
     go_on = f"score_id {card['score_id']} is ready for draft_analysis."
     return structured_result(
@@ -3123,6 +3134,11 @@ async def kit(request: Request) -> Response:
     if name not in KIT_FILES:
         return Response("No such file.", status_code=404)
     return Response((KIT / name).read_bytes(), media_type="text/plain; charset=utf-8", headers={"X-Content-Type-Options": "nosniff"})
+
+
+@mcp.custom_route("/source", methods=["GET"])
+async def source_of_what_runs(request: Request) -> Response:
+    return RedirectResponse(SOURCE)
 
 
 UPLOAD_HEADERS = {"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "POST, OPTIONS",
