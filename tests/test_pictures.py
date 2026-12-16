@@ -160,14 +160,15 @@ def test_a_photo_whose_user_wants_the_quick_reading_gets_it(careful_offered, rea
     assert "Your score can be read in two ways" in text_of(question) and "The score has measures 0 to 24" in text_of(read)
 
 
-def test_the_careful_reading_in_chatgpt_works_from_the_page_this_server_made_of_the_photo(careful_offered, monkeypatch, tmp_path):
-    question = text_of(attached("read_pdf", PHOTO, monkeypatch))
+@pytest.mark.parametrize("kind, shown", [("jpeg", "made from the user's picture"), ("tiff", "a scan")])
+def test_the_careful_reading_in_chatgpt_works_from_the_page_this_server_made_of_the_picture(careful_offered, monkeypatch, tmp_path, kind, shown):
+    question = text_of(attached("read_pdf", KINDS[kind], monkeypatch))
     steps = text_of(call("careful_reading", {"score_id": reading_id(question)}))
     address = re.search(r"curl -fsSL (\S+) -o picture\.pdf", steps)[1]
     page = app.store.get(f"files/{address.rsplit('/', 1)[1]}")
     (tmp_path / "picture.pdf").write_bytes(page)
     subprocess.run([sys.executable, app.KIT / "notetool.py", "pages", "picture.pdf", "pages"], cwd=tmp_path, check=True)
-    assert "1 page, made from the user's picture" in question and page == pictures.as_pdf(PHOTO, "jpeg")
+    assert f"1 page, {shown}" in question and page == pictures.as_pdf(KINDS[kind], kind)
     assert Image.open(tmp_path / "pages/page1.png").width == 2480
 
 

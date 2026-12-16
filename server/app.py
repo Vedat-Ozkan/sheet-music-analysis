@@ -784,9 +784,9 @@ async def arrived(sent: bytes) -> Arrival:
     return Arrival(kind, sent)
 
 
-def is_photo(data: bytes) -> bool:
+def fact_of_pdf(fact, data: bytes) -> bool:
     try:
-        return pictures.is_photo(pdf_reader.open_pdf(data))
+        return fact(pdf_reader.open_pdf(data))
     except pdf_reader.ReadError:
         return False
 
@@ -1447,7 +1447,7 @@ async def needs_no_reading(score: bytes, person: str | None, source: str) -> Cal
 
 ONLY_ONE_PHOTO = ("Note for the user, if they sent more than one photo: \"I can read one photo per piece for now, so I used only this one. "
                   "For several pages, please send them together as one PDF.\"\n")
-PICTURE_NEXT_STEP = (". A new picture may work: taken straight from above in bright, even light, with the paper flat, the whole page in "
+PICTURE_NEXT_STEP = (". A new picture may work: taken straight from above in bright, even light, with the paper flat, one whole page in "
                      "the frame and nothing lying on the notes. A PDF or a MusicXML file (.mxl or .musicxml) works too.")
 PICTURE_CAREFULLY = (" The careful reading is also possible, because the chat reads the picture itself: careful_reading takes the "
                      "reading id {reading} after the user's yes to it.")
@@ -1792,7 +1792,7 @@ async def recorded(data: bytes, digest: str, card_key: str, result: dict | CallT
 
 async def read_pdf_card(data: bytes, digest: str, source: str, arrived: bool, person: str | None) -> dict | CallToolResult:
     homr = await anyio.to_thread.run_sync(for_homr, data)
-    photo = await anyio.to_thread.run_sync(is_photo, data)
+    photo = await anyio.to_thread.run_sync(fact_of_pdf, pictures.is_photo, data)
     cache_key = f"scores/pdf-{reader_version(homr)}-{digest}.json"
     cached = await anyio.to_thread.run_sync(store.get, cache_key)
     passes = None
@@ -1964,7 +1964,7 @@ CAREFUL_STEPS = (
 )
 ATTACHED_PDF = ("the user's PDF in the sandbox. A PDF attached to this chat is already there; if it is not, the user can attach the "
                 "same PDF to the chat.")
-PDF_OF_THE_PICTURE = ("the user's picture as the one-page PDF this server made of it, the file every step below uses: "
+PDF_OF_THE_PICTURE = ("the user's picture as the PDF this server made of it, the file every step below uses: "
                       "curl -fsSL {address} -o picture.pdf")
 FIRST_PAGES_WITH_MUSIC = (
     " A careful reading takes the first {count} pages that have music: a helper is started for each of pages 1 to "
@@ -2792,7 +2792,7 @@ async def careful_reading(ctx: Context, score_id: str) -> CallToolResult:
     digest = pdf.get("digest") or pdf.get("pdf_digest")
     printed = digest and await anyio.to_thread.run_sync(store.get, printed_key(digest))
     file = (PDF_OF_THE_PICTURE.format(address=await anyio.to_thread.run_sync(publish, printed, "pdf"))
-            if source != "claude" and printed and is_photo(printed) else ATTACHED_PDF)
+            if source != "claude" and printed and fact_of_pdf(pictures.is_made_here, printed) else ATTACHED_PDF)
     starting = CAREFUL_STARTING.format(minutes=careful_minutes(pages, source))
     return CallToolResult(content=[TextContent(type="text", text=ask + starting + steps.format(
         pages=page_count(pages), limit=FIRST_PAGES_WITH_MUSIC.format(count=CAREFUL_PAGES) if pages > CAREFUL_PAGES else "", score_id=reading, file=file, files=" ".join(KIT_FILES),

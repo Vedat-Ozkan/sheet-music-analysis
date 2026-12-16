@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import logging
+import os
 import resource
 import subprocess
 import sys
@@ -16,12 +17,12 @@ KEPT_PIXELS = 24_000_000
 MOST_TIFF_PAGES = 20
 A4_POINTS = (595, 842)
 QUALITY = 95
-SECONDS = 60
+SECONDS = 30
 MEMORY = 1_200_000_000
 REDUCED_COPY = 254
 TURNS = {2: Image.Transpose.FLIP_LEFT_RIGHT, 3: Image.Transpose.ROTATE_180, 4: Image.Transpose.FLIP_TOP_BOTTOM,
          5: Image.Transpose.TRANSPOSE, 6: Image.Transpose.ROTATE_270, 7: Image.Transpose.TRANSVERSE, 8: Image.Transpose.ROTATE_90}
-PHOTO = "/SheetMusicPhoto"
+MADE_FROM = "/SheetMusicMadeFrom"
 TOO_MANY_PIXELS, TOO_MANY_PAGES = 3, 4
 UNREAD = "The notes in this picture could not be read"
 
@@ -42,7 +43,8 @@ class TooManyPages(PictureRefused):
 
 def as_pdf(data: bytes, kind: str) -> bytes:
     try:
-        made = subprocess.run([sys.executable, __file__, kind], input=data, capture_output=True, timeout=SECONDS)
+        made = subprocess.run([sys.executable, "-P", __file__, kind], input=data, capture_output=True, timeout=SECONDS,
+                              env={name: os.environ[name] for name in ("PATH", "PYTHONPATH") if name in os.environ})
     except subprocess.TimeoutExpired as error:
         raise PictureRefused("took too long") from error
     if made.returncode:
@@ -50,8 +52,12 @@ def as_pdf(data: bytes, kind: str) -> bytes:
     return made.stdout
 
 
+def is_made_here(pdf: pikepdf.Pdf) -> bool:
+    return MADE_FROM in pdf.Root
+
+
 def is_photo(pdf: pikepdf.Pdf) -> bool:
-    return PHOTO in pdf.Root
+    return pdf.Root.get(MADE_FROM) == "photo"
 
 
 def read_photo(data: bytes):
@@ -81,8 +87,7 @@ def _converted(data: bytes, kind: str) -> bytes:
         if picture.width * picture.height > MOST_PIXELS:
             sys.exit(TOO_MANY_PIXELS)
         _add_page(pdf, _upright_on_white(picture))
-    if kind != "tiff":
-        pdf.Root[PHOTO] = True
+    pdf.Root[MADE_FROM] = pikepdf.String("scan" if kind == "tiff" else "photo")
     out = io.BytesIO()
     pdf.save(out, deterministic_id=True)
     return out.getvalue()
