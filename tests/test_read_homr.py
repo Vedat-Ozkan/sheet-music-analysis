@@ -185,10 +185,11 @@ def test_piano_staves_stay_together_without_the_line_at_their_left_edge():
 
 
 @with_homr
-@pytest.mark.parametrize("scan, cut", [(PAGES / "mendelssohn-op44-3-iii-p1-left-edge-cut.pdf", 0), (SCAN, 0.0935)],
-                         ids=["quartet-read-staff-after-staff", "two-piano-systems-read-as-one"])
+@pytest.mark.parametrize("scan, cut", [(PAGES / "mendelssohn-op44-3-iii-p1-left-edge-cut.pdf", 0),
+                                       (PAGES / "ravel-jeux-deau-p4-left-edge-cut.pdf", 0), (SCAN, 0.0935)],
+                         ids=["quartet-read-staff-after-staff", "piano-with-few-bar-lines", "two-piano-systems-read-as-one"])
 def test_a_page_whose_staves_are_grouped_wrongly_is_not_a_reading(scan, cut):
-    with pytest.raises(read_homr.HomrFailed, match="StavesGroupedWrongly"):
+    with pytest.raises(read_homr.HomrFailed, match="GroupingNotKnown"):
         read_homr._read_scan(without_its_left_edge(scan, cut), HOMR, [])
 
 
@@ -391,3 +392,24 @@ def test_only_the_chat_is_told_which_words_are_missing_when_homr_read_the_scan(a
     assert "missing words" not in json.dumps(for_the_user)
     note = re.search(r'Note for the user about the reading .*?: "(.*?)"\n', text_of(reading))[1]
     assert "lyrics" not in note and "chord symbols" not in note
+
+
+@with_homr
+@pytest.mark.parametrize("spacing, refused", [(5, False), (2.5, True)])
+def test_a_scan_is_refused_only_below_the_size_homr_can_use(spacing, refused):
+    import pypdfium2
+    from PIL import Image
+
+    [page] = pypdfium2.PdfDocument(SCAN.read_bytes())
+    picture = page.render(scale=2480 / page.get_width()).to_pil().convert("L")
+    measured = read_homr._read_scan(SCAN.read_bytes(), HOMR, passes := [])
+    [head] = [record["note_head"] for record in passes]
+    small = picture.resize((round(2480 * spacing / head), round(picture.height * spacing / head)), Image.Resampling.LANCZOS)
+    out = io.BytesIO()
+    small.save(out, "PDF", resolution=small.width / 8.27)
+    assert measured.musicxml
+    if refused:
+        with pytest.raises(pdf_reader.ScanTooSmall, match="too small to read"):
+            read_homr.read_pdf(out.getvalue(), HOMR, "/audiveris/is/not/here")
+    else:
+        assert read_homr.read_pdf(out.getvalue(), HOMR, "/audiveris/is/not/here").musicxml

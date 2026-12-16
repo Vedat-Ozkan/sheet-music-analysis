@@ -25,8 +25,9 @@ MOST_PAGES = 4
 HOMR_SECONDS = 280
 PAGE_WIDTH = 2480
 SHARP_SCAN_SPACING = 4.5
+SMALLEST_USEFUL_SPACING = 3.5
 WIDEST_PICKUP = 0.7
-READER = f"homr-1.0-c9e60c0-a3-else-{ours.READER}"
+READER = f"homr-1.0-c9e60c0-a4-else-{ours.READER}"
 RENDER_PAGES = Path(__file__).with_name("homr_pages.py")
 READ_IMAGES = Path(__file__).with_name("homr_read.py")
 TIMED = {"note", "backup", "forward"}
@@ -45,6 +46,8 @@ def read_pdf(data: bytes, homr: str = HOMR, audiveris: str = ours.AUDIVERIS) -> 
     passes: list[dict] = []
     try:
         return _read_scan(data, homr, passes)
+    except ours.ScanTooSmall:
+        raise
     except Exception as error:
         log.warning("homr did not read this scan, so our reader does", exc_info=True)
         passes.append({"reader": "homr", "outcome": "given up", "problem": f"{type(error).__name__}: {error}"[-300:]})
@@ -77,6 +80,8 @@ def _read_scan(data: bytes, homr: str, passes: list[dict]) -> PdfReading:
     heads = [record["note_head"] * ours.page_width_height(pdf.pages[record["page"] - 1])[0] * ours.READER_DPI / 72 / PAGE_WIDTH
              for record in passes if "note_head" in record]
     spacing = ours.scan_staff_spacing(data, heads)
+    if spacing is not None and spacing < SMALLEST_USEFUL_SPACING:
+        raise ours.ScanTooSmall(ours.SCAN_TOO_SMALL.format(ours._pixels(max(1, round(spacing))), ours.SHARP_SCAN_INTERLINE), passes, lasting=True)
     return PdfReading(musicxml, len(images), True, skipped, passes,
                       low_resolution=spacing is not None and spacing < SHARP_SCAN_SPACING, doubtful=doubtful)
 

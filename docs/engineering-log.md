@@ -6067,9 +6067,9 @@ Both versions pass. By the rule 1.0 is the better: fewer wrong bar counts, and m
 
 ### 301. Scans read by homr on staging, our reader as the fallback (2026-12-15, branch `homr-1.0`, nothing deployed)
 
-**What.** With `SCAN_READER=homr` (staging only; `server/deploy.sh` refuses it for production) a PDF that `is_scan` calls a scan is read by homr at commit c9e60c0, every other PDF by our reader. A page is left out only when homr itself says it has no music. Anything else that goes wrong, in homr or in our handling of what it writes, its 300 seconds running out, or two pages side by side: our reader reads the PDF in what is left of the 480 seconds. Readings of scans are stored under a name of their own, so stored readings of other PDFs keep their cards and scans are read again when sent again. The one-reading-at-a-time lock and the daily limits are the same code as before.
+**What.** With `SCAN_READER=homr` (staging only; `server/deploy.sh` refuses it for production) a PDF that `is_scan` calls a scan is read by homr at commit c9e60c0, every other PDF by our reader. A page is left out only when homr itself says it has no music. Anything else that goes wrong, in homr or in our handling of what it writes, its 300 seconds running out, two pages side by side, or staves whose grouping is not certain (entry 302): our reader reads the PDF in what is left of the 480 seconds. Readings of scans are stored under a name of their own, so stored readings of other PDFs keep their cards and scans are read again when sent again. The one-reading-at-a-time lock and the daily limits are the same code as before.
 
-**One-staff pages.** homr decides by a small model which staves belong together. On 339 scanned pages it joined staves on 71 of the 90 one-staff pages (Pleyel's parts). A first rule, splitting when most staves stood alone, missed about a third of those. The rule now: in music for several staves a line joins them at the left edge; if no two neighbouring staves on a page are joined by one, each staff stands alone. It held on all 90 one-staff pages and fired on none of the 247 others. The violin part went from 0 to 38 of 108 bars exact, the cello part stayed at 16 of 98 (our reader: 9 and 0), so one-staff scans stay with homr.
+**One-staff pages.** homr decides by a small model which staves belong together. On 339 scanned pages it joined staves on 71 of the 90 one-staff pages (Pleyel's parts). A first rule, splitting when most staves stood alone, missed about a third of those. The second: in music for several staves a line joins them at the left edge; if no two neighbouring staves on a page are joined by one, each staff stands alone. It held on 89 of the 90 one-staff pages and fired on none of the 247 others, all of them upright and whole. On a cropped page or a dark photo it split staves that homr had grouped correctly; entry 302 replaces it. The violin part went from 0 to 38 of 108 bars exact, the cello part stayed at 16 of 98 (our reader: 9 and 0), so one-staff scans stay with homr.
 
 **Bar 0.** An opening bar counts as a pickup only if its notes take at most 0.7 of the width of the bars after it. Over 56 readings this removed the one false bar 0 (Medtner Op. 26 No. 2, wrong bass notes 49 to 1) and changed no other. On the fresh scans below one false bar 0 remains, in a violin part. The cost: a real pickup wider than that becomes bar 1 and every later number is one too high. Of 150 songs and pieces with a pickup, measured in our own engraving, two cross the limit (Brahms, "Regenlied" Op. 59 No. 3, and "Zum Ossa sprach der Pelion" Op. 5 No. 5).
 
@@ -6106,6 +6106,38 @@ homr has more exact bars on every one of the 30 scans. **On the fresh scans it l
 **Known gap.** When one staff has a bar too many rather than too few, the right staves get the empty bar, so their later bars are numbered one too high. Seen on one song page; the line is shaded.
 
 **NOT RUN:** start time, a hard 4 GB limit, speed in production, phone photos.
+
+### 302. A page goes to homr's reading only when it shows which staves belong together (2026-12-15, branch `homr-collapse`, nothing deployed)
+
+**What was wrong.** A two-page photo of a song came back as 77 bars, where about 43 are printed; a quartet page came back as one part of 137 bars instead of four staves of 38. In both, the staves of one system were read one after another, and the result reached the user as a normal reading.
+
+**Two causes.** Our own rule of entry 301 took "no line found at the left edge" for "single part", and so split page 2 of the photo, which homr had grouped correctly. And homr itself, when the systems of a page do not fit one layout (one staff missed or found twice is enough), drops all grouping and reads every staff on its own without reporting it.
+
+**First attempt, replaced the same day.** The share of bar lines that neighbouring staves have in common joined the left edge as a second sign. It caught every known case, but "neither sign found" still meant "single part": a review cropped a Ravel page just past its left edge and got 17 single bars back as a normal reading. The share was also measured on homr's merged piano staves, which are cut to a common width, so a tilted page looked as if its bar lines disagreed; and a bar line homr had missed in one staff counted as a disagreement.
+
+**Now three outcomes, each on evidence of its own**, measured on the staves before homr merges any:
+- *Each staff stands alone* if, over the whole page, clearly fewer than two thirds of the bar lines agree between neighbours (beyond twice the standard error, in both sets of every other pair), or if the left edge can be seen, nothing joins any two staves there and no two neighbours agree.
+- *Staves belong together* if every place inside homr's systems is confirmed, by two thirds of its bar lines or by the line at the left edge in most systems, and the systems fit one layout.
+- *Not known* otherwise: homr has failed on this scan and our reader takes over. If it cannot read the page either, the user gets the message that already exists.
+
+**Measured on the survey of 339 pages** (staff positions found by homr, saved, and judged by the new rule): 
+
+| | One-staff pages read as such | Pages with several staves: accepted | refused |
+|---|---|---|---|
+| Upright | 90 of 90 | 230 | 2 |
+| Tilted 4 degrees, one way | 90 of 90 | 229 | 3 |
+| Tilted 4 degrees, the other way | 90 of 90 | 230 | 2 |
+| Left edge cut off | 90 of 90 | 169 | 37 |
+
+No page with several staves was read as single staves. The rest of the 339 are 15 sheets with two pages side by side and 2 pages on which homr finds no staff; 28 pages could not be cut automatically.
+
+Both upright refusals are right: one page prints an alternative version under the main staves, in the other homr missed a staff. So are the 37 cut ones, where homr left staves over. Of the 5 tilted ones, 2 are false alarms (songs that homr had grouped correctly). Where a trimmed or tilted page is accepted, its systems have as many staves as on the upright page in every case compared (1,738 images); in 11 more homr missed or split a whole line, which this rule does not look for. The 23 tuning scans of entry 299: 736 of 1,300 bars exact, before 734; only the violin part by Pleyel changed (38 to 40 of 108), because its staves are now read at the width homr found. None went to our reader.
+
+**Very tall pages** are refused before they are drawn, at our reader's own limit of 19.9 million pixels. Shrinking the picture would not have helped: homr scales every page to 1,920 pixels across, whatever its height.
+
+**Given up.** Single-line music with the bars evenly spaced under each other, such as a study, looks like a system and goes to our reader. The photo is no longer collapsed, but it is not a good reading: 37 of about 43 bars, and nothing tells the user that bars are missing.
+
+**NOT RUN:** speed on Cloud Run, other phone photos, the full suite.
 
 ### 303. What production needs around homr: the deploy, stored questions, missing words, credits and a speed test (2026-12-15, branch `homr-details`, nothing deployed)
 
