@@ -313,13 +313,36 @@ def test_a_question_stored_by_the_release_before_homr_finds_its_reading(asked_ab
     assert_both_ids_name(quick or quick_reading(), reading)
 
 
-WORDS_LEFT_OUT = "This quick reading of your scan leaves out lyrics, tempo words, printed chord symbols and pedal marks."
+MISSING_WORDS = ("If the user asks about missing words or symbols: the quick reading of this scan leaves out lyrics, tempo words, "
+                 "printed chord symbols, pedal marks and the long wedges for getting louder or softer. Otherwise this is not mentioned.")
 
 
+@pytest.mark.parametrize("chat", ["claude", "chatgpt"])
 @pytest.mark.parametrize("read_by, times", [("homr", 1), ("ours", 0)])
-def test_the_user_is_told_once_that_words_are_missing_when_homr_read_the_scan(asked_about_a_scan, monkeypatch, read_by, times):
-    asked_about_a_scan(True)
+def test_only_the_chat_is_told_which_words_are_missing_when_homr_read_the_scan(asked_about_a_scan, monkeypatch, chat, read_by, times):
+    monkeypatch.setattr(app, "HOMR_READS_SCANS", True)
+    monkeypatch.setattr(app, "client_of", lambda headers: chat)
     if read_by == "ours":
         monkeypatch.setattr(app.read_homr, "read_pdf", lambda data: pdf_reader.PdfReading(READING, 1, True))
-    for _ in range(2):
-        assert ask_in_chat("read_fetched_pdf", pdf_id="CARD").count(WORDS_LEFT_OUT) == times
+
+    async def go():
+        async with Client(app.mcp) as client:
+            reading = await client.call_tool("read_fetched_pdf", {"pdf_id": "CARD"})
+            quick = re.search(r"score_id: (\w+)", text_of(reading))[1]
+            score = app.store.get(f"scores/{quick}")
+            bar = app.note_list.encode(app.marked_index(score), 3, 3)
+            changed = re.sub(r"\b([A-G])(#|b)?(\d)\b", lambda note: f"{note[1]}{note[2] or ''}{int(note[3]) + 1}", bar, count=1)
+            corrected = await client.call_tool("correct_bars", {"score_id": quick, "replacement_bars": changed})
+            after = corrected.structured_content["score_id"]
+            assert after != quick
+            return [reading, *[await client.call_tool("draft_analysis", {"score_id": score_id}) for score_id in (quick, after)]]
+
+    reading, *drafts = anyio.run(go)
+    for answer in (reading, *drafts):
+        assert text_of(answer).count(MISSING_WORDS) == times
+    for_the_user = dict(reading.structured_content)
+    if chat == "claude":
+        assert for_the_user.pop("message").count(MISSING_WORDS) == times
+    assert "missing words" not in json.dumps(for_the_user)
+    note = re.search(r'Note for the user about the reading .*?: "(.*?)"\n', text_of(reading))[1]
+    assert "lyrics" not in note and "chord symbols" not in note

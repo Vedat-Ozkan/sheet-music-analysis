@@ -59,7 +59,7 @@ from engine.annotations import AnnotationList, view_named
 from engine.errors import UserError
 from engine.export import export_midi, export_musicxml, export_romantext
 from server.measuring import Busy, Measuring
-from engine.render import ScoreError, load_toolkit, parse_measures, require_notes, score_index, xml_text
+from engine.render import ScoreError, load_toolkit, parse_measures, read_by_homr, require_notes, score_index, xml_text
 from engine.score import Measure, PositionError, ScoreIndex, read_key
 from kit import note_rules
 from server import IMPORTS_BEGUN, SERVER_FILES
@@ -842,6 +842,12 @@ NOTES_GUIDE = (
 METHOD = "## Method" + SKILL_RULES
 
 
+WORDS_LEFT_OUT = (
+    "If the user asks about missing words or symbols: the quick reading of this scan leaves out lyrics, tempo words, "
+    "printed chord symbols, pedal marks and the long wedges for getting louder or softer. Otherwise this is not mentioned.\n"
+)
+
+
 def make_draft(score: bytes, code: str, named: tuple[str, str] | None, student_analysis: str | None = None) -> str:
     with stage("parse"):
         mei = load_toolkit(score).getMEI()
@@ -859,6 +865,7 @@ def make_draft(score: bytes, code: str, named: tuple[str, str] | None, student_a
         return (
             f"score_id: {code}\n" + DRAFT_IS_MATERIAL
             + f"The score has measures {numbers}. One beat = {float(unit):g} quarter notes.\n"
+            + (WORDS_LEFT_OUT if read_by_homr(xml_text(score)) else "")
             + ANNOTATION_FORMAT + drawing_plan(mei, index) + "\n"
             + NOTES_GUIDE
             + "".join("\n" + text + "\n" for text in (optional(name, make) for name, make in sections) if text)
@@ -1712,7 +1719,7 @@ async def read_pdf_card(data: bytes, digest: str, source: str, arrived: bool, pe
     log("read_pdf_work", pages=reading["pages"], scan=reading["scan"], skipped=reading["skipped"], no_music=reading.get("no_music"), cached=bool(cached),
         passes=passes, bars=bars, bars_shaded=len(uneven))
     await anyio.to_thread.run_sync(store.put, reading_key(score_id), json.dumps({"pages": reading.get("of_pages", reading["pages"]), "pdf_digest": digest}).encode())
-    return {"score_id": score_id, "pages": reading["pages"], "of_pages": reading.get("of_pages", reading["pages"]), "scan": reading["scan"], "measures": measures, "bars": bars, "notice": notice, "image_url": image_url,
+    return {"score_id": score_id, "pages": reading["pages"], "of_pages": reading.get("of_pages", reading["pages"]), "scan": reading["scan"], "measures": measures, "bars": bars, "notice": notice, **({"words_left_out": True} if read_by_homr(xml_text(score)) else {}), "image_url": image_url,
             "pdf_url": pdf_url, **({"musicxml_url": musicxml_url} if musicxml_url else {}), "more_pages": more_pages, "shaded_bars": uneven_named, "page_images": [base64.b64encode(png).decode() for png in pages]}
 
 
@@ -2031,6 +2038,7 @@ def pdf_card_result(card: dict, tool: str, source: str) -> CallToolResult:
         "Bars shaded in the reading stay shaded on the drawn page.\n"
         + f"{doubtful_reading(card)}"
         f"Note for the user about the reading (the card does not show it): \"{card['notice']}\"\n"
+        + (WORDS_LEFT_OUT if card.get("words_left_out") else "")
     )
     go_on = f"score_id {card['score_id']} is ready for draft_analysis."
     return structured_result(

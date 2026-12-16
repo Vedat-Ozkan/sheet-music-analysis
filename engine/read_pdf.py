@@ -29,7 +29,7 @@ from music21 import instrument
 from engine import text, tint, verovio_workers
 from engine.errors import UserError
 from engine.overlay import S, Box, PageLayout
-from engine.render import Engraving, ScoreError, load_toolkit, read_by_homr, score_index, xml_text
+from engine.render import Engraving, ScoreError, load_toolkit, score_index
 from engine.score import NOTE_TYPE_LENGTH, TOLERANCE, ScoreIndex, bar_length, musicxml_meter
 from engine.triplets import infer_triplets
 from engine.tuplet_rests import infer_tuplet_rests
@@ -58,8 +58,6 @@ PAINT_OPERATORS = {"S", "s", "f", "F", "f*", "B", "B*", "b", "b*"}
 SMALL_PICTURE_SHARE = 0.02
 CHECK = "This is what I read from your PDF; check it against your copy before I analyse it."
 SCAN_WARNING = "Scanned pages often have reading mistakes, so the analysis may be wrong where the reading is."
-WORDS_LEFT_OUT = ("This quick reading of your scan leaves out lyrics, tempo words, printed chord symbols and pedal "
-                  "marks.")
 SLURS_LEFT_OUT = "Slurs are not read, because they are often misread from PDFs."
 SHOWN = 4
 DEFAULT_PART_NAMES = {"Voice", "NoName"}
@@ -124,7 +122,7 @@ def notice(score: bytes, scan: bool, skipped: list[int], spots=None, low_resolut
         verb = "looks" if len(uneven) == 1 else "look"
         who = f"The shaded bars ({_numbers(uneven)[5:]})" if len(uneven) > SHOWN else f"{_numbers(uneven)} (shaded)"
         text += f" {who} {verb} misread: the beats don't add up, or notes that should line up don't."
-    return text + (" " + WORDS_LEFT_OUT if read_by_homr(xml_text(score)) else "") + " " + SLURS_LEFT_OUT
+    return text + " " + SLURS_LEFT_OUT
 
 
 def _numbers(bars: list[int]) -> str:
