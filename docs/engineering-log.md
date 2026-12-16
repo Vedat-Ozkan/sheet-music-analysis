@@ -6249,6 +6249,24 @@ Nearby tests after the fixes, with both readers: 2,033 passed, 1 skipped, 2 expe
 
 **NOT RUN:** the full suite; an image build with the new package and the memory setting; a hard 4 GB limit; the proxy on Cloudflare with 25 MB bodies; staging; whether ChatGPT hands an attached photo to `read_pdf` at all.
 
+### 305. homr missed its pass mark on unseen scans, so the release goes out without it (2026-12-16, branch `release-2026-12-16`, not released)
+
+**Method.** The pass mark was fixed on 15 December, before anything was built. 21 scans nobody had read (1,627 bars, 6 composers) were each read once by homr's route and by our reader, with the code frozen at 9558550.
+
+| | Needed | homr | Our reader |
+|---|---|---|---|
+| Bars exactly right | 10 points more | 46.3% | 9.8% |
+| Unshaded bars that are right | at least 70% | **66.5%** | 21.4% |
+| Wrong or missing without shading | at most 22% | **22.6%** | 47.9% |
+| Wrong bass notes at bar starts | fewer | 551 of 1,519 | 870 of 1,519 |
+| Scans refused | | 0 | 2 |
+
+**Result: failed**, on the two marks in bold. The lead in exact bars is 36.6 points (95% range 26.6 to 45.3). No staves were read one after another; a third staff printed in 4 bars of Medtner Op. 34/3 was lost. Only one work (Mendelssohn, 127 bars) has several staves, so this says little about such music.
+
+**Decided.** Production is deployed with `SCAN_READER=`: our reader reads scans, homr is not in the image, and photos are refused with a plain sentence. The site and the skill do not mention photos or homr; undoing the commit "Texts for a release without homr" brings those sentences back. The 21 scans are used up and are not counted again.
+
+**NOT RUN:** the cloud speed test, which was to follow a pass.
+
 ## Reproducing
 
 ```bash
