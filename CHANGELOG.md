@@ -4,6 +4,7 @@ What changed for users, newest first. Numbers in brackets are entries in `docs/e
 
 ## Unreleased
 
+- Not released yet: files of up to 25 MB are taken (10 MB before); a MIDI file is turned into written notes and analysed; a photo of one printed page is read like a scan, where scans are read by homr; a MuseScore, Sibelius, Finale or Dorico file is answered with how to export it; a file sent to the wrong tool is led to the right one [304].
 - Not released yet: part-writing mistake labels are placed off the sung words; a PDF chosen in Claude and already read can be analysed by its own id without being read again [292].
 - Not released yet: a key the chat writes as words ("E minor", "Eb major", "f-moll") now reaches the Analysis as text download and keeps its figured-bass numerals; a key that cannot be read is drawn as written and the chat says why there is no text download [294].
 - Not released yet: ChatGPT is told that the careful reading runs in its Work mode and that a PDF already read is ready to be analysed, so a chat in Chat mode should start fewer careful readings it cannot run [297].

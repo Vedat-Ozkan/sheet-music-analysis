@@ -6125,6 +6125,58 @@ homr has more exact bars on every one of the 30 scans. **On the fresh scans it l
 
 **NOT RUN:** the full suite, an image build, a real deploy, the speed test, the switch-off command, the site's publication.
 
+### 304. Users may send what they have: 25 MB, photos, MIDI, and a plain answer for everything else (2026-12-15, branch `any-file`, nothing deployed)
+
+**Why.** In 30 days of production 10 people were refused for files over 10 MB, 7 sent something else than a PDF to `read_pdf`, 6 a scan called too small and 3 a file that was not MusicXML; nothing recorded which kinds those were. The owner approved the list on 15 December.
+
+**One door.** `engine/file_kind.py` names a file from its first bytes, and for an archive from the names inside it. `arrived()` in the server uses it for a ChatGPT attachment, a link and the Claude card alike. A MusicXML or MIDI file sent to `read_pdf` is kept as a score and answered with its score_id; a PDF or a picture sent to `draft_analysis` leads to `read_pdf`. A refused file is logged as `FileRefused` with `file_kind` and `file_bytes`, never its name or contents. The upload card used to refuse a large file by itself, so nothing was logged; it now sends the first 4 KB and the size, and shows the server's answer.
+
+**A fault found on the way.** MuseScore, Finale and Dorico files are zip archives with the same `META-INF/container.xml` as a .mxl file, so they were taken as MusicXML, counted as a new score, and failed at the next step.
+
+**25 MB.** The server, the proxy and the card take 25 MB (Cloud Run refuses bodies over 32 MB). The proxy keeps the body in one block instead of three copies. Peak memory, measured through a local server on 4 processors, reading itself over HTTP as in production, by adding the private memory of all its processes and its temporary files five times a second:
+
+| File | Reader | Others arriving | Peak |
+|---|---|---|---|
+| 4 pages, 600 dpi, colour, 24.6 MB | homr | none | 1.8 GB |
+| the same | homr | 11 uploads of the same size | 2.2 GB |
+| the same | ours | 11 uploads | 2.6 GB |
+| 8 pages, 400 dpi, colour, 25.5 MB | ours | 11 uploads | 2.5 GB |
+| 1 page, 1200 dpi, colour, 15.2 MB | homr | none | 1.5 GB |
+| 48-megapixel HEIC photo | homr | 11 of the same | 2.0 GB |
+
+Two readings never run at once, so this fits the 4 GB. The scans were made from pages of `tests/data/mozart-k545-1-scan.pdf`. Our own reader fails on the 1200 dpi page ("No music could be read"); its Java memory is capped at 1 GB a pass, which is the likely reason but was not proved. homr reads it.
+
+**Photos.** `engine/pictures.py` turns a JPEG, PNG, WebP, HEIC or TIFF into a PDF before anything is hashed or stored, so questions, caches and the careful reading need no second path. It runs in a process of its own with a memory cap, 30 seconds and none of the server's settings: at most 50 million pixels decoded (a JPEG is opened at a smaller size first, so 200 megapixels work), at most 24 million kept, turned upright, and written again without anything the phone stored. The PDF says inside that it was made here, and whether from a photo or from a TIFF, which is treated as a scan. A photo homr cannot read never goes to our reader: the user is asked for a better picture and offered the careful reading where there is one. In ChatGPT the careful reading downloads the PDF made here, because the chat's sandbox holds the original picture, perhaps HEIC. With `SCAN_READER` off a picture gets one plain sentence, and no tool, card or instruction mentions photos.
+
+Two private user photos through the new path, against an earlier careful reading: 175 of 179 notes (98%, pitch and start; 17 bars, 11 of them shaded for an invented staff) and 65 of 65.
+
+**HEIC.** `pi-heif`, the decoder-only package, was discontinued in July 2026. `pillow-heif` is kept up (last release in November). 1.8.1 is the last for Pillow 12; 1.9.0 needs Pillow 13, which draws our pages too and is a change of its own. Unpacked it is 27 MB. Its own code is BSD-3-Clause; the wheel holds libheif and libde265 (LGPL-3.0) and x265 (GPL-2.0, an encoder we never call).
+
+**Small scans.** Ten tuning pieces (421 bars, 18 pages) shrunk to a given distance between staff lines and read by homr, pieces with their own size below it left as they are:
+
+| Pixels between staff lines | Bars exactly right | Notes right (pitch and time) | Wrong bars not shaded |
+|---|---|---|---|
+| 13 | 52% | 92% | 20% |
+| 9 | 53% | 92% | 24% |
+| 7 | 55% | 92% | 24% |
+| 6 | 52% | 92% | 21% |
+| 5 | 51% | 90% | 23% |
+| 4 | 44% | 88% | 24% |
+| 3 | 20% | 73% | 52% |
+| 2.5 | 3% | 39% | 67% |
+
+Shading here is only what the bar check finds. So homr is useful down to 4 pixels, where our reader asks for 11, and should refuse below 3.5. `engine/read_homr.py` belongs to another branch, so the refusal is a tested patch beside the report, not in this branch. Shrinking a good scan is kinder than a real bad one: of the 17 files users had refused, homr returned notes for 12 and nothing usable for 3, and 2 are typeset and not for homr. Four were compared with the page: two good readings, one partly wrong under coloured light, one a chart that is not a piece of music and came back as invented bars. Scans of more than 4 pages still go to our reader and its limit of 11.
+
+**MIDI.** The November branch `more-score-formats` came over through the one door: `engine/midi_score.py` and its tests for hostile files. New: what had to be assumed (no time signature, an unclear pickup) is written into the rebuilt MusicXML itself, so the note reaches the user at every `draft_analysis`, also after a correction, without a second file. Its figures from November, not measured again: 98% to 100% of the notes of exported files right. Files recorded by playing are refused.
+
+**Other files.** MuseScore, Sibelius, Finale and Dorico files are answered with the export steps, recordings with the sentence that the sheet music is needed. Opening MuseScore files directly would need MuseScore itself: 192 MB to download, 572 MB unpacked (about 440 MB without its updater), 0.4 to 0.9 seconds and 190 MB of memory a file (three public songs and three of our test scores), GPL-3.0.
+
+**Wording.** Sentences a user reads say "your score" where they said "your PDF", so one set of sentences fits a PDF and a photo.
+
+**Checks.** Nearby tests with both readers: 1,379 and 547 passed, 1 skipped, 2 expected failures; the proxy's 36 tests pass.
+
+**NOT RUN:** the full suite; an image build with the new package; a hard 4 GB limit; the proxy on Cloudflare with 25 MB bodies; staging; whether ChatGPT hands an attached photo to `read_pdf` at all.
+
 ## Reproducing
 
 ```bash
