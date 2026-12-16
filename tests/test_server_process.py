@@ -375,7 +375,7 @@ def test_the_upload_refuses_what_is_not_a_score_and_answers_the_browser_s_prefli
         assert response.headers["Access-Control-Allow-Headers"] == "content-type, x-device"
     page = upload(server, b"<!DOCTYPE html><html><body>Sign in</body></html>", card_id(server))
     empty = upload(server, b"", card_id(server))
-    assert page[0] == 415 and page[1]["Access-Control-Allow-Origin"] == "*" and "not a MusicXML file or a PDF" in page[2]["error"]
+    assert page[0] == 415 and page[1]["Access-Control-Allow-Origin"] == "*" and page[2]["error"] == app.NOT_A_SCORE
     assert empty[0] == 415
 
 

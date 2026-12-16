@@ -110,6 +110,14 @@ def test_every_door_refuses_the_same_file_the_same_way_and_logs_its_kind_and_siz
     assert charged(server, "score") == 0
 
 
+def test_a_file_of_another_music_program_is_answered_with_how_to_export_it_there(server, monkeypatch):
+    dorico = attached("read_pdf", archive("META-INF/container.xml", "score.dtn", "scorelibrary.dtn"), monkeypatch)
+    assert "In Dorico, choose File, then Export, then MusicXML" in text_of(dorico)
+    assert "This is a recording" in text_of(attached("draft_analysis", b"ID3\x03song", monkeypatch))
+    for answer in (*app.OTHER_KINDS.values(), app.NOT_A_SCORE):
+        assert "MusicXML" in answer and "picture" not in answer
+
+
 def test_the_card_sends_the_start_of_a_file_that_is_too_large_so_its_kind_is_known(server, capsys):
     answer = chosen(server, PDF[:4096], "/upload?id=CARD&bytes=31000000")
     [line] = rows(capsys, "upload")

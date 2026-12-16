@@ -725,7 +725,15 @@ async def download_attachment(url: str) -> bytes:
         raise ScoreError(ATTACHMENT_UNREACHABLE) from error
 
 
-NOT_A_SCORE = "This is not a MusicXML file or a PDF of printed music, so it cannot be read here. A .mxl, .musicxml or .pdf file is needed."
+NOTES_FILES = "a MusicXML file (.mxl or .musicxml), a MIDI file (.mid)"
+FILES_TAKEN = (f"{NOTES_FILES}, a PDF of printed music or a picture of one printed page (JPEG, PNG, WebP, HEIC or TIFF)"
+               if HOMR_READS_SCANS else f"{NOTES_FILES} or a PDF of printed music")
+NOT_A_SCORE = f"This file cannot be read here. What works: {FILES_TAKEN}. Most music programs can export MusicXML."
+EXPORT_IT = ("This is a {program} file, which only {program} can open. In {program}, choose File, then Export, then MusicXML, and use the "
+             "file it saves.")
+A_RECORDING = f"This is a recording. The analysis works from the sheet music, not from sound. What works: {FILES_TAKEN}."
+OTHER_KINDS = {**{name.lower(): EXPORT_IT.format(program=name) for name in ("MuseScore", "Sibelius", "Finale", "Dorico")},
+               "audio": A_RECORDING, "video": A_RECORDING}
 PICTURES_NOT_READ = ("This is a picture, and pictures of sheet music cannot be read here yet. A PDF of the printed page works, and so does "
                      "a MusicXML file (.mxl or .musicxml).")
 PICTURE_REFUSED = {
@@ -770,7 +778,7 @@ async def arrived(sent: bytes) -> Arrival:
         except tuple(MIDI_REFUSED) as error:
             raise FileRefused(MIDI_REFUSED[type(error)], kind, len(sent)) from error
     if kind not in ("pdf", "musicxml"):
-        raise FileRefused(PICTURES_NOT_READ if kind in PICTURES else NOT_A_SCORE, kind, len(sent))
+        raise FileRefused(PICTURES_NOT_READ if kind in PICTURES else OTHER_KINDS.get(kind, NOT_A_SCORE), kind, len(sent))
     return Arrival(kind, sent)
 
 
