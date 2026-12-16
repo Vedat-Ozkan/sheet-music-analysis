@@ -6267,6 +6267,51 @@ Nearby tests after the fixes, with both readers: 2,033 passed, 1 skipped, 2 expe
 
 **NOT RUN:** the cloud speed test, which was to follow a pass.
 
+### 306. homr repaired: note lengths that fill the bar, each page on its own, and shading by a fitted chance (2026-12-16, branch `homr-repairs`, nothing deployed)
+
+**Why.** homr missed two of its pass marks [305]. Three designs were made without code in the product; this entry turns the parts that earn their code into it. Everything below was measured on the 44 scans already used: 21 of the final test (1,627 bars) and the 23 tuning scans of entry 299 (1,300 bars). Both sets were seen while building, so only the unseen scans can confirm it.
+
+**What each part gives** (bars right, final / tuning, replaying homr's stored output of the pages it had read; without any repair 743 / 735):
+
+| Part | Without it | Kept |
+|---|---|---|
+| The prototype with all its parts | 822 / 793 | |
+| Other lengths homr thought possible | 791 / 770 | yes |
+| Whole beam groups rescaled (triplets, two or four in the time of three) | 797 / 768 | yes |
+| A rest homr missed, put back before a chord | 817 / 788 | yes |
+| One key signature decided across the lines | 822 / 792 | no |
+| Rests dropped, single notes rescaled, a bonus for patterns seen before | 821 to 822 / 792 to 793 | no |
+| Low notes measured in the picture | +6 / +7 for 86 lines (measured before) | no |
+| homr's own triplet step off, no solver | 751 / 722 | |
+| New solver, `engine/homr_lengths.py` | 823 / 788 | |
+
+The new solver has about half the options of the prototype and takes 0.09 seconds a page. It replaces two clean-up steps of homr, one that turns plain notes into triplets and one that removes triplets. For each bar it looks for the lengths that let every voice go on without a break and fill the metre, at the least cost; the cost of a length is how much less likely homr found it. The metre is the length most bars can fill, and goes on from page to page.
+
+**Each page on its own.** homr goes on after a page it cannot read, and our reader reads that page alone, inside homr's 280 seconds. All its bars are shaded, because our reader is right on about a tenth of the bars of these scans. If it finds other staves there than homr found on the other pages, our reader reads the whole scan as before. Medtner Op. 35 No. 2: 23 to 42 of 78 bars. A piano page whose left edge is cut off still goes the old way: our reader takes its staves for two instruments.
+
+**Shading.** A formula with four inputs gives the chance that a bar is right: the solver's cost, and the least certain length, pitch and accidental in the bar. Under 0.52 the bar is shaded. Tried on the tuning scans and left out because they add nothing: ink that no symbol explains, the number of notes, staves and voices, the certainty of the staff. `tools/fit_homr_right_bars.py` fits it; the limit is the lowest at which 80% of the unshaded tuning bars are right, each work judged by a fit without it. While eight formulas were compared, the final scans' numbers were on the screen once; the choice was then made on the tuning scans.
+
+The mark is written into the score, as a MusicXML bookmark in the bar, and `problem_spots` returns only these marks for a homr reading. So the preview, the saved marks, the warnings, the drawn analysis and a corrected score use one answer, and a corrected bar loses its mark. The bookmark stands at the end of the bar: as the first thing in a score's first bar it crashes the engraver (Verovio).
+
+**Measured through the real route** (`read_homr.read_pdf` on the PDFs, code and numbers frozen):
+
+| | Final before | Final now | Tuning before | Tuning now |
+|---|---|---|---|---|
+| Bars right | 754 (46.3%) | 852 (52.4%) | 735 (56.5%) | 788 (60.6%) |
+| Bars left unshaded | 1,039 | 858 (52.7%) | 973 | 781 (60.1%) |
+| Of them right | 66.5% | 79.4% | 72.1% | 82.2% |
+| Wrong or missing without shading | 22.6% | 12.4% | 21.4% | 11.1% |
+| Wrong bass notes at bar starts | 551 | 550 | 149 | 152 |
+| Seconds a page | 14.5 | 14.1 | 19.0 | 13.4 |
+
+The shipped formula is fitted on all 44 scans. Fitted on the tuning scans alone, it leaves 905 final bars unshaded, 77.9% of them right, and 13.7% wrong or missing without shading. Memory is unchanged (1.6 GB for homr's process). The tuning scans were timed on a busier day before; two scans read by both versions in a row took the same time.
+
+**Worse:** Dvorak Op. 8 No. 1 (51 to 50). A bar split in two by a double bar line has its first half filled up to a whole bar, so the bars after it are numbered one too high. A rule for short bars beside double bars, and at the start and end, cured it and five needlessly shaded opening bars, and cost two wrong bars left unshaded; not worth its code.
+
+**Missing bars.** 43 of the 2,927 bars are missing, all but one in the old Pleyel parts, often rests of several bars read as one. 37 of them stand next to a shaded bar.
+
+**Not done.** Every page repeats the time signature, as before. **NOT RUN:** the unseen scans, the full suite, speed on Cloud Run, photos beyond the existing tests.
+
 ## Reproducing
 
 ```bash
