@@ -168,7 +168,7 @@ def test_upload_card_starts_with_its_instructions(page, upload_server):
 
 
 def test_upload_card_sends_only_the_start_of_a_file_that_is_too_large_and_shows_the_answer(page, upload_server):
-    refusal = "This file is larger than 10 MB. Choose a smaller one."
+    refusal = "This file is larger than 25 MB. Choose a smaller one."
     upload_server.upload_reply = (413, {"error": refusal})
     card = open_card(page, upload_server, "upload-card.html")
     deliver(page, {"upload_id": "ABC123"})

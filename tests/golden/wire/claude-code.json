@@ -1833,7 +1833,7 @@
     "readOnlyHint": false,
     "title": "Open a score from a link"
    },
-   "description": "Downloads the user's score from a link they gave: a direct link to a MusicXML file (.mxl or .musicxml) or a PDF of printed music, or a Google Drive or Dropbox share link to one (https only, at most 10 MB). Returns a score_id for draft_analysis (MusicXML) or a pdf_id for read_fetched_pdf (PDF). IMSLP links are not downloaded; the result explains why and what works instead. The server analyses only files that reach it this way or through choose_score, not a copy found by a web search or made in a code sandbox.",
+   "description": "Downloads the user's score from a link they gave: a direct link to a MusicXML file (.mxl or .musicxml) or a PDF of printed music, or a Google Drive or Dropbox share link to one (https only, at most 25 MB). Returns a score_id for draft_analysis (MusicXML) or a pdf_id for read_fetched_pdf (PDF). IMSLP links are not downloaded; the result explains why and what works instead. The server analyses only files that reach it this way or through choose_score, not a copy found by a web search or made in a code sandbox.",
    "inputSchema": {
     "properties": {
      "url": {

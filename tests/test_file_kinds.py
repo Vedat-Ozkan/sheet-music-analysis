@@ -116,3 +116,11 @@ def test_the_card_sends_the_start_of_a_file_that_is_too_large_so_its_kind_is_kno
     assert answer.status_code == 413 and answer.json() == {"error": app.TOO_LARGE}
     assert (line["file_kind"], line["file_bytes"]) == ("pdf", 31000000)
     assert server.get("scores/CARD.pdf") is None
+
+
+def test_a_pdf_of_exactly_the_largest_size_is_taken_and_one_byte_more_is_not(server):
+    largest = PDF + bytes(app.MAX_SCORE_BYTES - len(PDF))
+    assert chosen(server, largest + b"0").status_code == 413
+    assert chosen(server, largest).json() == {"kind": "pdf"}
+    read = call("read_fetched_pdf", {"pdf_id": "CARD"})
+    assert not read.is_error and "The score has measures 0 to 24" in text_of(read)

@@ -127,15 +127,15 @@ for (const path of ["/read-work", "/read%2Dwork", "/read-work/"]) {
   });
 }
 
-const LIMIT = 10 * 1024 * 1024;
+const LIMIT = 25 * 1024 * 1024;
 const upload = (body, headers = {}) =>
   new Request("https://mcp.sheetmusicanalysis.com/upload?id=abc", { method: "POST", body, headers, duplex: "half" });
 
-test("a body announced over the server's 10 MB limit is refused with the server's own answer before it is read", async () => {
+test("a body announced over the server's 25 MB limit is refused with the server's own answer before it is read", async () => {
   const seen = origin();
   const response = await worker.fetch(upload("x", { "content-length": String(LIMIT + 1) }), env());
   assert.equal(response.status, 413);
-  assert.deepEqual(await response.json(), { error: "This file is larger than 10 MB. Choose a smaller one." });
+  assert.deepEqual(await response.json(), { error: "This file is larger than 25 MB. Choose a smaller one." });
   assert.equal(seen.length, 0);
 });
 
@@ -143,7 +143,7 @@ test("a body that grows past the limit without announcing its length is refused 
   const seen = origin();
   const chunk = new Uint8Array(1024 * 1024);
   let sent = 0;
-  const stream = new ReadableStream({ pull(controller) { sent += 1; sent > 11 ? controller.close() : controller.enqueue(chunk); } });
+  const stream = new ReadableStream({ pull(controller) { sent += 1; sent > 26 ? controller.close() : controller.enqueue(chunk); } });
   const response = await worker.fetch(upload(stream), env());
   assert.equal(response.status, 413);
   assert.equal(seen.length, 0);

@@ -66,7 +66,8 @@ from server import IMPORTS_BEGUN, SERVER_FILES
 PORT = int(os.environ.get("PORT", "8080"))
 PUBLIC_BASE_URL = os.environ.get("PUBLIC_BASE_URL", f"http://localhost:{PORT}").rstrip("/")
 BUCKET = os.environ.get("BUCKET")
-MAX_SCORE_BYTES = 10 * 1024 * 1024
+MOST_MEGABYTES = 25
+MAX_SCORE_BYTES = MOST_MEGABYTES * 1024 * 1024
 DOWNLOAD_SECONDS = 30
 MAX_REDIRECTS = 5
 RATING_AFTER_ANALYSES = 3
@@ -660,7 +661,7 @@ def direct_link(url: str) -> str:
     return parsed.geturl()
 
 
-TOO_LARGE = "This file is larger than 10 MB. Choose a smaller one."
+TOO_LARGE = f"This file is larger than {MOST_MEGABYTES} MB. Choose a smaller one."
 
 
 def bytes_named(text: str | None) -> int:
@@ -3070,7 +3071,7 @@ def link_host(url: str) -> str:
     title="Open a score from a link",
     description=(
         "Downloads the user's score from a link they gave: a direct link to a MusicXML file (.mxl or .musicxml) or a "
-        "PDF of printed music, or a Google Drive or Dropbox share link to one (https only, at most 10 MB). Returns a "
+        f"PDF of printed music, or a Google Drive or Dropbox share link to one (https only, at most {MOST_MEGABYTES} MB). Returns a "
         "score_id for draft_analysis (MusicXML) or a pdf_id for read_fetched_pdf (PDF). IMSLP links are not "
         "downloaded; the result explains why and what works instead. The server analyses only files that reach it "
         "this way or through choose_score, not a copy found by a web search or made in a code sandbox."

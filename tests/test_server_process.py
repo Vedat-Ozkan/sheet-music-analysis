@@ -379,16 +379,16 @@ def test_the_upload_refuses_what_is_not_a_score_and_answers_the_browser_s_prefli
     assert empty[0] == 415
 
 
-def test_an_upload_announced_over_10_mb_is_refused_before_its_body_is_read(server):
+def test_an_upload_announced_over_the_limit_is_refused_before_its_body_is_read(server):
     host, port = server.removeprefix("http://").split(":")
     code = card_id(server)
     with socket.create_connection((host, int(port)), timeout=10) as connection:
-        connection.sendall(f"POST /upload?id={code} HTTP/1.1\r\nHost: x\r\nContent-Length: 20000000\r\n\r\n".encode())
+        connection.sendall(f"POST /upload?id={code} HTTP/1.1\r\nHost: x\r\nContent-Length: 30000000\r\n\r\n".encode())
         answer = b""
         while b"larger than" not in answer and (part := connection.recv(4096)):
             answer += part
     answer = answer.decode()
-    assert answer.startswith("HTTP/1.1 413") and "larger than 10 MB" in answer
+    assert answer.startswith("HTTP/1.1 413") and "larger than 25 MB" in answer
 
 
 def test_health_still_answers(server):

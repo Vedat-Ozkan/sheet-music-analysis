@@ -47,7 +47,7 @@
   <p><strong>In Claude Code:</strong> plugins you add on the web appear in Claude Code when you sign in with the same account. To add it in Claude Code alone, run <code>/plugin marketplace add Vedat-Ozkan/sheet-music-analysis</code>, then <code>/plugin install sheet-music-analysis@sheetmusicanalysis</code>. If adding it fails because your computer has no GitHub SSH key, set <code>CLAUDE_CODE_PLUGIN_PREFER_HTTPS=1</code> and try again.</p>
 
   <h2>1. Get a score file</h2>
-  <p>The tool reads a <strong>PDF of printed sheet music</strong> or a <strong>MusicXML</strong> file. MusicXML is a file format that stores the notes and other details of a score, so it is used exactly as it is, while the music in a PDF has to be read off the page first, which can bring mistakes. Use MusicXML if you have it: <code>.mxl</code> (compressed) or <code>.musicxml</code> / <code>.xml</code>, up to 10 MB per file (10,485,760 bytes, including for PDFs).</p>
+  <p>The tool reads a <strong>PDF of printed sheet music</strong> or a <strong>MusicXML</strong> file. MusicXML is a file format that stores the notes and other details of a score, so it is used exactly as it is, while the music in a PDF has to be read off the page first, which can bring mistakes. Use MusicXML if you have it: <code>.mxl</code> (compressed) or <code>.musicxml</code> / <code>.xml</code>, up to 25 MB per file (10,485,760 bytes, including for PDFs).</p>
   <ul>
     <li>From notation software: MuseScore, Sibelius, Finale and Dorico all export MusicXML (usually under File → Export).</li>
     <li>From online libraries: MuseScore.com and OpenScore offer MusicXML downloads for many public-domain works.</li>

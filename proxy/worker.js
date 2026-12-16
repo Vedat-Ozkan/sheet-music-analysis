@@ -1,7 +1,7 @@
 const ORIGIN = "sheet-music-analysis-cx6osvvmya-uc.a.run.app";
 const UPLOADS_PER_ADDRESS = 30;
-const MAX_BODY_BYTES = 10 * 1024 * 1024;
-const TOO_LARGE = "This file is larger than 10 MB. Choose a smaller one.";
+const MAX_BODY_BYTES = 25 * 1024 * 1024;
+const TOO_LARGE = "This file is larger than 25 MB. Choose a smaller one.";
 const SERVER_ONLY = "/read-work";
 const UPLOAD_HEADERS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "POST, OPTIONS",
                          "Access-Control-Allow-Headers": "content-type, x-device", "Content-Type": "application/json" };
@@ -34,15 +34,22 @@ async function addressKey(request, env) {
 }
 
 async function bodyWithinLimit(request) {
-  if (Number(request.headers.get("content-length")) > MAX_BODY_BYTES) return null;
-  const chunks = [];
+  const announced = Number(request.headers.get("content-length"));
+  if (announced > MAX_BODY_BYTES) return null;
+  let body = new Uint8Array(announced || 0);
   let size = 0;
   for await (const chunk of request.body ?? []) {
-    size += chunk.byteLength;
-    if (size > MAX_BODY_BYTES) return null;
-    chunks.push(chunk);
+    const needed = size + chunk.byteLength;
+    if (needed > MAX_BODY_BYTES) return null;
+    if (needed > body.byteLength) {
+      const larger = new Uint8Array(Math.min(MAX_BODY_BYTES, 2 * needed));
+      larger.set(body.subarray(0, size));
+      body = larger;
+    }
+    body.set(chunk, size);
+    size = needed;
   }
-  return new Blob(chunks).arrayBuffer();
+  return body.subarray(0, size);
 }
 
 function route(url) {
