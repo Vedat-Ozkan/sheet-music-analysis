@@ -13,8 +13,10 @@ from engine.render import load_toolkit
 from engine.score import ScoreIndex
 from server import app
 from tests import test_file_kinds as file_kinds
-from tests.test_score_links import server, text_of  # noqa: F401
+from tests import test_score_links
+from tests.test_score_links import text_of
 
+server = test_score_links.server
 DATA = Path(__file__).parent / "data"
 PLAYED = DATA / "bach-bwv862-giantmidi-played.mid"
 WRITTEN = sorted(path for path in DATA.glob("*.mid") if path != PLAYED)
@@ -153,7 +155,7 @@ def test_an_attached_midi_file_recorded_by_playing_or_a_file_that_is_not_a_score
     assert anything_counted() == 0
 
 
-def test_a_midi_file_comes_in_through_every_door_and_the_notice_stays_after_a_correction(server, monkeypatch):  # noqa: F811
+def test_a_midi_file_comes_in_through_every_door_and_the_notice_stays_after_a_correction(server, monkeypatch):
     data = PRELUDE.read_bytes()
     to_the_pdf_tool, from_a_link, in_the_card = (
         file_kinds.attached("read_pdf", data, monkeypatch), file_kinds.linked(data, monkeypatch), file_kinds.chosen(server, data))

@@ -9,8 +9,10 @@ import pytest
 
 from engine.file_kind import kind_of
 from server import app
-from tests.test_score_links import call, charged, server, text_of  # noqa: F401
+from tests import test_score_links
+from tests.test_score_links import call, charged, text_of
 
+server = test_score_links.server
 DATA = Path(__file__).parent / "data"
 PDF, MXL = (DATA / "chopin-28-4-mutopia.pdf").read_bytes(), (DATA / "chopin_nocturne_op9_no2.mxl").read_bytes()
 READING = (DATA / "chopin_prelude_op28_no4_reading.musicxml").read_bytes()
