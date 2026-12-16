@@ -146,12 +146,48 @@ def test_our_reader_reads_the_pdf_when_anything_goes_wrong_on_a_page(tmp_path, m
     assert reading.passes[-1]["outcome"] == "given up"
 
 
+@pytest.mark.parametrize("height, drawn", [(842, True), (2000, False)], ids=["a4", "strip"])
+def test_a_very_tall_page_is_refused_before_it_is_drawn(tmp_path, height, drawn):
+    pdf = pikepdf.new()
+    pdf.add_blank_page(page_size=(595, height))
+    pdf.save(tmp_path / "score.pdf")
+    command = [sys.executable, str(read_homr.RENDER_PAGES), str(tmp_path / "score.pdf"), str(tmp_path),
+               str(read_homr.PAGE_WIDTH), str(pdf_reader.MOST_DRAWN_PIXELS)]
+    assert (subprocess.run(command).returncode == 0) is drawn
+    assert (tmp_path / "page-1.png").exists() is drawn
+
+
 @with_homr
 def test_homr_reads_a_real_scan():
     reading = read_homr.read_pdf(SCAN.read_bytes(), HOMR, "/audiveris/is/not/here")
     assert reading.scan and reading.skipped == []
     assert [(record["reader"], record["outcome"]) for record in reading.passes] == [("homr", "done")] * reading.pages
     assert len(ET.fromstring(reading.musicxml).find("part").findall("measure")) > 10
+
+
+def without_its_left_edge(scan: Path, share: float) -> bytes:
+    pdf, out = pikepdf.open(scan), io.BytesIO()
+    for page in pdf.pages:
+        left, bottom, right, top = (float(edge) for edge in page.cropbox)
+        page.CropBox = pikepdf.Array([left + share * (right - left), bottom, right, top])
+    pdf.save(out)
+    return out.getvalue()
+
+
+@with_homr
+def test_piano_staves_stay_together_without_the_line_at_their_left_edge():
+    cut = without_its_left_edge(DATA / "chopin-op67-joseffy-80dpi-scan.pdf", 0.0915)
+    reading = read_homr.read_pdf(cut, HOMR, "/audiveris/is/not/here")
+    parts = ET.fromstring(reading.musicxml).findall("part")
+    assert [part.findtext("measure/attributes/staves") for part in parts] == ["2"]
+
+
+@with_homr
+@pytest.mark.parametrize("scan, cut", [(PAGES / "mendelssohn-op44-3-iii-p1-left-edge-cut.pdf", 0), (SCAN, 0.0935)],
+                         ids=["quartet-read-staff-after-staff", "two-piano-systems-read-as-one"])
+def test_a_page_whose_staves_are_grouped_wrongly_is_not_a_reading(scan, cut):
+    with pytest.raises(read_homr.HomrFailed, match="StavesGroupedWrongly"):
+        read_homr._read_scan(without_its_left_edge(scan, cut), HOMR, [])
 
 
 @with_homr
