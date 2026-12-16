@@ -6139,6 +6139,19 @@ Both upright refusals are right: one page prints an alternative version under th
 
 **NOT RUN:** speed on Cloud Run, other phone photos, the full suite.
 
+**Too small to read, measured under the staves (2026-12-16, branch `small-scan-limit`).** homr refuses a scan with fewer than 3.5 pixels between staff lines (the measurement is in entry 304). A review found three normal scans refused for good, because the resolution was the width of the page's widest picture over the full width of the page, taken from the page where that came out smallest: a sharp page (14 pixels) after a page with a small logo, a page stored as four strips (11), and a picture on 45% of the page (6). Our own reader used the same measure for its warning and its "too small" message at 11 pixels.
+
+Both readers now judge each page by itself. The check that looks for staves gives about 50 to 100 points on them, the picture under each point is looked up in the page's drawing steps, and its pixels are divided by the area it has in print; a picture's mask counts when it is finer. A page without staves is left out. The smallest page that could be measured decides. Where no staves are found, which happens below about 2.7 pixels, a page counts only if one resolution covers more than half of it; anything else is not measured, and so not refused.
+
+| | Real space | Measured before | Now |
+|---|---|---|---|
+| Logo page, then a sharp page | 14 | 2.6, refused | 14, read |
+| Four strips | 11 | 2.7, refused | 11, read |
+| Picture on 45% of the page | 6 | 2.6, refused | 6, read |
+| Page scanned at 45 dots per inch | 2.9 | 2.9, refused | 2.9, refused |
+
+On 34 other scans (the test data and the tuning pieces) the resolution is the same for 24 and 2 to 8% higher for 8 whose picture does not fill the page; 2 whose pictures sit inside other drawings can be measured for the first time. It takes under 0.1 seconds on most pages, 0.9 on a page without staves.
+
 ### 303. What production needs around homr: the deploy, stored questions, missing words, credits and a speed test (2026-12-15, branch `homr-details`, nothing deployed)
 
 **Deploy.** `server/deploy.sh` no longer refuses `SCAN_READER=homr` for production (this replaces "staging only" in entry 301). It must be named on every deploy, passes the same checks as any production deploy, and a deploy without it goes back to our reader. The build's test page is read inside the production image too: it is the same build step. A test runs the whole script for both stages with stand-ins for `git`, `gh` and `gcloud`, with and without the name. The runbook says how to switch on and off.

@@ -686,7 +686,7 @@ def test_a_reading_made_by_enlarging_a_small_scan_warns_of_many_mistakes():
     data = (Path(__file__).parent / "data" / "chopin-op67-small-page-scan.pdf").read_bytes()
     score = (Path(__file__).parent / "data" / "chopin_prelude_op28_no4_audiveris.mxl").read_bytes()
     readings = iter([RawReading(None, [], {"outcome": "no music", "too_close_interlines": [7]})] * 2
-                    + [RawReading(score, [], {"outcome": "done", "interlines": [20]})] * 2)
+                    + [RawReading(score, [], {"outcome": "done", "interlines": {1: [20]}})] * 2)
 
     reading = read_pdf(data, audiveris="unused", raw=lambda *args: next(readings))
     assert reading.low_resolution
@@ -700,7 +700,7 @@ def test_a_scan_with_few_pixels_between_staff_lines_warns_though_the_reader_took
     data = (Path(__file__).parent / "data" / name).read_bytes()
     score = (Path(__file__).parent / "data" / "chopin_prelude_op28_no4_audiveris.mxl").read_bytes()
 
-    reading = read_pdf(data, audiveris="unused", raw=lambda *args: RawReading(score, [], {"outcome": "done", "interlines": [21]}))
+    reading = read_pdf(data, audiveris="unused", raw=lambda *args: RawReading(score, [], {"outcome": "done", "interlines": {1: [21]}}))
     assert reading.low_resolution is low
 
 
@@ -712,7 +712,7 @@ def test_a_scan_that_fails_with_few_pixels_between_staff_lines_says_it_is_too_sm
     data = (Path(__file__).parent / "data" / name).read_bytes()
 
     with pytest.raises(ReadError) as caught:
-        read_pdf(data, audiveris="unused", raw=lambda *args: RawReading(None, [], {"outcome": outcome, "interlines": [21]}))
+        read_pdf(data, audiveris="unused", raw=lambda *args: RawReading(None, [], {"outcome": outcome, "interlines": {1: [21]}}))
     assert isinstance(caught.value, ScanTooSmall) is too_small
     assert ("staff lines are only about 6 pixels apart" in str(caught.value)) is too_small
     assert len(caught.value.passes) == len(SETTINGS)
@@ -721,7 +721,7 @@ def test_a_scan_that_fails_with_few_pixels_between_staff_lines_says_it_is_too_sm
 def test_a_small_scan_whose_enlarged_retry_fails_says_it_is_too_small():
     data = (Path(__file__).parent / "data" / "chopin-op67-small-page-scan.pdf").read_bytes()
     readings = iter([RawReading(None, [], {"outcome": "no music", "too_close_interlines": [7]})] * 2
-                    + [RawReading(None, [], {"outcome": "no music", "interlines": [20]})] * 2)
+                    + [RawReading(None, [], {"outcome": "no music", "interlines": {1: [20]}})] * 2)
 
     with pytest.raises(ScanTooSmall) as caught:
         read_pdf(data, audiveris="unused", raw=lambda *args: next(readings))
