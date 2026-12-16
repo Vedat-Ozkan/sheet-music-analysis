@@ -5,12 +5,14 @@ import copy
 import difflib
 import inspect
 import io
+import json
 import logging
 import math
 import os
 import re
 import statistics
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -42,6 +44,7 @@ SECOND_PASS_SECONDS = 400
 READ_PAGES = 8
 MUSIC_LOOKAHEAD = 20
 STAFF_CHECK_WIDTHS = (1000, 1500)
+STAFF_CHECK_SECONDS = 30
 READER_DPI = 300
 MOST_DRAWN_PIXELS = 19_900_000
 A4_DRAWN_PIXELS = 8_700_000
@@ -382,16 +385,42 @@ def pages_to_read(data: bytes) -> tuple[list[int], list[int]]:
     first = list(range(1, min(len(pdf), READ_PAGES) + 1))
     if len(pdf) == 1:
         return first, []
-    music, no_music = [], []
-    for number in range(1, min(len(pdf), MUSIC_LOOKAHEAD) + 1):
-        (music if has_staves(pdf[number - 1]) else no_music).append(number)
-        if len(music) == READ_PAGES:
-            break
+    looked_at = _drawn_apart(_pages_with_music, data)
+    if looked_at is None:
+        return first, []
+    music, no_music = looked_at
     if music:
         return music, no_music
     if len(pdf) > MUSIC_LOOKAHEAD:
         raise ReadError(NO_STAVES_FOUND.format(MUSIC_LOOKAHEAD), lasting=True)
     return first, []
+
+
+def _pages_with_music(data: bytes) -> tuple[list[int], list[int]]:
+    import pypdfium2
+
+    pdf = pypdfium2.PdfDocument(data)
+    music, no_music = [], []
+    for number in range(1, min(len(pdf), MUSIC_LOOKAHEAD) + 1):
+        (music if has_staves(pdf[number - 1]) else no_music).append(number)
+        if len(music) == READ_PAGES:
+            break
+    return music, no_music
+
+
+def _drawn_apart(work, data: bytes, *numbers: int):
+    command = [sys.executable, "-c", f"from engine import read_pdf; read_pdf.answer(read_pdf.{work.__name__})", *map(str, numbers)]
+    try:
+        answered = subprocess.run(command, input=data, stdout=subprocess.PIPE, timeout=STAFF_CHECK_SECONDS, check=True,
+                                  cwd=Path(__file__).parent.parent)
+    except subprocess.SubprocessError as error:
+        log.warning("Staves not looked for: %s", type(error).__name__)
+        return None
+    return json.loads(answered.stdout)
+
+
+def answer(work) -> None:
+    print(json.dumps(work(sys.stdin.buffer.read(), *map(int, sys.argv[1:]))))
 
 
 def has_staves(page) -> bool:
@@ -680,21 +709,27 @@ def _pixels(count: int) -> str:
 
 
 def scan_staff_spacing(data: bytes, drawn_spacings: dict[int, float],
-                       drawn_pixels_per_point=lambda page: READER_DPI / 72) -> float | None:
+                       drawn_pixels_per_point=lambda width: READER_DPI / 72) -> float | None:
+    if not drawn_spacings:
+        return None
+    measured = _drawn_apart(_widths_and_sharpness, data, *drawn_spacings) or []
+    return min((spacing / drawn_pixels_per_point(width) * sharpness
+                for spacing, (width, sharpness) in zip(drawn_spacings.values(), measured) if sharpness), default=None)
+
+
+def _widths_and_sharpness(data: bytes, *numbers: int) -> list[tuple[float, float | None]]:
     import pypdfium2
 
     pdf, drawn = open_pdf(data), pypdfium2.PdfDocument(data)
-    spacings = []
-    for number, spacing in drawn_spacings.items():
-        page = drawn[number - 1]
+    found = []
+    for number in numbers:
+        page, sharpness = drawn[number - 1], None
         try:
             sharpness = _pixels_per_point_of_the_music(_points_on_staves(page), pdf.pages[number - 1])
         except (*UNUSUAL_PDF, IndexError, RecursionError, pypdfium2.PdfiumError):
             log.exception("Scan resolution of page %s not read", number)
-            continue
-        if sharpness:
-            spacings.append(spacing / drawn_pixels_per_point(page) * sharpness)
-    return min(spacings, default=None)
+        found.append((page.get_width(), sharpness))
+    return found
 
 
 def _read_with_every_setting(data: bytes, audiveris: str, raw, pages: int, scan: bool, leland: bool,

@@ -1,4 +1,5 @@
 import io
+import time
 from pathlib import Path
 
 import pikepdf
@@ -7,7 +8,8 @@ import pytest
 from PIL import Image
 
 from engine import read_homr
-from engine.read_pdf import AudiverisRun, RawReading, ReadError, ScanTooSmall, audiveris_facts, read_pdf, scan_staff_spacing
+from engine import read_pdf as pdf_reader
+from engine.read_pdf import AudiverisRun, RawReading, ReadError, ScanTooSmall, audiveris_facts, pages_to_read, read_pdf, scan_staff_spacing
 from tests.test_read_homr import AUDIVERIS, HOMR, with_audiveris, with_homr
 
 DATA = Path(__file__).parent / "data"
@@ -102,6 +104,18 @@ def test_a_drawing_that_holds_itself_is_not_measured():
     form.write(form.read_bytes() + b"/F Do")
     pdf.save(out := io.BytesIO())
     assert scan_staff_spacing(out.getvalue(), {1: 20}) is None
+
+
+def test_a_page_that_takes_too_long_to_draw_is_not_measured_and_the_first_pages_are_read(monkeypatch):
+    pdf = pikepdf.open(io.BytesIO(pdf_of(whole(200), whole(200))))
+    for page in pdf.pages:
+        page.contents_add(page.obj.Contents.read_bytes() * 40_000)
+    pdf.save(out := io.BytesIO())
+    monkeypatch.setattr(pdf_reader, "STAFF_CHECK_SECONDS", 3)
+    started = time.monotonic()
+    assert scan_staff_spacing(out.getvalue(), {1: 20}) is None
+    assert pages_to_read(out.getvalue()) == ([1, 2], [])
+    assert time.monotonic() - started < 10
 
 
 def test_our_reader_names_the_page_of_each_spacing():
