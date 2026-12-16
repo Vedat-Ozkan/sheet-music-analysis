@@ -313,10 +313,10 @@ def test_analysis_card_hides_download_pdf_without_a_pdf_url(page, server):
 
 def test_analysis_card_keys_the_shaded_bars_and_names_them_on_the_image(page, server):
     card = open_card(page, server, "card.html")
-    deliver(page, links(server, caption="What I read from your PDF, every bar", shaded_bars=[18, 19]))
+    deliver(page, links(server, caption="What I read from your score, every bar", shaded_bars=[18, 19]))
     expect(card.locator("#shading")).to_be_visible()
     expect(card.locator("#shading")).to_have_text("Shaded bars may be misread; check them against your copy.")
-    description = "What I read from your PDF, every bar. Shaded bars, which may be misread: 18, 19"
+    description = "What I read from your score, every bar. Shaded bars, which may be misread: 18, 19"
     expect(card.get_by_role("button", name=f"Open the page full size: {description}")).to_be_visible()
     expect(card.get_by_role("img", name=description)).to_be_visible()
 
@@ -482,7 +482,7 @@ def test_analysis_card_says_how_to_send_a_suggestion_that_failed(page, server):
     expect(card.locator("#suggestion")).to_have_value("Show key changes")
 
 
-STILL_READING = "Still reading your PDF: 1 min 40 s so far. What I read appears next, then the analysis."
+STILL_READING = "Still reading your score: 1 min 40 s so far. What I read appears next, then the analysis."
 
 
 def test_reading_card_shows_only_a_status_line_for_a_result_without_an_image(page, server):
@@ -498,8 +498,8 @@ def test_reading_card_status_line_gives_way_to_the_reading(page, server):
     card = open_card(page, server, "card.html")
     deliver(page, {"status": STILL_READING})
     expect(card.get_by_text(STILL_READING)).to_be_visible()
-    deliver(page, links(server, caption="What I read from your PDF, every bar"))
-    expect(card.get_by_text("What I read from your PDF, every bar")).to_be_visible()
+    deliver(page, links(server, caption="What I read from your score, every bar"))
+    expect(card.get_by_text("What I read from your score, every bar")).to_be_visible()
     expect(card.get_by_text(STILL_READING)).to_be_hidden()
 
 
@@ -654,7 +654,7 @@ ANALYSE = {"role": "user", "content": [{"type": "text", "text": "Please analyse 
 
 
 def reading(server):
-    return links(server, caption="What I read from your PDF, every bar")
+    return links(server, caption="What I read from your score, every bar")
 
 
 def tool_calls(page):

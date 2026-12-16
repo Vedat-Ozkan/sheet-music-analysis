@@ -43,6 +43,7 @@ server = [
     "opencv-python-headless>=4.10",
     "scipy>=1.13",
     "pypdfium2>=4.30",
+    "pillow-heif>=1.8.1",
 ]
 
 [build-system]

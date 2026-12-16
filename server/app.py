@@ -21,6 +21,7 @@ import uuid
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, contextmanager
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
@@ -47,7 +48,7 @@ from pydantic import BaseModel, ConfigDict
 from starlette.requests import Request
 from starlette.responses import JSONResponse, RedirectResponse, Response
 
-from engine import correct, draft, from_notes, read_ahead, read_homr, verovio_workers
+from engine import correct, draft, from_notes, pictures, read_ahead, read_homr, verovio_workers
 from engine import notes as note_list
 from engine import read_pdf as pdf_reader
 from engine import check_analysis, ledger, output_checks, page_pictures, part_writing, picture_check, reduce
@@ -55,7 +56,7 @@ from engine.annotate import AnnotationError, by_number, leave_out_rejected, rend
 from engine.performance import marked_index, performance_text, unclear_tempos
 from engine.annotations import AnnotationList, view_named
 from engine.errors import UserError
-from engine.file_kind import kind_of
+from engine.file_kind import PICTURES, kind_of
 from engine.export import export_midi, export_musicxml, export_romantext
 from server.measuring import Busy, Measuring
 from engine.render import ScoreError, load_toolkit, parse_measures, read_by_homr, require_notes, score_index, xml_text
@@ -186,6 +187,7 @@ store = BucketStore(BUCKET) if BUCKET else LocalStore(Path(os.environ.get("DATA_
 counter_lock = asyncio.Lock()
 pdf_lock = asyncio.Lock()
 score_work = anyio.CapacityLimiter(1)
+picture_work = anyio.CapacityLimiter(1)
 DRAWING_WAIT = 60
 
 
@@ -569,7 +571,8 @@ UNREAD_PDF_FOR_CARD = (
 )
 FAILED_CALL = "This call failed and produced nothing, so there is no result to describe. "
 UNREAD_PDF = "This call failed: no music was read, so there is no score_id and nothing to analyse. "
-READING_SHOWN = "This is what I read from your PDF."
+READING_SHOWN = "This is what I read from your score."
+PHOTO_WARNING = " A reading from a photo often has mistakes, so the analysis may be wrong where the reading is."
 CARD_SHOWS_PROBLEM = " The card shows the user this problem with a button that sends it to us."
 FAILURES_IN_CARD = {"read_pdf", "render_analysis"}
 
@@ -722,19 +725,52 @@ async def download_attachment(url: str) -> bytes:
 
 
 NOT_A_SCORE = "This is not a MusicXML file or a PDF of printed music, so it cannot be read here. A .mxl, .musicxml or .pdf file is needed."
+PICTURES_NOT_READ = ("This is a picture, and pictures of sheet music cannot be read here yet. A PDF of the printed page works, and so does "
+                     "a MusicXML file (.mxl or .musicxml).")
+PICTURE_REFUSED = {
+    pictures.TooManyPixels: "This picture is too large to open. The same picture saved as a JPEG, or a smaller one, works.",
+    pictures.TooManyPages: f"This file holds more than {pictures.MOST_TIFF_PAGES} pages. A PDF of the same pages works.",
+    pictures.PictureRefused: "This picture could not be opened; it may be damaged. The same picture saved again as a JPEG may work.",
+}
 
 
-def accepted_kind(data: bytes) -> str:
-    kind = kind_of(data)
+@dataclass(frozen=True)
+class Arrival:
+    kind: str
+    data: bytes
+
+    @property
+    def needs_reading(self) -> bool:
+        return self.kind != "musicxml"
+
+
+async def arrived(sent: bytes) -> Arrival:
+    kind = kind_of(sent)
+    if kind in PICTURES and HOMR_READS_SCANS:
+        try:
+            made = await anyio.to_thread.run_sync(pictures.as_pdf, sent, kind, limiter=picture_work)
+        except pictures.PictureRefused as error:
+            raise FileRefused(PICTURE_REFUSED[type(error)], kind, len(sent)) from error
+        if len(made) > MAX_SCORE_BYTES:
+            raise FileRefused(PICTURE_REFUSED[pictures.TooManyPixels], kind, len(sent))
+        return Arrival(kind, made)
     if kind not in ("pdf", "musicxml"):
-        raise FileRefused(NOT_A_SCORE, kind, len(data))
-    return kind
+        raise FileRefused(PICTURES_NOT_READ if kind in PICTURES else NOT_A_SCORE, kind, len(sent))
+    return Arrival(kind, sent)
+
+
+def is_photo(data: bytes) -> bool:
+    try:
+        return pictures.is_photo(pdf_reader.open_pdf(data))
+    except pdf_reader.ReadError:
+        return False
 
 
 def clean_id(score_id: str) -> str:
     return re.sub(r"[^A-Za-z0-9]", "", score_id).upper()
 
 
+READ_IT_FIRST = "This file is {file}. read_pdf reads it and returns the score_id to use here."
 NO_SCORE_GIVEN = {
     "claude": "No score was provided. choose_score shows a card in which the user chooses their score file.",
     "other": "No score was provided. The user can attach their MusicXML file (.mxl or .musicxml) to the chat.",
@@ -751,9 +787,10 @@ async def fetch_given_score(score_file: AttachedFile | None, score_id: str | Non
     with stage("fetch"):
         if score_file:
             data = await download_attachment(score_file.download_url)
-            if accepted_kind(data) == "pdf":
-                raise FileRefused("This file is a PDF. read_pdf reads it and returns the score_id to use here.", "pdf", len(data))
-            return data, "score_file"
+            arrival = await arrived(data)
+            if arrival.needs_reading:
+                raise FileRefused(READ_IT_FIRST.format(file="a picture" if arrival.kind in PICTURES else "a PDF"), arrival.kind, len(data))
+            return arrival.data, "score_file"
         if score_id:
             code = clean_id(score_id)
             data = await anyio.to_thread.run_sync(store.get, f"scores/{code}")
@@ -985,7 +1022,7 @@ def callouts_text(numbers: list[int]) -> str:
     return CALLOUTS_DRAWN.format(numbers=", ".join(map(str, numbers))) if numbers else NO_CALLOUTS
 
 
-SHADED_ON_PAGE = ("Note for the user: \"The shaded bars ({bars}) may be misread from the PDF, so their analysis may "
+SHADED_ON_PAGE = ("Note for the user: \"The shaded bars ({bars}) may have been misread, so their analysis may "
                   "be wrong; if a bar was misread, tell me what it should be and I can correct it.\"")
 
 
@@ -1273,13 +1310,13 @@ STILL_READING = (
     "show what was read, and the analysis follows. Calling {again} picks up the result; each call waits up to "
     "{wait} s for it."
 )
-STILL_READING_STATUS = "Still reading your PDF: {elapsed} so far. What I read appears next, then the analysis."
+STILL_READING_STATUS = "Still reading your score: {elapsed} so far. What I read appears next, then the analysis."
 WAITING_FOR_TURN = (
     "The user's previous PDF is still being read, and this one is read after it: " + PDF_WAIT + ". Calling {again} "
     "in a minute or two picks this one up."
 )
-WAITING_FOR_TURN_STATUS = "Your previous PDF is still being read; this one is read after it."
-BUSY_STATUS = "Another PDF is being read right now. Send yours again in a few minutes."
+WAITING_FOR_TURN_STATUS = "Your previous score is still being read; this one is read after it."
+BUSY_STATUS = "Another score is being read right now. Send yours again in a few minutes."
 LOST_TURN = "lost the turn"
 READ_NOT_TAKEN = {401, 403, 404, 429}
 MACHINE = secrets.token_hex(8)
@@ -1336,11 +1373,14 @@ async def read_pdf(ctx: Context, pdf_file: AttachedFile) -> CallToolResult:
             if kept:
                 log("read_pdf", attachment=attachment, attachment_kept=data is not None)
             if not data:
-                data = await download_attachment(pdf_file.download_url)
-                if accepted_kind(data) == "pdf" and kept:
+                sent = await download_attachment(pdf_file.download_url)
+                arrival = await arrived(sent)
+                data = arrival.data
+                log("read_pdf", kind=arrival.kind, file_bytes=len(sent))
+                if arrival.needs_reading and kept:
                     await anyio.to_thread.run_sync(store.put, kept, data)
-        if accepted_kind(data) == "musicxml":
-            return await needs_no_reading(data, person, source)
+                elif not arrival.needs_reading:
+                    return await needs_no_reading(data, person, source)
     except UserError as error:
         log("read_pdf", platform=source, **logged(error))
         return error_result(str(error))
@@ -1357,11 +1397,28 @@ async def needs_no_reading(score: bytes, person: str | None, source: str) -> Cal
     if refused:
         log("limit", tool="read_pdf", platform=source, per=refused)
         return error_result(PERSON_LIMIT_MESSAGE if refused == "person" else LIMIT_MESSAGE)
-    log("read_pdf", platform=source, kind="musicxml", score_bytes=len(score))
+    log("read_pdf", platform=source)
     return reading_status(NEEDS_NO_READING.format(score_id=code), NEEDS_NO_READING_STATUS)
 
 
+PICTURE_NEXT_STEP = (". A new picture may work: taken straight from above in bright, even light, with the paper flat, the whole page in "
+                     "the frame and nothing lying on the notes. A PDF or a MusicXML file (.mxl or .musicxml) works too.")
+PICTURE_CAREFULLY = (" The careful reading is also possible, because the chat reads the picture itself: careful_reading takes the "
+                     "reading id {reading} after the user's yes to it.")
+PICTURE_CAREFULLY_ELSEWHERE = (" The careful reading is also possible, because the chat reads the picture itself: for that the user opens a "
+                               "new chat, sets it to Work, attaches the picture and asks {app} for the careful reading.")
+
+
 async def read_pdf_data(data: bytes, source: str, route: str | None, tool: str, chosen: str = "") -> CallToolResult:
+    result = await reading_of(data, source, route, tool, chosen)
+    if source in CAREFUL_PLATFORMS and pictures.UNREAD in result.content[-1].text:
+        reading = await anyio.to_thread.run_sync(question_id, source, caller(), chosen, hashlib.sha256(data).hexdigest())
+        offer = PICTURE_CAREFULLY if asks_first(source, route) else PICTURE_CAREFULLY_ELSEWHERE
+        result.content[-1].text += offer.format(reading=reading, app=CHATGPT_APP_NAME)
+    return result
+
+
+async def reading_of(data: bytes, source: str, route: str | None, tool: str, chosen: str) -> CallToolResult:
     digest = hashlib.sha256(data).hexdigest()
     await anyio.to_thread.run_sync(store.add, printed_key(digest), data)
     card_key = card_of(digest, await anyio.to_thread.run_sync(for_homr, data))
@@ -1570,10 +1627,12 @@ async def wait_for_other_machine(card_key: str, since: float, source: str, tool:
 
 
 def unread_result(unread: dict, source: str) -> CallToolResult:
+    photo = unread["reason"] == pictures.UNREAD
+    said = unread["reason"] + (PICTURE_NEXT_STEP if photo else pdf_reader.NEXT_STEP)
     if source == "claude":
-        return error_result(unread["reason"] + pdf_reader.NEXT_STEP)
-    return failure(UNREAD_PDF + unread["reason"] + pdf_reader.NEXT_STEP + CARD_SHOWS_PROBLEM,
-                   {"text": f"{unread['reason']}." if unread["too_small"] else UNREAD_PDF_FOR_CARD,
+        return error_result(said)
+    return failure(UNREAD_PDF + said + CARD_SHOWS_PROBLEM,
+                   {"text": said if photo else f"{unread['reason']}." if unread["too_small"] else UNREAD_PDF_FOR_CARD,
                     "reference": unread["reference"]})
 
 
@@ -1687,6 +1746,7 @@ async def recorded(data: bytes, digest: str, card_key: str, result: dict | CallT
 
 async def read_pdf_card(data: bytes, digest: str, source: str, arrived: bool, person: str | None) -> dict | CallToolResult:
     homr = await anyio.to_thread.run_sync(for_homr, data)
+    photo = await anyio.to_thread.run_sync(is_photo, data)
     cache_key = f"scores/pdf-{reader_version(homr)}-{digest}.json"
     cached = await anyio.to_thread.run_sync(store.get, cache_key)
     passes = None
@@ -1719,7 +1779,8 @@ async def read_pdf_card(data: bytes, digest: str, source: str, arrived: bool, pe
             log("read_pdf_work", **await anyio.to_thread.run_sync(pdf_reader.file_facts, data))
             try:
                 with stage("omr"):
-                    result = await anyio.to_thread.run_sync((read_homr if homr else pdf_reader).read_pdf, data)
+                    result = await anyio.to_thread.run_sync(
+                        pictures.read_photo if photo else (read_homr if homr else pdf_reader).read_pdf, data)
             except pdf_reader.ReadError:
                 raise
             except Exception:
@@ -1747,7 +1808,8 @@ async def read_pdf_card(data: bytes, digest: str, source: str, arrived: bool, pe
         plain = render(score, AnnotationList(annotations=[]))
         output_checks.check_reading(score, reading["pages"], plain.page_count)
         return (pdf_reader.preview(score, spots=spots), plain,
-                pdf_reader.notice(score, reading["scan"], reading["skipped"], named, reading.get("low_resolution", False), opening=READING_SHOWN) + pdf_reader.unread_pages(reading.get("read_pages", list(range(1, reading["pages"] + 1))), reading.get("no_music", []), reading.get("of_pages", reading["pages"]), CAREFUL_PAGES),
+                pdf_reader.notice(score, reading["scan"] and not photo, reading["skipped"], named, reading.get("low_resolution", False),
+                                  opening=READING_SHOWN + (PHOTO_WARNING if photo else "")) + pdf_reader.unread_pages(reading.get("read_pages", list(range(1, reading["pages"] + 1))), reading.get("no_music", []), reading.get("of_pages", reading["pages"]), CAREFUL_PAGES),
                 index.name_span, len(index.measures), spots[0], named[0])
 
     with stage("render"):
@@ -1791,7 +1853,7 @@ CAREFUL_WARNING = {"claude": "A careful reading of {pages} {cost} and uses a sma
                    "other": "A careful reading of {pages} {cost} and downloads and runs a small measuring tool from Sheet Music Analysis in this chat."}
 CAREFUL_QUESTION = (
     "This PDF is not read yet: it has {count}, {kind}. No score_id exists for it yet.\n"
-    "Question for the user, before any reading: \"Your PDF can be read in two ways. The careful reading is "
+    "Question for the user, before any reading: \"Your score can be read in two ways. The careful reading is "
     "recommended: it is more accurate, because the chat reads each page itself. {warning} The quick reading takes about "
     "a minute a page or less, but it makes more mistakes, and not all of them are shaded.{first_only} Shall I read it "
     "carefully, or quickly?\"\n"
@@ -1799,15 +1861,15 @@ CAREFUL_QUESTION = (
     "answer is a request for the quick reading: {again} reads the PDF.{without_a_sandbox}"
 )
 WITHOUT_A_SANDBOX = {"claude": "", "other": " In a chat without a code sandbox the quick reading follows at once."}
-QUESTION_STATUS = "Your PDF is not read yet: the chat asks whether to read it carefully or quickly."
+QUESTION_STATUS = "Your score is not read yet: the chat asks whether to read it carefully or quickly."
 QUICK_FIRST_PAGES = " The quick reading takes only the first {count} pages."
 READ_CAREFULLY = ("This PDF has been read carefully already: score_id {score_id} is that reading, ready for "
                   "draft_analysis.")
-READ_CAREFULLY_STATUS = "Your PDF has already been read carefully."
+READ_CAREFULLY_STATUS = "Your score has already been read carefully."
 CAREFUL_HOW_TO_START = (
-    "Note for the user: \"This analysis rests on the quick reading of your PDF, which makes more mistakes, and not all of them are "
+    "Note for the user: \"This analysis rests on the quick reading of your score, which makes more mistakes, and not all of them are "
     "shaded. The careful reading is more accurate: the chat reads each page itself. {warning} To start it, open a new "
-    "chat and set it to Work, attach your PDF and ask {app} for the careful reading.\""
+    "chat and set it to Work, attach your score and ask {app} for the careful reading.\""
 )
 PDF_NOT_READ_YET = ("This id names a PDF that is not read yet, not a score: careful_reading takes it after the user's "
                     "yes to the careful reading; otherwise {again} reads it and returns a score_id.")
@@ -1836,8 +1898,7 @@ CAREFUL_STEPS_WITH_TOOLS = (
 )
 CAREFUL_STEPS = (
     "Steps for the careful reading of the user's PDF ({pages}), in order, in the chat's code sandbox.\n"
-    "1. The file: the user's PDF in the sandbox. A PDF attached to this chat is already there; if it is not, the "
-    "user can attach the same PDF to the chat.\n"
+    "1. The file: {file}\n"
     "2. The kit: in a working folder, download the three kit files into a folder named kit:\n"
     "   mkdir -p kit && for f in {files}; do {download}; done\n"
     "   The tool needs Python 3 with numpy, scipy, cv2 and pypdfium2; for any that is missing run "
@@ -1855,6 +1916,10 @@ CAREFUL_STEPS = (
     "without any page whose helper wrote NO MUSIC. A page whose helper stopped without writing its file is handed in "
     "as NOT READ page=N: the helper stopped. It returns a new score_id for the careful reading."
 )
+ATTACHED_PDF = ("the user's PDF in the sandbox. A PDF attached to this chat is already there; if it is not, the user can attach the "
+                "same PDF to the chat.")
+PDF_OF_THE_PICTURE = ("the user's picture as the one-page PDF this server made of it, the file every step below uses: "
+                      "curl -fsSL {address} -o picture.pdf")
 FIRST_PAGES_WITH_MUSIC = (
     " A careful reading takes the first {count} pages that have music: a helper is started for each of pages 1 to "
     "{count}, and for each helper that writes NO MUSIC, one more for the next page, until {count} pages have music or "
@@ -1890,7 +1955,7 @@ NEEDS_THE_AGENT = (
     "This ChatGPT turn cannot run the careful reading: it needs ChatGPT's agent, whose code sandbox reaches the "
     "internet and can start helper agents, and this turn's sandbox can do neither. No steps are given.\n"
     "Note for the user: \"I can't start the careful reading in this chat. To start it, open a new chat and set it "
-    "to Work, attach your PDF again and ask {app} for the careful reading.\"\n"
+    "to Work, attach your score again and ask {app} for the careful reading.\"\n"
     "Meanwhile {meanwhile}."
 )
 TOLD_HOW_TO_START = "told"
@@ -2035,6 +2100,7 @@ async def question_first(data: bytes, digest: str, card_key: str, source: str, r
     try:
         pdf = await anyio.to_thread.run_sync(pdf_reader.open_pdf, data)
         pages, scan = len(pdf.pages), await anyio.to_thread.run_sync(pdf_reader.is_scan, pdf)
+        photo = pictures.is_photo(pdf)
     except Exception as error:
         call["first_look"] = type(error).__name__
         return None
@@ -2042,7 +2108,7 @@ async def question_first(data: bytes, digest: str, card_key: str, source: str, r
     await anyio.to_thread.run_sync(store.put, reading_key(reading), json.dumps(question).encode())
     call.update(careful="asked", pages=pages, scan=scan)
     first_only = QUICK_FIRST_PAGES.format(count=pdf_reader.READ_PAGES) if pages > pdf_reader.READ_PAGES else ""
-    text = CAREFUL_QUESTION.format(count=page_count(pages), kind="a scan" if scan else "typeset", reading=reading,
+    text = CAREFUL_QUESTION.format(count=page_count(pages), kind="made from the user's picture" if photo else "a scan" if scan else "typeset", reading=reading,
                                    warning=careful_warning(pages, source), first_only=first_only, again=CALL_AGAIN[tool],
                                    without_a_sandbox=for_product(WITHOUT_A_SANDBOX, source))
     return structured_result(text, {"status": QUESTION_STATUS})
@@ -2098,8 +2164,8 @@ def pdf_card_result(card: dict, tool: str, source: str) -> CallToolResult:
     return structured_result(
         f"{text}PDF of the engraved score: {card['pdf_url']}\n{go_on}",
         {"image_url": card["image_url"], "pdf_url": card["pdf_url"], **({"musicxml_url": card["musicxml_url"]} if "musicxml_url" in card else {}),
-         "caption": f"What I read from your PDF, first {CARD_PAGES} pages" if more_pages else "What I read from your PDF, every bar",
-         "title": "What I read from your PDF", "shaded_bars": card.get("shaded_bars", [])},
+         "caption": f"What I read from your score, first {CARD_PAGES} pages" if more_pages else "What I read from your score, every bar",
+         "title": "What I read from your score", "shaded_bars": card.get("shaded_bars", [])},
         images=tuple(ImageContent(type="image", data=png, mime_type="image/png") for png in card["page_images"]),
         meta={"offer_analysis": True} if source == "chatgpt" else None)
 
@@ -2352,8 +2418,8 @@ async def choose_score(ctx: Context) -> CallToolResult:
     return structured_result(
         f"The user now sees a card in which to choose their score file, which will be kept under the id {code}. "
         "The file arrives when the user chooses it in the card, so the next step comes with their message that "
-        f"they have chosen it. For a file name ending in .pdf, {code} is the pdf_id for read_fetched_pdf ({PDF_NEXT}); "
-        f"otherwise it is MusicXML, and {code} is the score_id for draft_analysis.\n"
+        f"they have chosen it. For a MusicXML file (a name ending in .mxl, .musicxml or .xml), {code} is the score_id for "
+        f"draft_analysis; for any other file it is the pdf_id for read_fetched_pdf ({PDF_NEXT}).\n"
         f"Note for the user, if they attached their score to the chat: \"{ATTACHED_FILE_SENTENCE}\"",
         {"upload_id": code})
 
@@ -2674,9 +2740,13 @@ async def careful_reading(ctx: Context, score_id: str) -> CallToolResult:
     ask = for_product(ASK_BEFORE_THE_STEPS, source).format(warning=careful_warning(pages, source),
                                       otherwise=kept or QUICK_FOLLOWS.format(again=pdf["again"]))
     steps = for_product({"claude": CAREFUL_STEPS_WITH_TOOLS, "other": CAREFUL_STEPS}, source)
+    digest = pdf.get("digest") or pdf.get("pdf_digest")
+    printed = digest and await anyio.to_thread.run_sync(store.get, printed_key(digest))
+    file = (PDF_OF_THE_PICTURE.format(address=await anyio.to_thread.run_sync(publish, printed, "pdf"))
+            if source != "claude" and printed and is_photo(printed) else ATTACHED_PDF)
     starting = CAREFUL_STARTING.format(minutes=careful_minutes(pages, source))
     return CallToolResult(content=[TextContent(type="text", text=ask + starting + steps.format(
-        pages=page_count(pages), limit=FIRST_PAGES_WITH_MUSIC.format(count=CAREFUL_PAGES) if pages > CAREFUL_PAGES else "", score_id=reading, files=" ".join(KIT_FILES),
+        pages=page_count(pages), limit=FIRST_PAGES_WITH_MUSIC.format(count=CAREFUL_PAGES) if pages > CAREFUL_PAGES else "", score_id=reading, file=file, files=" ".join(KIT_FILES),
         download=" || ".join(f"curl -fsSL {address}/$f -o kit/$f" for address in addresses),
         helpers=for_product(HELPER_SETTINGS, source)))])
 
@@ -2848,22 +2918,22 @@ PART_OF_THE_PDF = " It holds {given} of the PDF's {of}; a page left out is taken
 HANDING_IN_THE_REST = (
     " If a page left out has music, handing it in with the others gives the whole piece.\n"
     "Note for the user, if a page with music cannot be read: \"This careful reading covers only {given} of your "
-    "PDF's {of}, so the rest of the piece is not in it.\""
+    "score's {of}, so the rest of the piece is not in it.\""
 )
 BEYOND_THE_LIMIT = (
     " A careful reading takes at most {count} pages with music, so {beyond} of the PDF {verb} not in it.\n"
-    "Note for the user: \"This careful reading covers {given} of your PDF's {of}, as many pages with music as a "
+    "Note for the user: \"This careful reading covers {given} of your score's {of}, as many pages with music as a "
     "careful reading takes, so {beyond} {verb} not in it.\""
 )
 
 
 NOT_READ = re.compile(r"\s*NOT READ page=([1-9]\d*):")
-NOT_READ_NOTE = "Note for the user: \"I could not make out the notes on {pages} of your PDF, so {it} not in this careful reading.\"\n"
+NOT_READ_NOTE = "Note for the user: \"I could not make out the notes on {pages} of your score, so {it} not in this careful reading.\"\n"
 HELPER_STOPPED = "the helper stopped"
 UNFINISHED_NOTE = ("Note for the user: \"The reading of {pages} stopped before it was finished, so I used what it had "
                    "written so far ({held}): {it} may be incomplete and {are} shaded.\"\n")
 NOTHING_READ = ("No page of this PDF could be read carefully: every helper answered NOT READ. Note for the user: \"I could not "
-                "make out the notes on the pages of your PDF, so there is no careful reading of it.\"")
+                "make out the notes on the pages of your score, so there is no careful reading of it.\"")
 
 
 SENT_BACK = (
@@ -3008,7 +3078,7 @@ async def use_careful_reading(ctx: Context, score_id: str, pages: list[str]) -> 
     return CallToolResult(content=[TextContent(type="text", text=(
         f"score_id: {code}\nThe careful reading is stored: measures {bars[0]} to {bars[-1]}.{part_only}\nIt is "
         "analysed and drawn as an attached MusicXML file is.\n" + (SEVERAL_PARTS.format(parts=parts) if parts > 1 else "") +
-        "Note for the user: \"The page shows my careful reading of your PDF. It can still contain mistakes, so check "
+        "Note for the user: \"The page shows my careful reading of your score. It can still contain mistakes, so check "
         f"it against your copy.\"\n{in_doubt}"
         f"score_id {code} is ready for draft_analysis."))])
 
@@ -3094,27 +3164,28 @@ async def fetch_score(ctx: Context, url: str) -> CallToolResult:
         log("fetch_score", platform=source, host=host, error=type(error).__name__)
         return error_result("The link could not be reached. A link that works opens in the user's browser.")
     try:
-        kind = accepted_kind(data)
+        arrival = await arrived(data)
     except FileRefused as error:
         log("fetch_score", platform=source, host=host, **logged(error))
         return error_result(LINK_NOT_A_SCORE if error.kind in NOT_THE_FILE_ITSELF else str(error))
     if refused := await take_score(caller(), source):
         log("limit", tool="fetch_score", platform=source, per=refused)
         return error_result(PERSON_LIMIT_MESSAGE if refused == "person" else LIMIT_MESSAGE)
-    code = await keep_score(data, kind)
-    log("fetch_score", platform=source, host=host, kind=kind, score_bytes=len(data))
-    return CallToolResult(content=[TextContent(type="text", text=next_step(kind, code))])
+    code = await keep_score(arrival)
+    log("fetch_score", platform=source, host=host, kind=arrival.kind, score_bytes=len(data))
+    return CallToolResult(content=[TextContent(type="text", text=next_step(arrival, code))])
 
 
-async def keep_score(data: bytes, kind: str, code: str | None = None) -> str:
+async def keep_score(arrival: Arrival, code: str | None = None) -> str:
     code = code or secrets.token_hex(8).upper()
-    await anyio.to_thread.run_sync(store.put, f"scores/{code}.pdf" if kind == "pdf" else f"scores/{code}", data)
+    await anyio.to_thread.run_sync(store.put, f"scores/{code}.pdf" if arrival.needs_reading else f"scores/{code}", arrival.data)
     return code
 
 
-def next_step(kind: str, code: str) -> str:
-    if kind == "pdf":
-        return f"pdf_id: {code}\nIt is a PDF, for read_fetched_pdf ({PDF_NEXT})."
+def next_step(arrival: Arrival, code: str) -> str:
+    if arrival.needs_reading:
+        made = "a picture, kept as a PDF," if arrival.kind in PICTURES else "a PDF,"
+        return f"pdf_id: {code}\nIt is {made} for read_fetched_pdf ({PDF_NEXT})."
     return f"score_id: {code}\nIt is a MusicXML score, ready for draft_analysis."
 
 
@@ -3218,7 +3289,7 @@ async def upload(request: Request) -> Response:
             log("upload", platform=source, **mark, error="already chosen")
             return upload_refused("A file was already chosen in this card. To choose another, ask Claude for a new card.", 409)
     try:
-        kind = accepted_kind(data)
+        arrival = await arrived(data)
     except FileRefused as error:
         log("upload", platform=source, **mark, **logged(error))
         return upload_refused(str(error), 415)
@@ -3229,9 +3300,9 @@ async def upload(request: Request) -> Response:
             log("upload", platform=source, **mark, error=f"{refused} limit")
             return upload_refused(UPLOAD_PERSON_MESSAGE if refused == "person" else UPLOAD_LIMIT_MESSAGE, 429)
         await remember_sent(person, data, code)
-    await keep_score(data, kind, code)
-    log("upload", platform=source, **mark, kind=kind, score_bytes=len(data))
-    return JSONResponse({"kind": kind}, headers=UPLOAD_HEADERS)
+    await keep_score(arrival, code)
+    log("upload", platform=source, **mark, kind=arrival.kind, score_bytes=len(data))
+    return JSONResponse({"kind": "picture" if arrival.kind in PICTURES else arrival.kind}, headers=UPLOAD_HEADERS)
 
 
 @mcp.custom_route("/read-work", methods=["POST"])

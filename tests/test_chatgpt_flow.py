@@ -730,7 +730,7 @@ def test_bars_shaded_in_the_reading_stay_shaded_on_the_analysis(server):
     assert len(shaded) == 1 and reading.structured_content["shaded_bars"] == shaded
     marks = [{"type": "harmony", "at": {"measure": 1, "beat": 1}, "label": "i", "key": "e"}]
     drawn = call("render_analysis", {"score_id": score_id, "annotations": {"annotations": marks}})
-    assert f"Note for the user: \"The shaded bars ({shaded[0]}) may be misread" in text_of(drawn) and drawn.structured_content["shaded_bars"] == shaded
+    assert f"Note for the user: \"The shaded bars ({shaded[0]}) may have been misread" in text_of(drawn) and drawn.structured_content["shaded_bars"] == shaded
     assert shaded_pixels(drawn) > 1000
     elsewhere = call("render_analysis", {"score_id": score_id, "annotations": {"annotations": marks}, "measure_range": "1-4"})
     assert "shaded bars (" not in text_of(elsewhere) and shaded_pixels(elsewhere) == 0

@@ -64,7 +64,7 @@ def test_the_chooser_card_result_names_its_id_and_note(served, caller):
     address, _, _ = served
     result = called(address, ROUTES[caller], "choose_score")
     message = text_of_result(result, caller)
-    assert f"{result['structuredContent']['upload_id']} is the pdf_id for read_fetched_pdf" in message
+    assert f"{result['structuredContent']['upload_id']} is the score_id for draft_analysis; for any other file it is the pdf_id for read_fetched_pdf" in message
     assert "Note for the user" in message
 
 

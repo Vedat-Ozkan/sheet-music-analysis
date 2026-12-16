@@ -88,7 +88,7 @@ def test_a_scan_is_offered_a_careful_reading_and_the_pages_become_a_score(tmp_pa
     first_page_only = text_of(asyncio.run(app.mcp.call_tool("use_careful_reading", {"score_id": "QUICK1", "pages": PAGES[:1]})))
     assert "It holds page 1 of the PDF's 3 pages; a page left out is taken to have no music." in first_page_only
     assert ('Note for the user, if a page with music cannot be read: "This careful reading covers only page 1 of your '
-            "PDF's 3 pages") in first_page_only
+            "score's 3 pages") in first_page_only
     code = text_of(result).split("score_id: ")[1].split()[0]
     score = app.store.get(f"scores/{code}")
     index = ScoreIndex(load_toolkit(score).getMEI())
@@ -554,7 +554,7 @@ def test_a_page_a_helper_could_not_read_is_left_out_and_named_for_the_user(tmp_p
 
     first_only = text_of(handed_in([PAGES[0], *not_read]))
     assert first_only.startswith("score_id: ") and "It holds" not in first_only
-    assert ('Note for the user: "I could not make out the notes on pages 2 and 3 of your PDF, so those pages are not in this '
+    assert ('Note for the user: "I could not make out the notes on pages 2 and 3 of your score, so those pages are not in this '
             'careful reading."') in first_only
     nothing = handed_in(not_read)
     assert nothing.is_error and text_of(nothing) == app.NOTHING_READ + app.FALLING_BACK.format(when=app.NO_CAREFUL_READING, kept=app.QUICK_AS_IT_IS)
@@ -584,7 +584,7 @@ def test_a_pdf_longer_than_the_careful_page_limit_is_read_up_to_its_first_pages_
     assert f"measures 1 to {app.CAREFUL_PAGES}." in whole and "It holds" not in whole
     assert (f"A careful reading takes at most {app.CAREFUL_PAGES} pages with music, so pages {app.CAREFUL_PAGES + 1} to {total} "
             "of the PDF are not in it.") in whole
-    assert (f'"This careful reading covers pages 1 to {app.CAREFUL_PAGES} of your PDF\'s {total} pages, as many pages with music '
+    assert (f'"This careful reading covers pages 1 to {app.CAREFUL_PAGES} of your score\'s {total} pages, as many pages with music '
             f'as a careful reading takes, so pages {app.CAREFUL_PAGES + 1} to {total} are not in it."') in whole
     after_a_title = handed_in(range(3, app.CAREFUL_PAGES + 3))
     assert f"measures 1 to {app.CAREFUL_PAGES}." in after_a_title
