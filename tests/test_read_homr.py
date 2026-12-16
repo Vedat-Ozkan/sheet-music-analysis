@@ -215,6 +215,46 @@ def test_homr_reads_a_real_scan():
     assert len(ET.fromstring(reading.musicxml).find("part").findall("measure")) > 10
 
 
+@with_homr
+def test_homr_fills_the_bars_of_a_real_scan_and_doubts_only_some_of_them():
+    musicxml = read_homr.read_pdf(SCAN.read_bytes(), HOMR, "/audiveris/is/not/here").musicxml
+    measures = score_index(musicxml).measures
+    inside = measures[1:-1]
+    assert sum(measure.length == measure.full_length for measure in inside) >= 0.9 * len(inside)
+    assert 0 < len(problem_spots(musicxml)[0]) < len(measures)
+
+
+def two_on_one_sheet(scan: Path) -> bytes:
+    import pypdfium2
+    from PIL import Image
+
+    [page] = pypdfium2.PdfDocument(scan.read_bytes())
+    picture = page.render(scale=1800 / page.get_width()).to_pil().convert("L")
+    sheet, out = Image.new("L", (2 * picture.width, picture.height)), io.BytesIO()
+    for place in (0, picture.width):
+        sheet.paste(picture, (place, 0))
+    sheet.save(out, "PDF", resolution=200)
+    return out.getvalue()
+
+
+@with_homr
+@with_audiveris
+def test_only_the_page_homr_refuses_goes_to_our_reader():
+    joined, out = pikepdf.new(), io.BytesIO()
+    for pdf in (SCAN.read_bytes(), two_on_one_sheet(SCAN), SCAN.read_bytes()):
+        joined.pages.extend(pikepdf.open(io.BytesIO(pdf)).pages)
+    joined.save(out)
+    reading = read_homr.read_pdf(out.getvalue(), HOMR, AUDIVERIS)
+    by_homr = [record for record in reading.passes if record.get("reader") == "homr"]
+    assert [record["outcome"] for record in by_homr] == ["done", "failed", "done"]
+    assert {record["page"] for record in reading.passes if record not in by_homr} == {2}
+    measures, marked = score_index(reading.musicxml).measures, problem_spots(reading.musicxml)[0]
+    alone = len(score_index(read_homr.read_pdf(SCAN.read_bytes(), HOMR, "/audiveris/is/not/here").musicxml).measures)
+    assert len(measures) > 2 * alone
+    assert all(measure.number in marked for measure in measures[alone:-alone])
+    assert not all(measure.number in marked for measure in measures[-alone:])
+
+
 def without_its_left_edge(scan: Path, share: float) -> bytes:
     pdf, out = pikepdf.open(scan), io.BytesIO()
     for page in pdf.pages:
@@ -305,7 +345,7 @@ def test_the_card_the_warning_and_a_correction_shade_only_the_bars_homr_leaves_i
     card, shaded, after_the_correction = anyio.run(read)
     assert len(shaded) == len(doubtful) and len(card["shaded_bars"]) == len(doubtful)
     assert after_the_correction == [bar for bar in shaded if bar != 5]
-    assert "may be misread, because the scan was not clear enough" in card["notice"] and "add up" not in card["notice"]
+    assert "may be misread: the reader was not sure" in card["notice"] and "add up" not in card["notice"]
     warning = app.doubtful_reading(card)
     assert f"{len(doubtful)} of its" in warning and "because they may be misread." in warning
 
