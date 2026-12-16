@@ -86,10 +86,16 @@ def slope_of(staff):
     return np.polyfit([point.x for point in staff.grid], [point.y[2] for point in staff.grid], 1)[0]
 
 
+def degrees_out_of_level(staffs):
+    degrees = np.degrees(np.arctan([slope_of(staff) for staff in staffs]))
+    all_agree = np.ptp(degrees) < 2 * LEVEL_ENOUGH
+    return median(degrees) if all_agree else 0
+
+
 def staffs_of_a_level_page(*args):
     out_of_level.append(0)
     found = detect_single_staffs(*args)
-    out_of_level.append(np.degrees(np.arctan(median(slope_of(staff) for staff in found.staffs))))
+    out_of_level.append(degrees_out_of_level(found.staffs))
     return found if abs(out_of_level[-1]) < LEVEL_ENOUGH else detect_single_staffs(*args)
 
 
@@ -158,9 +164,7 @@ def evidence_for_together(pool, page):
     bar_lines = sum(BAR_LINE_IN_PLACE * boundary.in_place - BAR_LINE_OUT_OF_PLACE * boundary.out_of_place for boundary in pool)
     if 2 * sum(boundary.joined for boundary in pool) > len(pool):
         return bar_lines + JOINED
-    if any(boundary.joined_at_the_left for boundary in page):
-        return bar_lines - NOT_JOINED
-    return bar_lines if any(boundary.joined for boundary in page) else min(bar_lines, 0)
+    return bar_lines - NOT_JOINED * any(boundary.joined_at_the_left for boundary in page)
 
 
 def all_are(answer, pools, page):
@@ -202,7 +206,7 @@ def systems_of_the_page(debug, systems):
     if all_are(APART, [pool for pool in (page[::2], page[1::2]) if pool], page):
         return [MultiStaff([staff], []) for staff in staffs]
     repaired = repair_systems(debug, systems)
-    by_place = boundaries_by_place(repaired, staffs, page)
+    by_place = any(boundary.joined for boundary in page) and boundaries_by_place(repaired, staffs, page)
     if by_place and all_are(TOGETHER, by_place[0], page) and all_are(APART, by_place[1], page):
         return repaired
     raise GroupingNotKnown("nothing shows for certain which staves belong together")
