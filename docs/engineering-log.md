@@ -6107,6 +6107,24 @@ homr has more exact bars on every one of the 30 scans. **On the fresh scans it l
 
 **NOT RUN:** start time, a hard 4 GB limit, speed in production, phone photos.
 
+### 303. What production needs around homr: the deploy, stored questions, missing words, credits and a speed test (2026-12-15, branch `homr-details`, nothing deployed)
+
+**Deploy.** `server/deploy.sh` no longer refuses `SCAN_READER=homr` for production (this replaces "staging only" in entry 301). It must be named on every deploy, passes the same checks as any production deploy, and a deploy without it goes back to our reader. The build's test page is read inside the production image too: it is the same build step. A test runs the whole script for both stages with stand-ins for `git`, `gh` and `gcloud`, with and without the name. The runbook says how to switch on and off.
+
+**Stored questions.** A question kept whether homr was expected, and the lookup rebuilt the reading's name from that, so a switch in between lost the reading. Now the question, and the person's choice of the quick reading, keep the name of the reading itself, and the choice is renewed at every read. The question's id and the chosen PDF's own id both use it. Questions stored by the release before have no name and mean our reader. Tested through the server's tools: read before or after the switch, on and off (these four failed before), and questions as the older release stored them.
+
+**Missing words.** When homr's reading is the one used, the note with the reading says: "This quick reading of your scan leaves out lyrics, tempo words, printed chord symbols and pedal marks." It looks at the reading itself, so it stays away when our reader took over. Checked with the real readers through a local server: two scans, once each with homr, never with ours. homr also leaves out hairpins and most expression words; it does read dynamics such as *f* and *p*.
+
+**Credits.** A draft section on the terms page, linked from every page's footer in place of "PDF reader source (AGPL)", carries homr's two notices, its exact version and our source. The server's new `/source` address leads to the repository at the commit that runs, so it stays right after a rollback. `engine/homr_read.py` is licensed as homr is, AGPL-3.0 with the homr app permission (`LICENSES/`); `engine/read_homr.py` only starts homr as a separate program and stays MIT.
+
+**Where "1.6 to 1.9 times slower" comes from.** Entry 107 gives no source. Two pairs elsewhere in this log give exactly those ratios: Beethoven Op. 18 No. 4, 109 against 68 s of reading (entry 101), and Chopin Op. 10 No. 12, 171 against 88 s (entry 105), one read each, on 3 and 4 November. Both entries call it unexplained. In a later pair production was the faster: 42 against 62 s (Chopin Op. 28 No. 4). Until entry 173 a read could also lose its processor when the waiting call ended, which happened at 125 s on production's address (entry 105); that can explain part of the 171 s but not the 109. Both stages are deployed with the same processor, memory and limits. So the ratio is two old single reads, not a known property of production, and the cause was not found. What has to be measured is the spread over several fresh machines.
+
+**Speed test, written and not run.** `sheet-music-gate/homr-prod-2026-12-15/speed-test/run.sh` starts a separate, temporary service with production's settings, its own bucket and its own address, reads five public scans of 1 to 4 pages with each reader on three fresh revisions, and deletes the service and the bucket. The client and the report were tried against a local server.
+
+**A risk for the 200 s.** In the logs saved on 26 November, a 4-page scan took our reader 186 s in production. If homr never answers, our reader has 200 s.
+
+**NOT RUN:** the full suite, an image build, a real deploy, the speed test, the switch-off command, the site's publication.
+
 ## Reproducing
 
 ```bash
