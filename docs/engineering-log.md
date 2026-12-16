@@ -6144,7 +6144,7 @@ homr has more exact bars on every one of the 30 scans. **On the fresh scans it l
 | 1 page, 1200 dpi, colour, 15.2 MB | homr | none | 1.5 GB |
 | 48-megapixel HEIC photo | homr | 11 of the same | 2.0 GB |
 
-Two readings never run at once, so this fits the 4 GB. The scans were made from pages of `tests/data/mozart-k545-1-scan.pdf`. Our own reader fails on the 1200 dpi page ("No music could be read"); its Java memory is capped at 1 GB a pass, which is the likely reason but was not proved. homr reads it.
+These had one kind of file arriving at a time; the review below found a mix that did not fit. The scans were made from pages of `tests/data/mozart-k545-1-scan.pdf`. Our own reader fails on the 1200 dpi page ("No music could be read"); its Java memory is capped at 1 GB a pass, which is the likely reason but was not proved. homr reads it.
 
 **Photos.** `engine/pictures.py` turns a JPEG, PNG, WebP, HEIC or TIFF into a PDF before anything is hashed or stored, so questions, caches and the careful reading need no second path. It runs in a process of its own with a memory cap, 30 seconds and none of the server's settings: at most 50 million pixels decoded (a JPEG is opened at a smaller size first, so 200 megapixels work), at most 24 million kept, turned upright, and written again without anything the phone stored. The PDF says inside that it was made here, and whether from a photo or from a TIFF, which is treated as a scan. A photo homr cannot read never goes to our reader: the user is asked for a better picture and offered the careful reading where there is one. In ChatGPT the careful reading downloads the PDF made here, because the chat's sandbox holds the original picture, perhaps HEIC. With `SCAN_READER` off a picture gets one plain sentence, and no tool, card or instruction mentions photos.
 
@@ -6175,7 +6175,22 @@ Shading here is only what the bar check finds. So homr is useful down to 4 pixel
 
 **Checks.** Nearby tests with both readers: 1,379 and 547 passed, 1 skipped, 2 expected failures; the proxy's 36 tests pass.
 
-**NOT RUN:** the full suite; an image build with the new package; a hard 4 GB limit; the proxy on Cloudflare with 25 MB bodies; staging; whether ChatGPT hands an attached photo to `read_pdf` at all.
+**After the review (2026-12-15).** A second reviewer found eight points; seven are fixed.
+- *Memory.* homr reading the 24.6 MB scan while 3 requests send an 18 MB transparent PNG, 2 analyse a 24 MB MusicXML file and 6 send scans reached 4,072 and 4,225 MB of 4,096. Now a picture is converted only while no file is being read (one lock, `heavy_work`), and `MALLOC_ARENA_MAX=2` in the image stops the server's threads from each keeping memory of their own. The same mix, measured the same way:
+
+| Reader | Before | With the lock | With the lock and the setting |
+|---|---|---|---|
+| homr, 4 pages, 24.6 MB | 4,072 and 4,225 MB | 3,295 and 3,521 MB | 3,176 MB |
+| ours, 8 pages, 25.5 MB | not measured | 3,709 MB | 3,460 and 3,409 MB |
+
+- *Waiting.* A picture or a MIDI file waits at most 60 seconds for its turn and is then answered with "Another score is being read right now. Send yours again in a few minutes." So a photo sent while a long file is being read can be turned away. MIDI files have a queue of their own.
+- *MIDI.* It is rebuilt in a process of its own with a limit of 30 seconds. MuseScore writes repeats out in full (Haydn's Symphony 104: 294 bars, 417 in the MIDI file), and the file does not show where, so the note to the user now always says that bar numbers can differ. A bar split at a phrase end (3 beats and 1) is joined when the same time signature stands on both sides, the pieces fill exactly one of its bars, and one piece is a single beat; 2/4 and 3/4 between bars of 5/4 stay two bars. Of the reviewer's 38 MuseScore exports, the four that differed from their score only by split bars now have its number of bars. Left as they are: excerpts that start inside a piece, and exports whose bars have other lengths than the score prints.
+- *Rotation.* Pillow turns a marked TIFF while loading it, and we turned it again. The test now covers four rotation marks for all five kinds.
+- *Also:* a TIFF whose only page is marked as a reduced copy is refused; ChatGPT's careful reading reuses one copy of the picture's PDF at one address; picture kinds are listed once, in `engine/file_kind.py`.
+
+Nearby tests after the fixes, with both readers: 2,033 passed, 1 skipped, 2 expected failures.
+
+**NOT RUN:** the full suite; an image build with the new package and the memory setting; a hard 4 GB limit; the proxy on Cloudflare with 25 MB bodies; staging; whether ChatGPT hands an attached photo to `read_pdf` at all.
 
 ## Reproducing
 
