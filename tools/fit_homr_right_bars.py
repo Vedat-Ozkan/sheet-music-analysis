@@ -1,6 +1,10 @@
 """Fits the chance that a bar homr read is right: python -m tools.fit_homr_right_bars BARS.json
 
-BARS.json is a list of {"work", "tuning": true or false, "right": true or false, "signs": engine.read_homr.signs_of_doubt of the bar}.
+BARS.json is a list of {"work": name, "tuning": true or false, "right": true or false, "signs": four numbers}, one for each bar of
+the correct score that homr read. Bars are paired with the reading in order, by the pitches they share. "right" means that notes
+(staff, pitch, start, length), rests and starts of ties are all the same. "signs" is engine.read_homr.signs_of_doubt of the
+certainties homr_read.py wrote into that bar of the page, one list for each part. Left out: bars homr missed, bars of a page our
+reader read, and bars of a line whose staves differ in their number of bars, because these are shaded anyway.
 The limit is the lowest at which 80% of the unmarked tuning bars are right, each work judged by a fit without it.
 The shipped weights, written to engine/homr_right_bars.json, are fitted on every bar given."""
 import json

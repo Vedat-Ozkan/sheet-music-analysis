@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 from collections import defaultdict
 from copy import copy
+from fractions import Fraction
 from math import lcm, log
 
 import numpy as np
+from homr.music_xml.tokens import time_signature_of
 from homr.transformer.configs import default_config
 from homr.transformer.vocabulary import EncodedSymbol, empty, kern_to_symbol_duration
 
@@ -12,6 +14,7 @@ TOKENS = {token: index for token, index in default_config.rhythm_vocab.items()
 PARTS_OF_A_WHOLE = {token: kern_to_symbol_duration(token.split("_")[1]).fraction for token in TOKENS}
 WHOLE = lcm(*(part.denominator for part in PARTS_OF_A_WHOLE.values()))
 LENGTHS = {token: int(part * WHOLE) for token, part in PARTS_OF_A_WHOLE.items()}
+SIGN = "timeSignature"
 WHOLE_BAR_RESTS = ("rest_0", "rest_1")
 RESTS = ("rest_2", "rest_4", "rest_4.", "rest_8", "rest_8.", "rest_16")
 SIMPLEST_LAST = sorted((token for token in TOKENS if LENGTHS[token]), key=lambda token: (-token.count("."), -len(token), token))
@@ -22,7 +25,7 @@ COST_OF_A_TUPLET = defaultdict(lambda: 4.5, {1: 2.5, 2: 2.5, 3: 2.5})
 COST_OF_A_VOICE_BREAKING_OFF = 3
 COST_OF_A_MISSED_REST = 0.7
 COST_OF_A_WRONG_LENGTH = 9
-COST_OF_ANOTHER_METRE = 6
+COST_OF_NO_WAY = 99
 LEAST_CHANCE, LEAST_CHANCE_OF_A_REST = 0.0015, 0.004
 MOST_FOR_A_NOTE, MOST_FOR_A_CHORD, MOST_FOR_A_BAR = 5, 10, 20
 
@@ -164,8 +167,8 @@ def written_out(bar, chosen, cost):
         if rests.get(place):
             voice, rest = rests[place]
             written.append([EncodedSymbol(rest, empty, empty, empty, empty, voice)])
-        written.append([with_length(symbol, lengths[place][symbol.position, symbol.rhythm], cost) if is_timed(symbol) else symbol
-                        for symbol in chord])
+        written.append([with_length(symbol, lengths.get(place, {}).get((symbol.position, symbol.rhythm), symbol.rhythm), cost)
+                        if is_timed(symbol) else symbol for symbol in chord])
     return written
 
 
@@ -192,13 +195,17 @@ def is_solvable(bar):
     return has(bar, *TOKENS) and not any(symbol.rhythm.endswith("m") for chord in bar for symbol in chord)
 
 
-def metre_of(bars, before):
+def printed_metre(sign):
+    beats, beat_type = sign.rhythm.removeprefix(SIGN).split("/")
+    return int(beats) * WHOLE // int(beat_type) if beats else None
+
+
+def estimated_metre(bars):
     ways = [ways_to_read(bar) for bar in bars if is_solvable(bar) and not has(bar, *WHOLE_BAR_RESTS)]
-    likely = {length for of_bar in ways for length in sorted(of_bar, key=lambda length: of_bar[length][0])[:3]} | ({before} - {None})
+    likely = {length for of_bar in ways for length in sorted(of_bar, key=lambda length: of_bar[length][0])[:3]}
 
     def cost(metre):
-        return COST_OF_ANOTHER_METRE * (metre != before) + sum(
-            min(COST_OF_A_WRONG_LENGTH, of_bar[metre][0]) if metre in of_bar else COST_OF_A_WRONG_LENGTH for of_bar in ways)
+        return sum(min(COST_OF_A_WRONG_LENGTH, of_bar[metre][0]) if metre in of_bar else COST_OF_A_WRONG_LENGTH for of_bar in ways)
 
     return min(sorted(likely), key=cost, default=None)
 
@@ -206,19 +213,26 @@ def metre_of(bars, before):
 def filled(bar, metre):
     ways = {length: (cost + COST_OF_A_WRONG_LENGTH * (length != metre), chosen)
             for length, (cost, chosen) in ways_to_read(bar, metre).items()}
-    cost, chosen = min(ways.values(), key=lambda way: way[0])
+    cost, chosen = min(ways.values(), key=lambda way: way[0], default=(COST_OF_NO_WAY, None))
     return written_out(bar, chosen, cost)
 
 
 def in_the_metre(chords, metre):
     stretches = [[]]
     for bar in in_bars(chords):
-        if has(bar, "timeSignature"):
+        if has(bar, SIGN):
             stretches.append([])
         stretches[-1].append(bar)
     written = []
-    for bars in stretches:
-        metre = metre_of(bars, metre)
+    for bars in filter(None, stretches):
+        signs = [symbol for chord in bars[0] for symbol in chord if symbol.rhythm.startswith(SIGN)]
+        metre = printed_metre(signs[-1]) if signs else metre
+        if metre is None and (metre := estimated_metre(bars)):
+            if not signs:
+                signs = [EncodedSymbol(f"{SIGN}/4")]
+                written.append(signs)
+            signs[-1].rhythm = "{}{}/{}".format(SIGN, *time_signature_of(signs[-1].rhythm, Fraction(metre, WHOLE)))
+            metre = printed_metre(signs[-1])
         for bar in bars:
             written += filled(bar, metre) if metre and is_solvable(bar) else bar
     return written, metre

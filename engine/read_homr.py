@@ -11,7 +11,6 @@ import tempfile
 import time
 import xml.etree.ElementTree as ET
 import zipfile
-from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from statistics import median
@@ -29,7 +28,7 @@ PAGE_WIDTH = 2480
 SHARP_SCAN_SPACING = 4.5
 SMALLEST_USEFUL_SPACING = 3.5
 WIDEST_PICKUP = 0.7
-READER = f"homr-1.0-c9e60c0-a6-else-{ours.READER}"
+READER = f"homr-1.0-c9e60c0-a7-else-{ours.READER}"
 RENDER_PAGES = Path(__file__).with_name("homr_pages.py")
 READ_IMAGES = Path(__file__).with_name("homr_read.py")
 CERTAINTY = re.compile("cost of the lengths, least certain length, pitch, accidental: (.+)")
@@ -105,7 +104,10 @@ def _layout(page: ET.Element) -> list[str]:
 
 
 def _read_by_ours(data: bytes, page: int, audiveris: str, deadline: float, passes: list[dict]) -> ET.Element:
-    reading = ours.read_pdf(ours.only_pages(data, [page]), audiveris, seconds=deadline - time.monotonic())
+    try:
+        reading = ours.read_pdf(ours.only_pages(data, [page]), audiveris, seconds=deadline - time.monotonic())
+    except ours.ReadError as error:
+        raise HomrFailed(f"page {page}: our reader did not read it either: {error}") from error
     passes += [record | {"page": page} for record in reading.passes]
     return ET.fromstring(reading.musicxml)
 
@@ -125,16 +127,22 @@ def joined_pages(pages: list[ET.Element]) -> bytes:
     if any(page.find("part/measure") is None for page in pages):
         raise HomrFailed("a page without bars")
     widths = _bar_widths(pages[0])
-    usual_layout = Counter(map(str, map(_layout, pages))).most_common(1)[0][0]
+    layouts = [_layout(page) for page in pages]
     for number, page in enumerate(pages, start=1):
+        unusual = 2 * layouts.count(_layout(page)) <= len(pages)
         doubtful = _make_staves_equally_long(page)
         for position, bars in enumerate(zip(*(part.findall("measure") for part in page.findall("part"))), start=1):
-            if position in doubtful or str(_layout(page)) != usual_layout or chance_of_a_right_bar(bars) < RIGHT_BARS["limit"]:
+            if unusual or position in doubtful or chance_of_a_right_bar(bars) < RIGHT_BARS["limit"]:
                 for part, bar in enumerate(bars, start=1):
                     ours.mark_doubtful(bar, f"{number}-{part}-{position}")
         _without_comments(page)
-        for measure in page.iter("measure"):
-            regroup_voices(measure)
+        for part in page.iter("part"):
+            bars = part.findall("measure")
+            for name, bar in enumerate(bars, start=0 if bars[0].get("number") == "0" else 1):
+                bar.set("number", str(name))
+                if name:
+                    bar.attrib.pop("implicit", None)
+                regroup_voices(bar)
     return _opening_numbered(ours.repaired(ours.clean(ours.join_movements([_archive(page) for page in pages]))), widths)
 
 
@@ -167,8 +175,6 @@ def _make_staves_equally_long(page: ET.Element) -> set[int]:
     if doubtful:
         for part, of_part in zip(parts, lines):
             part[:] = [bar for bars in of_part for bar in bars]
-            for number, bar in enumerate(part, start=1):
-                bar.set("number", str(number))
     return doubtful
 
 
@@ -207,7 +213,7 @@ def _bar_widths(page: ET.Element) -> list[int]:
 def _opening_numbered(musicxml: bytes, widths: list[int]) -> bytes:
     unmarked = musicxml.replace(HOMR_READING.encode(), b"homr")
     looks_like_a_pickup = score_index(unmarked).measures[0].name == "0"
-    if not looks_like_a_pickup or len(widths) < 2 or widths[0] > WIDEST_PICKUP * median(widths[1:]):
+    if not looks_like_a_pickup or not any(widths[1:]) or widths[0] > WIDEST_PICKUP * median(widths[1:]):
         return musicxml
     root = ET.fromstring(musicxml)
     for part in root.iter("part"):
