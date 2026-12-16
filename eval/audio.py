@@ -427,11 +427,7 @@ def local_keys(drafted: draft.Draft, audio: dict) -> list:
 def spell(midi_pitch: int, key_name: str) -> tuple[str, int, int]:
     tonic = key_name.rstrip("m")
     centre = "FCGDAEB".index(tonic[0]) - 1 + 7 * (tonic[1:].count("#") - tonic[1:].count("b") - tonic[1:].count("-"))
-    fifths = (7 * midi_pitch) % 12
-    fifths += 12 * int(np.ceil((centre - 5 - fifths) / 12))
-    step, alter = "FCGDAEB"[(fifths + 1) % 7], (fifths + 1) // 7
-    natural = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}[step]
-    return step, alter, (midi_pitch - alter - natural) // 12 - 1
+    return spelling(midi_pitch, centre)
 
 
 def run_draft(index: ScoreIndex, raw_path: Path) -> draft.Draft:

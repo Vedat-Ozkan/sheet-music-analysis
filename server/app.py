@@ -51,7 +51,7 @@ from starlette.responses import JSONResponse, RedirectResponse, Response
 from engine import correct, draft, from_notes, pictures, read_ahead, read_homr, verovio_workers
 from engine import notes as note_list
 from engine import read_pdf as pdf_reader
-from engine import check_analysis, ledger, output_checks, page_pictures, part_writing, picture_check, reduce
+from engine import check_analysis, ledger, midi_score, output_checks, page_pictures, part_writing, picture_check, reduce
 from engine.annotate import AnnotationError, by_number, leave_out_rejected, render
 from engine.performance import marked_index, performance_text, unclear_tempos
 from engine.annotations import AnnotationList, view_named
@@ -187,7 +187,7 @@ store = BucketStore(BUCKET) if BUCKET else LocalStore(Path(os.environ.get("DATA_
 counter_lock = asyncio.Lock()
 pdf_lock = asyncio.Lock()
 score_work = anyio.CapacityLimiter(1)
-picture_work = anyio.CapacityLimiter(1)
+converting = anyio.CapacityLimiter(1)
 DRAWING_WAIT = 60
 
 
@@ -290,7 +290,8 @@ class FileRefused(ScoreError):
 
 def logged(error: Exception) -> dict:
     if isinstance(error, FileRefused):
-        return {"error": "FileRefused", "reason": str(error), "file_kind": error.kind, "file_bytes": error.size}
+        return {"error": "FileRefused", "reason": str(error), "file_kind": error.kind, "file_bytes": error.size,
+                **({"cause": str(error.__cause__)} if error.__cause__ else {})}
     return {"error": type(error).__name__, **({"reason": str(error)} if type(error) is ScoreError else {})}
 
 
@@ -733,6 +734,15 @@ PICTURE_REFUSED = {
     pictures.PictureRefused: "This picture could not be opened; it may be damaged. The same picture saved again as a JPEG may work.",
 }
 
+MIDI_REFUSED = {
+    midi_score.PlayedIn: ("This MIDI file was recorded by playing, not written note by note, so its bars and beats cannot be worked out. "
+                          "A MusicXML file or a PDF of the score works; a music program that shows the music as notes can export one."),
+    midi_score.NoNotes: "This MIDI file has no notes to show.",
+    midi_score.NotMidi: "This MIDI file could not be read; it may be damaged. The same music exported again may work.",
+    midi_score.TooLarge: (f"This MIDI file is too large to analyse in one go: the most is {midi_score.MAX_NOTES:,} notes and "
+                          f"{midi_score.MAX_BARS:,} bars. A file of just the movement or section works."),
+}
+
 
 @dataclass(frozen=True)
 class Arrival:
@@ -741,19 +751,24 @@ class Arrival:
 
     @property
     def needs_reading(self) -> bool:
-        return self.kind != "musicxml"
+        return self.kind == "pdf" or self.kind in PICTURES
 
 
 async def arrived(sent: bytes) -> Arrival:
     kind = kind_of(sent)
     if kind in PICTURES and HOMR_READS_SCANS:
         try:
-            made = await anyio.to_thread.run_sync(pictures.as_pdf, sent, kind, limiter=picture_work)
+            made = await anyio.to_thread.run_sync(pictures.as_pdf, sent, kind, limiter=converting)
         except pictures.PictureRefused as error:
             raise FileRefused(PICTURE_REFUSED[type(error)], kind, len(sent)) from error
         if len(made) > MAX_SCORE_BYTES:
             raise FileRefused(PICTURE_REFUSED[pictures.TooManyPixels], kind, len(sent))
         return Arrival(kind, made)
+    if kind == "midi":
+        try:
+            return Arrival(kind, await anyio.to_thread.run_sync(midi_score.rebuild, sent, limiter=converting))
+        except tuple(MIDI_REFUSED) as error:
+            raise FileRefused(MIDI_REFUSED[type(error)], kind, len(sent)) from error
     if kind not in ("pdf", "musicxml"):
         raise FileRefused(PICTURES_NOT_READ if kind in PICTURES else NOT_A_SCORE, kind, len(sent))
     return Arrival(kind, sent)
@@ -925,6 +940,24 @@ WORDS_LEFT_OUT = (
 )
 
 
+FROM_MIDI = (
+    "This score was rebuilt from the user's MIDI file, which holds the pitch and time of each note but not how it is written.\n"
+    "Note for the user: \"I turned your MIDI file into written notes. Small details, such as a sharp written as a flat, or which hand "
+    "plays a note, may differ from your own score.{assumed}\"\n"
+)
+ASSUMED_FROM_MIDI = {
+    midi_score.METER_ASSUMED: (" The file names no time signature, so I used 4/4; if your piece is in another time, the bar numbers will "
+                               "not match your score. A MusicXML file from your music program avoids this."),
+    midi_score.PICKUP_UNCLEAR: (" The music may start with a few notes before the first full bar, which the file does not mark, so bar 1 "
+                                "here may begin earlier than bar 1 in your score."),
+}
+
+
+def midi_note(musicxml: str) -> str:
+    assumed = midi_score.assumed_in(musicxml)
+    return "" if assumed is None else FROM_MIDI.format(assumed="".join(said for fact, said in ASSUMED_FROM_MIDI.items() if fact in assumed))
+
+
 def make_draft(score: bytes, code: str, named: tuple[str, str] | None, student_analysis: str | None = None) -> str:
     with stage("parse"):
         mei = load_toolkit(score).getMEI()
@@ -942,7 +975,7 @@ def make_draft(score: bytes, code: str, named: tuple[str, str] | None, student_a
         return (
             f"score_id: {code}\n" + DRAFT_IS_MATERIAL
             + f"The score has measures {numbers}. One beat = {float(unit):g} quarter notes.\n"
-            + (WORDS_LEFT_OUT if read_by_homr(xml_text(score)) else "")
+            + (WORDS_LEFT_OUT if read_by_homr(xml_text(score)) else "") + midi_note(xml_text(score))
             + ANNOTATION_FORMAT + drawing_plan(mei, index) + "\n"
             + NOTES_GUIDE
             + "".join("\n" + text + "\n" for text in (optional(name, make) for name, make in sections) if text)
@@ -1387,7 +1420,7 @@ async def read_pdf(ctx: Context, pdf_file: AttachedFile) -> CallToolResult:
     return await read_pdf_data(data, source, chatgpt_route(*request_parts(ctx)), "read_pdf")
 
 
-NEEDS_NO_READING = "This file is a MusicXML score, not a PDF, so it needs no reading: score_id {score_id} is ready for draft_analysis."
+NEEDS_NO_READING = "This file holds the notes themselves, so it needs no reading: score_id {score_id} is ready for draft_analysis."
 NEEDS_NO_READING_STATUS = "Your file already holds the notes, so nothing has to be read. The analysis comes next."
 
 
@@ -2193,7 +2226,7 @@ async def read_fetched_pdf(ctx: Context, pdf_id: str) -> CallToolResult:
         if await anyio.to_thread.run_sync(store.get, f"scores/{code}.waiting") is not None:
             return waiting_for_choice("read_fetched_pdf", source)
         if await anyio.to_thread.run_sync(store.get, f"scores/{code}") is not None:
-            no_pdf = f"This score is a MusicXML file, not a PDF: score_id {code} is ready for draft_analysis."
+            no_pdf = f"This file holds the notes themselves, so it needs no reading: score_id {code} is ready for draft_analysis."
         else:
             no_pdf = "No PDF has that pdf_id; PDFs are kept for 90 days. choose_score lets the user choose the PDF again."
         log("read_fetched_pdf", platform=source, error="ScoreError", reason=no_pdf)
@@ -2418,7 +2451,7 @@ async def choose_score(ctx: Context) -> CallToolResult:
     return structured_result(
         f"The user now sees a card in which to choose their score file, which will be kept under the id {code}. "
         "The file arrives when the user chooses it in the card, so the next step comes with their message that "
-        f"they have chosen it. For a MusicXML file (a name ending in .mxl, .musicxml or .xml), {code} is the score_id for "
+        f"they have chosen it. For a MusicXML or MIDI file (a name ending in .mxl, .musicxml, .xml, .mid or .midi), {code} is the score_id for "
         f"draft_analysis; for any other file it is the pdf_id for read_fetched_pdf ({PDF_NEXT}).\n"
         f"Note for the user, if they attached their score to the chat: \"{ATTACHED_FILE_SENTENCE}\"",
         {"upload_id": code})
@@ -3186,7 +3219,8 @@ def next_step(arrival: Arrival, code: str) -> str:
     if arrival.needs_reading:
         made = "a picture, kept as a PDF," if arrival.kind in PICTURES else "a PDF,"
         return f"pdf_id: {code}\nIt is {made} for read_fetched_pdf ({PDF_NEXT})."
-    return f"score_id: {code}\nIt is a MusicXML score, ready for draft_analysis."
+    made = "a MIDI file, rebuilt as a score," if arrival.kind == "midi" else "a MusicXML score,"
+    return f"score_id: {code}\nIt is {made} ready for draft_analysis."
 
 
 CLAUDE_DESCRIPTIONS = {
