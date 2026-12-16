@@ -13,7 +13,7 @@ from music21.duration import Duration
 from engine import notes, tint
 from engine.errors import UserError
 from engine.overlay import Box, PageLayout
-from engine.read_pdf import has_assumed_pickup
+from engine.read_pdf import has_assumed_pickup, is_doubt_mark
 from engine.render import Engraving, incoming_ties, load_toolkit, musicxml_text, score_index, shorten_ties
 from engine.score import PITCH, Mark, ScoreIndex, spelled
 
@@ -356,7 +356,7 @@ def replace_bars(score: bytes, corrected: str, *, part: str | None = None) -> by
                     if place not in stated:
                         printed.append((staff, layers.pop() if len(layers) == 1 else None, *place, found))
         for element in list(bar):
-            if element.tag in {"note", "backup", "forward"}:
+            if element.tag in {"note", "backup", "forward"} or is_doubt_mark(element):
                 bar.remove(element)
         insertion = len(bar)
         if len(bar) and bar[-1].tag == "barline" and bar[-1].get("location", "right") == "right":

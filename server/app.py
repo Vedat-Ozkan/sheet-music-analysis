@@ -1861,7 +1861,7 @@ async def read_pdf_card(data: bytes, digest: str, source: str, arrived: bool, pe
         passes = result.passes
         reading = {"score_id": secrets.token_hex(8).upper(), "pages": result.pages, "scan": result.scan,
                    "skipped": [read[page - 1] for page in result.skipped], "of_pages": pages,
-                   "low_resolution": result.low_resolution, "doubtful": result.doubtful, "read_pages": read, "no_music": no_music}
+                   "low_resolution": result.low_resolution, "read_pages": read, "no_music": no_music}
         await anyio.to_thread.run_sync(store.put, f"scores/{reading['score_id']}", result.musicxml)
         await anyio.to_thread.run_sync(store.put, cache_key, json.dumps(reading).encode())
     score, _ = await fetch_given_score(None, reading["score_id"])
@@ -1872,8 +1872,7 @@ async def read_pdf_card(data: bytes, digest: str, source: str, arrived: bool, pe
     await anyio.to_thread.run_sync(store.put, f"scores/{score_id}", score)
 
     def card_drawings():
-        misread, inferred = pdf_reader.problem_spots(score)
-        spots = sorted({*misread, *reading.get("doubtful", [])}), inferred
+        spots = pdf_reader.problem_spots(score)
         index = score_index(score)
         named = ([index.measure(bar).printed for bar in spots[0]], spots[1])
         plain = render(score, AnnotationList(annotations=[]))
@@ -1886,8 +1885,6 @@ async def read_pdf_card(data: bytes, digest: str, source: str, arrived: bool, pe
     with stage("render"):
         shaded, engraving, notice, measures, bars, uneven, uneven_named = await in_turn(card_drawings)
     await anyio.to_thread.run_sync(store.put, shaded_key(score_id), json.dumps(uneven).encode())
-    if reading.get("doubtful"):
-        await anyio.to_thread.run_sync(store.put, doubted_key(score_id), json.dumps(reading["doubtful"]).encode())
     more_pages = shaded.page_count > CARD_PAGES
     if more_pages:
         notice += f" This shows the first {CARD_PAGES} pages; download the PDF to check the rest."
@@ -1906,7 +1903,7 @@ async def read_pdf_card(data: bytes, digest: str, source: str, arrived: bool, pe
     log("read_pdf_work", pages=reading["pages"], scan=reading["scan"], skipped=reading["skipped"], no_music=reading.get("no_music"), cached=bool(cached),
         passes=passes, bars=bars, bars_shaded=len(uneven))
     await anyio.to_thread.run_sync(store.put, reading_key(score_id), json.dumps({"pages": reading.get("of_pages", reading["pages"]), "pdf_digest": digest}).encode())
-    return {"score_id": score_id, "pages": reading["pages"], "of_pages": reading.get("of_pages", reading["pages"]), "scan": reading["scan"], "measures": measures, "bars": bars, "notice": notice, **({"words_left_out": True} if read_by_homr(xml_text(score)) else {}), **({"photo": True} if photo else {}), "image_url": image_url,
+    return {"score_id": score_id, "pages": reading["pages"], "of_pages": reading.get("of_pages", reading["pages"]), "scan": reading["scan"], "measures": measures, "bars": bars, "notice": notice, **({"read_by_homr": True} if read_by_homr(xml_text(score)) else {}), **({"photo": True} if photo else {}), "image_url": image_url,
             "pdf_url": pdf_url, **({"musicxml_url": musicxml_url} if musicxml_url else {}), "more_pages": more_pages, "shaded_bars": uneven_named, "page_images": [base64.b64encode(png).decode() for png in pages]}
 
 
@@ -2212,9 +2209,10 @@ def doubtful_reading(card: dict) -> str:
     shaded, bars = len(card.get("shaded_bars", [])), card.get("bars")
     if not bars or shaded < MOSTLY_DOUBTFUL * bars:
         return ""
-    return (f"Warning for the user: \"Much of this reading is doubtful: {shaded} of its "
-            f"{bars} bars are shaded because their beats don't add up, notes are missing, or notes that should line up "
-            "don't. The analysis may be wrong in those bars.\"\n")
+    why = ("they may be misread" if card.get("read_by_homr") else
+           "their beats don't add up, notes are missing, or notes that should line up don't")
+    return (f"Warning for the user: \"Much of this reading is doubtful: {shaded} of its {bars} bars are shaded because {why}. "
+            "The analysis may be wrong in those bars.\"\n")
 
 
 def pdf_card_result(card: dict, tool: str, source: str) -> CallToolResult:
@@ -2229,7 +2227,7 @@ def pdf_card_result(card: dict, tool: str, source: str) -> CallToolResult:
         "Bars shaded in the reading stay shaded on the drawn page.\n"
         + f"{doubtful_reading(card)}"
         f"Note for the user about the reading (the card does not show it): \"{card['notice']}\"\n"
-        + (WORDS_LEFT_OUT if card.get("words_left_out") else "") + (ONLY_ONE_PHOTO if card.get("photo") else "")
+        + (WORDS_LEFT_OUT if card.get("read_by_homr") else "") + (ONLY_ONE_PHOTO if card.get("photo") else "")
     )
     go_on = f"score_id {card['score_id']} is ready for draft_analysis."
     return structured_result(

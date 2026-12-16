@@ -3,6 +3,7 @@ from __future__ import annotations
 import io
 import json
 import logging
+import math
 import os
 import re
 import subprocess
@@ -10,6 +11,7 @@ import tempfile
 import time
 import xml.etree.ElementTree as ET
 import zipfile
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from statistics import median
@@ -27,9 +29,11 @@ PAGE_WIDTH = 2480
 SHARP_SCAN_SPACING = 4.5
 SMALLEST_USEFUL_SPACING = 3.5
 WIDEST_PICKUP = 0.7
-READER = f"homr-1.0-c9e60c0-a5-else-{ours.READER}"
+READER = f"homr-1.0-c9e60c0-a6-else-{ours.READER}"
 RENDER_PAGES = Path(__file__).with_name("homr_pages.py")
 READ_IMAGES = Path(__file__).with_name("homr_read.py")
+CERTAINTY = re.compile("cost of the lengths, least certain length, pitch, accidental: (.+)")
+RIGHT_BARS = json.loads(Path(__file__).with_name("homr_right_bars.json").read_text())
 TIMED = {"note", "backup", "forward"}
 
 
@@ -45,7 +49,7 @@ def read_pdf(data: bytes, homr: str = HOMR, audiveris: str = ours.AUDIVERIS) -> 
     started = time.monotonic()
     passes: list[dict] = []
     try:
-        return _read_scan(data, homr, passes)
+        return _read_scan(data, homr, passes, audiveris)
     except ours.ScanTooSmall:
         raise
     except Exception as error:
@@ -60,7 +64,7 @@ def read_pdf(data: bytes, homr: str = HOMR, audiveris: str = ours.AUDIVERIS) -> 
     return reading
 
 
-def _read_scan(data: bytes, homr: str, passes: list[dict]) -> PdfReading:
+def _read_scan(data: bytes, homr: str, passes: list[dict], audiveris: str = ours.AUDIVERIS) -> PdfReading:
     deadline = time.monotonic() + HOMR_SECONDS
     pdf = ours.open_pdf(data)
     with tempfile.TemporaryDirectory(prefix="read_homr_") as work:
@@ -70,19 +74,40 @@ def _read_scan(data: bytes, homr: str, passes: list[dict]) -> PdfReading:
         subprocess.run([homr, "-I", str(RENDER_PAGES), str(source), work, str(PAGE_WIDTH), str(ours.MOST_DRAWN_PIXELS)],
                        env=env, check=True, capture_output=True, timeout=HOMR_SECONDS)
         images = {number: Path(work) / f"page-{number}.png" for number in range(1, len(pdf.pages) + 1)}
-        passes += _read_images(homr, images, env, deadline)
-        for record in passes:
-            if record["outcome"] not in ("done", "no music"):
-                raise HomrFailed(f"page {record['page']}: {record.get('problem', record['outcome'])}")
-        skipped = [record["page"] for record in passes if record["outcome"] == "no music"]
-        musicxml, doubtful = joined_pages([image.with_suffix(".musicxml").read_bytes()
-                                           for page, image in images.items() if page not in skipped])
-    heads = {record["page"]: record["note_head"] for record in passes if record["outcome"] == "done" and "note_head" in record}
+        records = _read_images(homr, images, env, deadline)
+        passes += records
+        read = {record["page"]: ET.fromstring(images[record["page"]].with_suffix(".musicxml").read_bytes(), parser=_with_comments())
+                for record in records if record["outcome"] == "done"}
+    if not read:
+        raise HomrFailed("; ".join(f"page {record['page']}: {record.get('problem', record['outcome'])}" for record in records))
+    heads = {record["page"]: record["note_head"] for record in records if record["outcome"] == "done" and "note_head" in record}
     spacing = ours.scan_staff_spacing(data, heads, lambda width: PAGE_WIDTH / width)
     if spacing is not None and spacing < SMALLEST_USEFUL_SPACING:
         raise ours.ScanTooSmall(ours.SCAN_TOO_SMALL.format(ours._pixels(max(1, round(spacing))), ours.SHARP_SCAN_INTERLINE), passes, lasting=True)
-    return PdfReading(musicxml, len(images), True, skipped, passes,
-                      low_resolution=spacing is not None and spacing < SHARP_SCAN_SPACING, doubtful=doubtful)
+    layouts = [_layout(page) for page in read.values()]
+    for record in records:
+        if record["outcome"] not in ("done", "no music"):
+            page = _read_by_ours(data, record["page"], audiveris, deadline, passes)
+            if _layout(page) not in layouts:
+                raise HomrFailed(f"page {record['page']}: our reader found other staves there than homr on the other pages")
+            read[record["page"]] = page
+    musicxml = joined_pages([page for _, page in sorted(read.items())])
+    return PdfReading(musicxml, len(images), True, [record["page"] for record in records if record["outcome"] == "no music"], passes,
+                      low_resolution=spacing is not None and spacing < SHARP_SCAN_SPACING)
+
+
+def _with_comments() -> ET.XMLParser:
+    return ET.XMLParser(target=ET.TreeBuilder(insert_comments=True))
+
+
+def _layout(page: ET.Element) -> list[str]:
+    return [part.findtext("measure/attributes/staves", "1") for part in page.findall("part")]
+
+
+def _read_by_ours(data: bytes, page: int, audiveris: str, deadline: float, passes: list[dict]) -> ET.Element:
+    reading = ours.read_pdf(ours.only_pages(data, [page]), audiveris, seconds=deadline - time.monotonic())
+    passes += [record | {"page": page} for record in reading.passes]
+    return ET.fromstring(reading.musicxml)
 
 
 def _read_images(homr: str, images: dict[int, Path], env: dict, deadline: float) -> list[dict]:
@@ -96,24 +121,34 @@ def _read_images(homr: str, images: dict[int, Path], env: dict, deadline: float)
     return [{"reader": "homr", "page": page, "outcome": unread, **records.get(str(image), {})} for page, image in images.items()]
 
 
-def joined_pages(pages: list[bytes]) -> tuple[bytes, list[int]]:
-    scores = [ET.fromstring(page, parser=ET.XMLParser(target=ET.TreeBuilder(insert_comments=True))) for page in pages]
-    if not scores:
-        raise HomrFailed("no music on any page")
-    if any(score.find("part/measure") is None for score in scores):
+def joined_pages(pages: list[ET.Element]) -> bytes:
+    if any(page.find("part/measure") is None for page in pages):
         raise HomrFailed("a page without bars")
-    widths = _bar_widths(scores[0])
-    doubtful, bars_before = set(), 0
-    for score in scores:
-        _without_comments(score)
-        doubtful |= {bars_before + position for position in _make_staves_equally_long(score)}
-        bars_before += len(score.find("part").findall("measure"))
-        for measure in score.iter("measure"):
+    widths = _bar_widths(pages[0])
+    usual_layout = Counter(map(str, map(_layout, pages))).most_common(1)[0][0]
+    for number, page in enumerate(pages, start=1):
+        doubtful = _make_staves_equally_long(page)
+        for position, bars in enumerate(zip(*(part.findall("measure") for part in page.findall("part"))), start=1):
+            if position in doubtful or str(_layout(page)) != usual_layout or chance_of_a_right_bar(bars) < RIGHT_BARS["limit"]:
+                for part, bar in enumerate(bars, start=1):
+                    ours.mark_doubtful(bar, f"{number}-{part}-{position}")
+        _without_comments(page)
+        for measure in page.iter("measure"):
             regroup_voices(measure)
-    musicxml = ours.repaired(ours.clean(ours.join_movements([_archive(score) for score in scores])))
-    musicxml = _opening_numbered(musicxml, widths)
-    return musicxml, [measure.number for measure in score_index(musicxml).measures
-                      if any(segment.index in doubtful for segment in measure.segments)]
+    return _opening_numbered(ours.repaired(ours.clean(ours.join_movements([_archive(page) for page in pages]))), widths)
+
+
+def chance_of_a_right_bar(bars: tuple[ET.Element, ...]) -> float:
+    found = [CERTAINTY.search(comment.text) for bar in bars for comment in bar if comment.tag is ET.Comment]
+    certainties = [[float(number) for number in certainty[1].split()] for certainty in found if certainty]
+    if len(certainties) < len(bars):
+        return 0
+    return 1 / (1 + math.exp(-RIGHT_BARS["start"] - sum(map(math.prod, zip(RIGHT_BARS["weights"], signs_of_doubt(certainties))))))
+
+
+def signs_of_doubt(certainties: list[list[float]]) -> list[float]:
+    costs, *least_certain = zip(*certainties)
+    return [math.log(sum(costs) + 0.1), *(math.log(1.02 - min(chances)) for chances in least_certain)]
 
 
 def _make_staves_equally_long(page: ET.Element) -> set[int]:
