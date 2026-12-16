@@ -185,10 +185,11 @@ def test_piano_staves_stay_together_without_the_line_at_their_left_edge():
 
 
 @with_homr
-@pytest.mark.parametrize("scan, cut", [(PAGES / "mendelssohn-op44-3-iii-p1-left-edge-cut.pdf", 0), (SCAN, 0.0935)],
-                         ids=["quartet-read-staff-after-staff", "two-piano-systems-read-as-one"])
+@pytest.mark.parametrize("scan, cut", [(PAGES / "mendelssohn-op44-3-iii-p1-left-edge-cut.pdf", 0),
+                                       (PAGES / "ravel-jeux-deau-p4-left-edge-cut.pdf", 0), (SCAN, 0.0935)],
+                         ids=["quartet-read-staff-after-staff", "piano-with-few-bar-lines", "two-piano-systems-read-as-one"])
 def test_a_page_whose_staves_are_grouped_wrongly_is_not_a_reading(scan, cut):
-    with pytest.raises(read_homr.HomrFailed, match="StavesGroupedWrongly"):
+    with pytest.raises(read_homr.HomrFailed, match="GroupingNotKnown"):
         read_homr._read_scan(without_its_left_edge(scan, cut), HOMR, [])
 
 
