@@ -6308,7 +6308,7 @@ The shipped formula is fitted on all 44 scans. Fitted on the tuning scans alone,
 
 **Worse:** Dvorak Op. 8 No. 1 (51 to 50). A bar split in two by a double bar line has its first half filled up to a whole bar, so the bars after it are numbered one too high. A rule for short bars beside double bars, and at the start and end, cured it and five needlessly shaded opening bars, and cost two wrong bars left unshaded; not worth its code.
 
-**Missing bars.** 43 of the 2,927 bars are missing, all but one in the old Pleyel parts, often rests of several bars read as one. 37 of them stand next to a shaded bar.
+**Missing bars.** 43 of the 2,927 bars are missing, all but one in the old Pleyel parts, often rests of several bars read as one. 36 of them stand next to a shaded bar.
 
 **Not done.** Every page repeats the time signature, as before. **NOT RUN:** the unseen scans, the full suite, speed on Cloud Run, photos beyond the existing tests.
 
