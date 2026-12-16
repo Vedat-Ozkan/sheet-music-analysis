@@ -47,7 +47,7 @@ from opentelemetry.sdk.trace.export import BatchSpanProcessor
 from opentelemetry.trace import NonRecordingSpan, SpanContext, StatusCode, TraceFlags
 from pydantic import BaseModel, ConfigDict
 from starlette.requests import Request
-from starlette.responses import JSONResponse, Response
+from starlette.responses import JSONResponse, RedirectResponse, Response
 
 from engine import correct, draft, from_notes, read_ahead, read_homr, verovio_workers
 from engine import notes as note_list
@@ -86,6 +86,7 @@ PROXY_KEYS = [key.encode() for key in (os.environ.get("PROXY_KEY"), os.environ.g
 REFUSED_BODY_SECONDS = 3
 OWN_ADDRESS = os.environ.get("OWN_ADDRESS", "").rstrip("/")
 HOMR_READS_SCANS = os.environ.get("SCAN_READER") == "homr"
+SOURCE = os.environ.get("SOURCE", "https://github.com/Vedat-Ozkan/sheet-music-analysis")
 CLAUDE_UI_DOMAIN = hashlib.sha256(CONNECTOR_URL.encode()).hexdigest()[:32] + ".claudemcpcontent.com"
 HERE = Path(__file__).parent
 
@@ -723,10 +724,12 @@ async def fetch_given_score(score_file: AttachedFile | None, score_id: str | Non
                     asked = await pdf_record(reading)
                     if "careful" in asked:
                         raise ScoreError(PDF_ID_HAS_A_READING.format(kind="careful", score_id=asked["careful"]))
-                    own_quick = source not in CAREFUL_PLATFORMS or await anyio.to_thread.run_sync(
-                        store.get, fact_key(reading, "quick")) is not None
-                    if own_quick and (card := await anyio.to_thread.run_sync(
-                            lambda: store.get(card_of(digest, for_homr(pdf))))):
+                    if source in CAREFUL_PLATFORMS:
+                        chosen = await anyio.to_thread.run_sync(store.get, fact_key(reading, "quick"))
+                        card_key = None if chosen is None else chosen.decode() or card_of(digest)
+                    else:
+                        card_key = card_of(digest, await anyio.to_thread.run_sync(for_homr, pdf))
+                    if card_key and (card := await anyio.to_thread.run_sync(store.get, card_key)):
                         raise ScoreError(PDF_ID_HAS_A_READING.format(kind="quick", score_id=json.loads(card)["score_id"]))
                     raise ScoreError(f"This score is a PDF. read_fetched_pdf with pdf_id {code} reads it and returns "
                                      "the score_id to use here.")
@@ -1300,9 +1303,9 @@ async def read_pdf(ctx: Context, pdf_file: AttachedFile) -> CallToolResult:
 async def read_pdf_data(data: bytes, source: str, route: str | None, tool: str, chosen: str = "") -> CallToolResult:
     digest = hashlib.sha256(data).hexdigest()
     await anyio.to_thread.run_sync(store.add, printed_key(digest), data)
-    if question := await question_first(data, digest, source, route, tool, chosen):
-        return question
     card_key = card_of(digest, await anyio.to_thread.run_sync(for_homr, data))
+    if question := await question_first(data, digest, card_key, source, route, tool, chosen):
+        return question
     if card := await anyio.to_thread.run_sync(store.get, card_key):
         card = json.loads(card)
         log(tool, platform=source, pages=card["pages"], cached="card")
@@ -1401,7 +1404,7 @@ def card_of(digest: str, homr: bool = False) -> str:
 
 
 def card_of_record(pdf: dict) -> str:
-    return card_of(pdf["digest"], pdf.get("homr", False))
+    return pdf.get("quick") or pdf.get("card") or card_of(pdf["digest"])
 
 
 def marker_of(card_key: str) -> str:
@@ -1950,7 +1953,7 @@ async def pdf_id_answer(pdf: dict) -> str:
     return (PDF_ID_WITHOUT_A_SCORE if "quick" in pdf else PDF_NOT_READ_YET).format(again=pdf["again"])
 
 
-async def question_first(data: bytes, digest: str, source: str, route: str | None, tool: str, chosen: str) -> CallToolResult | None:
+async def question_first(data: bytes, digest: str, card_key: str, source: str, route: str | None, tool: str, chosen: str) -> CallToolResult | None:
     if source not in CAREFUL_PLATFORMS:
         return None
     asks = asks_first(source, route)
@@ -1960,12 +1963,13 @@ async def question_first(data: bytes, digest: str, source: str, route: str | Non
         log(tool, platform=source, cached="careful")
         return reading_status(READ_CAREFULLY.format(score_id=record["careful"]), READ_CAREFULLY_STATUS)
     if await anyio.to_thread.run_sync(store.get, fact_key(reading, "quick")) is not None:
+        await keep_fact(reading, "quick", card_key)
         return None
     call = current_call.get() or {}
     if not asks or "yes" in record or time.time() - record.get("asked", 0) < ASKED_FOR_SECONDS:
         if asks:
             call["careful"] = "no"
-        await keep_fact(reading, "quick")
+        await keep_fact(reading, "quick", card_key)
         return None
     try:
         pdf = await anyio.to_thread.run_sync(pdf_reader.open_pdf, data)
@@ -1973,8 +1977,7 @@ async def question_first(data: bytes, digest: str, source: str, route: str | Non
     except Exception as error:
         call["first_look"] = type(error).__name__
         return None
-    question = {"pages": pages, "again": CALL_AGAIN[tool], "digest": digest, "asked": time.time(),
-                "homr": HOMR_READS_SCANS and read_homr.takes(scan, pages)}
+    question = {"pages": pages, "again": CALL_AGAIN[tool], "digest": digest, "asked": time.time(), "card": card_key}
     await anyio.to_thread.run_sync(store.put, reading_key(reading), json.dumps(question).encode())
     call.update(careful="asked", pages=pages, scan=scan)
     first_only = QUICK_FIRST_PAGES.format(count=pdf_reader.READ_PAGES) if pages > pdf_reader.READ_PAGES else ""
@@ -3123,6 +3126,11 @@ async def kit(request: Request) -> Response:
     if name not in KIT_FILES:
         return Response("No such file.", status_code=404)
     return Response((KIT / name).read_bytes(), media_type="text/plain; charset=utf-8", headers={"X-Content-Type-Options": "nosniff"})
+
+
+@mcp.custom_route("/source", methods=["GET"])
+async def source_of_what_runs(request: Request) -> Response:
+    return RedirectResponse(SOURCE)
 
 
 UPLOAD_HEADERS = {"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "POST, OPTIONS",

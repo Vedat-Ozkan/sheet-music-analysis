@@ -134,6 +134,16 @@ def test_claude_is_offered_the_upload_card_score_links_and_cards_on_its_own_doma
     assert card["result"]["contents"][0]["_meta"]["ui"]["domain"].endswith(".claudemcpcontent.com")
 
 
+def test_the_source_address_leads_to_the_code_that_runs(server):
+    class Stay(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args):
+            return None
+
+    with pytest.raises(urllib.error.HTTPError) as sent_on:
+        urllib.request.build_opener(Stay).open(f"{server}/source", timeout=30)
+    assert (sent_on.value.code, sent_on.value.headers["location"]) == (307, "https://github.com/Vedat-Ozkan/sheet-music-analysis")
+
+
 def test_a_chat_can_download_the_careful_reading_kit(server):
     opening = {"notetool.py": "import argparse", "note_rules.py": "import re", "tool.md": "# Reading notes with notetool.py", "reader.md": "# Read one page of printed music"}
     for name, first_words in opening.items():
