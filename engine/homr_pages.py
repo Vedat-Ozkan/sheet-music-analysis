@@ -3,6 +3,9 @@ from pathlib import Path
 
 import pypdfium2
 
-pdf, folder, width = sys.argv[1], Path(sys.argv[2]), int(sys.argv[3])
+pdf, folder, width, most_pixels = sys.argv[1], Path(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4])
 for number, page in enumerate(pypdfium2.PdfDocument(pdf), start=1):
-    page.render(scale=width / page.get_width()).to_pil().convert("RGB").save(folder / f"page-{number}.png")
+    scale = width / page.get_width()
+    if width * page.get_height() * scale > most_pixels:
+        sys.exit(f"page {number} is too tall to draw")
+    page.render(scale=scale).to_pil().convert("RGB").save(folder / f"page-{number}.png")
