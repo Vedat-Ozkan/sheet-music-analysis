@@ -26,8 +26,14 @@ def test_a_production_deploy_that_does_not_name_where_the_careful_reading_is_off
 
 
 def test_a_production_deploy_that_switches_the_careful_reading_off_on_purpose_goes_on(tmp_path):
-    run, called = deploy(tmp_path, CAREFUL_READING="")
+    run, called = deploy(tmp_path, CAREFUL_READING="", SCAN_READER="")
     assert called.startswith("git ")
+
+
+def test_a_production_deploy_that_does_not_name_the_reader_of_scans_stops_before_anything_runs(tmp_path):
+    run, called = deploy(tmp_path, CAREFUL_READING="")
+    assert run.returncode == 1 and "SCAN_READER" in run.stderr
+    assert called == ""
 
 
 def test_a_mistyped_scan_reader_stops_a_staging_deploy_before_anything_runs(tmp_path):
@@ -64,13 +70,14 @@ esac
 
 
 @pytest.mark.parametrize("stage", [(), ("staging",)], ids=["production", "staging"])
-@pytest.mark.parametrize("named, reader", [({"SCAN_READER": "homr"}, "homr"), ({}, "")], ids=["named", "not-named"])
-def test_homr_is_built_checked_and_switched_on_only_when_the_deploy_names_it(tmp_path, stage, named, reader):
-    said, called = released(tmp_path, *stage, **named)
+@pytest.mark.parametrize("reader", ["homr", ""], ids=["homr", "ours"])
+def test_homr_is_built_checked_and_switched_on_only_when_the_deploy_names_it(tmp_path, stage, reader):
+    said, called = released(tmp_path, *stage, SCAN_READER=reader)
     builds = [line for line in called if line.startswith("gcloud builds submit")]
     deploys = [line for line in called if line.startswith("gcloud run deploy")]
     assert builds and all(line.endswith(f"_SCAN_READER={reader}") for line in builds)
     assert len(deploys) == 1 and f"@SCAN_READER={reader}" in deploys[0] and "/tree/c0mm1t@" in deploys[0]
+    assert said.startswith(f"Deploying to {stage[0] if stage else 'production'}: scans will be read by {reader or 'our reader'}\n")
     assert f"Scans are read by {reader or 'our reader'}" in said
 
 

@@ -1568,7 +1568,7 @@ def card_of(digest: str, homr: bool = False) -> str:
 
 
 def card_of_record(pdf: dict) -> str:
-    return pdf.get("quick") or pdf.get("card") or card_of(pdf["digest"])
+    return pdf.get("quick" if "quick" in pdf else "card") or card_of(pdf["digest"])
 
 
 def marker_of(card_key: str) -> str:
