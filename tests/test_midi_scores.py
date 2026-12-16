@@ -6,7 +6,7 @@ from pathlib import Path
 import anyio
 import pytest
 from mcp.client.client import Client
-from music21 import converter, midi
+from music21 import converter, meter, midi
 
 from engine import midi_score
 from engine.render import load_toolkit
@@ -103,6 +103,37 @@ def test_a_clear_pickup_starts_the_score_and_an_unclear_one_leaves_the_bars_as_t
     nocturne_first = score_of(nocturne).parts[0].getElementsByClass("Measure")[0]
     assert not assumed_in(prelude) and prelude_first.number == 0 and prelude_first.duration.quarterLength == 1
     assert assumed_in(nocturne) == [midi_score.PICKUP_UNCLEAR] and nocturne_first.number == 1 and nocturne_first.duration.quarterLength == 6
+
+
+def with_bars(data: bytes, lengths: list[tuple[int, int]]) -> bytes:
+    file = midi.MidiFile()
+    file.readstr(without_time_signatures(data))
+    events, at = [], 0
+    for number, (count, unit) in enumerate(lengths):
+        if number == 0 or lengths[number - 1] != (count, unit):
+            wait = midi.DeltaTime(file.tracks[0], time=at)
+            events += [wait, *midi.translate.timeSignatureToMidiEvents(meter.TimeSignature(f"{count}/{unit}"), includeDeltaTime=False)]
+            at = 0
+        at += file.ticksPerQuarterNote * 4 * count // unit
+    marks = midi.MidiTrack(99)
+    marks.events = [*events, midi.DeltaTime(marks, time=at), *midi.translate.getEndEvents(marks)[-1:]]
+    file.tracks.insert(0, marks)
+    return file.writestr()
+
+
+@pytest.mark.parametrize("split, bars", [([(3, 4), (1, 4)], 1), ([(1, 4), (3, 4)], 1), ([(2, 4), (3, 4)], 2)])
+def test_a_bar_split_at_a_phrase_end_is_one_bar_and_bars_of_their_own_stay(split, bars):
+    whole = (4, 4) if (1, 4) in split else (5, 4)
+    meters = midi_score.read_events(with_bars(ETUDE.read_bytes(), [whole] * 3 + split + [whole] * 3)).meters
+    assert len(meters) == 4
+    lines = midi_score.bar_lines(midi_score.without_split_bars(meters), Fraction(6 * whole[0] + sum(count for count, _ in split)))
+    assert len(lines) == 6 + bars
+
+
+def test_a_midi_file_that_takes_too_long_is_refused_in_plain_words(chatgpt, monkeypatch):
+    monkeypatch.setattr(midi_score, "SECONDS", 0.1)
+    result, text = attach(chatgpt, PRELUDE.read_bytes())
+    assert result.is_error and text == app.MIDI_REFUSED[midi_score.TooLarge]
 
 
 @pytest.fixture

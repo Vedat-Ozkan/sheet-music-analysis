@@ -3,10 +3,25 @@ from __future__ import annotations
 import io
 import re
 import zipfile
+from dataclasses import dataclass
 
 from engine.render import xml_text
 
-PICTURES = {"jpeg", "png", "webp", "heic", "tiff"}
+
+@dataclass(frozen=True)
+class Picture:
+    pillow: str
+    name: str
+    endings: tuple[str, ...]
+
+
+PICTURES = {
+    "jpeg": Picture("JPEG", "JPEG", (".jpg", ".jpeg")),
+    "png": Picture("PNG", "PNG", (".png",)),
+    "webp": Picture("WEBP", "WebP", (".webp",)),
+    "heic": Picture("HEIF", "HEIC", (".heic", ".heif")),
+    "tiff": Picture("TIFF", "TIFF", (".tif", ".tiff")),
+}
 HEAD = 65536
 PDF_WITHIN = 1024
 STARTS = (

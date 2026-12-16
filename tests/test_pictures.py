@@ -6,13 +6,14 @@ import sys
 import time
 from pathlib import Path
 
+import anyio
 import pikepdf
 import pypdfium2
 import pytest
-from PIL import Image
+from PIL import Image, ImageChops, ImageStat
 
-from engine import pictures, read_homr
-from engine.file_kind import kind_of
+from engine import pictures, read_homr, verovio_workers
+from engine.file_kind import PICTURES, kind_of
 from engine.read_pdf import PdfReading
 from server import app
 from server.measuring import Measuring
@@ -62,6 +63,50 @@ def test_each_kind_of_picture_becomes_the_same_upright_page_every_time(kind):
     assert abs(apart) < 12 and left[0] == pytest.approx(left[1], rel=0.2)
     assert made == pictures.as_pdf(KINDS[kind], kind)
     assert pictures.is_photo(pikepdf.open(io.BytesIO(made))) == (kind != "tiff")
+
+
+TURNED = {1: 0, 3: 180, 6: 90, 8: 270}
+
+
+def marked_as_turned(kind: str, mark: int) -> bytes:
+    facts = Image.Exif()
+    facts[0x0112] = mark
+    page = PAGE.rotate(TURNED[mark], expand=True)
+    return saved(page.convert("L") if kind == "tiff" else page, PICTURES[kind].pillow, exif=facts.tobytes())
+
+
+@pytest.mark.parametrize("mark", TURNED)
+@pytest.mark.parametrize("kind", PICTURES)
+def test_a_picture_with_a_rotation_mark_is_turned_upright_once(kind, mark):
+    made = only_image(pictures.as_pdf(marked_as_turned(kind, mark), kind))
+    apart = ImageChops.difference(made.resize((200, 280)), PAGE.convert("L").resize((200, 280)))
+    assert ImageStat.Stat(apart).mean[0] < 6
+
+
+def test_a_tiff_whose_only_page_is_marked_as_a_reduced_copy_is_refused(server, monkeypatch):
+    answer = attached("read_pdf", saved(PAGE.convert("1"), "TIFF", tiffinfo={pictures.REDUCED_COPY: 1}), monkeypatch)
+    assert answer.is_error and app.PICTURE_REFUSED[pictures.PictureRefused] in text_of(answer)
+
+
+@pytest.mark.parametrize("turns, data", [("heavy_work", KINDS["jpeg"]), ("midi_work", (DATA / "chopin-28-4-mutopia.mid").read_bytes())])
+def test_a_file_whose_turn_does_not_come_is_answered_plainly_and_the_other_queue_goes_on(server, monkeypatch, turns, data):
+    monkeypatch.setattr(app, "TURN_WAIT", 1)
+
+    async def while_held(held):
+        async with getattr(app, held):
+            return (await app.arrived(data)).kind
+
+    other = {"heavy_work": "midi_work", "midi_work": "heavy_work"}[turns]
+    assert anyio.run(while_held, other) == kind_of(data)
+    with pytest.raises(verovio_workers.WorkersBusy):
+        anyio.run(while_held, turns)
+    monkeypatch.setattr(app, "arrived", lambda sent: while_turn_is_out())
+    refused = chosen(server, data)
+    assert refused.status_code == 503 and refused.json()["error"] == app.BUSY_STATUS
+
+
+async def while_turn_is_out():
+    raise verovio_workers.WorkersBusy("no turn")
 
 
 def test_nothing_about_the_phone_or_the_place_is_kept():
@@ -165,6 +210,8 @@ def test_the_careful_reading_in_chatgpt_works_from_the_page_this_server_made_of_
     question = text_of(attached("read_pdf", KINDS[kind], monkeypatch))
     steps = text_of(call("careful_reading", {"score_id": reading_id(question)}))
     address = re.search(r"curl -fsSL (\S+) -o picture\.pdf", steps)[1]
+    again = text_of(call("careful_reading", {"score_id": reading_id(question)}))
+    assert address in again
     page = app.store.get(f"files/{address.rsplit('/', 1)[1]}")
     (tmp_path / "picture.pdf").write_bytes(page)
     subprocess.run([sys.executable, app.KIT / "notetool.py", "pages", "picture.pdf", "pages"], cwd=tmp_path, check=True)

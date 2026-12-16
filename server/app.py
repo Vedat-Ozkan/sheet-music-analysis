@@ -187,13 +187,27 @@ store = BucketStore(BUCKET) if BUCKET else LocalStore(Path(os.environ.get("DATA_
 counter_lock = asyncio.Lock()
 pdf_lock = asyncio.Lock()
 score_work = anyio.CapacityLimiter(1)
-converting = anyio.CapacityLimiter(1)
+heavy_work = asyncio.Lock()
+midi_work = asyncio.Lock()
+TURN_WAIT = 60
 DRAWING_WAIT = 60
 
 
 async def in_turn(function, *args):
     await anyio.to_thread.run_sync(verovio_workers.claim)
     return await anyio.to_thread.run_sync(function, *args, limiter=score_work)
+
+
+async def alone(turns: asyncio.Lock, function, *args):
+    try:
+        with anyio.fail_after(TURN_WAIT):
+            await turns.acquire()
+    except TimeoutError as error:
+        raise verovio_workers.WorkersBusy(f"no turn came within {TURN_WAIT} s") from error
+    try:
+        return await anyio.to_thread.run_sync(function, *args)
+    finally:
+        turns.release()
 
 
 @asynccontextmanager
@@ -590,7 +604,8 @@ LIMIT_MESSAGE = (
 )
 
 NOTES_FILES = "a MusicXML file (.mxl or .musicxml), a MIDI file (.mid)"
-FILES_TAKEN = (f"{NOTES_FILES}, a PDF of printed music or a photo of one printed page (JPEG, PNG, WebP, HEIC or TIFF)"
+PICTURE_NAMES = " or ".join(", ".join(picture.name for picture in PICTURES.values()).rsplit(", ", 1))
+FILES_TAKEN = (f"{NOTES_FILES}, a PDF of printed music or a photo of one printed page ({PICTURE_NAMES})"
                if HOMR_READS_SCANS else f"{NOTES_FILES} or a PDF of printed music")
 PDF_OR_PHOTO = "a PDF or a photo" if HOMR_READS_SCANS else "a PDF"
 ONE_PHOTO = "One photo is one page: several photos are not joined, so a piece of several pages needs one PDF. "
@@ -768,7 +783,7 @@ async def arrived(sent: bytes) -> Arrival:
     kind = kind_of(sent)
     if kind in PICTURES and HOMR_READS_SCANS:
         try:
-            made = await anyio.to_thread.run_sync(pictures.as_pdf, sent, kind, limiter=converting)
+            made = await alone(heavy_work, pictures.as_pdf, sent, kind)
         except pictures.PictureRefused as error:
             raise FileRefused(PICTURE_REFUSED[type(error)], kind, len(sent)) from error
         if len(made) > MAX_SCORE_BYTES:
@@ -776,7 +791,7 @@ async def arrived(sent: bytes) -> Arrival:
         return Arrival(kind, made)
     if kind == "midi":
         try:
-            return Arrival(kind, await anyio.to_thread.run_sync(midi_score.rebuild, sent, limiter=converting))
+            return Arrival(kind, await alone(midi_work, midi_score.rebuild_apart, sent))
         except tuple(MIDI_REFUSED) as error:
             raise FileRefused(MIDI_REFUSED[type(error)], kind, len(sent)) from error
     if kind not in ("pdf", "musicxml"):
@@ -812,9 +827,11 @@ async def fetch_given_score(score_file: AttachedFile | None, score_id: str | Non
     with stage("fetch"):
         if score_file:
             data = await download_attachment(score_file.download_url)
+            if HOMR_READS_SCANS and (kind := kind_of(data)) in PICTURES:
+                raise FileRefused(READ_IT_FIRST.format(file="a picture"), kind, len(data))
             arrival = await arrived(data)
             if arrival.needs_reading:
-                raise FileRefused(READ_IT_FIRST.format(file="a picture" if arrival.kind in PICTURES else "a PDF"), arrival.kind, len(data))
+                raise FileRefused(READ_IT_FIRST.format(file="a PDF"), arrival.kind, len(data))
             return arrival.data, "score_file"
         if score_id:
             code = clean_id(score_id)
@@ -848,6 +865,12 @@ async def fetch_given_score(score_file: AttachedFile | None, score_id: str | Non
 
 def publish(data: bytes, extension: str, suffix: str = "") -> str:
     name = f"{secrets.token_urlsafe(12)}{suffix}.{extension}"
+    store.put(f"files/{name}", data)
+    return f"{PUBLIC_BASE_URL}/files/{name}"
+
+
+def published_once(data: bytes, digest: str) -> str:
+    name = f"{pseudonym(f'picture/{digest}')}.pdf"
     store.put(f"files/{name}", data)
     return f"{PUBLIC_BASE_URL}/files/{name}"
 
@@ -953,7 +976,8 @@ WORDS_LEFT_OUT = (
 FROM_MIDI = (
     "This score was rebuilt from the user's MIDI file, which holds the pitch and time of each note but not how it is written.\n"
     "Note for the user: \"I turned your MIDI file into written notes. Small details, such as a sharp written as a flat, or which hand "
-    "plays a note, may differ from your own score.{assumed}\"\n"
+    "plays a note, may differ from your own score. If the music has repeats, the file may write them out in full, so bar numbers can "
+    "differ from your printed score.{assumed}\"\n"
 )
 ASSUMED_FROM_MIDI = {
     midi_score.METER_ASSUMED: (" The file names no time signature, so I used 4/4; if your piece is in another time, the bar numbers will "
@@ -1339,8 +1363,8 @@ PDF_WAIT = "a PDF usually takes a minute or two to read; a long one can take sev
 PDF_NEXT = ("its first result may be a question about how to read the PDF; a quick reading usually takes a minute or two, "
             "and a long one can take several minutes")
 BUSY_MESSAGE = (
-    f"The service is busy: another PDF is being read right now, and {PDF_WAIT}. The user's PDF can be sent again "
-    "in a few minutes."
+    "The service is busy with another file right now, which usually takes a minute or two. The user's file can be sent "
+    "again in a few minutes."
 )
 SAME_FILE_WAIT = 100
 REQUEST_SECONDS = 900
@@ -1395,7 +1419,7 @@ claiming = asyncio.Lock()
     title="Read a PDF of sheet music",
     description=(
         "Reads the music from a PDF of printed sheet music (born-digital or scanned) "
-        + ("or a photo of one printed page (JPEG, PNG, WebP, HEIC or TIFF) " if HOMR_READS_SCANS else "") + "that the user attached, and shows "
+        + (f"or a photo of one printed page ({PICTURE_NAMES}) " if HOMR_READS_SCANS else "") + "that the user attached, and shows "
         "the user the engraved result in a card, with bars that may be misread shaded. Returns a score_id for "
         "draft_analysis and a note about the reading for the user; a PDF's first result may instead be a question about "
         f"how to read it, without a score_id. Only the first {pdf_reader.READ_PAGES} pages are read. "
@@ -1824,9 +1848,10 @@ async def read_pdf_card(data: bytes, digest: str, source: str, arrived: bool, pe
                 data = await anyio.to_thread.run_sync(pdf_reader.only_pages, data, read)
             log("read_pdf_work", **await anyio.to_thread.run_sync(pdf_reader.file_facts, data))
             try:
-                with stage("omr"):
-                    result = await anyio.to_thread.run_sync(
-                        pictures.read_photo if photo else (read_homr if homr else pdf_reader).read_pdf, data)
+                async with heavy_work:
+                    with stage("omr"):
+                        result = await anyio.to_thread.run_sync(
+                            pictures.read_photo if photo else (read_homr if homr else pdf_reader).read_pdf, data)
             except pdf_reader.ReadError:
                 raise
             except Exception:
@@ -2440,7 +2465,7 @@ class NotChosenYet(ScoreError):
 
 
 ENDINGS = (".mxl,.musicxml,.xml,.mid,.midi,audio/midi,.pdf,application/pdf"
-           + (",.jpg,.jpeg,.png,.webp,.heic,.heif,.tif,.tiff,image/jpeg,image/png,image/webp,image/heic,image/tiff" if HOMR_READS_SCANS else ""))
+           + ("".join(f",{','.join(picture.endings)},image/{kind}" for kind, picture in PICTURES.items()) if HOMR_READS_SCANS else ""))
 ATTACHED_FILE_SENTENCE = (
     "I can't pass a file attached to the chat to the analysis tool, so please choose the same file again in the card below."
 )
@@ -2791,7 +2816,7 @@ async def careful_reading(ctx: Context, score_id: str) -> CallToolResult:
     steps = for_product({"claude": CAREFUL_STEPS_WITH_TOOLS, "other": CAREFUL_STEPS}, source)
     digest = pdf.get("digest") or pdf.get("pdf_digest")
     printed = digest and await anyio.to_thread.run_sync(store.get, printed_key(digest))
-    file = (PDF_OF_THE_PICTURE.format(address=await anyio.to_thread.run_sync(publish, printed, "pdf"))
+    file = (PDF_OF_THE_PICTURE.format(address=await anyio.to_thread.run_sync(published_once, printed, digest))
             if source != "claude" and printed and fact_of_pdf(pictures.is_made_here, printed) else ATTACHED_PDF)
     starting = CAREFUL_STARTING.format(minutes=careful_minutes(pages, source))
     return CallToolResult(content=[TextContent(type="text", text=ask + starting + steps.format(
@@ -3343,6 +3368,9 @@ async def upload(request: Request) -> Response:
     except FileRefused as error:
         log("upload", platform=source, **mark, **logged(error))
         return upload_refused(str(error), 415)
+    except verovio_workers.WorkersBusy:
+        log("upload", platform=source, **mark, error="busy", file_kind=kind_of(data), file_bytes=len(data))
+        return upload_refused(BUSY_STATUS, 503)
     device = request.headers.get("x-device") or request.query_params.get("device", "")
     person = f"device:{device}" if re.fullmatch(r"[0-9a-f]{32}", device) else None
     if not await sent_before(person, data):

@@ -11,7 +11,6 @@ import zlib
 import pikepdf
 from PIL import ExifTags, Image
 
-FORMATS = {"jpeg": "JPEG", "png": "PNG", "webp": "WEBP", "heic": "HEIF", "tiff": "TIFF"}
 MOST_PIXELS = 50_000_000
 KEPT_PIXELS = 24_000_000
 MOST_TIFF_PAGES = 20
@@ -42,8 +41,10 @@ class TooManyPages(PictureRefused):
 
 
 def as_pdf(data: bytes, kind: str) -> bytes:
+    from engine.file_kind import PICTURES
+
     try:
-        made = subprocess.run([sys.executable, "-P", __file__, kind], input=data, capture_output=True, timeout=SECONDS,
+        made = subprocess.run([sys.executable, "-P", __file__, PICTURES[kind].pillow], input=data, capture_output=True, timeout=SECONDS,
                               env={name: os.environ[name] for name in ("PATH", "PYTHONPATH") if name in os.environ})
     except subprocess.TimeoutExpired as error:
         raise PictureRefused("took too long") from error
@@ -74,27 +75,29 @@ def read_photo(data: bytes):
         raise ReadError(UNREAD, passes, lasting=not timed_out) from error
 
 
-def _converted(data: bytes, kind: str) -> bytes:
-    if kind == "heic":
+def _converted(data: bytes, form: str) -> bytes:
+    if form == "HEIF":
         import pillow_heif
 
         pillow_heif.register_heif_opener(thumbnails=False)
-    picture = Image.open(io.BytesIO(data), formats=[FORMATS[kind]])
+    picture = Image.open(io.BytesIO(data), formats=[form])
     pdf = pikepdf.new()
-    for _ in _pages_of(picture, kind):
+    for _ in _pages_of(picture, form):
         if picture.width * picture.height > MOST_PIXELS:
             picture.draft(picture.mode, (picture.width // 2, picture.height // 2))
         if picture.width * picture.height > MOST_PIXELS:
             sys.exit(TOO_MANY_PIXELS)
         _add_page(pdf, _upright_on_white(picture))
-    pdf.Root[MADE_FROM] = pikepdf.String("scan" if kind == "tiff" else "photo")
+    if not pdf.pages:
+        sys.exit("no page in this picture")
+    pdf.Root[MADE_FROM] = pikepdf.String("scan" if form == "TIFF" else "photo")
     out = io.BytesIO()
     pdf.save(out, deterministic_id=True)
     return out.getvalue()
 
 
-def _pages_of(picture: Image.Image, kind: str):
-    if kind != "tiff":
+def _pages_of(picture: Image.Image, form: str):
+    if form != "TIFF":
         yield picture
         return
     if picture.n_frames > MOST_TIFF_PAGES:
@@ -106,6 +109,7 @@ def _pages_of(picture: Image.Image, kind: str):
 
 
 def _upright_on_white(page: Image.Image) -> Image.Image:
+    page.load()
     turned = page.getexif().get(ExifTags.Base.Orientation, 1)
     share = min(1, (KEPT_PIXELS / (page.width * page.height)) ** 0.5)
     if page.mode.startswith("I"):

@@ -2,9 +2,12 @@ from __future__ import annotations
 
 import bisect
 import re
+import subprocess
+import sys
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from fractions import Fraction
+from pathlib import Path
 
 from music21 import chord, clef, duration, key, layout, meter, note, pitch, stream, tempo, tie
 from music21.musicxml.m21ToXml import GeneralObjectExporter
@@ -25,6 +28,8 @@ LOWEST_SPLIT, HIGHEST_SPLIT = 55, 70
 PICKUP_STEP = Fraction(1, 2)
 CLEAR_PICKUP = 1.5
 KEY_WINDOW = 2
+SECONDS = 30
+REFUSED = 3
 MAJOR = (6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88)
 MINOR = (6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17)
 MADE_FROM_MIDI = "rebuilt-from-midi"
@@ -266,8 +271,19 @@ def bar_lines(meters: list[Meter], last: Fraction) -> list[Bar]:
     return regular(bars)
 
 
+def without_split_bars(meters: list[Meter]) -> list[Meter]:
+    kept, rest = meters[:1], meters[1:]
+    while rest:
+        around, (first, second, after) = kept[-1], (*rest[:3], None, None)[:3]
+        split = (after is not None and after.label == around.label and 1 in (first.count, second.count)
+                 and first.at + first.bar_length == second.at and second.at + second.bar_length == after.at
+                 and after.at - first.at == around.bar_length and (first.at - around.at) % around.bar_length == 0)
+        kept, rest = (kept, rest[3:]) if split else ([*kept, first], rest[1:])
+    return kept
+
+
 def bars_of(meters: list[Meter], notes: list[Played]) -> tuple[list[Bar], bool]:
-    from_start = meters if meters and meters[0].at == 0 else [Meter(Fraction(0), 4, 4), *meters]
+    from_start = without_split_bars(meters if meters and meters[0].at == 0 else [Meter(Fraction(0), 4, 4), *meters])
     shifted, unclear = with_pickup(from_start, notes)
     return bar_lines(shifted, max(n.end for n in notes)), unclear
 
@@ -492,3 +508,25 @@ def rebuild(data: bytes) -> bytes:
         score.insert(0, layout.StaffGroup(parts, symbol="brace"))
     assumed = [METER_ASSUMED] * (not events.meters) + [PICKUP_UNCLEAR] * pickup_unclear
     return _saying_so(GeneralObjectExporter(score).parse(), assumed)
+
+
+def rebuild_apart(data: bytes) -> bytes:
+    try:
+        made = subprocess.run([sys.executable, "-m", "engine.midi_score"], input=data, capture_output=True, timeout=SECONDS,
+                              cwd=Path(__file__).parent.parent)
+    except subprocess.TimeoutExpired as error:
+        raise TooLarge(f"took over {SECONDS} seconds") from error
+    if made.returncode == REFUSED:
+        name, reason = made.stderr.decode().splitlines()[-1].split(": ", 1)
+        raise {kind.__name__: kind for kind in (NotMidi, NoNotes, PlayedIn, TooLarge)}[name](reason)
+    if made.returncode:
+        raise NotMidi(made.stderr.decode(errors="replace")[-300:])
+    return made.stdout
+
+
+if __name__ == "__main__":
+    try:
+        sys.stdout.buffer.write(rebuild(sys.stdin.buffer.read()))
+    except UserError as refusal:
+        print(f"{type(refusal).__name__}: {refusal}", file=sys.stderr)
+        sys.exit(REFUSED)

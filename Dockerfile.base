@@ -45,4 +45,4 @@ WORKDIR /app
 COPY --from=build /app/.venv .venv
 COPY --from=build /audiveris/opt/audiveris /opt/audiveris
 COPY --from=build /opt/homr /opt/homr
-ENV PATH=/app/.venv/bin:$PATH PYTHONUNBUFFERED=1
+ENV PATH=/app/.venv/bin:$PATH PYTHONUNBUFFERED=1 MALLOC_ARENA_MAX=2
