@@ -196,7 +196,7 @@ def test_a_pdf_whose_reading_failed_for_a_passing_reason_is_read_again_when_sent
 def test_a_scan_too_small_to_read_tells_the_user_in_the_card_too(server, monkeypatch):
     too_small = pdf_reader.SCAN_TOO_SMALL.format("3 pixels", pdf_reader.SHARP_SCAN_INTERLINE)
     def unreadable(data):
-        raise pdf_reader.ScanTooSmall(too_small, [{"setting": 0, "outcome": "timeout", "interlines": [11]}])
+        raise pdf_reader.ScanTooSmall(too_small, [{"setting": 0, "outcome": "timeout", "interlines": {1: [11]}}])
 
     monkeypatch.setattr(app.pdf_reader, "read_pdf", unreadable)
     result = call("read_pdf", ATTACHED)
