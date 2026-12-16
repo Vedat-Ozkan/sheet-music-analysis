@@ -870,7 +870,7 @@ def publish(data: bytes, extension: str, suffix: str = "") -> str:
 
 
 def published_once(data: bytes, digest: str) -> str:
-    name = f"{pseudonym(f'picture/{digest}')}.pdf"
+    name = f"{pseudonym(f'picture {digest}')}.pdf"
     store.put(f"files/{name}", data)
     return f"{PUBLIC_BASE_URL}/files/{name}"
 
