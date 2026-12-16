@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 from collections import defaultdict
 from copy import copy
-from itertools import product
 from math import lcm, log
 
 import numpy as np
@@ -52,7 +51,8 @@ def without_tuplet(token):
 
 
 def tuplets_of(beam):
-    return [(printed, played) for printed, played in TUPLETS.items() if sum(beam) % (printed * min(beam)) == 0]
+    return [(printed, played) for printed, played in TUPLETS.items()
+            if sum(beam) % (printed * min(beam)) == 0 and all(("note", length * played // printed) in WRITTEN for length in beam)]
 
 
 def beams_of(bar):
@@ -81,7 +81,7 @@ def lengths_for(token, symbols, beam):
         plain = without_tuplet(token)
         for printed, played in [(1, 1), *tuplets_of(beam)]:
             in_the_tuplet = WRITTEN.get((token[:4], LENGTHS[plain] * played // printed))
-            if in_the_tuplet and in_the_tuplet != token:
+            if in_the_tuplet:
                 found.append((0, in_the_tuplet, printed))
     return found
 
@@ -102,11 +102,12 @@ def ways_to_read(bar, metre=None):
                 alike[symbol.position, symbol.rhythm].append(symbol)
         if not alike:
             continue
-        together = [(sum(cost for cost, *_ in chosen),
-                     [(voice, length, tuplet, beams.get((place, voice))) for (voice, _), (_, length, tuplet) in zip(alike, chosen)])
-                    for chosen in product(*(lengths_for(token, symbols, beams.get((place, voice)))
-                                            for (voice, token), symbols in alike.items()))]
-        together = sorted(together, key=lambda way: way[0])[:MOST_FOR_A_CHORD]
+        together = [(0, [])]
+        for (voice, token), symbols in alike.items():
+            beam = beams.get((place, voice))
+            together = [(cost + more, [*notes, (voice, length, tuplet, beam)]) for cost, notes in together
+                        for more, length, tuplet in lengths_for(token, symbols, beam)]
+            together = sorted(together, key=lambda way: way[0])[:MOST_FOR_A_CHORD]
         rests = missed_rests(chord)
         longer = {}
         for moment, (cost, before) in ways.items():

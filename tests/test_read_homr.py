@@ -40,7 +40,8 @@ PICKUP, NO_PICKUP = (PAGES / "dvorak-op8-1-p1.musicxml").read_bytes(), (PAGES / 
 SCAN, TYPESET = DATA / "chopin-op67-small-page-scan.pdf", DATA / "chopin-28-4-mutopia.pdf"
 READING = (DATA / "chopin_prelude_op28_no4_reading.musicxml").read_bytes()
 QUARTET = [(PAGES / f"mendelssohn-op44-3-ii-p{page}.musicxml").read_bytes() for page in (1, 2)]
-LIKELY_RIGHT = "cost of the lengths, least certain length, pitch, accidental: 0 1 1 1"
+CERTAINTY = "cost of the lengths, least certain length, pitch, accidental: {}"
+LIKELY_RIGHT = CERTAINTY.format("0 0.97 0.99 0.99")
 THREE_PAGES = pages_of_paper(3)
 with_homr = pytest.mark.skipif(not os.path.exists(HOMR), reason="homr is not installed; set HOMR")
 with_audiveris = pytest.mark.skipif(not os.path.exists(AUDIVERIS), reason="Audiveris is not installed; set AUDIVERIS")
@@ -178,9 +179,9 @@ def test_a_page_with_other_staves_than_homr_found_is_not_joined(tmp_path, monkey
     assert reading.passes[-1]["outcome"] == "given up" and reading.musicxml == QUARTET[0]
 
 
-@pytest.mark.parametrize("certainty, doubted", [(LIKELY_RIGHT, False), (LIKELY_RIGHT.replace(" 0 ", " 9 "), True),
-                                                (LIKELY_RIGHT[:-1] + "0.4", True), (None, True)],
-                         ids=["sure", "lengths-do-not-fit", "accidental-unsure", "no-certainty"])
+@pytest.mark.parametrize("certainty, doubted", [(LIKELY_RIGHT, False), (CERTAINTY.format("30 0.97 0.99 0.99"), True),
+                                                (CERTAINTY.format("0 0.5 0.5 0.5"), True), (None, True)],
+                         ids=["sure", "lengths-do-not-fit", "symbols-unsure", "no-certainty"])
 def test_a_bar_is_doubted_by_what_homr_was_sure_of(certainty, doubted):
     musicxml = joined_pages([page(PICKUP, certainty)])
     bars = [measure.number for measure in score_index(musicxml).measures]
