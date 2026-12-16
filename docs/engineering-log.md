@@ -6030,6 +6030,243 @@ Single pages come closer: the harmony exam has a page whose only music is a scan
 
 **Known gaps, left on purpose.** The second review built two files on which a real scan is called typeset: a scan painted through a tiling pattern beside a small picture, and a page whose crop box is far larger than its media box. None of the 1,933 PDFs on this PC does either, and the only effect is that the sender of such a file gets no scan warning.
 
+### 299. homr on scans of music it has not been trained on: both versions pass a rule written beforehand (2026-12-15, branch `homr-1.0`, no code change, nothing released)
+
+**Question.** homr is a second PDF reader, tried on staging in November [169, 171, 172, 174]. It looked far better than ours on scans, but most test pages were of works in its training collections. Does the lead hold on other works, and is version 0.7.1 or 1.0 the better one?
+
+**Set and rule.** 23 scans already on this PC, 1,300 bars, 61 pages, 9 composers, each with the correct score made from the same edition (DCML collections, converted with MuseScore 4.7.7): 20 for piano (Medtner, Schulhoff, Rachmaninoff, Liszt, Poulenc, Wagner, Dvorak), a Mendelssohn quartet movement, and a violin and a cello part by Pleyel in a 1780s print. None was found in homr's training collections: every PDMX score (about 254,000) and the local OpenScore songs and quartets were searched for runs of 12 notes, and the same search does find Mozart K. 545, the Bach prelude and the Beethoven movement of our older scan set. GrandStaff is not on this PC; its published composers are not among the nine. The pass rule was written before any reader ran: more bars exact with a 95% range above zero, fewer wrong bass notes, no more scores with a wrong bar count, no larger share of bars wrong without a warning, at least 400 bars from 12 scores by 4 composers.
+
+| 23 scans, 1,300 bars | Ours (sma.8) | homr 0.7.1 | homr 1.0 |
+|---|---|---|---|
+| Bars exact | 133 (10.2%) | 585 (45.0%) | 698 (53.7%) |
+| Lead over ours, points, 95% range | | 29 to 40 | 30 to 56 |
+| Wrong bass notes at bar starts, of 1,273 | 781 | 207 | 228 |
+| Scores with a wrong bar count | 6 | 6 | 2 |
+| Bars wrong without a warning | 420 (32.3%) | 349 (26.8%) | 296 (22.8%) |
+| Piano, 963 bars, exact | 124 | 455 | 578 |
+| Not piano, 337 bars, exact | 9 | 130 | 120 |
+
+Both versions pass. By the rule 1.0 is the better: fewer wrong bar counts, and more exact bars. Our reader could not read two one-page scans and lost a page of a third; its Waltz (0 of 71 bars) has the opening bass clef of the left hand missed, checked on the drawn page.
+
+**Bar counts.** On the ten songs of entry 174, 1.0 miscounted two: it took the paper's lower edge for a staff (4 extra bars), and read a bar line after a small note in brackets in the voice staff only (1 extra). Finding this opened two songs of a set meant for totals only. On the new scans its two misses are the one-staff parts: it took three lines of the violin part for one system (0 of 108 bars exact; 0.7.1 got 47), and lost 5 bars of the cello part. 0.7.1 adds an empty bar at repeat signs and first and second endings; with bars that have no notes or rests in any part dropped, its wrong counts fall from 6 to 2 and nothing else moves. 1.0 also numbered one Medtner piece from bar 0 although it has no pickup, which is 48 of its 228 wrong bass notes.
+
+**Clean typeset PDFs.** 15 of the `bench` set (works homr may have trained on), then 6 typeset Bartok Bagatelles the search did not find, an extra check outside the rule:
+
+| Bars exact / wrong without a warning | Ours | homr 0.7.1 | homr 1.0 |
+|---|---|---|---|
+| `bench`, 534 bars | 438 / 33 | 425 / 82 | 467 / 41 |
+| Bartok, 310 bars | 248 / 36 | 229 / 58 | 272 / 26 |
+
+"homr for scans, ours for clean PDFs" holds against 0.7.1 and no longer against 1.0. The lead on `bench` could be chance (95% range -0.4 to 11.9 points; Bartok 0.0 to 12.3), and homr writes no lyrics or words, which this scoring does not count.
+
+**Note positions.** homr writes each note's place on the page as a comment, and our import drops comments. Turning them into the `default-x` our reader's files carry took about ten lines in the test script. With them our check that notes sounding together stand together also runs on homr's output: bars wrong without a warning fall from 296 to 223 for 1.0, but right bars shaded rise from 44 to 231, so its limits would have to be set again for homr.
+
+**Limits.** Three scores that are not for piano show a direction, not a result. The new set is late-romantic and modern piano music, harder than most uploads. Each page was read once. Our reader's time limit was raised four times, so a busy PC could not fail it. Lyrics, words and dynamics are not scored.
+
+**NOT RUN:** the staging adapter with 1.0; phone photos; the full suite (no code changed). Rule, scan list, scripts and readings are on the owner's PC in `sheet-music-gate/build-2026-12-15` (`HOMR-RULE.md`, `HOMR-SCANS.md`, `homr-work`).
+
+### 301. Scans read by homr on staging, our reader as the fallback (2026-12-15, branch `homr-1.0`, nothing deployed)
+
+**What.** With `SCAN_READER=homr` (staging only; `server/deploy.sh` refuses it for production) a PDF that `is_scan` calls a scan is read by homr at commit c9e60c0, every other PDF by our reader. A page is left out only when homr itself says it has no music. Anything else that goes wrong, in homr or in our handling of what it writes, its 300 seconds running out, two pages side by side, or staves whose grouping is not certain (entry 302): our reader reads the PDF in what is left of the 480 seconds. Readings of scans are stored under a name of their own, so stored readings of other PDFs keep their cards and scans are read again when sent again. The one-reading-at-a-time lock and the daily limits are the same code as before.
+
+**One-staff pages.** homr decides by a small model which staves belong together. On 339 scanned pages it joined staves on 71 of the 90 one-staff pages (Pleyel's parts). A first rule, splitting when most staves stood alone, missed about a third of those. The second: in music for several staves a line joins them at the left edge; if no two neighbouring staves on a page are joined by one, each staff stands alone. It held on 89 of the 90 one-staff pages and fired on none of the 247 others, all of them upright and whole. On a cropped page or a dark photo it split staves that homr had grouped correctly; entry 302 replaces it. The violin part went from 0 to 38 of 108 bars exact, the cello part stayed at 16 of 98 (our reader: 9 and 0), so one-staff scans stay with homr.
+
+**Bar 0.** An opening bar counts as a pickup only if its notes take at most 0.7 of the width of the bars after it. Over 56 readings this removed the one false bar 0 (Medtner Op. 26 No. 2, wrong bass notes 49 to 1) and changed no other. On the fresh scans below one false bar 0 remains, in a violin part. The cost: a real pickup wider than that becomes bar 1 and every later number is one too high. Of 150 songs and pieces with a pickup, measured in our own engraving, two cross the limit (Brahms, "Regenlied" Op. 59 No. 3, and "Zum Ossa sprach der Pelion" Op. 5 No. 5).
+
+**Other guards.** A staff that begins left of the music and is short is dropped (one known case, the paper's edge in a song; no other staff on the 339 pages). Two pages on one sheet: homr reads only the left one, without saying so; all 15 such sheets now go to our reader, and no other page does.
+
+**Results.** Tuned on the 23 scans of entry 299, then 449 bars of seven scans kept back, read once:
+
+| | Ours, 23 scans | homr | Ours, 7 fresh scans | homr, first reading | homr, staves levelled |
+|---|---|---|---|---|---|
+| Bars exact | 133 of 1,300 | 734 | 48 of 449 | 225 | 261 |
+| Wrong bass notes at bar starts | 781 of 1,273 | 149 | 150 of 429 | 89 | 79 |
+| Scores with a wrong bar count | 6 | 2 | 3 | 2 | 2 |
+| Bars wrong without a warning | 420 (32.3%) | 274 (21.1%) | 71 (15.8%) | 125 (27.8%) | 87 (19.4%) |
+| Right bars shaded | 21 | 34 | 15 | 17 | 25 |
+
+homr has more exact bars on every one of the 30 scans. **On the fresh scans it leaves more wrong bars without a warning than our reader**, which shades most of what it reads there. On the first reading, 64% of the bars left unshaded on the fresh scans were exact with homr and 35% with ours, and 73 of the 89 wrong bass notes were in one violin part whose bar numbers slipped.
+
+**A bar lost in one staff.** A review found that homr can read fewer bars in one staff than in the staves beside it, and that our joining then moved that staff one bar early to the end of the piece. Now each line of music is made equally long: the short staff gets an empty bar at the end of the line, and all bars of that line are shaded, because where the bar was lost is not known. It fires on one of the 30 scans (Mendelssohn Op. 44 No. 3, second movement: 57 to 93 of 102 bars exact, wrong without a warning 42 to 4) and changes none of the 23 tuning scans. Shading the whole page instead would catch 2 more wrong bars and shade 34 more right ones. The last column of the table was read after the fault was found on these scans, so they are no longer fresh.
+
+**Warnings.** Note positions stay out. Twelve settings of the column check were tried on entry 299's readings; the gentlest catches 9 more wrong bars and shades 17 more right ones, today's catches 73 and shades 187.
+
+**Time and memory.** Through the server with 4 processors, sharing the PC: 54, 68 and 98 seconds for 4, 7 and 4 pages (our reader 40, 59 and 91); peak memory of everything 2.0 GB (ours 2.9 GB). homr's folder is 549 MB, about 310 MB compressed, estimated from the installed files.
+
+**Licence, open before production.** homr's code is AGPL-3.0, whose section 13 asks whoever changes homr to offer its users the source. `engine/homr_read.py` replaces functions inside homr while it runs, which can be read as a change; the source is public on GitHub, but nothing a user sees offers it. homr's own licence notes say its weights started from ImageNet models, whose terms allow non-commercial research use, and call it open whether those terms carry over. They also say the licence of the GrandStaff training set is not stated where it was downloaded, and that a copy elsewhere is marked MIT.
+
+**What is lost.** homr writes no words: no sung words, tempo words, expression words or chord symbols, and no hairpins or pedal marks.
+
+**On staging** (15 December, with the changes of entries 292 to 300, revision 00225-gst): the image built and homr read its test page inside it. Six public scans were read by homr without an error: 20 pages, mean 27 s a page, slowest 42 s; an 8-page scan took 262 s in all, 233 s of it reading. A seventh file, a clean one, went to our reader. One real ChatGPT chat in each mode ended with a marked page; that is a smoke test only.
+
+**Before production: long scans.** Production has run 1.6 to 1.9 times slower than staging [107], so those 8 pages would take 372 to 442 s, past the 300 s, and our reader would not have enough of the 480 s left. So only scans of up to 4 pages go to homr, and it gets 280 s whatever the length, which leaves our reader about 200 s if homr never answers; longer scans go straight to our reader. A first version kept 50 s a page for our reader; the third review showed that a one-page scan would then have left it 50 s, where the median read takes 43. A question stored before homr is switched on still names our reader, so its id does not find the reading homr makes afterwards; the PDF's own id does, and reading again returns the card. The numbers are arithmetic from the figures above, not a measurement in production: measure both readers there before raising the 4.
+
+**A failed page ends homr's turn.** homr used to go on with the later pages after one it could not read, although our reader then reads the whole PDF: 48 s wasted on a 3-page case. It now stops at the first such page.
+
+**Known gap.** When one staff has a bar too many rather than too few, the right staves get the empty bar, so their later bars are numbered one too high. Seen on one song page; the line is shaded.
+
+**NOT RUN:** start time, a hard 4 GB limit, speed in production, phone photos.
+
+### 302. A page goes to homr's reading only when every boundary between its staves is clear (2026-12-15, rewritten 2026-12-16, branch `homr-grouping`, nothing deployed)
+
+**What was wrong.** A two-page photo of a song came back as 77 bars, where about 43 are printed; a quartet page came back as one part of 137 bars instead of four staves of 38. The staves of one system were read one after another, and the result reached the user as a normal reading. One cause is in homr itself: when the systems of a page do not fit one layout (one staff missed or found twice is enough), it drops all grouping and reads every staff on its own without reporting it.
+
+**Two rules that did not last.** The first took "no line found at the left edge" for "single part". The second compared bar lines as well, but measured their places from each staff's own ends, which a crop or a slant moves, and looked at the evidence in some places only. A review broke it with 28 of 416 damaged pages: an upright quartet cropped just past its left line was read as systems of 3 and 1 staves, 102 bars, twice the printed number, and tilted close-ups were read staff after staff.
+
+**Now one question at every boundary**, that is between each staff and the next: together, apart, or not known.
+- Bar lines are compared by their places on the page. "Straight down the page" is taken from the bar lines' own angles, as a line fitted across the page, because in a photo taken from the side they fan out. The staves' direction counts as little more than a start, for pages with hardly any bar lines.
+- The answer is one sum. A bar line in place (within half a staff space) counts 1 for together, one out of place 2 for apart. A line that joins the two staves, at the left edge or through a bar line, counts 4 for together; no such line counts 4 for apart if the page shows a left line elsewhere. A sum of 2 or more either way is an answer.
+- Boundaries at the same place in the systems are judged together, and none may by itself say the opposite. "The same place" includes the number of staves of both systems, so a boundary between 3 and 1 staves is not mixed with one between 3 and 3.
+- Each staff is read alone if every boundary says apart. homr's grouping is taken if some line joins staves on the page, every boundary inside a system says together and every one between systems says apart. Otherwise homr has failed on the scan and our reader takes over.
+
+On flat survey pages 98.8% of the compared bar lines inside systems stand within half a space of each other, between systems 11%. A line through the gap at a bar line is the strongest new sign: 96% of the true piano boundaries, 99% of the quartet's, half of the song's (the voice is not joined to the piano), and 60 of 3,785 false ones. With it no test for an intact left edge is needed. A line is ink darker than 0.85 of its surroundings: one threshold for the whole page took the dark spine of a curved page for a joining line, and a fixed difference lost the lines of a dark photo.
+
+**A page more than 1 degree out of level is turned level and looked at again**, by the slope of the staves homr found, and only if they all agree within 2 degrees. Tilted by 3 degrees, two excerpts of a Mendelssohn quartet went from 99 to 134 exact bars of 162; Dvorak, Medtner and a cello part, tilted 2 to 5 degrees, read as before within 4 bars (measured with the first form below).
+
+**A first form of this rule failed on photos.** It took the direction from the staves, and the levelling angle from the dark pixels. It passed no page wrongly in the half of the damaged pages that had been set aside (0 of 199, the rule before 20), but none of those was a photo. The hymn photo, one of the known cases, came back as 99 bars, and a second review found 17 of 22 pages leaning by 5 degrees read staff after staff.
+
+**Measured with the final form, through homr's real staff finder.** The set-aside half had been run once with the first form; the simulated photos and the reviewer's pages played no part in choosing the numbers.
+
+| Pages | Right | Refused | Wrongly passed |
+|---|---|---|---|
+| Set-aside damaged pages, 199: rule before | 107 | 72 | 20 |
+| now | 100 | 98 | 1 |
+| Reviewer's damaged pages, 550 | 250 | 300 | 0 |
+| Reviewer's leaning pages (2, 5, 8 degrees, narrowing, photo-like), 140 | 135 | 5 | 0 |
+| Simulated photos and curved pages from 13 pages not damaged before, 39 | 37 | 2 | 0 |
+| Undamaged survey pages with several staves, 218 | 215 | 3 | 0 |
+| Undamaged one-staff pages, 85 | 84 | 1 | 0 |
+
+The pages of the final test are left out everywhere; on 2 more survey pages homr finds no staff. Of the hymn photo, page 1 is grouped rightly and page 2 refused, so our reader gets it and says that the scan is too small.
+
+The one wrong page prints an alternative version (ossia) under the main staves, curved and shaded; the two versions are read one after the other. The rule before failed on it too. Not refused because the ossia is joined to the main staves by a dotted line only.
+
+**Tuning scans of entry 299:** 735 of 1,300 bars exact (734 in entry 301's run), none sent to our reader. `tests/test_read_homr.py`: 42 passed with both real readers; a tilted quartet page the rule before misread is added.
+
+**Cost.** Most close crops go to our reader, because homr's own grouping fails there. On 66 of 192 refused pages of the first form every boundary was clear by itself, so building the systems from the answers would read them; not done. A whole system that homr misses is not seen by this rule.
+
+**Very tall pages** are refused before they are drawn, at our reader's own limit of 19.9 million pixels. Shrinking the picture would not have helped: homr scales every page to 1,920 pixels across, whatever its height.
+
+**NOT RUN:** speed on Cloud Run, other real phone photos, the full suite.
+
+**Too small to read, measured under the staves (2026-12-16, branch `small-scan-limit`).** homr refuses a scan with fewer than 3.5 pixels between staff lines (the measurement is in entry 304). A review found three normal scans refused for good, because the resolution was the width of the page's widest picture over the full width of the page, taken from the page where that came out smallest: a sharp page (14 pixels) after a page with a small logo, a page stored as four strips (11), and a picture on 45% of the page (6). Our own reader used the same measure for its warning and its "too small" message at 11 pixels.
+
+Both readers now judge each page by itself. The check that looks for staves gives about 50 to 100 points on them, the picture under each point is looked up in the page's drawing steps, and its pixels are divided by the area it has in print; a picture's mask counts when it is finer. A page without staves is left out. The smallest page that could be measured decides. Where no staves are found, which happens below about 2.7 pixels, a page counts only if one resolution covers more than half of it; anything else is not measured, and so not refused.
+
+| | Real space | Measured before | Now |
+|---|---|---|---|
+| Logo page, then a sharp page | 14 | 2.6, refused | 14, read |
+| Four strips | 11 | 2.7, refused | 11, read |
+| Picture on 45% of the page | 6 | 2.6, refused | 6, read |
+| Page scanned at 45 dots per inch | 2.9 | 2.9, refused | 2.9, refused |
+
+On 34 other scans (the test data and the tuning pieces) the resolution is the same for 24 and 2 to 8% higher for 8 whose picture does not fill the page; 2 whose pictures sit inside other drawings can be measured for the first time. It takes under 0.1 seconds on most pages, 0.9 on a page without staves.
+
+**Drawing pages could hang the server (found by a second review, 2026-12-16).** Looking for staves draws the page, in the server's own process and without a time limit, while the reading lock is held. One 0.5 MB page that draws its picture 40,000 times ran for over 200 seconds. Choosing the pages to read (`pages_to_read`) had the same weakness for every PDF of two pages or more, also in production. Both now draw in a process of their own with 60 seconds for the whole file. Out of time means the size is not measured, and that the first 8 pages are read, as when no staves are found. The process costs about 0.6 seconds each time. The slowest honest case tried, 20 scanned pages without music, takes 15.5 seconds on this PC.
+
+### 303. What production needs around homr: the deploy, stored questions, missing words, credits and a speed test (2026-12-15, branch `homr-details`, nothing deployed)
+
+**Deploy.** `server/deploy.sh` no longer refuses `SCAN_READER=homr` for production (this replaces "staging only" in entry 301). It must be named on every deploy, passes the same checks as any production deploy, and a deploy without it goes back to our reader. The build's test page is read inside the production image too: it is the same build step. A test runs the whole script for both stages with stand-ins for `git`, `gh` and `gcloud`, with and without the name. The runbook says how to switch on and off.
+
+**Stored questions.** A question kept whether homr was expected, and the lookup rebuilt the reading's name from that, so a switch in between lost the reading. Now the question, and the person's choice of the quick reading, keep the name of the reading itself, and the choice is renewed at every read. The question's id and the chosen PDF's own id both use it. Questions stored by the release before have no name and mean our reader. Tested through the server's tools: read before or after the switch, on and off (these four failed before), and questions as the older release stored them.
+
+**Missing words.** homr writes no lyrics, tempo words, printed chord symbols, pedal marks or hairpins; it does read dynamics such as *f* and *p*. The owner decided that the user is not told unless they ask. So the card, the note about the reading and the site say nothing, and the chat alone gets one line, in the reading's text and again in `draft_analysis`: "If the user asks about missing words or symbols: ... Otherwise this is not mentioned." It looks at the reading itself, so it stays away when our reader took over, and it stays after a correction. Claude, which can get a result's data without its text, has it in the data's `message`. No tool description or note says that a scan's words or chord symbols are read. Tested as Claude and as ChatGPT.
+
+**Credits.** A section on the terms page, approved by the owner as drafted and published only when homr goes live, is linked from every page's footer in place of "PDF reader source (AGPL)" and carries homr's two notices, its exact version and our source. The server's new `/source` address leads to the repository at the commit that runs, so it stays right after a rollback. `engine/homr_read.py` is licensed as homr is, AGPL-3.0 with the homr app permission (`LICENSES/`); `engine/read_homr.py` only starts homr as a separate program and stays MIT.
+
+**Where "1.6 to 1.9 times slower" comes from.** Entry 107 gives no source. Two pairs elsewhere in this log give exactly those ratios: Beethoven Op. 18 No. 4, 109 against 68 s of reading (entry 101), and Chopin Op. 10 No. 12, 171 against 88 s (entry 105), one read each, on 3 and 4 November. Both entries call it unexplained. In a later pair production was the faster: 42 against 62 s (Chopin Op. 28 No. 4). Until entry 173 a read could also lose its processor when the waiting call ended, which happened at 125 s on production's address (entry 105); that can explain part of the 171 s but not the 109. Both stages are deployed with the same processor, memory and limits. So the ratio is two old single reads, not a known property of production, and the cause was not found. What has to be measured is the spread over several fresh machines.
+
+**Speed test, written and approved by the owner, not run yet.** `sheet-music-gate/homr-prod-2026-12-15/speed-test/run.sh` starts a separate, temporary service with production's settings, its own bucket and its own address, reads five public scans of 1 to 4 pages with each reader on three fresh revisions, and deletes the service and the bucket. The client and the report were tried against a local server.
+
+**A risk for the 200 s.** In the logs saved on 26 November, a 4-page scan took our reader 186 s in production. If homr never answers, our reader has 200 s.
+
+**NOT RUN:** the full suite, an image build, a real deploy, the speed test, the switch-off command, the site's publication.
+
+### 304. Users may send what they have: 25 MB, photos, MIDI, and a plain answer for everything else (2026-12-15, branch `any-file`, nothing deployed)
+
+**Why.** In 30 days of production 10 people were refused for files over 10 MB, 7 sent something else than a PDF to `read_pdf`, 6 a scan called too small and 3 a file that was not MusicXML; nothing recorded which kinds those were. The owner approved the list on 15 December.
+
+**One door.** `engine/file_kind.py` names a file from its first bytes, and for an archive from the names inside it. `arrived()` in the server uses it for a ChatGPT attachment, a link and the Claude card alike. A MusicXML or MIDI file sent to `read_pdf` is kept as a score and answered with its score_id; a PDF or a picture sent to `draft_analysis` leads to `read_pdf`. A refused file is logged as `FileRefused` with `file_kind` and `file_bytes`, never its name or contents. The upload card used to refuse a large file by itself, so nothing was logged; it now sends the first 4 KB and the size, and shows the server's answer.
+
+**A fault found on the way.** MuseScore, Finale and Dorico files are zip archives with the same `META-INF/container.xml` as a .mxl file, so they were taken as MusicXML, counted as a new score, and failed at the next step.
+
+**25 MB.** The server, the proxy and the card take 25 MB (Cloud Run refuses bodies over 32 MB). The proxy keeps the body in one block instead of three copies. Peak memory, measured through a local server on 4 processors, reading itself over HTTP as in production, by adding the private memory of all its processes and its temporary files five times a second:
+
+| File | Reader | Others arriving | Peak |
+|---|---|---|---|
+| 4 pages, 600 dpi, colour, 24.6 MB | homr | none | 1.8 GB |
+| the same | homr | 11 uploads of the same size | 2.2 GB |
+| the same | ours | 11 uploads | 2.6 GB |
+| 8 pages, 400 dpi, colour, 25.5 MB | ours | 11 uploads | 2.5 GB |
+| 1 page, 1200 dpi, colour, 15.2 MB | homr | none | 1.5 GB |
+| 48-megapixel HEIC photo | homr | 11 of the same | 2.0 GB |
+
+These had one kind of file arriving at a time; the review below found a mix that did not fit. The scans were made from pages of `tests/data/mozart-k545-1-scan.pdf`. Our own reader fails on the 1200 dpi page ("No music could be read"); its Java memory is capped at 1 GB a pass, which is the likely reason but was not proved. homr reads it.
+
+**Photos.** `engine/pictures.py` turns a JPEG, PNG, WebP, HEIC or TIFF into a PDF before anything is hashed or stored, so questions, caches and the careful reading need no second path. It runs in a process of its own with a memory cap, 30 seconds and none of the server's settings: at most 50 million pixels decoded (a JPEG is opened at a smaller size first, so 200 megapixels work), at most 24 million kept, turned upright, and written again without anything the phone stored. The PDF says inside that it was made here, and whether from a photo or from a TIFF, which is treated as a scan. A photo homr cannot read never goes to our reader: the user is asked for a better picture and offered the careful reading where there is one. In ChatGPT the careful reading downloads the PDF made here, because the chat's sandbox holds the original picture, perhaps HEIC. With `SCAN_READER` off a picture gets one plain sentence, and no tool, card or instruction mentions photos.
+
+Two private user photos through the new path, against an earlier careful reading: 175 of 179 notes (98%, pitch and start; 17 bars, 11 of them shaded for an invented staff) and 65 of 65.
+
+**HEIC.** `pi-heif`, the decoder-only package, was discontinued in July 2026. `pillow-heif` is kept up (last release in November). 1.8.1 is the last for Pillow 12; 1.9.0 needs Pillow 13, which draws our pages too and is a change of its own. Unpacked it is 27 MB. Its own code is BSD-3-Clause; the wheel holds libheif and libde265 (LGPL-3.0) and x265 (GPL-2.0, an encoder we never call).
+
+**Small scans.** Ten tuning pieces (421 bars, 18 pages) shrunk to a given distance between staff lines and read by homr, pieces with their own size below it left as they are:
+
+| Pixels between staff lines | Bars exactly right | Notes right (pitch and time) | Wrong bars not shaded |
+|---|---|---|---|
+| 13 | 52% | 92% | 20% |
+| 9 | 53% | 92% | 24% |
+| 7 | 55% | 92% | 24% |
+| 6 | 52% | 92% | 21% |
+| 5 | 51% | 90% | 23% |
+| 4 | 44% | 88% | 24% |
+| 3 | 20% | 73% | 52% |
+| 2.5 | 3% | 39% | 67% |
+
+Shading here is only what the bar check finds. So homr is useful down to 4 pixels, where our reader asks for 11, and should refuse below 3.5. `engine/read_homr.py` belongs to another branch, so the refusal is a tested patch beside the report, not in this branch. Shrinking a good scan is kinder than a real bad one: of the 17 files users had refused, homr returned notes for 12 and nothing usable for 3, and 2 are typeset and not for homr. Four were compared with the page: two good readings, one partly wrong under coloured light, one a chart that is not a piece of music and came back as invented bars. Scans of more than 4 pages still go to our reader and its limit of 11.
+
+**MIDI.** The November branch `more-score-formats` came over through the one door: `engine/midi_score.py` and its tests for hostile files. New: what had to be assumed (no time signature, an unclear pickup) is written into the rebuilt MusicXML itself, so the note reaches the user at every `draft_analysis`, also after a correction, without a second file. Its figures from November, not measured again: 98% to 100% of the notes of exported files right. Files recorded by playing are refused.
+
+**Other files.** MuseScore, Sibelius, Finale and Dorico files are answered with the export steps, recordings with the sentence that the sheet music is needed. Opening MuseScore files directly would need MuseScore itself: 192 MB to download, 572 MB unpacked (about 440 MB without its updater), 0.4 to 0.9 seconds and 190 MB of memory a file (three public songs and three of our test scores), GPL-3.0.
+
+**Wording.** Sentences a user reads say "your score" where they said "your PDF", so one set of sentences fits a PDF and a photo.
+
+**Checks.** Nearby tests with both readers: 1,379 and 547 passed, 1 skipped, 2 expected failures; the proxy's 36 tests pass.
+
+**After the review (2026-12-15).** A second reviewer found eight points; seven are fixed.
+- *Memory.* homr reading the 24.6 MB scan while 3 requests send an 18 MB transparent PNG, 2 analyse a 24 MB MusicXML file and 6 send scans reached 4,072 and 4,225 MB of 4,096. Now a picture is converted only while no file is being read (one lock, `heavy_work`), and `MALLOC_ARENA_MAX=2` in the image stops the server's threads from each keeping memory of their own. The same mix, measured the same way:
+
+| Reader | Before | With the lock | With the lock and the setting |
+|---|---|---|---|
+| homr, 4 pages, 24.6 MB | 4,072 and 4,225 MB | 3,295 and 3,521 MB | 3,176 MB |
+| ours, 8 pages, 25.5 MB | not measured | 3,709 MB | 3,460 and 3,409 MB |
+
+- *Waiting.* A picture or a MIDI file waits at most 60 seconds for its turn and is then answered with "Another score is being read right now. Send yours again in a few minutes." So a photo sent while a long file is being read can be turned away. MIDI files have a queue of their own.
+- *MIDI.* It is rebuilt in a process of its own with a limit of 30 seconds. MuseScore writes repeats out in full (Haydn's Symphony 104: 294 bars, 417 in the MIDI file), and the file does not show where, so the note to the user now always says that bar numbers can differ. A bar split at a phrase end (3 beats and 1) is joined when the same time signature stands on both sides, the pieces fill exactly one of its bars, and one piece is a single beat; 2/4 and 3/4 between bars of 5/4 stay two bars. Of the reviewer's 38 MuseScore exports, the four that differed from their score only by split bars now have its number of bars. Left as they are: excerpts that start inside a piece, and exports whose bars have other lengths than the score prints.
+- *Rotation.* Pillow turns a marked TIFF while loading it, and we turned it again. The test now covers four rotation marks for all five kinds.
+- *Also:* a TIFF whose only page is marked as a reduced copy is refused; ChatGPT's careful reading reuses one copy of the picture's PDF at one address; picture kinds are listed once, in `engine/file_kind.py`.
+
+Nearby tests after the fixes, with both readers: 2,033 passed, 1 skipped, 2 expected failures.
+
+**NOT RUN:** the full suite; an image build with the new package and the memory setting; a hard 4 GB limit; the proxy on Cloudflare with 25 MB bodies; staging; whether ChatGPT hands an attached photo to `read_pdf` at all.
+
+### 305. homr missed its pass mark on unseen scans, so the release goes out without it (2026-12-16, branch `release-2026-12-16`, not released)
+
+**Method.** The pass mark was fixed on 15 December, before anything was built. 21 scans nobody had read (1,627 bars, 6 composers) were each read once by homr's route and by our reader, with the code frozen at 9558550.
+
+| | Needed | homr | Our reader |
+|---|---|---|---|
+| Bars exactly right | 10 points more | 46.3% | 9.8% |
+| Unshaded bars that are right | at least 70% | **66.5%** | 21.4% |
+| Wrong or missing without shading | at most 22% | **22.6%** | 47.9% |
+| Wrong bass notes at bar starts | fewer | 551 of 1,519 | 870 of 1,519 |
+| Scans refused | | 0 | 2 |
+
+**Result: failed**, on the two marks in bold. The lead in exact bars is 36.6 points (95% range 26.6 to 45.3). No staves were read one after another; a third staff printed in 4 bars of Medtner Op. 34/3 was lost. Only one work (Mendelssohn, 127 bars) has several staves, so this says little about such music.
+
+**Decided.** Production is deployed with `SCAN_READER=`: our reader reads scans, homr is not in the image, and photos are refused with a plain sentence. The site and the skill do not mention photos or homr; undoing the commit "Texts for a release without homr" brings those sentences back. The 21 scans are used up and are not counted again.
+
+**NOT RUN:** the cloud speed test, which was to follow a pass.
+
 ## Reproducing
 
 ```bash

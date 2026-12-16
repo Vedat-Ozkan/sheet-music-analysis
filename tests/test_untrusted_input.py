@@ -30,7 +30,7 @@ class Files(BaseHTTPRequestHandler):
             self.send_response(200)
             self.end_headers()
             chunk = b"x" * (1 << 20)
-            for _ in range(20):
+            for _ in range(30):
                 self.wfile.write(chunk)
         elif self.path == "/public/nowhere":
             self.send_response(302)
@@ -82,7 +82,7 @@ def test_a_redirect_to_a_private_address_is_refused(site, only_public_paths):
 
 
 def test_a_download_stops_at_the_size_limit(site, only_public_paths):
-    with pytest.raises(app.ScoreError, match="larger than 10 MB"):
+    with pytest.raises(app.ScoreError, match="larger than 25 MB"):
         fetch(f"{site}/public/huge")
 
 
@@ -161,5 +161,5 @@ def test_a_score_with_a_byte_order_mark_is_recognised_when_a_letter_is_cut_at_th
     head = codecs.BOM_UTF8 + b'<?xml version="1.0" encoding="UTF-8"?><score-partwise version="3.1"><work><work-title>'
     score = head + b"a" * (65535 - len(head)) + "é".encode() + b"</work-title></work></score-partwise>"
     assert score[65535:65537] == "é".encode()
-    assert app.score_kind(score) == "musicxml"
+    assert app.kind_of(score) == "musicxml"
 

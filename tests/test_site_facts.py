@@ -46,3 +46,12 @@ def test_every_repository_file_the_readme_names_exists():
     readme = (ROOT / "README.md").read_text()
     named = set(re.findall(r"`((?:\.github|docs|engine|eval|plugin|proxy|server|site|skill|tests|tools)/[\w./-]+\.\w+)`", readme))
     assert named and not sorted(path for path in named if not (ROOT / path).exists())
+
+
+def test_the_credits_name_what_runs_in_one_place_that_every_page_links_to():
+    terms = page("terms.html")
+    assert "https://github.com/Vedat-Ozkan/audiveris/tree/5.11.0-sma.8" in terms and "https://mcp.sheetmusicanalysis.com/source" in terms
+    assert 'id="credits"' in terms
+    for path in SITE.glob("*.html"):
+        assert "#credits" in path.read_text(), path.name
+        assert "homr" not in path.read_text().lower(), path.name

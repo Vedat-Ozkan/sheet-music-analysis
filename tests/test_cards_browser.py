@@ -9,11 +9,14 @@ import pytest
 from playwright.sync_api import expect, sync_playwright
 
 from engine.performance import marked_index, performance_text
+from server import app
 
 pytestmark = pytest.mark.xdist_group("cards_browser")
 
 ROOT = Path(__file__).parent.parent
 PDF = ROOT / "tests/data/chopin-28-4-mutopia.pdf"
+TAKEN = app.FILES_TAKEN[0].upper() + app.FILES_TAKEN[1:]
+MOST_BYTES = 5 * 1024 * 1024
 MUSICXML = ROOT / "tests/data/chopin_nocturne_op9_no2.mxl"
 PAGE_PNG = ROOT / "tests/golden/chopin_m1-8_all.png"
 UPLOAD_HEADERS = {"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "POST, OPTIONS",
@@ -78,7 +81,8 @@ class Handler(BaseHTTPRequestHandler):
         elif path.startswith("/cards/"):
             html = (ROOT / "server" / path.removeprefix("/cards/")).read_text()
             html = html.replace("__UPLOAD_URL__", f"http://127.0.0.1:{port}/upload").replace(
-                "__SAMPLES__", f"http://127.0.0.1:{port}/piano/")
+                "__SAMPLES__", f"http://127.0.0.1:{port}/piano/").replace("__MOST_BYTES__", str(MOST_BYTES)).replace(
+                "__FILES_TAKEN__", TAKEN).replace("__ENDINGS__", app.ENDINGS)
             self.answer(200, html.encode())
         elif path == "/page.png":
             self.answer(200, PAGE_PNG.read_bytes(), "image/png")
@@ -161,20 +165,23 @@ def test_upload_card_starts_with_its_instructions(page, upload_server):
     expect(card.locator("#choose")).to_be_visible()
     expect(card.locator("#choose")).to_have_text("Choose your score")
     expect(card.get_by_role("status")).to_have_text(
-        "A MusicXML file (.mxl, .musicxml) or a PDF of printed music. After you choose it, press Enter to send the "
+        f"{TAKEN}. After you choose it, press Enter to send the "
         "message that appears in your reply box.")
     assert sent(page, "ui/notifications/size-changed")[-1]["params"]["height"] > 0
 
 
-def test_upload_card_refuses_a_file_over_10_mb_without_sending_it(page, upload_server):
+def test_upload_card_sends_only_the_start_of_a_file_that_is_too_large_and_shows_the_answer(page, upload_server):
+    refusal = "This file is larger than 25 MB. Choose a smaller one."
+    upload_server.upload_reply = (413, {"error": refusal})
     card = open_card(page, upload_server, "upload-card.html")
     deliver(page, {"upload_id": "ABC123"})
     card.locator("#file").set_input_files(
-        files=[{"name": "big.pdf", "mimeType": "application/pdf", "buffer": b"%PDF" + b"0" * (10 * 1024 * 1024)}])
-    expect(card.locator("#status")).to_have_text("This file is larger than 10 MB. Choose a smaller one.")
+        files=[{"name": "big.pdf", "mimeType": "application/pdf", "buffer": b"%PDF" + b"0" * MOST_BYTES}])
+    expect(card.locator("#status")).to_have_text(refusal)
     expect(card.locator("#status")).to_have_class("error")
     expect(card.locator("#choose")).to_be_visible()
-    assert upload_server.uploads == []
+    [(query, _, body)] = upload_server.uploads
+    assert query == {"id": ["ABC123"], "bytes": [str(MOST_BYTES + 4)]} and body == b"%PDF" + b"0" * 4092
     assert sent(page, "ui/message") == []
 
 
@@ -309,10 +316,10 @@ def test_analysis_card_hides_download_pdf_without_a_pdf_url(page, server):
 
 def test_analysis_card_keys_the_shaded_bars_and_names_them_on_the_image(page, server):
     card = open_card(page, server, "card.html")
-    deliver(page, links(server, caption="What I read from your PDF, every bar", shaded_bars=[18, 19]))
+    deliver(page, links(server, caption="What I read from your score, every bar", shaded_bars=[18, 19]))
     expect(card.locator("#shading")).to_be_visible()
     expect(card.locator("#shading")).to_have_text("Shaded bars may be misread; check them against your copy.")
-    description = "What I read from your PDF, every bar. Shaded bars, which may be misread: 18, 19"
+    description = "What I read from your score, every bar. Shaded bars, which may be misread: 18, 19"
     expect(card.get_by_role("button", name=f"Open the page full size: {description}")).to_be_visible()
     expect(card.get_by_role("img", name=description)).to_be_visible()
 
@@ -478,7 +485,7 @@ def test_analysis_card_says_how_to_send_a_suggestion_that_failed(page, server):
     expect(card.locator("#suggestion")).to_have_value("Show key changes")
 
 
-STILL_READING = "Still reading your PDF: 1 min 40 s so far. What I read appears next, then the analysis."
+STILL_READING = "Still reading your score: 1 min 40 s so far. What I read appears next, then the analysis."
 
 
 def test_reading_card_shows_only_a_status_line_for_a_result_without_an_image(page, server):
@@ -494,8 +501,8 @@ def test_reading_card_status_line_gives_way_to_the_reading(page, server):
     card = open_card(page, server, "card.html")
     deliver(page, {"status": STILL_READING})
     expect(card.get_by_text(STILL_READING)).to_be_visible()
-    deliver(page, links(server, caption="What I read from your PDF, every bar"))
-    expect(card.get_by_text("What I read from your PDF, every bar")).to_be_visible()
+    deliver(page, links(server, caption="What I read from your score, every bar"))
+    expect(card.get_by_text("What I read from your score, every bar")).to_be_visible()
     expect(card.get_by_text(STILL_READING)).to_be_hidden()
 
 
@@ -650,7 +657,7 @@ ANALYSE = {"role": "user", "content": [{"type": "text", "text": "Please analyse 
 
 
 def reading(server):
-    return links(server, caption="What I read from your PDF, every bar")
+    return links(server, caption="What I read from your score, every bar")
 
 
 def tool_calls(page):

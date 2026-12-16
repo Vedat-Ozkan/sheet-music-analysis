@@ -25,10 +25,24 @@ RUN mkdir /audiveris/opt/audiveris/tessdata \
  && curl -fL -o /audiveris/opt/audiveris/tessdata/eng.traineddata https://github.com/tesseract-ocr/tessdata/raw/ced78752cc61322fb554c280d13360b35b8684e4/eng.traineddata \
  && echo "daa0c97d651c19fba3b25e81317cd697e9908c8208090c94c3905381c23fc047  /audiveris/opt/audiveris/tessdata/eng.traineddata" | sha256sum -c
 
+# homr reads scans (engine/read_homr.py) when the deploy names SCAN_READER=homr: its source at the commit we tested, with its licences and weights.
+ARG SCAN_READER=
+COPY server/homr-requirements.txt server/homr-weights.sha256 /tmp/
+RUN mkdir /opt/homr && if [ "$SCAN_READER" = homr ]; then set -e; \
+    uv venv /opt/homr; \
+    uv pip install --python /opt/homr/bin/python --no-deps --require-hashes -r /tmp/homr-requirements.txt; \
+    cd /opt/homr/lib/python3.11/site-packages; \
+    curl -fL https://github.com/liebharc/homr/archive/c9e60c0663d2805c13193db2aca2a7eacd0b773c.tar.gz -o /tmp/homr.tar.gz; \
+    tar xzf /tmp/homr.tar.gz --strip-components=1 --wildcards '*/homr/*' '*/LICENSE*'; \
+    /opt/homr/bin/python -c "from homr.main import download_weights; download_weights(False, False, False)"; \
+    sha256sum -c /tmp/homr-weights.sha256 || { echo "BUILD STOPPED: homr's weights are not the ones we tested (server/homr-weights.sha256)" >&2; exit 1; }; \
+  fi
+
 FROM python:3.11-slim
 # cairo draws the vector PDF (cairosvg); it brings fontconfig, which reads engine/fonts/fonts.conf.
 RUN apt-get update && apt-get install -y --no-install-recommends libcairo2 && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=build /app/.venv .venv
 COPY --from=build /audiveris/opt/audiveris /opt/audiveris
-ENV PATH=/app/.venv/bin:$PATH PYTHONUNBUFFERED=1
+COPY --from=build /opt/homr /opt/homr
+ENV PATH=/app/.venv/bin:$PATH PYTHONUNBUFFERED=1 MALLOC_ARENA_MAX=2

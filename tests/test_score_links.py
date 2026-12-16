@@ -178,11 +178,11 @@ def test_a_card_that_still_puts_its_device_code_in_the_address_is_the_same_devic
     assert now.status_code == 200 and before.status_code == 200 and charged(server, "score") == 1
 
 
-def test_an_upload_sent_without_its_length_is_stopped_at_10_mb(server):
+def test_an_upload_sent_without_its_length_is_stopped_at_the_limit(server):
     server.put("scores/CARD.waiting", b"")
 
     async def flood():
-        for _ in range(11):
+        for _ in range(26):
             yield bytes(1024 * 1024)
 
     async def send():
@@ -191,7 +191,7 @@ def test_an_upload_sent_without_its_length_is_stopped_at_10_mb(server):
             return await browser.post("/upload?id=CARD", content=flood())
 
     answer = anyio.run(send)
-    assert answer.status_code == 413 and "larger than 10 MB" in answer.json()["error"]
+    assert answer.status_code == 413 and "larger than 25 MB" in answer.json()["error"]
 
 
 def test_an_upload_that_arrives_too_slowly_is_given_up(server, monkeypatch):
@@ -300,9 +300,9 @@ def test_a_public_link_that_redirects_to_a_private_address_is_refused(remote):
     assert remote == [f"{PUBLIC}/to-private"]
 
 
-def test_a_download_over_10_mb_is_refused(remote):
+def test_a_download_over_the_limit_is_refused(remote):
     result = call("fetch_score", {"url": f"{PUBLIC}/large.mxl"})
-    assert result.is_error and "larger than 10 MB" in text_of(result)
+    assert result.is_error and "larger than 25 MB" in text_of(result)
 
 
 def test_a_link_counts_towards_the_callers_own_daily_limit_of_new_scores(server, monkeypatch, site):

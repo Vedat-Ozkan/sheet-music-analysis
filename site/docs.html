@@ -47,13 +47,15 @@
   <p><strong>In Claude Code:</strong> plugins you add on the web appear in Claude Code when you sign in with the same account. To add it in Claude Code alone, run <code>/plugin marketplace add Vedat-Ozkan/sheet-music-analysis</code>, then <code>/plugin install sheet-music-analysis@sheetmusicanalysis</code>. If adding it fails because your computer has no GitHub SSH key, set <code>CLAUDE_CODE_PLUGIN_PREFER_HTTPS=1</code> and try again.</p>
 
   <h2>1. Get a score file</h2>
-  <p>The tool reads a <strong>PDF of printed sheet music</strong> or a <strong>MusicXML</strong> file. MusicXML is a file format that stores the notes and other details of a score, so it is used exactly as it is, while the music in a PDF has to be read off the page first, which can bring mistakes. Use MusicXML if you have it: <code>.mxl</code> (compressed) or <code>.musicxml</code> / <code>.xml</code>, up to 10 MB per file (10,485,760 bytes, including for PDFs).</p>
+  <p>The tool takes a <strong>MusicXML</strong> file, a <strong>MIDI</strong> file or a <strong>PDF of printed sheet music</strong>. MusicXML is a file format that stores the notes and other details of a score, so it is used exactly as it is, while the music in a PDF has to be read off the page first, which can bring mistakes. Use MusicXML if you have it: <code>.mxl</code> (compressed) or <code>.musicxml</code> / <code>.xml</code>, up to 25 MB per file (26,214,400 bytes, the same for every kind of file).</p>
   <ul>
     <li>From notation software: MuseScore, Sibelius, Finale and Dorico all export MusicXML (usually under File → Export).</li>
     <li>From online libraries: MuseScore.com and OpenScore offer MusicXML downloads for many public-domain works.</li>
   </ul>
   <p id="samples">To try it first, download a sample and use it as your score: <a href="samples/chopin-nocturne-op9-no2.mxl">Chopin, Nocturne Op. 9 No. 2</a> (MusicXML), <a href="samples/chopin-prelude-op28-no4.pdf">Chopin, Prelude Op. 28 No. 4</a> (a PDF saved from music-writing software) or <a href="samples/kinkel-trennung-scan.pdf">Johanna Kinkel, Trennung</a> (a scanned PDF).</p>
-  <p>PDFs saved directly from music-writing software work best. Scanned printed pages can be read too, but tend to have more reading mistakes. Handwritten music, photos and audio are not supported.</p>
+  <p><strong>MIDI files</strong> (<code>.mid</code>) hold each note's pitch and time, but not how it is written. The tool turns them into written notes, so small details, such as a sharp written as a flat, may differ from your own score, and the chat tells you when it had to assume something. A MIDI file recorded by playing a keyboard is refused, because its bars and beats can't be worked out.</p>
+  <p><strong>PDFs</strong> saved directly from music-writing software work best. Scanned printed pages can be read too, but tend to have more reading mistakes.</p>
+  <p>Handwritten music, photos and audio are not supported. A file from MuseScore, Sibelius, Finale or Dorico has to be exported as MusicXML first.</p>
   <ol>
     <li>Give the PDF the same way as any score (attach it in ChatGPT; in Claude choose it in the card, see <a href="#ask">2. Ask in the chat</a>).</li>
     <li>When careful reading is available in Claude or ChatGPT Work, the chat asks which reading you want. A careful reading looks closely at each page, up to 20 pages with music, and uses your plan allowance. In Claude, it can use a large share of that allowance; Claude normally uses one helper per page on Sonnet at high effort. It also takes much longer. In ChatGPT, real users' pieces of 1 to 4 pages took about 5 to 10 minutes, some less. In Claude, from our own test readings, we expect about 15 to 25 minutes for a piece of up to 3 pages. Longer pieces take longer, and the chat tells you its estimate for your piece before it starts. A quick reading takes about a minute a page or less but can miss notes. Shading flags some doubtful bars on both the reading and the analysis.</li>
@@ -72,7 +74,7 @@
   <p>For a quick reading, the tool looks for music within the first 20 PDF pages. The quick reading reads up to 8 pages with music, skipping title and blank pages, and the careful reading up to 20. For a longer score, use a PDF of just the pages you need. If the chat seems to stop during a quick reading, send the same message again and it will pick up the finished reading.</p>
 
   <h2 id="ask">2. Ask in the chat</h2>
-  <p><strong>In Claude</strong>, don't attach the file: ask for an analysis, and Claude shows a small card where you choose your score file. The card then puts a short message in your reply box: press Enter to send it, and the analysis starts; for a PDF, Claude first asks how to read it. If the reply box stays empty, type "I've chosen it" and send that. Claude can't pass a file attached to the chat to the tool, so if you attached one, choose the same file again in the card. (You can also paste a link to your score instead: a link to a MusicXML file or PDF, or a Google Drive or Dropbox link shared so anyone with the link can view it. For IMSLP, download the PDF yourself and choose it in the card.)</p>
+  <p><strong>In Claude</strong>, don't attach the file: ask for an analysis, and Claude shows a small card where you choose your score file. The card then puts a short message in your reply box: press Enter to send it, and the analysis starts; for a PDF, Claude may first ask how to read it. If the reply box stays empty, type "I've chosen it" and send that. Claude can't pass a file attached to the chat to the tool, so if you attached one, choose the same file again in the card. (You can also paste a link to your score instead: a link to the file itself, or a Google Drive or Dropbox link shared so anyone with the link can view it. For IMSLP, download the PDF yourself and choose it in the card.)</p>
   <p><strong>In ChatGPT</strong>, attach the file to your message.</p>
   <p>Either way, ask the way you would ask a teacher. Some examples:</p>
   <span class="prompt">Analyse the harmony of bars 1–16 of this score.</span>
@@ -145,7 +147,7 @@
 </main>
 
 <footer class="site"><div class="wrap">
-  <div class="footer-links"><a href="./">Home</a><a href="method.html">Accuracy</a><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a><a href="mailto:support@sheetmusicanalysis.com">Support</a><a href="https://github.com/Vedat-Ozkan/sheet-music-analysis">GitHub</a><a href="https://github.com/Vedat-Ozkan/audiveris/tree/5.11.0-sma.8">PDF reader source (AGPL)</a></div>
+  <div class="footer-links"><a href="./">Home</a><a href="method.html">Accuracy</a><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a><a href="mailto:support@sheetmusicanalysis.com">Support</a><a href="https://github.com/Vedat-Ozkan/sheet-music-analysis">GitHub</a><a href="terms.html#credits">Credits and source code</a></div>
   <p>© 2026 Sheet Music Analysis</p>
 </div></footer>
 </body>

@@ -134,6 +134,16 @@ def test_claude_is_offered_the_upload_card_score_links_and_cards_on_its_own_doma
     assert card["result"]["contents"][0]["_meta"]["ui"]["domain"].endswith(".claudemcpcontent.com")
 
 
+def test_the_source_address_leads_to_the_code_that_runs(server):
+    class Stay(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args):
+            return None
+
+    with pytest.raises(urllib.error.HTTPError) as sent_on:
+        urllib.request.build_opener(Stay).open(f"{server}/source", timeout=30)
+    assert (sent_on.value.code, sent_on.value.headers["location"]) == (307, "https://github.com/Vedat-Ozkan/sheet-music-analysis")
+
+
 def test_a_chat_can_download_the_careful_reading_kit(server):
     opening = {"notetool.py": "import argparse", "note_rules.py": "import re", "tool.md": "# Reading notes with notetool.py", "reader.md": "# Read one page of printed music"}
     for name, first_words in opening.items():
@@ -302,7 +312,7 @@ def test_the_upload_card_tool_shows_the_card_that_sends_to_this_server(server):
     port = server.rsplit(":", 1)[1]
     code = shown["structuredContent"]["upload_id"]
     assert not shown.get("isError") and "the next step comes with their message" in shown["content"][0]["text"]
-    assert f"{code} is the pdf_id for read_fetched_pdf" in shown["content"][0]["text"]
+    assert f"{code} is the score_id for draft_analysis; for any other file it is the pdf_id for read_fetched_pdf" in shown["content"][0]["text"]
     assert f"{code} is the score_id for draft_analysis" in shown["content"][0]["text"]
     assert "choose the same file again in the card below" in shown["content"][0]["text"]
     assert card["_meta"]["ui"]["domain"].endswith(".claudemcpcontent.com")
@@ -365,20 +375,20 @@ def test_the_upload_refuses_what_is_not_a_score_and_answers_the_browser_s_prefli
         assert response.headers["Access-Control-Allow-Headers"] == "content-type, x-device"
     page = upload(server, b"<!DOCTYPE html><html><body>Sign in</body></html>", card_id(server))
     empty = upload(server, b"", card_id(server))
-    assert page[0] == 415 and page[1]["Access-Control-Allow-Origin"] == "*" and "not a MusicXML file or a PDF" in page[2]["error"]
+    assert page[0] == 415 and page[1]["Access-Control-Allow-Origin"] == "*" and page[2]["error"] == app.NOT_A_SCORE
     assert empty[0] == 415
 
 
-def test_an_upload_announced_over_10_mb_is_refused_before_its_body_is_read(server):
+def test_an_upload_announced_over_the_limit_is_refused_before_its_body_is_read(server):
     host, port = server.removeprefix("http://").split(":")
     code = card_id(server)
     with socket.create_connection((host, int(port)), timeout=10) as connection:
-        connection.sendall(f"POST /upload?id={code} HTTP/1.1\r\nHost: x\r\nContent-Length: 20000000\r\n\r\n".encode())
+        connection.sendall(f"POST /upload?id={code} HTTP/1.1\r\nHost: x\r\nContent-Length: 30000000\r\n\r\n".encode())
         answer = b""
         while b"larger than" not in answer and (part := connection.recv(4096)):
             answer += part
     answer = answer.decode()
-    assert answer.startswith("HTTP/1.1 413") and "larger than 10 MB" in answer
+    assert answer.startswith("HTTP/1.1 413") and "larger than 25 MB" in answer
 
 
 def test_health_still_answers(server):
@@ -615,7 +625,7 @@ def test_an_ordinary_chatgpt_turn_is_told_how_to_start_the_careful_reading_and_t
     ordinary = answers["ordinary"]
     assert "kit/" not in ordinary and "curl" not in ordinary and "is starting" not in ordinary
     assert ('Note for the user: "I can\'t start the careful reading in this chat. To start it, open a new chat '
-            'and set it to Work, attach your PDF again and ask Sheet Music Analysis for the careful '
+            'and set it to Work, attach your score again and ask Sheet Music Analysis for the careful '
             'reading."') in ordinary
     assert "thinking" not in ordinary
     assert "QUICK1N" not in ordinary
@@ -627,7 +637,7 @@ def test_an_ordinary_chatgpt_turn_is_told_how_to_start_the_careful_reading_and_t
     with running_server(tmp_path, CAREFUL_READING="chatgpt", CHATGPT_APP_NAME="sheet-music-staging") as (url, _):
         call = {"name": "careful_reading", "arguments": {"score_id": "QUICK1N"}, "_meta": SOMEONE_ELSE[1]}
         on_staging = json.loads(as_client(url, ORDINARY_TURN[0], "tools/call", call))["result"]["content"][0]["text"]
-    assert "attach your PDF again and ask sheet-music-staging for the careful reading" in on_staging
+    assert "attach your score again and ask sheet-music-staging for the careful reading" in on_staging
 
 
 def called(server, caller, name, **arguments):
@@ -659,11 +669,11 @@ ROUTES = {"agent": AGENT_TURN, "ordinary": ORDINARY_TURN, "unknown": UNKNOWN_CHA
 
 
 HOW_TO_START_AFTER_THE_ANALYSIS = (
-    '\nNote for the user: "This analysis rests on the quick reading of your PDF, which makes more mistakes, and not all '
+    '\nNote for the user: "This analysis rests on the quick reading of your score, which makes more mistakes, and not all '
     'of them are shaded. The careful reading is more accurate: the chat reads each page itself. A careful reading of this '
     'piece\'s 1 page takes about 5 to 10 minutes, far longer than the quick one, uses your own plan\'s usage, and downloads and runs a small measuring tool from '
     'Sheet Music Analysis in this chat. To start it, open a new chat and set it to Work, attach your '
-    'PDF and ask Sheet Music Analysis for the careful reading."')
+    'score and ask Sheet Music Analysis for the careful reading."')
 
 
 def store_pdfs_per_route(tmp_path, kind):
@@ -762,7 +772,7 @@ def test_every_route_that_can_read_carefully_asks_before_any_reading_and_a_yes_o
                 page = [READ_PAGES[kind].read_text()]
                 handed_in = called(url, caller, "use_careful_reading", score_id=own, pages=page)
                 stored = handed_in["content"][0]["text"]
-                assert not handed_in.get("isError") and "my careful reading of your PDF" in stored, (name, stored)
+                assert not handed_in.get("isError") and "my careful reading of your score" in stored, (name, stored)
                 assert not called(url, caller, "draft_analysis", score_id=stored.split()[1]).get("isError"), name
             pdf_id = f"{name.upper()}NO"
             first = called(url, caller, "read_fetched_pdf", pdf_id=pdf_id)["content"][-1]["text"]
@@ -1034,3 +1044,13 @@ def test_a_band_counts_as_seen_only_for_the_pictures_of_it_the_helper_asked_for(
             careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step="plain", area=band, picture=number)
         after_all = check()
     assert count > 1 and "band 1, x" in after_one and "band 1, x" not in after_all
+
+
+@pytest.mark.parametrize("reader, promised", [("homr", True), ("", False)])
+def test_photos_are_promised_only_where_homr_reads_scans(tmp_path, reader, promised):
+    with running_server(tmp_path, SCAN_READER=reader) as (url, _):
+        card = as_claude(url, "resources/read", {"uri": app.UPLOAD_CARD_URI})["contents"][0]["text"].split("<script>")[0]
+        shown = [json.dumps(as_claude(url, "tools/list", {})), as_client(url, CHATGPT, "tools/list", {}), card]
+    for text in shown:
+        assert ("photo of one printed page" in text) == ("JPEG" in text) == promised and "MIDI" in text
+    assert (".heic" in card) == promised

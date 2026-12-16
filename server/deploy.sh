@@ -4,6 +4,10 @@ cd "$(dirname "$0")/.."
 
 PROJECT=${1:?usage: server/deploy.sh PROJECT_ID [staging]}
 STAGE=${2:-production}
+if [ -n "${SCAN_READER:-}" ] && [ "$SCAN_READER" != homr ]; then
+  echo "SCAN_READER is homr or empty, not $SCAN_READER" >&2
+  exit 1
+fi
 REGION=us-central1
 SERVICE=sheet-music-analysis
 BUCKET=$PROJECT-data
@@ -27,6 +31,10 @@ else
     echo "production deploys name where the careful reading is offered: CAREFUL_READING=chatgpt,claude server/deploy.sh $PROJECT (CAREFUL_READING= offers it nowhere)" >&2
     exit 1
   fi
+  if [ -z "${SCAN_READER+set}" ]; then
+    echo "production deploys name the reader of scans: SCAN_READER=homr, or SCAN_READER= for our reader" >&2
+    exit 1
+  fi
   git fetch -q origin main
   if [ -n "$(git status --porcelain -- Dockerfile Dockerfile.base cloudbuild.yaml pyproject.toml uv.lock engine server skill kit)" ] \
     || [ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ]; then
@@ -42,6 +50,8 @@ else
     exit 1
   fi
 fi
+SCAN_READER=${SCAN_READER:-}
+echo "Deploying to $STAGE: scans will be read by ${SCAN_READER:-our reader}"
 ACCOUNT=$RUN_SERVICE@$PROJECT.iam.gserviceaccount.com
 PROXY_KEY=()
 
@@ -49,6 +59,7 @@ gcloud config set project "$PROJECT"
 if [ "$STAGE" = staging ] && gcloud run services describe "$RUN_SERVICE" --region="$REGION" >/dev/null 2>&1; then
   ACCESS=()
 fi
+SOURCE=https://github.com/Vedat-Ozkan/sheet-music-analysis/tree/$(git rev-parse HEAD)
 KIT_ELSEWHERE=https://raw.githubusercontent.com/Vedat-Ozkan/sheet-music-analysis/$(git rev-parse HEAD)/kit
 if [ -n "${CAREFUL_READING:-}" ] && ! curl -sfI --max-time 15 "$KIT_ELSEWHERE/notetool.py" >/dev/null; then
   echo "the careful reading's kit is not on GitHub at $(git rev-parse --short HEAD): push this commit first ($KIT_ELSEWHERE)" >&2
@@ -93,11 +104,11 @@ cat > /tmp/$SERVICE-cleanup.json <<'EOF'
  {"name": "recent-servers", "action": {"type": "Keep"}, "mostRecentVersions": {"packageNamePrefixes": ["server"], "keepCount": 5}}]
 EOF
 gcloud artifacts repositories set-cleanup-policies "$SERVICE" --location="$REGION" --policy=/tmp/$SERVICE-cleanup.json --no-dry-run
-BASE=$REGION-docker.pkg.dev/$PROJECT/$SERVICE/base:$(cat Dockerfile.base pyproject.toml uv.lock | sha256sum | cut -c1-16)
+BASE=$REGION-docker.pkg.dev/$PROJECT/$SERVICE/base:$( (cat Dockerfile.base pyproject.toml uv.lock; [ -z "$SCAN_READER" ] || cat server/homr-requirements.txt server/homr-weights.sha256) | sha256sum | cut -c1-16)
 if ! gcloud artifacts docker images describe "$BASE" >/dev/null 2>&1; then
-  gcloud builds submit --config=cloudbuild.yaml --substitutions=_DOCKERFILE=Dockerfile.base,_IMAGE="$BASE"
+  gcloud builds submit --config=cloudbuild.yaml --substitutions=_DOCKERFILE=Dockerfile.base,_IMAGE="$BASE",_SCAN_READER="$SCAN_READER"
 fi
-gcloud builds submit --config=cloudbuild.yaml --substitutions=_BASE="$BASE",_IMAGE="$IMAGE"
+gcloud builds submit --config=cloudbuild.yaml --substitutions=_BASE="$BASE",_IMAGE="$IMAGE",_SCAN_READER="$SCAN_READER"
 DIGEST=$(gcloud artifacts docker images describe "$IMAGE" --format='value(image_summary.fully_qualified_digest)')
 cat > /tmp/$SERVICE-sources.json <<'EOF'
 {"rule": [{"action": {"type": "Delete"}, "condition": {"age": 7, "matchesPrefix": ["source/"]}}]}
@@ -113,7 +124,7 @@ gcloud run deploy "$RUN_SERVICE" --image="$DIGEST" --region="$REGION" \
   --service-account="$ACCOUNT" "${ACCESS[@]}" "${PROXY_KEY[@]}" \
   --execution-environment=gen2 --cpu=4 --memory=4Gi --concurrency=12 --min-instances=0 --max-instances=2 --timeout=900 \
   --startup-probe=tcpSocket.port=8080,timeoutSeconds=240,periodSeconds=240,failureThreshold=3 \
-  --set-env-vars="^@^BUCKET=$BUCKET@PUBLIC_BASE_URL=$PUBLIC_BASE_URL@CONNECTOR_URL=${CONNECTOR_URL:-$PUBLIC_BASE_URL/mcp}@KIT_ELSEWHERE=$KIT_ELSEWHERE@CAREFUL_READING=${CAREFUL_READING:-}@OWN_ADDRESS=$OWN_ADDRESS$LIMITS$APP_NAME"
+  --set-env-vars="^@^BUCKET=$BUCKET@PUBLIC_BASE_URL=$PUBLIC_BASE_URL@CONNECTOR_URL=${CONNECTOR_URL:-$PUBLIC_BASE_URL/mcp}@SOURCE=$SOURCE@KIT_ELSEWHERE=$KIT_ELSEWHERE@CAREFUL_READING=${CAREFUL_READING:-}@OWN_ADDRESS=$OWN_ADDRESS@SCAN_READER=$SCAN_READER$LIMITS$APP_NAME"
 if [ "$STAGE" = production ]; then
   REVISION=$(gcloud run services describe "$RUN_SERVICE" --region="$REGION" --format='value(status.latestReadyRevisionName)')
   git tag "prod-${REVISION#$SERVICE-}"
@@ -122,4 +133,5 @@ if [ "$STAGE" = production ]; then
   gcloud artifacts docker tags list "$IMAGE" --filter='tag~/prod-' --format='value(tag.basename())' \
     | sort -r | tail -n +4 | while read -r old; do gcloud artifacts docker tags delete "$IMAGE:$old" --quiet; done
 fi
+echo "Scans are read by ${SCAN_READER:-our reader}"
 echo "Connector URL: ${CONNECTOR_URL:-$PUBLIC_BASE_URL/mcp}"

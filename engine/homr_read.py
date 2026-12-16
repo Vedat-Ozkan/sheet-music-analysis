@@ -1,0 +1,245 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+import contextlib
+import io
+import json
+import re
+import sys
+import time
+import xml.etree.ElementTree as ET
+from collections import defaultdict, namedtuple
+from itertools import pairwise, zip_longest
+from statistics import median
+
+import cv2
+import homr.main
+import homr.staff_detection
+import homr.staff_relations
+import numpy as np
+import onnxruntime
+from homr.main import NoStaffDetectedError, ProcessingConfig, process_image
+from homr.model import BarLine, MultiStaff
+from homr.music_xml_generator import XmlGeneratorArguments, last_time_signatures
+from homr.resize import calc_target_image_size
+from homr.staff_parsing import _assign_parts
+
+LEVEL_ENOUGH = 1
+LEFT_OF_THE_MUSIC = 3
+SHORT_STAFF = 0.75
+STAFF_ENDS = 4
+IN_PLACE = 0.5
+JOINING_LINE = 0.8
+DARKER_THAN_AROUND = 0.85
+SURROUNDINGS = 51
+AT_THE_LEFT = (-4, 2)
+AT_A_BAR_LINE = (-0.5, 0.5)
+BAR_LINE_IN_PLACE, BAR_LINE_OUT_OF_PLACE = 1, 2
+JOINED, NOT_JOINED = 4, 4
+ENOUGH = 2
+TOGETHER, APART = 1, -1
+
+threads, images = int(sys.argv[1]), sys.argv[2:]
+open_model = onnxruntime.InferenceSession
+crop = homr.main.autocrop_with_offset
+detect_staff = homr.main.detect_staff
+detect_single_staffs = homr.main.detect_single_staffs
+repair_systems = homr.main.repair_systems
+left_page = homr.staff_detection._left_page
+join_pieces = homr.staff_relations.join_pieces_with_model
+cropped_widths, out_of_level = [], []
+staffs_before_grouping = []
+Boundary = namedtuple("Boundary", "in_place out_of_place joined_at_the_left joined")
+
+
+class TwoPagesSideBySide(Exception):
+    pass
+
+
+class GroupingNotKnown(Exception):
+    pass
+
+
+def open_without_busy_waiting(*args, **kwargs):
+    options = onnxruntime.SessionOptions()
+    options.intra_op_num_threads = threads
+    options.add_session_config_entry("session.intra_op.allow_spinning", "0")
+    return open_model(*args, sess_options=options, **kwargs)
+
+
+def turned(image, degrees):
+    height, width = image.shape[:2]
+    turn = cv2.getRotationMatrix2D((width / 2, height / 2), degrees, 1)
+    cosine, sine = abs(turn[0, 0]), abs(turn[0, 1])
+    size = round(height * sine + width * cosine), round(height * cosine + width * sine)
+    turn[:, 2] += (size[0] - width) / 2, (size[1] - height) / 2
+    return cv2.warpAffine(image, turn, size, flags=cv2.INTER_CUBIC, borderValue=(255, 255, 255))
+
+
+def crop_level_and_keep_width(image):
+    cropped, offset = crop(image)
+    if abs(out_of_level[-1]) >= LEVEL_ENOUGH:
+        cropped = turned(cropped, out_of_level[-1])
+    cropped_widths.append(cropped.shape[1])
+    return cropped, offset
+
+
+def slope_of(staff):
+    return np.polyfit([point.x for point in staff.grid], [point.y[2] for point in staff.grid], 1)[0]
+
+
+def degrees_out_of_level(staffs):
+    degrees = np.degrees(np.arctan([slope_of(staff) for staff in staffs]))
+    all_agree = np.ptp(degrees) < 2 * LEVEL_ENOUGH
+    return median(degrees) if all_agree else 0
+
+
+def staffs_of_a_level_page(*args):
+    out_of_level.append(0)
+    found = detect_single_staffs(*args)
+    out_of_level.append(degrees_out_of_level(found.staffs))
+    return found if abs(out_of_level[-1]) < LEVEL_ENOUGH else detect_single_staffs(*args)
+
+
+def both_pages_or_none(staffs):
+    kept = left_page(staffs)
+    if len(kept) < len(staffs):
+        raise TwoPagesSideBySide(f"{len(staffs) - len(kept)} of {len(staffs)} staves are on a second page")
+    return kept
+
+
+def staffs_of_the_music(*args):
+    staffs = detect_staff(*args)
+    if not staffs:
+        return staffs
+    left = median(staff.min_x for staff in staffs)
+    width = median(staff.max_x - staff.min_x for staff in staffs)
+    return [staff for staff in staffs
+            if staff.min_x > left - LEFT_OF_THE_MUSIC * staff.average_unit_size or staff.max_x - staff.min_x > SHORT_STAFF * width]
+
+
+def join_pieces_and_keep_staffs(*args):
+    staffs_before_grouping[:] = sorted(join_pieces(*args), key=lambda staff: staff.min_y)
+    return list(staffs_before_grouping)
+
+
+def line_height(staff, line, x):
+    return int(np.interp(x, [point.x for point in staff.grid], [point.y[line] for point in staff.grid]))
+
+
+def lean_of_upright_lines(staffs):
+    square_to_the_staffs = [(x, -slope_of(staff), staff.average_unit_size) for staff in staffs for x in (staff.min_x, staff.max_x)]
+    bar_lines = [(symbol.center[0], -np.tan(np.radians(symbol.box.angle)), symbol.box.size[1])
+                 for staff in staffs for symbol in staff.symbols if isinstance(symbol, BarLine)]
+    x, lean, length = zip(*square_to_the_staffs, *bar_lines)
+    return np.poly1d(np.polyfit(x, lean, 1, w=length))
+
+
+def line_joins(upper, lower, x, y, reach, lean, ink):
+    rows = np.arange(line_height(upper, -1, x), line_height(lower, 0, x))
+    space = upper.average_unit_size
+    if len(rows) < space:
+        return False
+    columns = np.arange(int(x + reach[0] * space), int(x + reach[1] * space) + 1) + np.rint((rows - y) * lean(x)).astype(int)[:, None]
+    gap = np.where((columns >= 0) & (columns < ink.shape[1]), ink[rows[:, None], columns.clip(0, ink.shape[1] - 1)], 0).astype(np.uint8)
+    return cv2.dilate(gap, np.ones((3, int(space / 2) | 1), np.uint8)).mean(axis=0).max() >= JOINING_LINE
+
+
+def inner_bar_lines(staff):
+    ends = STAFF_ENDS * staff.average_unit_size
+    return [symbol.center for symbol in staff.symbols
+            if isinstance(symbol, BarLine) and staff.min_x + ends < symbol.center[0] < staff.max_x - ends]
+
+
+def boundary_between(upper, lower, lean, ink):
+    bar_lines = [inner_bar_lines(upper), inner_bar_lines(lower)]
+    carried_down = [x + (line_height(lower, 2, x) - y) * lean(x) for x, y in bar_lines[0]]
+    fewer, more = sorted((carried_down, [x for x, _ in bar_lines[1]]), key=len)
+    in_place = sum(any(abs(place - other) <= IN_PLACE * upper.average_unit_size for other in more) for place in fewer)
+    joined_at_the_left = any(line_joins(upper, lower, staff.min_x, line_height(staff, 2, staff.min_x), AT_THE_LEFT, lean, ink)
+                             for staff in (upper, lower))
+    joined = joined_at_the_left or any(line_joins(upper, lower, *center, AT_A_BAR_LINE, lean, ink) for center in sum(bar_lines, []))
+    return Boundary(in_place, len(fewer) - in_place, joined_at_the_left, joined)
+
+
+def evidence_for_together(pool, page):
+    bar_lines = sum(BAR_LINE_IN_PLACE * boundary.in_place - BAR_LINE_OUT_OF_PLACE * boundary.out_of_place for boundary in pool)
+    if 2 * sum(boundary.joined for boundary in pool) > len(pool):
+        return bar_lines + JOINED
+    return bar_lines - NOT_JOINED * any(boundary.joined_at_the_left for boundary in page)
+
+
+def all_are(answer, pools, page):
+    return all(answer * evidence_for_together(pool, page) >= ENOUGH
+               and all(answer * evidence_for_together([boundary], page) > -ENOUGH for boundary in pool) for pool in pools)
+
+
+def staffs_by_place(system, parts, staffs):
+    def as_found(piece):
+        middle = (piece.min_x + piece.max_x) / 2
+        return min(staffs, key=lambda staff: abs(line_height(staff, 2, middle) - line_height(piece, 2, middle)))
+
+    return [((part, number), as_found(piece)) for part, staff in zip(parts, system.staffs)
+            for number, piece in enumerate(staff.is_grandstaff and staff.split() or [staff])]
+
+
+def boundaries_by_place(systems, staffs, page):
+    parts = _assign_parts(systems)
+    if parts is None:
+        return None
+    rows = [staffs_by_place(system, of_system, staffs) for system, of_system in zip(systems, parts)]
+    if [id(staff) for row in rows for _, staff in row] != [id(staff) for staff in staffs]:
+        return None
+    inside, between, boundaries = defaultdict(list), defaultdict(list), iter(page)
+    for row, following in zip_longest(rows, rows[1:]):
+        for (place, _), (next_place, _) in pairwise(row):
+            inside[place, next_place].append(next(boundaries))
+        if following:
+            between[row[-1][0], following[0][0], len(row), len(following)].append(next(boundaries))
+    return inside.values(), between.values()
+
+
+def systems_of_the_page(debug, systems):
+    staffs = staffs_before_grouping
+    grey = cv2.cvtColor(debug.original_image, cv2.COLOR_BGR2GRAY)
+    ink = grey < DARKER_THAN_AROUND * cv2.blur(grey, (SURROUNDINGS, SURROUNDINGS))
+    lean = lean_of_upright_lines(staffs)
+    page = [boundary_between(upper, lower, lean, ink) for upper, lower in pairwise(staffs)]
+    if all_are(APART, [pool for pool in (page[::2], page[1::2]) if pool], page):
+        return [MultiStaff([staff], []) for staff in staffs]
+    repaired = repair_systems(debug, systems)
+    by_place = any(boundary.joined for boundary in page) and boundaries_by_place(repaired, staffs, page)
+    if by_place and all_are(TOGETHER, by_place[0], page) and all_are(APART, by_place[1], page):
+        return repaired
+    raise GroupingNotKnown("nothing shows for certain which staves belong together")
+
+
+onnxruntime.InferenceSession = open_without_busy_waiting
+onnxruntime.set_default_logger_severity(3)
+homr.main.autocrop_with_offset = crop_level_and_keep_width
+homr.main.detect_staff = staffs_of_the_music
+homr.main.detect_single_staffs = staffs_of_a_level_page
+homr.main.repair_systems = systems_of_the_page
+homr.staff_relations.join_pieces_with_model = join_pieces_and_keep_staffs
+homr.staff_detection._left_page = both_pages_or_none
+config = ProcessingConfig(enable_debug=False, enable_cache=False, write_staff_positions=False, read_staff_positions=False,
+                          selected_staff=-1, transformer_use_gpu=False, segnet_use_gpu=False, coreml_encoder=False,
+                          title_detection=False)
+meters = None
+for image in images:
+    started = time.monotonic()
+    printed = io.StringIO()
+    try:
+        with contextlib.redirect_stderr(printed):
+            read = process_image(image, config, XmlGeneratorArguments(), meters)
+        meters = last_time_signatures(ET.parse(read).getroot())
+        record = {"outcome": "done"}
+    except NoStaffDetectedError:
+        record = {"outcome": "no music"}
+    except Exception as error:
+        record = {"outcome": "failed", "problem": f"{type(error).__name__}: {error}"[-300:]}
+    note_heads = re.findall(r"Average note head height: ([\d.]+)", printed.getvalue())
+    if note_heads:
+        width = cropped_widths[-1]
+        record["note_head"] = round(float(note_heads[-1]) * width / calc_target_image_size(width, 1)[0], 1)
+    print(json.dumps({"image": image, **record, "seconds": round(time.monotonic() - started, 1)}), flush=True)
+    if record["outcome"] == "failed":
+        break

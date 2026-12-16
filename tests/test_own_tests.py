@@ -64,7 +64,7 @@ def test_our_own_upload_refused_as_too_large_is_logged_as_ours(locked):
         connection.putheader(name, value)
     connection.endheaders()
     assert connection.getresponse().status == 413
-    assert [line.get("ours") for line in logged(store, "upload") if line.get("error") == "too large"][-1] is True
+    assert [line.get("ours") for line in logged(store, "upload") if line.get("file_bytes") == app.MAX_SCORE_BYTES + 1][-1] is True
 
 
 def test_our_own_call_with_arguments_the_tool_does_not_take_is_logged_as_ours(locked):

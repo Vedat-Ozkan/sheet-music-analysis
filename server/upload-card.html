@@ -20,11 +20,13 @@
 </head>
 <body>
 <div class="chooser">
-  <label id="choose">Choose your score<input id="file" type="file" accept=".mxl,.musicxml,.xml,.pdf,application/pdf"></label>
-  <span id="status" role="status" aria-live="polite">A MusicXML file (.mxl, .musicxml) or a PDF of printed music. After you choose it, press Enter to send the message that appears in your reply box.</span>
+  <label id="choose">Choose your score<input id="file" type="file" accept="__ENDINGS__"></label>
+  <span id="status" role="status" aria-live="polite">__FILES_TAKEN__. After you choose it, press Enter to send the message that appears in your reply box.</span>
 </div>
 <script>
   const UPLOAD_URL = "__UPLOAD_URL__";
+  const MOST_BYTES = Number("__MOST_BYTES__");
+  const ENOUGH_TO_NAME_THE_KIND = 4096;
   const choose = document.getElementById("choose"), status = document.getElementById("status");
   let nextId = 1;
   const pending = {};
@@ -86,15 +88,13 @@
     const file = event.target.files[0];
     event.target.value = "";
     if (!file) return;
-    if (file.size > 10 * 1024 * 1024) {
-      show("This file is larger than 10 MB. Choose a smaller one.", true);
-      return;
-    }
     choose.hidden = true;
     show("Sending " + file.name + "…");
     let body;
     try {
-      const response = await fetch(UPLOAD_URL + "?id=" + encodeURIComponent(await uploadId), { method: "POST", body: file, headers: { "x-device": device() } });
+      const tooLarge = file.size > MOST_BYTES;
+      const response = await fetch(UPLOAD_URL + "?id=" + encodeURIComponent(await uploadId) + (tooLarge ? "&bytes=" + file.size : ""),
+                                   { method: "POST", body: tooLarge ? file.slice(0, ENOUGH_TO_NAME_THE_KIND) : file, headers: { "x-device": device() } });
       body = await response.json();
     } catch {
       body = { error: "The file could not be sent. Check your connection and choose it again." };
@@ -104,8 +104,9 @@
       show(body.error, true);
       return;
     }
-    showGot(file.name, "Press Enter to send the message in your reply box " + (body.kind === "pdf" ? "and go on with your PDF." : "and start the analysis."),
-            (body.kind === "pdf" ? "Claude may first ask how you want it read. A quick reading usually takes a minute or two, sometimes several. " : "") + "If your reply box is empty, type \"I've chosen it\" and send that.");
+    const toRead = { pdf: "PDF", picture: "photo" }[body.kind];
+    showGot(file.name, "Press Enter to send the message in your reply box " + (toRead ? "and go on with your " + toRead + "." : "and start the analysis."),
+            (toRead ? "Claude may first ask how you want it read. A quick reading usually takes a minute or two, sometimes several. " : "") + "If your reply box is empty, type \"I've chosen it\" and send that.");
     const sent = await request("ui/message", { role: "user", content: [{ type: "text", text: "I've chosen my score: " + file.name }] });
     if (sent.error) showGot(file.name, "Now tell Claude in the chat that you have chosen it.", "");
   });

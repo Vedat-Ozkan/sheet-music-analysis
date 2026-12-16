@@ -75,7 +75,7 @@ def test_the_call_that_starts_a_read_stays_for_it_and_a_repeat_is_told_it_is_sti
     assert "score_id:" in text_of(results["first"])
     assert not results["second"].is_error and "still being read" in text_of(results["second"])
     assert "up to about 10 minutes." in text_of(results["second"])
-    assert re.fullmatch(r"Still reading your PDF: \d+ s so far\. What I read appears next, then the analysis\.",
+    assert re.fullmatch(r"Still reading your score: \d+ s so far\. What I read appears next, then the analysis\.",
                         results["second"].structured_content["status"])
 
 
@@ -187,7 +187,7 @@ def test_the_reading_card_of_a_long_score_shows_two_pages_and_the_pdf_has_them_a
 
 def test_the_reading_card_of_a_short_score_shows_every_bar(monkeypatch, tmp_path):
     result = reading_card(monkeypatch, tmp_path, READING)
-    assert result.structured_content["caption"] == "What I read from your PDF, every bar"
+    assert result.structured_content["caption"] == "What I read from your score, every bar"
     assert "download the PDF" not in text_of(result)
 
 
