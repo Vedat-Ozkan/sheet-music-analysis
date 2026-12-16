@@ -4,7 +4,7 @@
 
 See the [changelog](CHANGELOG.md) for what changed in each release.
 
-Attach a score (MusicXML or PDF) in ChatGPT, or in Claude paste a score link or choose the file in the card and send the message it puts in your reply box, and get back the engraved page with the harmonic analysis drawn on it, the way a theory teacher pencils it in: Roman numerals, cadences, phrases, non-chord tones and voice leading, with numbered callouts that match a written commentary. It can also check a student's own Roman numerals and a chorale's part-writing. Live at **[sheetmusicanalysis.com](https://sheetmusicanalysis.com)**.
+Attach a score (MusicXML, MIDI, PDF or, where scans are read by homr, a photo of one page) in ChatGPT, or in Claude paste a score link or choose the file in the card and send the message it puts in your reply box, and get back the engraved page with the harmonic analysis drawn on it, the way a theory teacher pencils it in: Roman numerals, cadences, phrases, non-chord tones and voice leading, with numbered callouts that match a written commentary. It can also check a student's own Roman numerals and a chorale's part-writing. Live at **[sheetmusicanalysis.com](https://sheetmusicanalysis.com)**.
 
 ![Chopin, Nocturne Op. 9 No. 2, bars 1-8, analysed](site/gallery/chopin-nocturne-op9-no2-all.png)
 
@@ -36,7 +36,7 @@ Every experiment behind these numbers, including the ones that failed, is writte
 
 ```mermaid
 flowchart LR
-    A[MusicXML score or printed PDF] --> B[Read the notes]
+    A[MusicXML, MIDI, PDF<br/>or photo of a page] --> B[Read the notes]
     B --> C[Chat analyses the notes beat by beat]
     C --> D[Draw the marks on the score]
     D --> E[Image and printable PDF]

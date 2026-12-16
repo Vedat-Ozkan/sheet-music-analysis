@@ -9,11 +9,13 @@ import pytest
 from playwright.sync_api import expect, sync_playwright
 
 from engine.performance import marked_index, performance_text
+from server import app
 
 pytestmark = pytest.mark.xdist_group("cards_browser")
 
 ROOT = Path(__file__).parent.parent
 PDF = ROOT / "tests/data/chopin-28-4-mutopia.pdf"
+TAKEN = app.FILES_TAKEN[0].upper() + app.FILES_TAKEN[1:]
 MOST_BYTES = 5 * 1024 * 1024
 MUSICXML = ROOT / "tests/data/chopin_nocturne_op9_no2.mxl"
 PAGE_PNG = ROOT / "tests/golden/chopin_m1-8_all.png"
@@ -79,7 +81,8 @@ class Handler(BaseHTTPRequestHandler):
         elif path.startswith("/cards/"):
             html = (ROOT / "server" / path.removeprefix("/cards/")).read_text()
             html = html.replace("__UPLOAD_URL__", f"http://127.0.0.1:{port}/upload").replace(
-                "__SAMPLES__", f"http://127.0.0.1:{port}/piano/").replace("__MOST_BYTES__", str(MOST_BYTES))
+                "__SAMPLES__", f"http://127.0.0.1:{port}/piano/").replace("__MOST_BYTES__", str(MOST_BYTES)).replace(
+                "__FILES_TAKEN__", TAKEN).replace("__ENDINGS__", app.ENDINGS)
             self.answer(200, html.encode())
         elif path == "/page.png":
             self.answer(200, PAGE_PNG.read_bytes(), "image/png")
@@ -162,7 +165,7 @@ def test_upload_card_starts_with_its_instructions(page, upload_server):
     expect(card.locator("#choose")).to_be_visible()
     expect(card.locator("#choose")).to_have_text("Choose your score")
     expect(card.get_by_role("status")).to_have_text(
-        "A MusicXML file (.mxl, .musicxml) or a PDF of printed music. After you choose it, press Enter to send the "
+        f"{TAKEN}. After you choose it, press Enter to send the "
         "message that appears in your reply box.")
     assert sent(page, "ui/notifications/size-changed")[-1]["params"]["height"] > 0
 

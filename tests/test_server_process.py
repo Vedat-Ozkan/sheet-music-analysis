@@ -1044,3 +1044,13 @@ def test_a_band_counts_as_seen_only_for_the_pictures_of_it_the_helper_asked_for(
             careful_call(url, CLAUDE, "look_at_page", score_id=own, page=1, step="plain", area=band, picture=number)
         after_all = check()
     assert count > 1 and "band 1, x" in after_one and "band 1, x" not in after_all
+
+
+@pytest.mark.parametrize("reader, promised", [("homr", True), ("", False)])
+def test_photos_are_promised_only_where_homr_reads_scans(tmp_path, reader, promised):
+    with running_server(tmp_path, SCAN_READER=reader) as (url, _):
+        card = as_claude(url, "resources/read", {"uri": app.UPLOAD_CARD_URI})["contents"][0]["text"].split("<script>")[0]
+        shown = [json.dumps(as_claude(url, "tools/list", {})), as_client(url, CHATGPT, "tools/list", {}), card]
+    for text in shown:
+        assert ("photo of one printed page" in text) == ("JPEG" in text) == promised and "MIDI" in text
+    assert (".heic" in card) == promised

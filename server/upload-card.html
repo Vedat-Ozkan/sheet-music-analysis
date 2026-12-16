@@ -20,8 +20,8 @@
 </head>
 <body>
 <div class="chooser">
-  <label id="choose">Choose your score<input id="file" type="file" accept=".mxl,.musicxml,.xml,.pdf,application/pdf"></label>
-  <span id="status" role="status" aria-live="polite">A MusicXML file (.mxl, .musicxml) or a PDF of printed music. After you choose it, press Enter to send the message that appears in your reply box.</span>
+  <label id="choose">Choose your score<input id="file" type="file" accept="__ENDINGS__"></label>
+  <span id="status" role="status" aria-live="polite">__FILES_TAKEN__. After you choose it, press Enter to send the message that appears in your reply box.</span>
 </div>
 <script>
   const UPLOAD_URL = "__UPLOAD_URL__";
@@ -104,7 +104,7 @@
       show(body.error, true);
       return;
     }
-    const toRead = { pdf: "PDF", picture: "picture" }[body.kind];
+    const toRead = { pdf: "PDF", picture: "photo" }[body.kind];
     showGot(file.name, "Press Enter to send the message in your reply box " + (toRead ? "and go on with your " + toRead + "." : "and start the analysis."),
             (toRead ? "Claude may first ask how you want it read. A quick reading usually takes a minute or two, sometimes several. " : "") + "If your reply box is empty, type \"I've chosen it\" and send that.");
     const sent = await request("ui/message", { role: "user", content: [{ type: "text", text: "I've chosen my score: " + file.name }] });

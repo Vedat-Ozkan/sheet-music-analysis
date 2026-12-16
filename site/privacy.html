@@ -30,7 +30,7 @@
   <h3>In Claude</h3>
   <p>When you choose your score file in the card in Claude, it is sent straight to our server. When you give Claude a link to your score instead, our server downloads the file from that link. Either way we use the file and store it as described for ChatGPT below. We do not keep the link.</p>
   <h3>In ChatGPT</h3>
-  <p>The score you attach is sent to our server. We use it to read the music (for a PDF), list its notes for the chat model to analyse and draw the annotated pages. We store the score, the music read from a PDF and the drawn pages so the conversation can refer back to them.</p>
+  <p>The score you attach is sent to our server. We use it to read the music (for a PDF or a photo), list its notes for the chat model to analyse and draw the annotated pages. We store the score, the music read from it and the drawn pages so the conversation can refer back to them. A photo is turned into a PDF as soon as it arrives, and only that PDF is stored: the details a phone keeps inside a photo, such as where and when it was taken, are left out.</p>
   <h3>What we do not receive</h3>
   <p>The service does not receive your full conversation or your account profile. It receives the material the chat sends for the analysis, including any chord labels or corrections you ask it to check. We also receive what you choose to send as feedback.</p>
   <p>We use codes to count activity without storing your ChatGPT user or conversation ID as sent.</p>
@@ -39,12 +39,12 @@
   <p>Score files are kept for 90 days from storage, then scheduled for automatic deletion. Anyone you give a download link to can open the file while it is available.</p>
   <div class="table-scroll"><table>
     <tr><th>Data</th><th>Kept for</th></tr>
-    <tr><td>Your scores, PDF page readings and measurements, drawn pages, downloads and records of files already sent or read</td><td>90 days from storage, then automatic deletion. Deletion can take up to one more day.</td></tr>
+    <tr><td>Your scores, page readings and measurements, drawn pages, downloads and records of files already sent or read</td><td>90 days from storage, then automatic deletion. Deletion can take up to one more day.</td></tr>
     <tr><td>A copy of a file we could not read, or that caused an error, kept privately so we can find and fix the problem</td><td>Scheduled for deletion 90 days after storage.</td></tr>
     <tr><td>Usage identifier (ChatGPT): a pseudonymous identifier made from your ChatGPT user ID, with the calendar months in which it was used. Used to count unique and returning users.</td><td>As long as the service operates.</td></tr>
     <tr><td>Conversation identifier (ChatGPT): a pseudonymous identifier made from the conversation ID, with the number of analyses drawn in that conversation. Used to ask "Was this analysis helpful?" only once per conversation.</td><td>Deleted automatically 90 days after the conversation's last analysis; deletion can take up to one more day.</td></tr>
     <tr><td>Daily upload counts by ChatGPT user, Claude upload device and internet connection. The Claude upload card keeps a random device code in your browser. Connection counts use a code made from your internet address.</td><td>2 days from storage. Automatic deletion of user and device counts can take up to one more day.</td></tr>
-    <tr><td>Service activity and error records, with a usage code when available</td><td>30 days from the request.</td></tr>
+    <tr><td>Service activity and error records, with a usage code when available. For a file we could not take, they hold its kind (such as PDF or audio) and its size, not its name or contents</td><td>30 days from the request.</td></tr>
     <tr><td>Your answer to "Was this analysis helpful?", if you give one, with the usage identifier</td><td>30 days from submission.</td></tr>
     <tr><td>A problem report, if you press "Send this problem to us" (ChatGPT): the problem's reference number, with the usage identifier. Nothing from your chat is sent.</td><td>30 days from submission.</td></tr>
     <tr><td>A suggestion, if you type one under "Suggest something" on a card: what you typed, with the usage identifier in ChatGPT (Claude sends none). Nothing else from your chat is sent. If you paste a link to a chat you have shared, we can open the link and read that chat, and in ChatGPT the files attached to it, until you switch the link off.</td><td>30 days from submission.</td></tr>

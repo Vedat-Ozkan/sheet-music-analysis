@@ -589,8 +589,13 @@ LIMIT_MESSAGE = (
     "so it can be used again tomorrow."
 )
 
+NOTES_FILES = "a MusicXML file (.mxl or .musicxml), a MIDI file (.mid)"
+FILES_TAKEN = (f"{NOTES_FILES}, a PDF of printed music or a photo of one printed page (JPEG, PNG, WebP, HEIC or TIFF)"
+               if HOMR_READS_SCANS else f"{NOTES_FILES} or a PDF of printed music")
+PDF_OR_PHOTO = "a PDF or a photo" if HOMR_READS_SCANS else "a PDF"
+ONE_PHOTO = "One photo is one page: several photos are not joined, so a piece of several pages needs one PDF. "
 SCORE_INPUT_HELP = (
-    "The score is given in one of two ways. score_file: a MusicXML file the user attached to the chat. "
+    "The score is given in one of two ways. score_file: a MusicXML or MIDI file the user attached to the chat. "
     "score_id: the id returned by an earlier draft_analysis, read_pdf or correct_bars. "
     "The tool takes a file or an id, not a file's contents."
 )
@@ -725,9 +730,6 @@ async def download_attachment(url: str) -> bytes:
         raise ScoreError(ATTACHMENT_UNREACHABLE) from error
 
 
-NOTES_FILES = "a MusicXML file (.mxl or .musicxml), a MIDI file (.mid)"
-FILES_TAKEN = (f"{NOTES_FILES}, a PDF of printed music or a picture of one printed page (JPEG, PNG, WebP, HEIC or TIFF)"
-               if HOMR_READS_SCANS else f"{NOTES_FILES} or a PDF of printed music")
 NOT_A_SCORE = f"This file cannot be read here. What works: {FILES_TAKEN}. Most music programs can export MusicXML."
 EXPORT_IT = ("This is a {program} file, which only {program} can open. In {program}, choose File, then Export, then MusicXML, and use the "
              "file it saves.")
@@ -796,7 +798,7 @@ def clean_id(score_id: str) -> str:
 READ_IT_FIRST = "This file is {file}. read_pdf reads it and returns the score_id to use here."
 NO_SCORE_GIVEN = {
     "claude": "No score was provided. choose_score shows a card in which the user chooses their score file.",
-    "other": "No score was provided. The user can attach their MusicXML file (.mxl or .musicxml) to the chat.",
+    "other": "No score was provided. The user can attach " + FILES_TAKEN + " to the chat.",
 }
 
 
@@ -1392,11 +1394,12 @@ claiming = asyncio.Lock()
     resource_uri=PDF_CARD_URI,
     title="Read a PDF of sheet music",
     description=(
-        "Reads the music from a PDF of printed sheet music (born-digital or scanned) that the user attached, and shows "
+        "Reads the music from a PDF of printed sheet music (born-digital or scanned) "
+        + ("or a photo of one printed page (JPEG, PNG, WebP, HEIC or TIFF) " if HOMR_READS_SCANS else "") + "that the user attached, and shows "
         "the user the engraved result in a card, with bars that may be misread shaded. Returns a score_id for "
         "draft_analysis and a note about the reading for the user; a PDF's first result may instead be a question about "
-        f"how to read it, without a score_id. Only the first {pdf_reader.READ_PAGES} pages are "
-        "read. Slurs are not read, because they are often misread from PDFs."
+        f"how to read it, without a score_id. Only the first {pdf_reader.READ_PAGES} pages are read. "
+        + (ONE_PHOTO if HOMR_READS_SCANS else "") + "Slurs are not read, because they are often misread from PDFs."
     ),
     annotations=stores("Read a PDF of sheet music", again=True),
     meta={"openai/outputTemplate": PDF_CARD_URI, "openai/fileParams": ["pdf_file"]},
@@ -1442,6 +1445,8 @@ async def needs_no_reading(score: bytes, person: str | None, source: str) -> Cal
     return reading_status(NEEDS_NO_READING.format(score_id=code), NEEDS_NO_READING_STATUS)
 
 
+ONLY_ONE_PHOTO = ("Note for the user, if they sent more than one photo: \"I can read one photo per piece for now, so I used only this one. "
+                  "For several pages, please send them together as one PDF.\"\n")
 PICTURE_NEXT_STEP = (". A new picture may work: taken straight from above in bright, even light, with the paper flat, the whole page in "
                      "the frame and nothing lying on the notes. A PDF or a MusicXML file (.mxl or .musicxml) works too.")
 PICTURE_CAREFULLY = (" The careful reading is also possible, because the chat reads the picture itself: careful_reading takes the "
@@ -1876,7 +1881,7 @@ async def read_pdf_card(data: bytes, digest: str, source: str, arrived: bool, pe
     log("read_pdf_work", pages=reading["pages"], scan=reading["scan"], skipped=reading["skipped"], no_music=reading.get("no_music"), cached=bool(cached),
         passes=passes, bars=bars, bars_shaded=len(uneven))
     await anyio.to_thread.run_sync(store.put, reading_key(score_id), json.dumps({"pages": reading.get("of_pages", reading["pages"]), "pdf_digest": digest}).encode())
-    return {"score_id": score_id, "pages": reading["pages"], "of_pages": reading.get("of_pages", reading["pages"]), "scan": reading["scan"], "measures": measures, "bars": bars, "notice": notice, **({"words_left_out": True} if read_by_homr(xml_text(score)) else {}), "image_url": image_url,
+    return {"score_id": score_id, "pages": reading["pages"], "of_pages": reading.get("of_pages", reading["pages"]), "scan": reading["scan"], "measures": measures, "bars": bars, "notice": notice, **({"words_left_out": True} if read_by_homr(xml_text(score)) else {}), **({"photo": True} if photo else {}), "image_url": image_url,
             "pdf_url": pdf_url, **({"musicxml_url": musicxml_url} if musicxml_url else {}), "more_pages": more_pages, "shaded_bars": uneven_named, "page_images": [base64.b64encode(png).decode() for png in pages]}
 
 
@@ -2152,7 +2157,7 @@ async def question_first(data: bytes, digest: str, card_key: str, source: str, r
     text = CAREFUL_QUESTION.format(count=page_count(pages), kind="made from the user's picture" if photo else "a scan" if scan else "typeset", reading=reading,
                                    warning=careful_warning(pages, source), first_only=first_only, again=CALL_AGAIN[tool],
                                    without_a_sandbox=for_product(WITHOUT_A_SANDBOX, source))
-    return structured_result(text, {"status": QUESTION_STATUS})
+    return structured_result(text + ("\n" + ONLY_ONE_PHOTO if photo else ""), {"status": QUESTION_STATUS})
 
 
 def pages_named(numbers: list[int]) -> str:
@@ -2199,7 +2204,7 @@ def pdf_card_result(card: dict, tool: str, source: str) -> CallToolResult:
         "Bars shaded in the reading stay shaded on the drawn page.\n"
         + f"{doubtful_reading(card)}"
         f"Note for the user about the reading (the card does not show it): \"{card['notice']}\"\n"
-        + (WORDS_LEFT_OUT if card.get("words_left_out") else "")
+        + (WORDS_LEFT_OUT if card.get("words_left_out") else "") + (ONLY_ONE_PHOTO if card.get("photo") else "")
     )
     go_on = f"score_id {card['score_id']} is ready for draft_analysis."
     return structured_result(
@@ -2217,7 +2222,7 @@ def pdf_card_result(card: dict, tool: str, source: str) -> CallToolResult:
     resource_uri=PDF_CARD_URI,
     title="Read a chosen PDF of sheet music",
     description=(
-        "Reads the music from a PDF that choose_score or fetch_score gave a pdf_id for, and shows the user the engraved "
+        f"Reads the music from {PDF_OR_PHOTO} that choose_score or fetch_score gave a pdf_id for, and shows the user the engraved "
         "result in a card, with bars that may be misread shaded. Returns a score_id for draft_analysis and a note about "
         "the reading for the user; a PDF's first result may instead be a question about how to read it, without a "
         f"score_id. Only the first {pdf_reader.READ_PAGES} pages are read. Slurs are not read, because they are often "
@@ -2434,6 +2439,8 @@ class NotChosenYet(ScoreError):
     pass
 
 
+ENDINGS = (".mxl,.musicxml,.xml,.mid,.midi,audio/midi,.pdf,application/pdf"
+           + (",.jpg,.jpeg,.png,.webp,.heic,.heif,.tif,.tiff,image/jpeg,image/png,image/webp,image/heic,image/tiff" if HOMR_READS_SCANS else ""))
 ATTACHED_FILE_SENTENCE = (
     "I can't pass a file attached to the chat to the analysis tool, so please choose the same file again in the card below."
 )
@@ -2443,8 +2450,8 @@ ATTACHED_FILE_SENTENCE = (
     resource_uri=UPLOAD_CARD_URI,
     title="Choose a score file",
     description=(
-        "Shows a small card in which the user chooses their score file, a MusicXML file (.mxl or .musicxml) or a PDF "
-        "of printed music, which goes straight to this server. Returns the id the file will be kept under. For when "
+        f"Shows a small card in which the user chooses their score file, {FILES_TAKEN}, which goes straight to this server. "
+        + (ONE_PHOTO if HOMR_READS_SCANS else "") + "Returns the id the file will be kept under. For when "
         "the user wants their score analysed and the conversation has no score_id or link for it yet; while a card "
         "shown earlier is still waiting for the file, that card still works. Files attached to the chat cannot reach "
         "this server, so this card is how an attached score gets here. A link to the score goes to fetch_score."
@@ -2467,7 +2474,8 @@ async def choose_score(ctx: Context) -> CallToolResult:
 
 apps.add_html_resource(
     UPLOAD_CARD_URI,
-    (HERE / "upload-card.html").read_text().replace("__UPLOAD_URL__", f"{PUBLIC_BASE_URL}/upload").replace("__MOST_BYTES__", str(MAX_SCORE_BYTES)),
+    (HERE / "upload-card.html").read_text().replace("__UPLOAD_URL__", f"{PUBLIC_BASE_URL}/upload").replace("__MOST_BYTES__", str(MAX_SCORE_BYTES))
+    .replace("__FILES_TAKEN__", FILES_TAKEN[0].upper() + FILES_TAKEN[1:]).replace("__ENDINGS__", ENDINGS),
     name="Score file chooser",
     csp=ResourceCsp(connect_domains=[PUBLIC_BASE_URL]),
     domain=CLAUDE_UI_DOMAIN,
@@ -2476,14 +2484,14 @@ apps.add_html_resource(
 
 
 INSTRUCTIONS = (
-    "Harmonic analysis of sheet music, drawn on the score. Usual sequence, in one turn: a score_id (PDFs: read_pdf "
+    "Harmonic analysis of sheet music, drawn on the score. Usual sequence, in one turn: a score_id (" + ("PDFs and photos" if HOMR_READS_SCANS else "PDFs") + ": read_pdf "
     "or read_fetched_pdf first), draft_analysis, render_analysis. A PDF reading is analysed at once, unchecked by "
     "the user. No bars named: the whole piece, drawn in one call.\n"
     "Result labels: \"Note for the user\": passed on with the analysis. \"Warning for the user\": opens that reply. "
     "\"Question for the user\": asked before going on. \"Offer for the user\": made once, at the reply's end; acted "
     "on after a yes.\n"
     "score_id and pdf_id are for tool calls only; replies do not show them to the user.\n"
-    "Getting the score: in ChatGPT the user attaches it (MusicXML as draft_analysis's score_file, a PDF to "
+    "Getting the score: in ChatGPT the user attaches it (MusicXML or MIDI as draft_analysis's score_file, " + PDF_OR_PHOTO + " to "
     "read_pdf). In Claude, choose_score shows a card for choosing the file and fetch_score takes a link; files "
     "attached to a Claude chat do not reach this server. In Claude, play shows a small piano player for a passage.\n"
     "Reading a PDF and analysing each take a minute or more and the user sees nothing meanwhile, so a short "
@@ -2513,7 +2521,7 @@ del mcp._lowlevel_server._request_handlers["subscriptions/listen"]
 
 
 DRAFT_ANALYSIS_USE = (
-    "For a harmonic analysis of a MusicXML score (.mxl or .musicxml): Roman numerals, cadences, phrases, non-chord "
+    "For a harmonic analysis of a score given as a MusicXML file (.mxl or .musicxml) or a MIDI file (.mid): Roman numerals, cadences, phrases, non-chord "
     "tones. Returns the score's notes beat by beat as a table, the method and annotation format for the analysis, "
     "and a score_id for render_analysis. student_analysis: the user's own Roman numerals for checking, as they typed "
     "them (\"m1 I, m2 V6, m3 beat 3 ii65 ...\"), with a beat only where the user gave one; the server places the "
@@ -3156,9 +3164,9 @@ def careful_key(score_id: str) -> str:
 
 
 LINK_NOT_A_SCORE = (
-    "The link gave something other than a MusicXML file or a PDF, usually a web page: a sign-in page when the file is "
+    "The link gave something other than a score file, usually a web page: a sign-in page when the file is "
     "not shared publicly, or a page about the file rather than the file itself. What works: the file shared so "
-    "anyone with the link can view it, or a direct link to the .mxl, .musicxml or .pdf file."
+    f"anyone with the link can view it, or a direct link to it. The file is {FILES_TAKEN}."
 )
 NOT_THE_FILE_ITSELF = {"web page", "text", "xml", "empty", "unknown"}
 LINK_ANSWERED = (
@@ -3181,9 +3189,9 @@ def link_host(url: str) -> str:
 @mcp.tool(
     title="Open a score from a link",
     description=(
-        "Downloads the user's score from a link they gave: a direct link to a MusicXML file (.mxl or .musicxml) or a "
-        f"PDF of printed music, or a Google Drive or Dropbox share link to one (https only, at most {MOST_MEGABYTES} MB). Returns a "
-        "score_id for draft_analysis (MusicXML) or a pdf_id for read_fetched_pdf (PDF). IMSLP links are not "
+        f"Downloads the user's score from a link they gave: a direct link to {FILES_TAKEN}, "
+        f"or a Google Drive or Dropbox share link to one (https only, at most {MOST_MEGABYTES} MB). Returns a "
+        f"score_id for draft_analysis (MusicXML, MIDI) or a pdf_id for read_fetched_pdf ({PDF_OR_PHOTO}). IMSLP links are not "
         "downloaded; the result explains why and what works instead. The server analyses only files that reach it "
         "this way or through choose_score, not a copy found by a web search or made in a code sandbox."
     ),
