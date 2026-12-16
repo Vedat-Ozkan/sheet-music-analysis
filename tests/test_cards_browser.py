@@ -14,6 +14,7 @@ pytestmark = pytest.mark.xdist_group("cards_browser")
 
 ROOT = Path(__file__).parent.parent
 PDF = ROOT / "tests/data/chopin-28-4-mutopia.pdf"
+MOST_BYTES = 5 * 1024 * 1024
 MUSICXML = ROOT / "tests/data/chopin_nocturne_op9_no2.mxl"
 PAGE_PNG = ROOT / "tests/golden/chopin_m1-8_all.png"
 UPLOAD_HEADERS = {"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "POST, OPTIONS",
@@ -78,7 +79,7 @@ class Handler(BaseHTTPRequestHandler):
         elif path.startswith("/cards/"):
             html = (ROOT / "server" / path.removeprefix("/cards/")).read_text()
             html = html.replace("__UPLOAD_URL__", f"http://127.0.0.1:{port}/upload").replace(
-                "__SAMPLES__", f"http://127.0.0.1:{port}/piano/")
+                "__SAMPLES__", f"http://127.0.0.1:{port}/piano/").replace("__MOST_BYTES__", str(MOST_BYTES))
             self.answer(200, html.encode())
         elif path == "/page.png":
             self.answer(200, PAGE_PNG.read_bytes(), "image/png")
@@ -166,15 +167,18 @@ def test_upload_card_starts_with_its_instructions(page, upload_server):
     assert sent(page, "ui/notifications/size-changed")[-1]["params"]["height"] > 0
 
 
-def test_upload_card_refuses_a_file_over_10_mb_without_sending_it(page, upload_server):
+def test_upload_card_sends_only_the_start_of_a_file_that_is_too_large_and_shows_the_answer(page, upload_server):
+    refusal = "This file is larger than 10 MB. Choose a smaller one."
+    upload_server.upload_reply = (413, {"error": refusal})
     card = open_card(page, upload_server, "upload-card.html")
     deliver(page, {"upload_id": "ABC123"})
     card.locator("#file").set_input_files(
-        files=[{"name": "big.pdf", "mimeType": "application/pdf", "buffer": b"%PDF" + b"0" * (10 * 1024 * 1024)}])
-    expect(card.locator("#status")).to_have_text("This file is larger than 10 MB. Choose a smaller one.")
+        files=[{"name": "big.pdf", "mimeType": "application/pdf", "buffer": b"%PDF" + b"0" * MOST_BYTES}])
+    expect(card.locator("#status")).to_have_text(refusal)
     expect(card.locator("#status")).to_have_class("error")
     expect(card.locator("#choose")).to_be_visible()
-    assert upload_server.uploads == []
+    [(query, _, body)] = upload_server.uploads
+    assert query == {"id": ["ABC123"], "bytes": [str(MOST_BYTES + 4)]} and body == b"%PDF" + b"0" * 4092
     assert sent(page, "ui/message") == []
 
 

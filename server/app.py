@@ -6,7 +6,6 @@ import contextvars
 import functools
 import hashlib
 import hmac
-import io
 import ipaddress
 import json
 import logging
@@ -20,7 +19,6 @@ import time
 import traceback
 import uuid
 import xml.etree.ElementTree as ET
-import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, contextmanager
 from datetime import datetime, timezone
@@ -57,6 +55,7 @@ from engine.annotate import AnnotationError, by_number, leave_out_rejected, rend
 from engine.performance import marked_index, performance_text, unclear_tempos
 from engine.annotations import AnnotationList, view_named
 from engine.errors import UserError
+from engine.file_kind import kind_of
 from engine.export import export_midi, export_musicxml, export_romantext
 from server.measuring import Busy, Measuring
 from engine.render import ScoreError, load_toolkit, parse_measures, read_by_homr, require_notes, score_index, xml_text
@@ -280,7 +279,15 @@ def write_line(entry: dict) -> None:
     print(json.dumps(entry), file=sys.stdout, flush=True)
 
 
+class FileRefused(ScoreError):
+    def __init__(self, message: str, kind: str, size: int):
+        super().__init__(message)
+        self.kind, self.size = kind, size
+
+
 def logged(error: Exception) -> dict:
+    if isinstance(error, FileRefused):
+        return {"error": "FileRefused", "reason": str(error), "file_kind": error.kind, "file_bytes": error.size}
     return {"error": type(error).__name__, **({"reason": str(error)} if type(error) is ScoreError else {})}
 
 
@@ -514,6 +521,17 @@ async def remember_sent(person: str | None, data: bytes, code: str) -> None:
         await anyio.to_thread.run_sync(store.put, sent_key(person, data), code.encode())
 
 
+async def counted_score(score: bytes, person: str | None, source: str) -> tuple[str, str | None]:
+    music = await in_turn(music_of, score) if person else b""
+    if not (code := await sent_before(person, music)):
+        if refused := await take_score(person, source):
+            return "", refused
+        code = secrets.token_hex(8).upper()
+        await remember_sent(person, music, code)
+    await anyio.to_thread.run_sync(store.put, f"scores/{code}", score)
+    return code, None
+
+
 def caller() -> str | None:
     return (current_call.get() or {}).get("user")
 
@@ -642,6 +660,22 @@ def direct_link(url: str) -> str:
     return parsed.geturl()
 
 
+TOO_LARGE = "This file is larger than 10 MB. Choose a smaller one."
+
+
+def bytes_named(text: str | None) -> int:
+    return int(text) if re.fullmatch(r"\d{1,15}", text or "", re.ASCII) else 0
+
+
+async def within_limit(chunks, size: int) -> bytes:
+    data = bytearray()
+    async for chunk in chunks:
+        data += chunk
+        if max(size, len(data)) > MAX_SCORE_BYTES:
+            raise FileRefused(TOO_LARGE, kind_of(bytes(data)), max(size, len(data)))
+    return bytes(data)
+
+
 async def download(url: str) -> bytes:
     try:
         with anyio.fail_after(DOWNLOAD_SECONDS):
@@ -661,12 +695,7 @@ async def download(url: str) -> bytes:
                             url = urljoin(url, response.headers["location"])
                             continue
                         response.raise_for_status()
-                        data = bytearray()
-                        async for chunk in response.aiter_bytes():
-                            data += chunk
-                            if len(data) > MAX_SCORE_BYTES:
-                                raise ScoreError("The score file is larger than 10 MB")
-                        return bytes(data)
+                        return await within_limit(response.aiter_bytes(), bytes_named(response.headers.get("content-length")))
     except TimeoutError as error:
         raise ScoreError(f"The file took longer than {DOWNLOAD_SECONDS} seconds to download") from error
     raise ScoreError("The file's link redirects too many times")
@@ -691,6 +720,16 @@ async def download_attachment(url: str) -> bytes:
         raise ScoreError(ATTACHMENT_UNREACHABLE) from error
 
 
+NOT_A_SCORE = "This is not a MusicXML file or a PDF of printed music, so it cannot be read here. A .mxl, .musicxml or .pdf file is needed."
+
+
+def accepted_kind(data: bytes) -> str:
+    kind = kind_of(data)
+    if kind not in ("pdf", "musicxml"):
+        raise FileRefused(NOT_A_SCORE, kind, len(data))
+    return kind
+
+
 def clean_id(score_id: str) -> str:
     return re.sub(r"[^A-Za-z0-9]", "", score_id).upper()
 
@@ -711,8 +750,8 @@ async def fetch_given_score(score_file: AttachedFile | None, score_id: str | Non
     with stage("fetch"):
         if score_file:
             data = await download_attachment(score_file.download_url)
-            if data.startswith(b"%PDF"):
-                raise ScoreError("This file is a PDF. read_pdf reads it and returns the score_id to use here.")
+            if accepted_kind(data) == "pdf":
+                raise FileRefused("This file is a PDF. read_pdf reads it and returns the score_id to use here.", "pdf", len(data))
             return data, "score_file"
         if score_id:
             code = clean_id(score_id)
@@ -1297,14 +1336,28 @@ async def read_pdf(ctx: Context, pdf_file: AttachedFile) -> CallToolResult:
                 log("read_pdf", attachment=attachment, attachment_kept=data is not None)
             if not data:
                 data = await download_attachment(pdf_file.download_url)
-                if kept and data.startswith(b"%PDF"):
+                if accepted_kind(data) == "pdf" and kept:
                     await anyio.to_thread.run_sync(store.put, kept, data)
-        if not data.startswith(b"%PDF"):
-            raise ScoreError("This file is not a PDF. A PDF of the printed music or a MusicXML file is needed.")
-    except ScoreError as error:
+        if accepted_kind(data) == "musicxml":
+            return await needs_no_reading(data, person, source)
+    except UserError as error:
         log("read_pdf", platform=source, **logged(error))
         return error_result(str(error))
     return await read_pdf_data(data, source, chatgpt_route(*request_parts(ctx)), "read_pdf")
+
+
+NEEDS_NO_READING = "This file is a MusicXML score, not a PDF, so it needs no reading: score_id {score_id} is ready for draft_analysis."
+NEEDS_NO_READING_STATUS = "Your file already holds the notes, so nothing has to be read. The analysis comes next."
+
+
+async def needs_no_reading(score: bytes, person: str | None, source: str) -> CallToolResult:
+    await anyio.to_thread.run_sync(require_notes, score)
+    code, refused = await counted_score(score, person, source)
+    if refused:
+        log("limit", tool="read_pdf", platform=source, per=refused)
+        return error_result(PERSON_LIMIT_MESSAGE if refused == "person" else LIMIT_MESSAGE)
+    log("read_pdf", platform=source, kind="musicxml", score_bytes=len(score))
+    return reading_status(NEEDS_NO_READING.format(score_id=code), NEEDS_NO_READING_STATUS)
 
 
 async def read_pdf_data(data: bytes, source: str, route: str | None, tool: str, chosen: str = "") -> CallToolResult:
@@ -2306,7 +2359,7 @@ async def choose_score(ctx: Context) -> CallToolResult:
 
 apps.add_html_resource(
     UPLOAD_CARD_URI,
-    (HERE / "upload-card.html").read_text().replace("__UPLOAD_URL__", f"{PUBLIC_BASE_URL}/upload"),
+    (HERE / "upload-card.html").read_text().replace("__UPLOAD_URL__", f"{PUBLIC_BASE_URL}/upload").replace("__MOST_BYTES__", str(MAX_SCORE_BYTES)),
     name="Score file chooser",
     csp=ResourceCsp(connect_domains=[PUBLIC_BASE_URL]),
     domain=CLAUDE_UI_DOMAIN,
@@ -2438,16 +2491,11 @@ async def draft_analysis(
         if given == "score_id":
             code = clean_id(score_id)
         else:
-            person = caller()
-            music = await in_turn(music_of, score) if person else b""
-            if not (code := await sent_before(person, music)):
-                if refused := await take_score(person, source):
-                    await take("draft", source, -1)
-                    log("limit", tool="draft_analysis", platform=source, per=refused)
-                    return error_result(PERSON_LIMIT_MESSAGE if refused == "person" else LIMIT_MESSAGE)
-                code = secrets.token_hex(8).upper()
-                await remember_sent(person, music, code)
-            await anyio.to_thread.run_sync(store.put, f"scores/{code}", score)
+            code, refused = await counted_score(score, caller(), source)
+            if refused:
+                await take("draft", source, -1)
+                log("limit", tool="draft_analysis", platform=source, per=refused)
+                return error_result(PERSON_LIMIT_MESSAGE if refused == "person" else LIMIT_MESSAGE)
         text = await in_turn(make_draft, score, code, named, student_analysis)
     except check_analysis.ClarificationNeeded as error:
         kept = f"\nThe score is saved as score_id: {code}, for a second call with the user's answer." if code else ""
@@ -3000,23 +3048,11 @@ LINK_NOT_A_SCORE = (
     "not shared publicly, or a page about the file rather than the file itself. What works: the file shared so "
     "anyone with the link can view it, or a direct link to the .mxl, .musicxml or .pdf file."
 )
+NOT_THE_FILE_ITSELF = {"web page", "text", "xml", "empty", "unknown"}
 LINK_ANSWERED = (
     "The link answered with an error (HTTP {status}). A link that works opens in a private browser window and is "
     "shared so anyone with the link can view it."
 )
-
-
-def score_kind(data: bytes) -> str | None:
-    if data.startswith(b"%PDF"):
-        return "pdf"
-    if data.startswith(b"PK\x03\x04"):
-        try:
-            with zipfile.ZipFile(io.BytesIO(data)) as archive:
-                return "musicxml" if "META-INF/container.xml" in archive.namelist() else None
-        except zipfile.BadZipFile:
-            return None
-    head = xml_text(data[:65536]).lstrip()
-    return "musicxml" if head.startswith("<") and re.search(r"<score-(partwise|timewise)\b", head) else None
 
 
 def link_host(url: str) -> str:
@@ -3056,10 +3092,11 @@ async def fetch_score(ctx: Context, url: str) -> CallToolResult:
     except (httpx.HTTPError, httpx.InvalidURL, ValueError) as error:
         log("fetch_score", platform=source, host=host, error=type(error).__name__)
         return error_result("The link could not be reached. A link that works opens in the user's browser.")
-    kind = score_kind(data)
-    if kind is None:
-        log("fetch_score", platform=source, host=host, error="not a score", score_bytes=len(data))
-        return error_result(LINK_NOT_A_SCORE)
+    try:
+        kind = accepted_kind(data)
+    except FileRefused as error:
+        log("fetch_score", platform=source, host=host, **logged(error))
+        return error_result(LINK_NOT_A_SCORE if error.kind in NOT_THE_FILE_ITSELF else str(error))
     if refused := await take_score(caller(), source):
         log("limit", tool="fetch_score", platform=source, per=refused)
         return error_result(PERSON_LIMIT_MESSAGE if refused == "person" else LIMIT_MESSAGE)
@@ -3145,16 +3182,10 @@ UPLOAD_HEADERS = {"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Meth
                   "Access-Control-Allow-Headers": "content-type, x-device"}
 
 
-async def body_within_limit(request: Request) -> bytes | None:
-    announced = request.headers.get("content-length") or ""
-    if announced.isdigit() and int(announced) > MAX_SCORE_BYTES:
-        return None
-    data = bytearray()
-    async for chunk in request.stream():
-        data += chunk
-        if len(data) > MAX_SCORE_BYTES:
-            return None
-    return bytes(data)
+async def body_within_limit(request: Request) -> bytes:
+    if (announced := bytes_named(request.headers.get("content-length"))) > MAX_SCORE_BYTES:
+        raise FileRefused(TOO_LARGE, "not looked at", announced)
+    return await within_limit(request.stream(), bytes_named(request.query_params.get("bytes")))
 
 
 def upload_refused(message: str, status: int) -> JSONResponse:
@@ -3172,12 +3203,12 @@ async def upload(request: Request) -> Response:
     try:
         with anyio.fail_after(DOWNLOAD_SECONDS):
             data = await body_within_limit(request)
+    except FileRefused as error:
+        log("upload", platform=source, **mark, **logged(error))
+        return upload_refused(str(error), 413)
     except TimeoutError:
         log("upload", platform=source, **mark, error="too slow")
         return upload_refused(f"The file took longer than {DOWNLOAD_SECONDS} seconds to arrive. Choose it again.", 408)
-    if data is None:
-        log("upload", platform=source, **mark, error="too large")
-        return upload_refused("This file is larger than 10 MB. Choose a smaller one.", 413)
     if waiting is None:
         log("upload", platform=source, error="no card")
         return upload_refused("This card has expired. Ask Claude for a new one.", 404)
@@ -3185,18 +3216,19 @@ async def upload(request: Request) -> Response:
         if await anyio.to_thread.run_sync(store.get, key) is not None:
             log("upload", platform=source, **mark, error="already chosen")
             return upload_refused("A file was already chosen in this card. To choose another, ask Claude for a new card.", 409)
-    kind = score_kind(bytes(data))
-    if kind is None:
-        log("upload", platform=source, **mark, error="not a score", score_bytes=len(data))
-        return upload_refused("This is not a MusicXML file or a PDF. Choose a .mxl, .musicxml or .pdf file.", 415)
+    try:
+        kind = accepted_kind(data)
+    except FileRefused as error:
+        log("upload", platform=source, **mark, **logged(error))
+        return upload_refused(str(error), 415)
     device = request.headers.get("x-device") or request.query_params.get("device", "")
     person = f"device:{device}" if re.fullmatch(r"[0-9a-f]{32}", device) else None
-    if not await sent_before(person, bytes(data)):
+    if not await sent_before(person, data):
         if refused := await take_score(person, source):
             log("upload", platform=source, **mark, error=f"{refused} limit")
             return upload_refused(UPLOAD_PERSON_MESSAGE if refused == "person" else UPLOAD_LIMIT_MESSAGE, 429)
-        await remember_sent(person, bytes(data), code)
-    await keep_score(bytes(data), kind, code)
+        await remember_sent(person, data, code)
+    await keep_score(data, kind, code)
     log("upload", platform=source, **mark, kind=kind, score_bytes=len(data))
     return JSONResponse({"kind": kind}, headers=UPLOAD_HEADERS)
 
@@ -3204,8 +3236,9 @@ async def upload(request: Request) -> Response:
 @mcp.custom_route("/read-work", methods=["POST"])
 async def read_work(request: Request) -> Response:
     asked = request.headers
-    data = await body_within_limit(request)
-    if data is None:
+    try:
+        data = await body_within_limit(request)
+    except FileRefused:
         return Response(status_code=413)
     if asked.get("x-read-machine", MACHINE) != MACHINE:
         return Response(status_code=ANOTHER_MACHINE)
