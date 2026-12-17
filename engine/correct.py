@@ -13,7 +13,7 @@ from music21.duration import Duration
 from engine import notes, tint
 from engine.errors import UserError
 from engine.overlay import Box, PageLayout
-from engine.read_pdf import has_assumed_pickup, is_doubt_mark
+from engine.read_pdf import ASSUMED_PICKUP, has_fact, is_doubt_mark
 from engine.render import Engraving, incoming_ties, load_toolkit, musicxml_text, score_index, shorten_ties
 from engine.score import PITCH, Mark, ScoreIndex, spelled
 
@@ -255,7 +255,7 @@ def replace_bars(score: bytes, corrected: str, *, part: str | None = None) -> by
                     timed = timed or element.tag in {"note", "backup", "forward"}
             if set(s for s, _ in voices) != set(range(1, staves + 1)):
                 raise CorrectionError(f"Bar {name}: include all {staves} staves")
-            filled = original.is_pickup and has_assumed_pickup(root) and supplied.length == original.full_length
+            filled = original.is_pickup and has_fact(root, ASSUMED_PICKUP) and supplied.length == original.full_length
             expected = original.full_length if filled else original.length
             as_read = _durations(canonical)
             handed_out = _handed_out_voices(canonical, index.ppq, name)

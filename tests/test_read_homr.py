@@ -174,6 +174,13 @@ def test_a_page_homr_says_has_no_music_is_left_out(tmp_path, monkeypatch):
     assert asked == [] and reading.skipped == [2]
 
 
+def test_the_user_is_told_when_the_time_signature_was_guessed(tmp_path, monkeypatch):
+    guessed, _ = read_with_a_fault(tmp_path, monkeypatch, 'record["metre"] = "guessed"')
+    read, _ = read_with_a_fault(tmp_path, monkeypatch, "pass")
+    told = [pdf_reader.METRE_GUESSED in pdf_reader.notice(without_slurs(reading.musicxml), True, []) for reading in (guessed, read)]
+    assert told == [True, False]
+
+
 @pytest.mark.parametrize("fault", [
     'text = text.replace("<duration>", "<duration>0.5", 3)',
     'text = text.replace("<software>homr</software>", "")',
@@ -286,37 +293,51 @@ import sys, json
 sys.path.append({engine!r})
 import numpy as np, homr_lengths as solver
 from homr.transformer.vocabulary import EncodedSymbol
-def note(token):
-    symbol = EncodedSymbol(token, "C4", "_", "_", "_", "upper")
+def note(token, beam="_"):
+    symbol = EncodedSymbol(token, "C4", "_", "_", beam, "upper")
     symbol.chances = [np.zeros(len(solver.default_config.rhythm_vocab))]
     symbol.chances[0][solver.TOKENS[token]] = 20
     return [symbol]
 solver.MOST_FOR_A_BAR = {most_ways}
-bars = [chord for _ in range(6) for chord in (*map(note, ["note_4"] * 3), [EncodedSymbol("barline")])]
+bars = [chord for _ in range(6) for chord in (*[note(*one) for one in {notes}], [EncodedSymbol("barline")])]
 sign = [[EncodedSymbol({sign!r})]] if {sign!r} else []
 before = {before} and int({before} * solver.WHOLE)
-chords, metre = solver.in_the_metre(sign + bars, before)
+chords, metre, guessed = solver.in_the_metre(sign + bars, before)
 symbols = [symbol for chord in chords for symbol in chord]
-print(json.dumps(dict(metre=metre / solver.WHOLE, signs=[s.rhythm for s in symbols if s.rhythm.startswith("time")],
+print(json.dumps(dict(metre=metre / solver.WHOLE, guessed=guessed, signs=[s.rhythm for s in symbols if s.rhythm.startswith("time")],
                       lengths=[s.rhythm for s in symbols if solver.is_timed(s)],
                       costs=[float(s.cost_of_the_bar) for s in symbols if solver.is_timed(s)])))
 """
 
 
-def solved(sign=None, before=None, most_ways=20) -> dict:
-    script = SOLVE.format(engine=str(read_homr.READ_IMAGES.parent), sign=sign, before=before, most_ways=most_ways)
+def solved(sign=None, before=None, most_ways=20, notes=(("note_4",),) * 3) -> dict:
+    script = SOLVE.format(engine=str(read_homr.READ_IMAGES.parent), sign=sign, before=before, most_ways=most_ways, notes=notes)
     return json.loads(subprocess.run([HOMR, "-c", script], capture_output=True, check=True).stdout)
 
 
 @with_homr
-@pytest.mark.parametrize("sign, before, metre, signs", [
-    (None, 0.5, 0.5, []), ("timeSignature2/4", 0.75, 0.5, ["timeSignature2/4"]), ("timeSignature3/4", 0.5, 0.75, ["timeSignature3/4"]),
-    ("timeSignature/4", 0.5, 0.75, ["timeSignature3/4"]), (None, None, 0.75, ["timeSignature3/4"]),
+@pytest.mark.parametrize("sign, before, metre, signs, guessed", [
+    (None, 0.5, 0.5, [], False), ("timeSignature2/4", 0.75, 0.5, ["timeSignature2/4"], False), ("timeSignature3/4", 0.5, 0.75, ["timeSignature3/4"], False),
+    ("timeSignature/4", 0.5, 0.75, ["timeSignature3/4"], True), (None, None, 0.75, ["timeSignature3/4"], True),
 ], ids=["carried-on", "printed", "printed-anew", "printed-without-beats", "nothing-printed"])
-def test_bars_are_solved_and_doubted_in_the_metre_the_score_shows(sign, before, metre, signs):
+def test_bars_are_solved_and_doubted_in_the_metre_the_score_shows(sign, before, metre, signs, guessed):
     read = solved(sign, before)
-    assert (read["metre"], read["signs"]) == (metre, signs)
+    assert (read["metre"], read["signs"], read["guessed"]) == (metre, signs, guessed)
     assert all((cost == 0) == (metre == 0.75) for cost in read["costs"])
+
+
+def beamed(*tokens: str) -> list[tuple[str, str]]:
+    return [(token, "beamStart" if place == 0 else "beamStop" if place == len(tokens) - 1 else "beamContinue")
+            for place, token in enumerate(tokens)]
+
+
+@with_homr
+@pytest.mark.parametrize("notes, sign", [
+    (beamed(*["note_8"] * 3) * 2, "timeSignature6/8"), (beamed(*["note_8"] * 2) * 3, "timeSignature3/4"),
+    (beamed(*["note_8"] * 6), "timeSignature3/4"), (beamed(*["note_12"] * 3) * 3, "timeSignature3/4"),
+], ids=["threes", "twos", "one-beam", "triplets"])
+def test_a_guessed_time_signature_counts_eighths_when_the_beams_hold_three_of_them(notes, sign):
+    assert solved(notes=notes)["signs"] == [sign]
 
 
 @with_homr

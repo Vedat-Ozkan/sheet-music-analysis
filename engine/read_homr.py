@@ -28,7 +28,7 @@ PAGE_WIDTH = 2480
 SHARP_SCAN_SPACING = 4.5
 SMALLEST_USEFUL_SPACING = 3.5
 WIDEST_PICKUP = 0.7
-READER = f"homr-1.0-c9e60c0-a7-else-{ours.READER}"
+READER = f"homr-1.0-c9e60c0-a8-else-{ours.READER}"
 RENDER_PAGES = Path(__file__).with_name("homr_pages.py")
 READ_IMAGES = Path(__file__).with_name("homr_read.py")
 CERTAINTY = re.compile("cost of the lengths, least certain length, pitch, accidental: (.+)")
@@ -96,6 +96,8 @@ def _read_scan(data: bytes, homr: str, passes: list[dict], audiveris: str = ours
                 raise HomrFailed(f"page {record['page']}: our reader found other staves there than homr on the other pages")
             read[record["page"]] = page
     musicxml = joined_pages([page for _, page in sorted(read.items())])
+    if any(record.get("metre") == "guessed" for record in records):
+        musicxml = ours.with_fact(musicxml, ours.GUESSED_METRE)
     return PdfReading(musicxml, len(images), True, [record["page"] for record in records if record["outcome"] == "no music"], passes,
                       low_resolution=spacing is not None and spacing < SHARP_SCAN_SPACING)
 

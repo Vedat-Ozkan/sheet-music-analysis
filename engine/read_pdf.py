@@ -67,13 +67,15 @@ SCAN_WARNING = "Scanned pages often have reading mistakes, so the analysis may b
 SLURS_LEFT_OUT = "Slurs are not read, because they are often misread from PDFs."
 MAY_BE_MISREAD = ("may be misread: the reader was not sure of the notes or their lengths there. Bars without shading can be wrong too: "
                   "in our tests on old scans, about 1 in 5 of them had a mistake.")
+METRE_GUESSED = ("A time signature (the two numbers that say how many beats are in a bar) could not be read, so I worked it out from "
+                 "the length of the bars. Please compare it with your score: if it is wrong, the beat numbers in the analysis are wrong too.")
 SHOWN = 4
 DEFAULT_PART_NAMES = {"Voice", "NoName"}
 INSTRUMENT_NAMES = sorted({kind().instrumentName for _, kind in inspect.getmembers(instrument, inspect.isclass)
                            if issubclass(kind, instrument.Instrument) and kind().instrumentName} - DEFAULT_PART_NAMES)
 SAME_BAR_WIDTH = 0.02
 PICKUP_SPREAD = 1 / 3
-ASSUMED_PICKUP = "assumed-pickup"
+ASSUMED_PICKUP, GUESSED_METRE = "assumed-pickup", "guessed-metre"
 DOUBTFUL = "doubtful"
 DOUBLE_BARS = {"light-light", "light-heavy", "heavy-light", "heavy-heavy"}
 _SWITCH = "org.audiveris.omr.sheet.ProcessingSwitches."
@@ -124,11 +126,12 @@ def notice(score: bytes, scan: bool, skipped: list[int], spots=None, low_resolut
         pages = ", ".join(str(page) for page in skipped)
         text += f" Page{'s' if len(skipped) > 1 else ''} {pages} could not be read, so that music is missing."
     uneven, guessed = spots or problem_spots(score)
+    by_homr = read_by_homr(xml_text(score))
     if guessed:
-        text += " No time signature was read, so bars were checked against the most common bar length."
+        text += f" {METRE_GUESSED}" if by_homr else " No time signature was read, so bars were checked against the most common bar length."
     if uneven:
         who = f"The shaded bars ({_numbers(uneven)[5:]})" if len(uneven) > SHOWN else f"{_numbers(uneven)} (shaded)"
-        if read_by_homr(xml_text(score)):
+        if by_homr:
             text += f" {who} {MAY_BE_MISREAD}"
         else:
             text += f" {who} {'looks' if len(uneven) == 1 else 'look'} misread: the beats don't add up, or notes that should line up don't."
@@ -146,7 +149,7 @@ def _numbers(bars: list[int]) -> str:
 
 def problem_spots(score: bytes) -> tuple[list[int], bool]:
     if read_by_homr(xml_text(score)):
-        return marked_doubtful(score), False
+        return marked_doubtful(score), has_fact(ET.fromstring(score), GUESSED_METRE)
     return _problem_spots(score, timing=True)
 
 
@@ -222,7 +225,7 @@ def _problem_spots(score: bytes, *, timing: bool) -> tuple[list[int], bool]:
             guessed = True
             part_bars = [(position, number, common[0][0], voices) for position, number, _, voices in part_bars]
         bars.extend((*bar, guessed) for bar in part_bars if bar[2])
-    sure_pickup = bool(measures) and measures[0].is_pickup and not has_assumed_pickup(root)
+    sure_pickup = bool(measures) and measures[0].is_pickup and not has_fact(root, ASSUMED_PICKUP)
     uneven = []
     for i, (position, number, full, voices, guessed) in enumerate(bars):
         longest = max(voices.values())
@@ -1321,16 +1324,21 @@ def number_packed_pickup(score: bytes) -> bytes | None:
         for bar in part.findall("measure"):
             _shift_number(bar, -1)
         part.find("measure").set("implicit", "yes")
+    return with_fact(ET.tostring(root), ASSUMED_PICKUP)
+
+
+def with_fact(score: bytes, fact: str) -> bytes:
+    root = ET.fromstring(score)
     identification = root.find("identification")
     details = identification.find("miscellaneous")
     if details is None:
         details = ET.SubElement(identification, "miscellaneous")
-    ET.SubElement(details, "miscellaneous-field", name=ASSUMED_PICKUP)
+    ET.SubElement(details, "miscellaneous-field", name=fact)
     return ET.tostring(root, encoding="utf-8", xml_declaration=True)
 
 
-def has_assumed_pickup(root: ET.Element) -> bool:
-    return root.find(f"identification/miscellaneous/miscellaneous-field[@name='{ASSUMED_PICKUP}']") is not None
+def has_fact(root: ET.Element, fact: str) -> bool:
+    return root.find(f"identification/miscellaneous/miscellaneous-field[@name='{fact}']") is not None
 
 
 def _notes_spread(bars: tuple[ET.Element, ...]) -> float:

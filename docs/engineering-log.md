@@ -6371,6 +6371,33 @@ Leaving stated bar lines alone would lose all 30 pickups the rule finds and win 
 
 **Checks.** Pinned: Twinkle keeps its bar lines, "Amazing Grace" gets its one-beat pickup back and says so. `tests/test_midi_scores.py` and `tests/test_file_kinds.py`: 59 passed.
 
+### 310. A time signature homr could not read is told to the user, and 6/8 is told from 3/4 by its beams (2026-12-17, branch `review-fixes-2026-12-17`, nothing deployed)
+
+**Problem** (cold review of 17 December). When no time signature is printed on a page, as on most photos of a page that is not the first, the length most bars can fill is taken and written into the score as if it were printed, counted in quarters where possible. So 6/8 became 3/4, every beat number counted the wrong beat, and the notice was silent: for homr's readings "guessed" was always false.
+
+**Told.** `homr_read.py` gives a page whose time signature was worked out, wholly or only its upper number, `"metre": "guessed"`; the fact is kept inside the score, as an assumed pickup is, and `problem_spots` returns it. The old sentence, "bars were checked against the most common bar length", is not true here: the note lengths were chosen to fit the guess, and the guess is printed on the page. The new one: "A time signature (the two numbers that say how many beats are in a bar) could not be read, so I worked it out from the length of the bars. Please compare it with your score: if it is wrong, the beat numbers in the analysis are wrong too." The owner has not approved these words yet. Our reader's sentence is unchanged.
+
+**6/8 or 3/4.** A guessed bar that can be divided into three-eighths is counted in eighths when more beams hold exactly three eighths than hold a quarter or more than three eighths, which no beat of 6/8 can. Triplets count as the quarter they fill. Measured on the 44 scans already used (124 pages, 145 parts on a page), each page by itself with its printed time signature removed:
+
+| | Before | Only three eighths against a quarter | Now |
+|---|---|---|---|
+| Right | 91 | 109 | 112 |
+| Right length, wrong beat | 34 | 16 | 13 |
+| Wrong length | 18 | 18 | 18 |
+| None found | 2 | 2 | 2 |
+
+The first version turned three pages of real 3/4 (Medtner, Schulhoff) into 6/8; their many long beams led to the second. Now 21 got right and none got worse. The rule was made while looking at these scans and no unseen ones are left, so on new scans it may do worse. With their printed signatures kept, as users send them, none of the 44 scans changes its time signature; in 5 of them a later sign without a readable upper number now sets the note.
+
+The reviewer's seven single pages, read again by homr: Dvorak Op. 8 No. 1, Wagner's Tristan prelude and Medtner Op. 42 No. 2 went from 3/4 to 6/8 (right); Medtner Op. 48 No. 1 stays 3/8 (right); Liszt's "Au bord d'une source" (3/4 for 12/8), Medtner Op. 42 No. 3 (2/4 for 6/8) and Schulhoff (4/4 for 2/2) stay wrong, because the length is wrong or the same beams fit both. All seven now have the sentence. The shaded bars are the same as before. The Dvorak page was compared with its scan.
+
+The reader's version goes to a8, so a scan or photo sent again is read again; that also clears the photo failures stored as final before entry 308.
+
+**Left as it is.** Each part of a page is still worked out by itself, so a voice that rests for a whole page can get another time signature than the piano below it.
+
+Changing the time signature in a correction does nothing: `correct_bars` with another `ts` on bar 1 is accepted and the score keeps the old one. So a user who says "it is 12/8" cannot have it put right yet, and the sentence does not promise it.
+
+**Checks.** The tests of both readers, corrections, pickups and awkward inputs: 757 passed, 2 expected failures, 1 failed for another reason (two users' files added to the folder today are missing from the list in `test_every_pdf_in_the_test_data_is_a_scan_or_typeset_as_listed`). `tools/diff_check.py --base origin/main pdfwarn`: 80 readings, 0 changed. **NOT RUN:** real phone photos.
+
 ## Reproducing
 
 ```bash

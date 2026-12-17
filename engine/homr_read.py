@@ -60,7 +60,7 @@ parse_staffs = homr.main.parse_staffs
 add_notes = PartBuilder.on_notes
 cropped_widths, out_of_level = [], []
 staffs_before_grouping = []
-metres, symbols_in = {}, defaultdict(list)
+metres, metres_guessed, symbols_in = {}, [], defaultdict(list)
 Boundary = namedtuple("Boundary", "in_place out_of_place joined_at_the_left joined")
 
 
@@ -100,7 +100,8 @@ def as_read(symbols):
 def parts_in_their_metre(*args, **kwargs):
     parts = []
     for number, symbols in enumerate(parse_staffs(*args, **kwargs)):
-        chords, metres[number] = in_the_metre(_group_into_chords(symbols), metres.get(number))
+        chords, metres[number], guessed = in_the_metre(_group_into_chords(symbols), metres.get(number))
+        metres_guessed.append(guessed)
         parts.append(_flatten_chords(chords))
     return parts
 
@@ -291,6 +292,7 @@ for image in images:
     started = time.monotonic()
     printed = io.StringIO()
     symbols_in.clear()
+    metres_guessed.clear()
     try:
         with contextlib.redirect_stderr(printed):
             read = process_image(image, config, XmlGeneratorArguments(), meters)
@@ -298,7 +300,7 @@ for image in images:
         write_certainty(score)
         score.write(read, encoding="utf-8", xml_declaration=True)
         meters = last_time_signatures(score.getroot())
-        record = {"outcome": "done"}
+        record = {"outcome": "done", **({"metre": "guessed"} if any(metres_guessed) else {})}
     except NoStaffDetectedError:
         record = {"outcome": "no music"}
     except Exception as error:
