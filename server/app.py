@@ -2718,8 +2718,8 @@ CORRECT_BARS_DESCRIPTION = (
     "Each staff.voice line uses numbers to set the duration for following tokens, + for chords, r for rests, "
     "g for grace notes (u for slashed ones) and ~ for ties to the next note; pitches are sounding pitches (e.g. F#4, Bb3), "
     "except in a careful reading, which shows every part as printed and takes the printed pitches. "
-    "Each voice fills the whole existing bar, rests included. ts= on a bar line sets the time signature from that bar on, up to the next one the score prints; "
-    "bars whose length it changes are sent in the same call, with the new length. The ts= and ks= of the first line and the ks= of a bar line do not change the score. "
+    "Each voice fills the whole existing bar, rests included. ts= on a bar line sets the time signature from that bar on, up to the next one the score prints, "
+    "if its bars are as long as before (3/4 and 6/8, 4/4 and 2/2). The ts= and ks= of the first line and the ks= of a bar line do not change the score. "
     "part (a part id or name) is for a score with multiple parts; staff numbers count within that part. Returns a new score_id, PNGs of only the changed bars "
     "and a note per bar; runs no model. The original score_id stays unchanged."
 )

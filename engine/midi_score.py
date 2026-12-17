@@ -14,6 +14,7 @@ from music21 import chord, clef, duration, key, layout, meter, note, pitch, stre
 from music21.musicxml.m21ToXml import GeneralObjectExporter
 
 from engine.errors import UserError
+from engine.read_pdf import GUESSED_TIME
 from kit.note_rules import MAX_BAR_LENGTH, MAX_BARS, MAX_STAVES
 
 DRUMS = 9
@@ -35,7 +36,6 @@ REFUSED = 3
 MAJOR = (6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88)
 MINOR = (6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17)
 MADE_FROM_MIDI = "rebuilt-from-midi"
-ASSUMED_METER = "4/4"
 METER_ASSUMED, PICKUP_UNCLEAR = "meter-assumed", "pickup-unclear"
 NATURALS = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
 
@@ -287,7 +287,7 @@ def without_split_bars(meters: list[Meter]) -> list[Meter]:
 
 
 def bars_of(meters: list[Meter], notes: list[Played]) -> tuple[list[Bar], bool]:
-    from_start = without_split_bars(meters if meters and meters[0].at == 0 else [Meter(Fraction(0), *map(int, ASSUMED_METER.split("/"))), *meters])
+    from_start = without_split_bars(meters if meters and meters[0].at == 0 else [Meter(Fraction(0), 4, 4), *meters])
     shifted, unclear = with_pickup(from_start, notes)
     return bar_lines(shifted, max(n.end for n in notes)), unclear
 
@@ -486,6 +486,9 @@ def _saying_so(musicxml: bytes, assumed: list[str]) -> bytes:
     root = ET.fromstring(musicxml)
     facts = ET.SubElement(root.find("identification"), "miscellaneous")
     ET.SubElement(facts, "miscellaneous-field", name=MADE_FROM_MIDI).text = " ".join(["yes", *assumed])
+    if METER_ASSUMED in assumed:
+        for part in root.findall("part"):
+            part.find("measure/attributes/time").set("id", f"{GUESSED_TIME}-{part.get('id')}")
     return ET.tostring(root, encoding="utf-8", xml_declaration=True)
 
 

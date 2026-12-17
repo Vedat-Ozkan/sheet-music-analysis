@@ -175,7 +175,7 @@ def test_a_page_homr_says_has_no_music_is_left_out(tmp_path, monkeypatch):
 
 
 def test_the_user_is_told_when_the_time_signature_was_guessed(tmp_path, monkeypatch):
-    guessed, _ = read_with_a_fault(tmp_path, monkeypatch, 'record["guessed_metres"] = ["6/8"]')
+    guessed, _ = read_with_a_fault(tmp_path, monkeypatch, 'record["metre"] = "guessed"')
     read, _ = read_with_a_fault(tmp_path, monkeypatch, "pass")
     told = [pdf_reader.METRE_GUESSED in pdf_reader.notice(without_slurs(reading.musicxml), True, []) for reading in (guessed, read)]
     assert told == [True, False]
@@ -366,9 +366,9 @@ solver.MOST_FOR_A_BAR = {most_ways}
 bars = [chord for _ in range(6) for chord in (*[note(*one) for one in {notes}], [EncodedSymbol("barline")])]
 sign = [[EncodedSymbol({sign!r})]] if {sign!r} else []
 before = {before} and int({before} * solver.WHOLE)
-chords, metre, guessed = solver.in_the_metre(sign + bars, before)
+chords, metre = solver.in_the_metre(sign + bars, before)
 symbols = [symbol for chord in chords for symbol in chord]
-print(json.dumps(dict(metre=metre / solver.WHOLE, guessed=guessed, signs=[s.rhythm for s in symbols if s.rhythm.startswith("time")],
+print(json.dumps(dict(metre=metre / solver.WHOLE, guessed=[s.rhythm for chord in chords for s in chord if getattr(s, "guessed", False)], signs=[s.rhythm for s in symbols if s.rhythm.startswith("time")],
                       lengths=[s.rhythm for s in symbols if solver.is_timed(s)],
                       costs=[float(s.cost_of_the_bar) for s in symbols if solver.is_timed(s)])))
 """
@@ -382,7 +382,7 @@ def solved(sign=None, before=None, most_ways=20, notes=(("note_4",),) * 3) -> di
 @with_homr
 @pytest.mark.parametrize("sign, before, metre, signs, guessed", [
     (None, 0.5, 0.5, [], []), ("timeSignature2/4", 0.75, 0.5, ["timeSignature2/4"], []), ("timeSignature3/4", 0.5, 0.75, ["timeSignature3/4"], []),
-    ("timeSignature/4", 0.5, 0.75, ["timeSignature3/4"], ["3/4"]), (None, None, 0.75, ["timeSignature3/4"], ["3/4"]),
+    ("timeSignature/4", 0.5, 0.75, ["timeSignature3/4"], ["timeSignature3/4"]), (None, None, 0.75, ["timeSignature3/4"], ["timeSignature3/4"]),
 ], ids=["carried-on", "printed", "printed-anew", "printed-without-beats", "nothing-printed"])
 def test_bars_are_solved_and_doubted_in_the_metre_the_score_shows(sign, before, metre, signs, guessed):
     read = solved(sign, before)

@@ -9,6 +9,7 @@ import time
 import xml.etree.ElementTree as ET
 from collections import defaultdict, namedtuple
 from itertools import pairwise, zip_longest
+from pathlib import Path
 from statistics import median
 
 import cv2
@@ -32,6 +33,7 @@ sys.path.append(os.path.dirname(__file__))
 from homr_lengths import in_the_metre
 
 LEVEL_ENOUGH = 1
+GUESSED_TIME = "guessed-time"
 LEFT_OF_THE_MUSIC = 3
 SHORT_STAFF = 0.75
 STAFF_ENDS = 4
@@ -57,10 +59,10 @@ repair_systems = homr.main.repair_systems
 left_page = homr.staff_detection._left_page
 join_pieces = homr.staff_relations.join_pieces_with_model
 parse_staffs = homr.main.parse_staffs
-add_notes = PartBuilder.on_notes
+add_notes, on_time, build = PartBuilder.on_notes, PartBuilder.on_time, PartBuilder.build
 cropped_widths, out_of_level = [], []
 staffs_before_grouping = []
-metres, metres_guessed, symbols_in = {}, [], defaultdict(list)
+metres, symbols_in, times_in = {}, defaultdict(list), {}
 Boundary = namedtuple("Boundary", "in_place out_of_place joined_at_the_left joined")
 
 
@@ -100,8 +102,7 @@ def as_read(symbols):
 def parts_in_their_metre(*args, **kwargs):
     parts = []
     for number, symbols in enumerate(parse_staffs(*args, **kwargs)):
-        chords, metres[number], guessed = in_the_metre(_group_into_chords(symbols), metres.get(number))
-        metres_guessed.extend(guessed)
+        chords, metres[number] = in_the_metre(_group_into_chords(symbols), metres.get(number))
         parts.append(_flatten_chords(chords))
     return parts
 
@@ -109,6 +110,25 @@ def parts_in_their_metre(*args, **kwargs):
 def add_notes_and_remember_them(builder, group, index):
     add_notes(builder, group, index)
     symbols_in[builder.part.id, str(builder.measure.number)] += [symbol for symbol in group.symbols if hasattr(symbol, "chances")]
+
+
+def time_and_whether_guessed(builder, group, index):
+    on_time(builder, group, index)
+    times_in[builder.part.id, str(builder.measure.number)] = any(getattr(symbol, "guessed", False) for symbol in group.symbols)
+
+
+def built_and_a_time_without_a_sign_guessed(builder):
+    measures = build(builder)
+    times_in.setdefault((builder.part.id, str(measures[0].number)), builder.inherited_time is None)
+    return measures
+
+
+def mark_guessed_times(score, page):
+    for part in score.iter("part"):
+        for measure in part.iter("measure"):
+            if times_in.get((part.get("id"), measure.get("number"))):
+                for sign in measure.iter("time"):
+                    sign.set("id", f"{GUESSED_TIME}-{page}-{part.get('id')}-{measure.get('number')}")
 
 
 def certainty(symbols):
@@ -284,6 +304,8 @@ homr.transformer.vocabulary._fix_over_eager_tuplets = as_read
 homr.staff_parsing.restore_unmarked_triplets = as_read
 homr.main.parse_staffs = parts_in_their_metre
 PartBuilder.on_notes = add_notes_and_remember_them
+PartBuilder.on_time = time_and_whether_guessed
+PartBuilder.build = built_and_a_time_without_a_sign_guessed
 config = ProcessingConfig(enable_debug=False, enable_cache=False, write_staff_positions=False, read_staff_positions=False,
                           selected_staff=-1, transformer_use_gpu=False, segnet_use_gpu=False, coreml_encoder=False,
                           title_detection=False)
@@ -292,15 +314,16 @@ for image in images:
     started = time.monotonic()
     printed = io.StringIO()
     symbols_in.clear()
-    metres_guessed.clear()
+    times_in.clear()
     try:
         with contextlib.redirect_stderr(printed):
             read = process_image(image, config, XmlGeneratorArguments(), meters)
         score = ET.parse(read, parser=ET.XMLParser(target=ET.TreeBuilder(insert_comments=True)))
         write_certainty(score)
+        mark_guessed_times(score, Path(image).stem)
         score.write(read, encoding="utf-8", xml_declaration=True)
         meters = last_time_signatures(score.getroot())
-        record = {"outcome": "done", **({"guessed_metres": sorted(set(metres_guessed))} if metres_guessed else {})}
+        record = {"outcome": "done", **({"metre": "guessed"} if any(times_in.values()) else {})}
     except NoStaffDetectedError:
         record = {"outcome": "no music"}
     except Exception as error:

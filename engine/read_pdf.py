@@ -76,6 +76,7 @@ INSTRUMENT_NAMES = sorted({kind().instrumentName for _, kind in inspect.getmembe
 SAME_BAR_WIDTH = 0.02
 PICKUP_SPREAD = 1 / 3
 ASSUMED_PICKUP, GUESSED_METRE = "assumed-pickup", "guessed-metre"
+GUESSED_TIME = "guessed-time"
 DOUBTFUL = "doubtful"
 DOUBLE_BARS = {"light-light", "light-heavy", "heavy-light", "heavy-heavy"}
 _SWITCH = "org.audiveris.omr.sheet.ProcessingSwitches."
@@ -1327,13 +1328,13 @@ def number_packed_pickup(score: bytes) -> bytes | None:
     return with_fact(ET.tostring(root), ASSUMED_PICKUP)
 
 
-def with_fact(score: bytes, fact: str, text: str = "") -> bytes:
+def with_fact(score: bytes, fact: str) -> bytes:
     root = ET.fromstring(score)
     identification = root.find("identification")
     details = identification.find("miscellaneous")
     if details is None:
         details = ET.SubElement(identification, "miscellaneous")
-    ET.SubElement(details, "miscellaneous-field", name=fact).text = text
+    ET.SubElement(details, "miscellaneous-field", name=fact)
     return ET.tostring(root, encoding="utf-8", xml_declaration=True)
 
 
@@ -1343,8 +1344,8 @@ def without_fact(root: ET.Element, fact: str) -> None:
             details.remove(told)
 
 
-def fact_text(root: ET.Element, fact: str) -> str:
-    return root.findtext(f"identification/miscellaneous/miscellaneous-field[@name='{fact}']", "")
+def guessed_times(root: ET.Element) -> list[ET.Element]:
+    return [sign for sign in root.iter("time") if sign.get("id", "").startswith(GUESSED_TIME)]
 
 
 def has_fact(root: ET.Element, fact: str) -> bool:

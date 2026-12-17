@@ -219,14 +219,17 @@ def test_a_midi_file_comes_in_through_every_door_and_the_notice_stays_after_a_co
 def test_the_note_that_4_4_was_assumed_stays_until_no_bar_is_left_in_it(chatgpt):
     _, text = attach(chatgpt, without_time_signatures(ETUDE.read_bytes()))
 
-    def after(text: str, bar: int) -> str:
+    def after(text: str, bar: int, back_at: int | None = None) -> str:
         code = text.split("score_id: ", 1)[1].split()[0]
-        bars = correct.bars_from_musicxml(app.store.get(f"scores/{code}"), bar).replace(f"m{bar} ", f"m{bar} ts=2/2 ")
+        score = app.store.get(f"scores/{code}")
+        bars = correct.bars_from_musicxml(score, bar).replace(f"m{bar} ", f"m{bar} ts=2/2 ")
+        if back_at:
+            bars += "\n" + correct.bars_from_musicxml(score, back_at).split("\n", 1)[1].replace(f"m{back_at} ", f"m{back_at} ts=4/4 ")
         corrected = text_of(file_kinds.call("correct_bars", {"score_id": code, "replacement_bars": bars}))
         return text_of(file_kinds.call("draft_analysis", {"score_id": corrected.split("score_id: ", 1)[1].split()[0], "measure_range": "1-2"}))
 
     assumed = app.ASSUMED_FROM_MIDI[midi_score.METER_ASSUMED]
     from_bar_2 = after(text, 2)
     assert assumed in text and assumed in from_bar_2
-    for everywhere in (after(text, 1), after(from_bar_2, 1)):
+    for everywhere in (after(text, 1), after(from_bar_2, 1), after(text, 1, back_at=5)):
         assert app.FROM_MIDI.format(assumed="") in everywhere

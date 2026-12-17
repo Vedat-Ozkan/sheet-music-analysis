@@ -107,8 +107,8 @@ def _read_scan(data: bytes, homr: str, passes: list[dict], audiveris: str = ours
     if len(with_other_staves) > len(read):
         raise HomrFailed(f"our reader found other staves on pages {with_other_staves} than homr on the other pages")
     musicxml = joined_pages([page for _, page in sorted(read.items())])
-    if guessed := {metre for record in records for metre in record.get("guessed_metres", [])}:
-        musicxml = ours.with_fact(musicxml, ours.GUESSED_METRE, " ".join(sorted(guessed)))
+    if any(record.get("metre") == "guessed" for record in records):
+        musicxml = ours.with_fact(musicxml, ours.GUESSED_METRE)
     return PdfReading(musicxml, len(images), True, sorted(without_music + with_other_staves), passes,
                       low_resolution=spacing is not None and spacing < SHARP_SCAN_SPACING)
 

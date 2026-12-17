@@ -231,7 +231,7 @@ def in_the_metre(chords, metre):
         if has(bar, SIGN):
             stretches.append([])
         stretches[-1].append(bar)
-    written, guessed = [], []
+    written = []
     for bars in filter(None, stretches):
         signs = [symbol for chord in bars[0] for symbol in chord if symbol.rhythm.startswith(SIGN)]
         metre = printed_metre(signs[-1]) if signs else metre
@@ -242,8 +242,8 @@ def in_the_metre(chords, metre):
                     written.append(signs)
                 signs[-1].rhythm = "{}{}/{}".format(SIGN, *time_signature_of(signs[-1].rhythm, Fraction(metre, WHOLE)))
                 metre = printed_metre(signs[-1])
-            if any(has(bar, "note_") for bar in bars):
-                guessed.append(signs[-1].rhythm.removeprefix(SIGN) if signs else "")
+            if signs and any(has(bar, "note_") for bar in bars):
+                signs[-1].guessed = True
         for bar in bars:
             written += filled(bar, metre) if metre and is_solvable(bar) else bar
-    return written, metre, guessed
+    return written, metre

@@ -8,7 +8,7 @@ import pytest
 from engine import correct, from_notes, notes
 from engine.performance import marked_index
 from engine.read_homr import joined_pages
-from engine.read_pdf import GUESSED_METRE, clean, mark_doubtful, problem_spots, with_fact, without_slurs
+from engine.read_pdf import GUESSED_METRE, GUESSED_TIME, clean, has_fact, mark_doubtful, problem_spots, with_fact, without_slurs
 from engine.render import HOMR_READING, engrave, load_toolkit
 from engine.score import ScoreIndex
 from kit import note_rules
@@ -238,7 +238,7 @@ def sounding(score: bytes) -> list[tuple]:
 
 
 def test_a_corrected_time_signature_counts_the_beats_anew_and_keeps_every_note():
-    score = with_fact(HOMR_PAGE.read_bytes().replace(b"<software>homr<", f"<software>{HOMR_READING}<".encode()), GUESSED_METRE)
+    score = with_guessed_time(HOMR_PAGE.read_bytes().replace(b"<software>homr<", f"<software>{HOMR_READING}<".encode()))
     after = correct.replace_bars(score, with_time_signatures(score, {"1": "3/4"}))
     assert meters(score) == [("1", "6/8")] and meters(after) == [("1", "3/4")]
     assert index(after).bar("2").offset_of(2) == 1 and index(score).bar("2").offset_of(2) == Fraction(3, 2)
@@ -266,15 +266,6 @@ def test_a_time_signature_repeated_where_a_page_begins_does_not_end_a_corrected_
     assert meters(correct.replace_bars(score, with_time_signatures(score, {"3": "4/4"}))) == [("0", "2/2"), ("3", "4/4")]
 
 
-def test_a_time_signature_most_bars_do_not_fill_is_refused_until_the_bars_come_with_it():
-    score = READ.read_bytes()
-    with pytest.raises(correct.CorrectionError, match="bars 1, 2, 3, 4 and 20 more do not fit 3/4"):
-        correct.replace_bars(score, with_time_signatures(score, {"1": "3/4"}))
-    bars = [f"m{bar.name} len=72{' ts=3/4' * (bar.name == '1')}\n1.1: 72 B4\n2.1: 72 G3" for bar in index(score).measures[1:]]
-    after = correct.replace_bars(score, "\n".join(["N1 div=24 ts=2/2 ks=1s", *bars]))
-    assert meters(after) == [("0", "2/2"), ("1", "3/4")] and problem_spots(after)[0] == []
-
-
 @pytest.mark.parametrize("written, said", [
     (("ts=2/2", "ts=3/4"), "ts=3/4 in the first line"), (("ks=1s", "ks=2f"), "ks=2f at bar 5"), (("m5 len=96", "m5 len=96 ks=2f"), "ks=2f at bar 5"),
     (("\n1.1:", "\nx: ff@0\n1.1:"), "the x: line of bar 5"), (("1.1: 72 ", "1.1: 72 ("), "the slurs, dots"),
@@ -285,28 +276,6 @@ def test_what_a_correction_leaves_out_is_named(written, said):
     assert correct.not_applied(score, text) == [] and text.replace(*written) != text
     [left_out] = correct.not_applied(score, text.replace(*written, 1))
     assert said in left_out
-
-
-def test_a_new_bar_length_is_checked_in_every_part():
-    score = joined_page(QUARTET)
-    lines = with_time_signatures(score, {"6": "6/8"}, "P2").splitlines()[1:]
-    with pytest.raises(correct.CorrectionError, match="bar 5 does not fit 2/4. In bar 5 P1 .*holds 3 quarter notes, P3 .*, P4 .*holds 3 .*holds 2 quarter"):
-        correct.replace_bars(score, "\n".join(["N1 div=4 ts=6/8 ks=0", "m5 len=8 ts=2/4", "1.1: 8 G4", *lines]), part="P2")
-
-
-def test_bars_of_another_part_that_do_not_fit_are_shaded_and_named():
-    score = joined_page(QUARTET)
-    root = ET.fromstring(score)
-    for number, part in enumerate(root.findall("part")):
-        for bar in part.findall("measure")[:5 if number else 4]:
-            for note in bar.findall("note") + bar.findall("backup") + bar.findall("forward"):
-                bar.remove(note)
-            divisions = int(part.findtext("measure/attributes/divisions"))
-            bar.append(ET.fromstring(f"<note><pitch><step>C</step><octave>4</octave></pitch><duration>{2 * divisions}</duration><voice>1</voice></note>"))
-    score = ET.tostring(root)
-    after = correct.replace_bars(score, with_time_signatures(score, {"1": "2/4", "6": "6/8"}, "P2"), part="P2")
-    assert 5 in problem_spots(after)[0]
-    assert "do not add up to 2/4 in bar 5" in correct.review_correction(score, after, part="P2").notes[1]
 
 
 def test_parts_of_different_length_are_a_plain_answer():
@@ -330,26 +299,14 @@ def test_a_new_time_signature_after_a_pickup_keeps_slurs_ties_and_shading():
             assert len(list(ET.fromstring(after).iter(kept))) == len(list(ET.fromstring(score).iter(kept))) > 0
 
 
-def test_a_pickup_may_be_shorter_than_its_bar_but_not_longer():
-    score = READ.read_bytes()
-    shorter = correct.replace_bars(score, with_time_signatures(score, {"0": "3/8", "1": "2/2"}))
-    assert meters(shorter) == [("0", "3/8"), ("1", "2/2")]
-    assert "do not add up" not in correct.review_correction(score, shorter).notes[0]
-    with pytest.raises(correct.CorrectionError, match="bar 0 does not fit 1/8"):
-        correct.replace_bars(score, with_time_signatures(score, {"0": "1/8", "1": "2/2"}))
-
-
-def test_a_guessed_time_signature_stays_marked_while_bars_are_left_under_it():
-    score = with_fact(joined_page(HOMR_PAGE), GUESSED_METRE, "6/8")
-    later = correct.replace_bars(score, with_time_signatures(score, {"5": "3/4"}))
-    assert problem_spots(later)[1]
-    assert not problem_spots(correct.replace_bars(later, with_time_signatures(later, {"1": "3/4"})))[1]
+def time(meter: str, guessed: str = "") -> str:
+    beats, unit = meter.split("/")
+    return f"<time{f' id={guessed!r}' * bool(guessed)}><beats>{beats}</beats><beat-type>{unit}</beat-type></time>"
 
 
 def small_score(*bars: str, time: str = "4/4") -> bytes:
-    beats, unit = time.split("/")
-    first = f"<attributes><divisions>1</divisions><time><beats>{beats}</beats><beat-type>{unit}</beat-type></time></attributes>"
-    return ("<score-partwise><part-list><score-part id='P1'><part-name/></score-part></part-list><part id='P1'>"
+    first = f"<attributes><divisions>1</divisions>{globals()['time'](time)}</attributes>"
+    return ("<score-partwise><identification/><part-list><score-part id='P1'><part-name/></score-part></part-list><part id='P1'>"
             + bars[0].replace(">", f">{first}", 1) + "".join(bars[1:]) + "</part></score-partwise>").encode()
 
 
@@ -359,35 +316,63 @@ def small_bar(number: str, length: int, extra: str = "", more: str = "") -> str:
             f"<voice>1</voice><type>{kind}</type></note>{more}</measure>")
 
 
+QUARTER_REST = "<note><rest/><duration>1</duration><voice>1</voice><type>quarter</type></note>"
 REPEAT = "<barline location='right'><repeat direction='backward'/></barline>"
 
 
-def test_a_time_signature_that_parts_a_bar_split_at_a_repeat_is_refused_for_that_reason():
-    score = small_score(small_bar("1", 4), small_bar("2", 2, more=REPEAT), small_bar("X", 2, "implicit='yes'"), small_bar("3", 4), small_bar("4", 4))
-    assert [len(bar.segments) for bar in index(score).measures] == [1, 2, 1, 1]
-    with pytest.raises(correct.NotCorrectable, match="which bars belong together"):
-        correct.replace_bars(score, "N1 div=1 ts=4/4 ks=0\nm1 len=2 ts=2/4\n1.1: 2 C5\nm3 len=2\n1.1: 2 C5\nm4 len=2\n1.1: 2 C5")
+def told_guessed(score: bytes) -> bool:
+    return has_fact(ET.fromstring(score), GUESSED_METRE)
 
 
-def test_a_bar_shaded_for_its_length_alone_is_clear_again_when_it_adds_up():
-    root = ET.fromstring(joined_page(HOMR_PAGE))
-    divisions = int(root.findtext("part/measure/attributes/divisions"))
-    bars = root.findall("part/measure")
-    for bar in bars[:3]:
-        for timed in bar.findall("note") + bar.findall("backup") + bar.findall("forward"):
-            bar.remove(timed)
-        bar.append(ET.fromstring(f"<note><rest/><duration>{2 * divisions}</duration><voice>1</voice></note>"))
-    mark_doubtful(bars[1], "1-1-2")
-    score = ET.tostring(root)
-    shaded = problem_spots(score)[0]
-    assert 2 in shaded and 4 not in shaded
-    shorter = correct.replace_bars(score, with_time_signatures(score, {"1": "2/4", "5": "6/8"}))
-    assert problem_spots(shorter)[0] == sorted({*shaded, 4})
-    assert problem_spots(correct.replace_bars(shorter, with_time_signatures(shorter, {"4": "6/8"})))[0] == shaded
+def with_guessed_time(score: bytes, part: str | None = None) -> bytes:
+    root = ET.fromstring(score)
+    for each in root.findall("part" if part is None else f"part[@id='{part}']"):
+        each.find("measure/attributes/time").set("id", f"{GUESSED_TIME}-{each.get('id')}")
+    return with_fact(ET.tostring(root), GUESSED_METRE)
 
 
-def test_a_short_bar_before_a_repeat_that_completes_the_pickup_is_not_named():
-    score = small_score(small_bar("0", 1, "implicit='yes'"), *[small_bar(str(n), 2, more="<note><rest/><duration>1</duration><voice>1</voice><type>quarter</type></note>") for n in (1, 2)],
-                        small_bar("3", 2, more=REPEAT), small_bar("4", 2), time="3/4")
-    after = correct.replace_bars(score, with_time_signatures(score, {"1": "6/8"}))
-    assert "do not add up" not in correct.review_correction(score, after).notes[1]
+def retimed(score: bytes, changes: dict[str, str], part: str | None = None) -> bytes:
+    return correct.replace_bars(score, with_time_signatures(score, changes, part), part=part)
+
+
+def test_a_guessed_time_signature_is_told_until_corrections_have_set_every_bar_it_held():
+    page = with_guessed_time(joined_page(HOMR_PAGE))
+    later = retimed(page, {"5": "3/4"})
+    assert told_guessed(later) and not told_guessed(retimed(later, {"1": "3/4"}))
+    assert told_guessed(retimed(with_fact(joined_page(HOMR_PAGE), GUESSED_METRE), {"1": "3/4"}))
+    quartet = with_guessed_time(joined_page(QUARTET), "P2")
+    first = index(quartet).measures[0].name
+    assert told_guessed(retimed(quartet, {"5": "3/4"}, "P1")) and not told_guessed(retimed(quartet, {first: "3/4"}, "P1"))
+
+
+def test_a_guessed_time_signature_is_told_by_the_bars_it_holds_not_by_its_name():
+    printed_then_guessed = small_score(*[small_bar(str(n), 2, more=QUARTER_REST) for n in (1, 2)],
+                                       small_bar("3", 2, more=QUARTER_REST).replace("<note>", f"<attributes>{time('3/4', GUESSED_TIME)}</attributes><note>", 1),
+                                       time="3/4")
+    assert not told_guessed(retimed(with_fact(printed_then_guessed, GUESSED_METRE), {"3": "6/8"}))
+    pickup = with_guessed_time(small_score(small_bar("0", 1, "implicit='yes'"), small_bar("1", 4), small_bar("2", 4)))
+    assert told_guessed(retimed(pickup, {"1": "2/2"})) and not told_guessed(retimed(pickup, {"0": "2/2"}))
+
+
+@pytest.mark.parametrize("score, text", [
+    (READ.read_bytes(), with_time_signatures(READ.read_bytes(), {"1": "3/4"})),
+    (small_score(*[small_bar(str(n), 2) for n in range(1, 5)], time="2/4"), "N1 div=1 ts=2/4 ks=0\n" + "\n".join(
+        f"m{n} len=3{' ts=3/4' * (n == 1)}\n1.1: 3 C5" for n in range(1, 5))),
+    (small_score(*[small_bar(str(n), 4) for n in range(1, 5)]), "N1 div=1 ts=4/4 ks=0\nm1 len=4 ts=7/4\n1.1: 4 C5"),
+    (small_score(*[small_bar(str(n), 2) for n in range(1, 5)], time="3/4"), "N1 div=1 ts=3/4 ks=0\nm0 len=2 ts=2/4\n1.1: 2 C5"),
+], ids=["shorter", "every-bar-sent-anew", "longer-without-pickup", "short-bars-read-as-pickup"])
+def test_a_time_signature_with_bars_of_another_length_is_refused_before_anything_is_read(score, text):
+    with pytest.raises(correct.CorrectionError, match="The time signature was not changed: it can be changed only to one whose bars are as long as before"):
+        correct.replace_bars(score, text)
+
+
+def test_a_time_signature_with_bars_of_the_same_length_is_set_on_a_score_without_a_pickup():
+    score = small_score(*[small_bar(str(n), 4) for n in range(1, 5)])
+    after = retimed(score, {"1": "2/2"})
+    assert meters(after) == [("1", "2/2")] and sounding(after) == sounding(score)
+
+
+def test_short_endings_that_complete_the_pickup_are_not_named():
+    score = small_score(small_bar("0", 1, "implicit='yes'"), *[small_bar(str(n), 2, more=QUARTER_REST) for n in (1, 2)],
+                        small_bar("3", 2, more=REPEAT), small_bar("4", 2), small_bar("5", 2, more=QUARTER_REST), time="3/4")
+    assert correct.review_correction(score, retimed(score, {"1": "6/8"})).notes[1] == "Bar 1: the time signature is now 6/8, up to bar 5."
