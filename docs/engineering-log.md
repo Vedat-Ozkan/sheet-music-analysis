@@ -6356,6 +6356,44 @@ On the 15 works whose pages were never used for the layout rules: 52.5% right ag
 
 **Not covered.** A name written in any other character set, or with accents stored as separate characters in one of the two places. No such file has been seen.
 
+### 309. One odd page no longer spoils a scan that homr reads well (2026-12-17, branch `user-files-2026-12-17`, nothing deployed)
+
+**What happened.** A user sent two scanned pages: a theory worksheet (chords and key signatures on single staves) and the first page of a song for voice and piano. homr refused the worksheet and read the song well. Our reader then read the worksheet, found other staves there than homr on the song, and the whole of homr's reading was thrown away. Our reader read both pages as one piece, and the worksheet's last key signature, four sharps, ran on through the song, which has none.
+
+**Cause.** The rule of entry 306 made one page decide for all: any page homr refused and our reader read with other staves, or could not read at all, sent the whole scan to our reader.
+
+**Now each refused page is decided by itself,** after our reader has tried it alone:
+- As many staves as on a page homr read, however they are grouped: the page is joined, all its bars shaded. The music is kept in staves of its own where the grouping differs.
+- Another number of staves: the page is left out and named with the sentence users already get, "Page 1 could not be read, so that music is missing."
+- No staff lines found on it: the same.
+- Our reader fails in any other way (staves too close together, out of time): our reader reads the whole scan, as before.
+- More pages with other staves than pages kept: our reader reads the whole scan, as before.
+
+A page homr itself reads with other staves than the rest was never dropped, and is not now: it is joined and shaded.
+
+| | Before | Now |
+|---|---|---|
+| The user's two pages: read by | our reader | homr |
+| Bars (the song's page prints 10) | 24, worksheet included | 10 |
+| Key of the song (none printed) | four sharps | none |
+| Bars shaded | 11 of 24 | 2 of 10 |
+| What the user is told | nothing about page 1 | page 1 could not be read |
+
+**The other stored scans.** Of the 20 scans of up to 4 pages in the test data, homr reads some pages and refuses others in five. Three change: the one above and two more.
+
+| | Before | Now |
+|---|---|---|
+| Sonata after a title page, a blank page and an index of openings | our reader, 72 bars, index and sonata run together, 17 key signatures | homr, the sonata's 25 bars in its one key, 3 shaded; pages 1 to 3 named |
+| Exam with a page of small exercises, then excerpts | our reader, 39 bars, the last excerpt in two sharps (four printed), warned as too small | homr for the excerpts, 39 bars, four sharps; the exercises kept and shaded |
+
+A choir piece and the hymn photo of entry 302 come out as before. Of the 68 evaluation scans of entries 305 to 307, two had a refused page; by their stored records both were joined already and have the same staves, so they should not change; they were not read again. A first version also left out pages whose staves are too close together. It turned the hymn photo's answer, "too small, scan it again", into a poor reading of one page, so it was dropped.
+
+**The key that runs on is in our reader too.** Audiveris writes a key signature only where it sees one. A page with none after a page with four sharps gets no mark for "no sharps", so the old key stays in force. The notes themselves are right; the key shown and given to the analysis is wrong. Not changed: the file does not say whether a signature was absent or missed, and in a real piece it is more often missed, so dropping the key would do harm. It can still happen in scans of more than 4 pages, in typeset PDFs, and on a page of our reader's joined after homr's.
+
+**Cost.** A real piece with a page that homr refuses and our reader misreads now loses that page, and later bars are numbered too low; the user is told the page is missing. Before, the whole piece came from our reader, which gets about 16% of the bars of such scans right against homr's 58% [307].
+
+**Checks.** `tests/test_read_homr.py`: new tests for each case above, and the sonata and the user's file with both real readers; four of them failed before. With `tests/test_pictures.py` all pass. The drawn pages were looked at beside the originals. The user's file was also sent through the server's own code here. **NOT RUN:** the full suite, staging, a real chat.
+
 ## Reproducing
 
 ```bash

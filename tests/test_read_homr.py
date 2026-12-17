@@ -148,25 +148,25 @@ for number, image in enumerate(arguments[1:], start=1):
     output = Path(image).with_suffix(".musicxml")
     record = {{"image": image, "outcome": "done", "note_head": 17.0}}
     text = Path({page!r}).read_text().replace("</measure>", "<!-- {certainty} --></measure>")
-    if number == {faulty_page}:
+    if number in {faulty_pages}:
         {fault}
     output.write_text(text)
     print(json.dumps(record), flush=True)
 """
 
 
-def homr_with_a_fault(tmp_path, fault, faulty_page=2) -> str:
+def homr_with_a_fault(tmp_path, fault, faulty_pages=(2,)) -> str:
     stand_in = tmp_path / "homr"
     stand_in.write_text(STAND_IN.format(python=sys.executable, page=str(PAGES / "dvorak-op8-1-p1.musicxml"),
-                                        certainty=LIKELY_RIGHT, fault=fault, faulty_page=faulty_page))
+                                        certainty=LIKELY_RIGHT, fault=fault, faulty_pages=faulty_pages))
     stand_in.chmod(0o755)
     return str(stand_in)
 
 
-def read_with_a_fault(tmp_path, monkeypatch, fault, ours=pdf_reader.PdfReading(READING, 3, True), faulty_page=2):
+def read_with_a_fault(tmp_path, monkeypatch, fault, ours=pdf_reader.PdfReading(READING, 3, True), faulty_pages=(2,)):
     asked = []
     monkeypatch.setattr(pdf_reader, "read_pdf", lambda *args, **kwargs: asked.append(args) or ours)
-    return read_homr.read_pdf(THREE_PAGES, homr_with_a_fault(tmp_path, fault, faulty_page)), asked
+    return read_homr.read_pdf(THREE_PAGES, homr_with_a_fault(tmp_path, fault, faulty_pages)), asked
 
 
 def test_a_page_homr_says_has_no_music_is_left_out(tmp_path, monkeypatch):
@@ -201,10 +201,52 @@ def test_a_page_homr_cannot_read_is_read_by_our_reader_alone_and_doubted(tmp_pat
     assert doubted == list(range(bars + 1, bars + between + 1))
 
 
-def test_a_page_with_other_staves_than_homr_found_is_not_joined(tmp_path, monkeypatch):
+def bars_in(reading) -> int:
+    return len(ET.fromstring(reading.musicxml).findall("part[1]/measure"))
+
+
+BARS_OF_HOMR = len(page(PICKUP).findall("part/measure"))
+
+
+def test_a_page_with_other_staves_than_homr_found_is_left_out_and_named(tmp_path, monkeypatch):
     quartet = pdf_reader.PdfReading(QUARTET[0], 1, True)
     reading, asked = read_with_a_fault(tmp_path, monkeypatch, HOMR_FAILS, quartet)
-    assert [len(pdf_reader.open_pdf(data).pages) for data, *_ in asked] == [1, 3]
+    assert [len(pdf_reader.open_pdf(data).pages) for data, *_ in asked] == [1]
+    assert reading.skipped == [2] and bars_in(reading) == 2 * BARS_OF_HOMR
+    notice = pdf_reader.notice(reading.musicxml, reading.scan, reading.skipped)
+    assert "Page 2 could not be read, so that music is missing." in notice
+
+
+def test_a_page_our_reader_finds_no_staves_on_is_left_out_and_named(tmp_path, monkeypatch):
+    found_nothing = {"outcome": "no music", "problems": ["no staff lines found"]}
+
+    def nothing(*args, **kwargs):
+        raise pdf_reader.ReadError(pdf_reader.NOTHING_READ, [found_nothing])
+
+    monkeypatch.setattr(pdf_reader, "read_pdf", nothing)
+    reading = read_homr.read_pdf(THREE_PAGES, homr_with_a_fault(tmp_path, HOMR_FAILS))
+    assert reading.skipped == [2] and bars_in(reading) == 2 * BARS_OF_HOMR
+    assert reading.passes[-1] == found_nothing | {"page": 2}
+
+
+def test_a_page_with_as_many_staves_grouped_otherwise_is_kept_and_doubted(tmp_path, monkeypatch):
+    two_instruments = ET.fromstring(QUARTET[0])
+    for part in two_instruments.findall("part")[2:]:
+        two_instruments.remove(part)
+        two_instruments.find("part-list").remove(two_instruments.find(f"part-list/score-part[@id='{part.get('id')}']"))
+    ours = pdf_reader.PdfReading(ET.tostring(two_instruments), 1, True)
+    reading, asked = read_with_a_fault(tmp_path, monkeypatch, HOMR_FAILS, ours)
+    between = len(two_instruments.findall("part[1]/measure"))
+    assert len(asked) == 1 and reading.skipped == [] and bars_in(reading) == 2 * BARS_OF_HOMR + between
+    marked = {segment.index for measure in score_index(reading.musicxml).measures
+              if measure.number in problem_spots(reading.musicxml)[0] for segment in measure.segments}
+    assert marked == set(range(BARS_OF_HOMR + 1, BARS_OF_HOMR + between + 1))
+
+
+def test_our_reader_reads_the_whole_scan_when_most_pages_would_be_left_out(tmp_path, monkeypatch):
+    quartet = pdf_reader.PdfReading(QUARTET[0], 1, True)
+    reading, asked = read_with_a_fault(tmp_path, monkeypatch, HOMR_FAILS, quartet, faulty_pages=(1, 2))
+    assert [len(pdf_reader.open_pdf(data).pages) for data, *_ in asked] == [1, 1, 3]
     assert reading.passes[-1]["outcome"] == "given up" and reading.musicxml == QUARTET[0]
 
 
@@ -217,11 +259,12 @@ def test_the_pickup_our_reader_found_on_page_1_stays_bar_0(tmp_path, monkeypatch
     for note in first.findall("note")[1:] + first.findall("backup"):
         first.remove(note)
     ours = pdf_reader.PdfReading(ET.tostring(with_pickup), 1, True)
-    reading, _ = read_with_a_fault(tmp_path, monkeypatch, HOMR_FAILS, ours, faulty_page=1)
+    reading, _ = read_with_a_fault(tmp_path, monkeypatch, HOMR_FAILS, ours, faulty_pages=(1,))
     assert [measure.name for measure in score_index(reading.musicxml).measures][:3] == ["0", "1", "2"]
 
 
-@pytest.mark.parametrize("error", [pdf_reader.ScanTooSmall("too small"), pdf_reader.ReadError("nothing read")], ids=["too-small", "nothing"])
+@pytest.mark.parametrize("error", [pdf_reader.ScanTooSmall("too small"), pdf_reader.ReadError("nothing read", [{"problems": ["staff lines too close"]}])],
+                         ids=["too-small", "staves-too-close"])
 def test_our_reader_gets_the_whole_scan_when_it_cannot_read_the_one_page(tmp_path, monkeypatch, error):
     asked = []
 
@@ -262,6 +305,27 @@ def test_a_very_tall_page_is_refused_before_it_is_drawn(tmp_path, height, drawn)
                str(read_homr.PAGE_WIDTH), str(pdf_reader.MOST_DRAWN_PIXELS)]
     assert (subprocess.run(command).returncode == 0) is drawn
     assert (tmp_path / "page-1.png").exists() is drawn
+
+
+@with_homr
+@with_audiveris
+def test_the_title_page_and_index_before_a_sonata_do_not_spoil_its_reading():
+    reading = read_homr.read_pdf((DATA / "mozart-sonatas-peters-title-pages-scan.pdf").read_bytes(), HOMR, AUDIVERIS)
+    assert reading.skipped == [1, 2, 3]
+    [part] = ET.fromstring(reading.musicxml).findall("part")
+    assert [key.findtext("fifths") for key in part.iter("key")] == ["-1"] and len(part.findall("measure")) == 25
+
+
+@with_homr
+@with_audiveris
+def test_a_song_after_a_worksheet_is_read_in_its_own_key():
+    scan = DATA / "users/worksheet-then-song-two-kinds-of-pages.pdf"
+    if not scan.exists():
+        pytest.skip("users' files are kept out of the repository")
+    reading = read_homr.read_pdf(scan.read_bytes(), HOMR, AUDIVERIS)
+    parts = ET.fromstring(reading.musicxml).findall("part")
+    assert reading.skipped == [1] and [len(part.findall("measure")) for part in parts] == [10, 10]
+    assert {key.findtext("fifths") for part in parts for key in part.iter("key")} == {"0"}
 
 
 @with_homr

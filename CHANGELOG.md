@@ -5,6 +5,7 @@ What changed for users, newest first. Numbers in brackets are entries in `docs/e
 ## Unreleased
 
 - Not released yet: a MusicXML file (.mxl) whose name inside has accented or other non-English letters, as Dorico writes it, is opened; before, it was refused as unreadable [308].
+- Not released yet: a scan that mixes pages of different kinds, such as a worksheet or a title page before a piece, keeps the good reading of the piece; a page that does not fit is left out and named [309].
 - Not released yet: scanned PDFs of up to 4 pages are read by a second reader, which got 58% of the bars of 24 old printed scans completely right where the first got 16%; a photo of one printed page (JPEG, PNG, WebP, HEIC, TIFF) is taken too. More doubtful bars are shaded, and the note says unshaded bars can be wrong as well [300-307].
 - Not released yet: files of up to 25 MB are taken (10 MB before); a MIDI file is turned into written notes and analysed; a MuseScore, Sibelius, Finale or Dorico file is answered with how to export it; a file sent to the wrong tool is led to the right one [304].
 - Not released yet: part-writing mistake labels are placed off the sung words; a PDF chosen in Claude and already read can be analysed by its own id without being read again [292].

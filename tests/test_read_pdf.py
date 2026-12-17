@@ -87,6 +87,7 @@ SCANS = {
     "users/claude-2026-12-09-aria-scan.pdf", "users/hymn-phone-photo-tilted-measuring-crashed.pdf",
     "users/trombone-duet-soft-staff-lines-traced-wrong.pdf",
     "users/picture/fc91f4.pdf", "users/trio-four-staves-scan-mostly-shaded.pdf",
+    "users/worksheet-then-song-two-kinds-of-pages.pdf",
 }
 TYPESET_WITH_WORDS_AS_PICTURES_TAKEN_FOR_SCANS = {
     "users/choir-typeset-lyrics-as-pictures.pdf", "users/piano-vocal-typeset-publisher-logo-and-cover.pdf",
@@ -99,7 +100,7 @@ TYPESET = {
     "tchaikovsky-op37-1-mutopia-crashed-flags.pdf", "tuplet_rests/ave_maria.pdf",
     "users/bond-theme-guitar-tab.pdf", "users/lead-sheet-typeset-small-logo.pdf",
     "users/padrino-classical-guitar.pdf", "users/piano-typeset-publisher-logo-staff-as-one-shape.pdf",
-    "users/radetzky-snare-part.pdf",
+    "users/radetzky-snare-part.pdf", "users/quartet-typeset-one-line-percussion-bars-merged.pdf",
     "users/weird-tab-only-musescore.pdf", "users/weiss-allemande-tab-only.pdf",
 }
 
