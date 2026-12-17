@@ -95,7 +95,7 @@ Package version 1.8.0.
   >
   > Ask to see just the harmony, the movement of the parts or the phrases. You can check your own Roman numerals against the notes, or ask about classroom part-writing rules in a chorale. For a score with more than four staves, you can ask for the same music on two piano staves. Download the annotated PDF or try a blank worksheet. A very large score may need separate drawings.
   >
-  > In a test of MusicXML passages from 36 pieces, Claude Opus at medium effort matched 69% of an expert's chords. Two experts matched each other on 70%. A match required the same key, chord and bass note for more than half the chord's length. The test did not measure other models or mistakes in reading a PDF. A borrowed chord can look like a change of key. Music like Debussy’s may have several reasonable readings.
+  > In a test of MusicXML passages from 36 pieces, the analysis matched 69% of an expert's chords. Two experts matched each other on 70%. A match required the same key, chord and bass note for more than half the chord's length. The test used another company's chat model, not ChatGPT, and did not measure mistakes in reading a PDF. A borrowed chord can look like a change of key. Music like Debussy’s may have several reasonable readings.
 
 - **Test files for reviewers:** https://sheetmusicanalysis.com/samples/chopin-nocturne-op9-no2.mxl (cases 1–5), https://sheetmusicanalysis.com/samples/chopin-prelude-op28-no4.pdf (cases 6, 7 and 10), https://sheetmusicanalysis.com/samples/kinkel-trennung-scan.pdf (cases 8 and 9)
 
