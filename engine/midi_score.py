@@ -254,9 +254,10 @@ def with_pickup(meters: list[Meter], notes: list[Played]) -> tuple[list[Meter], 
     if best == 0:
         return meters, False
     clear = all(weights[best] >= CLEAR_PICKUP * other for shift, other in weights.items() if shift != best)
-    if not clear:
+    on_a_strong_beat = first.count % 2 == 0 and best * 2 == length
+    if not clear or on_a_strong_beat:
         return meters, True
-    return [first, Meter(best, first.count, first.unit), *meters[1:]], False
+    return [first, Meter(best, first.count, first.unit), *meters[1:]], True
 
 
 def bar_lines(meters: list[Meter], last: Fraction) -> list[Bar]:

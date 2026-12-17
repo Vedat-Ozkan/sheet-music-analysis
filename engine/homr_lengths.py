@@ -19,6 +19,7 @@ WHOLE_BAR_RESTS = ("rest_0", "rest_1")
 RESTS = ("rest_2", "rest_4", "rest_4.", "rest_8", "rest_8.", "rest_16")
 SIMPLEST_LAST = sorted((token for token in TOKENS if LENGTHS[token]), key=lambda token: (-token.count("."), -len(token), token))
 WRITTEN = {(token[:4], LENGTHS[token]): token for token in SIMPLEST_LAST}
+QUARTER, THREE_EIGHTHS = WHOLE // 4, 3 * WHOLE // 8
 
 TUPLETS = {3: 2, 2: 3, 4: 3, 5: 4, 7: 4, 9: 8, 11: 8, 13: 8}
 COST_OF_A_TUPLET = defaultdict(lambda: 4.5, {1: 2.5, 2: 2.5, 3: 2.5})
@@ -58,7 +59,7 @@ def tuplets_of(beam):
             if sum(beam) % (printed * min(beam)) == 0 and all(("note", length * played // printed) in WRITTEN for length in beam)]
 
 
-def beams_of(bar):
+def beams_of(bar, lengths=lambda token: LENGTHS[without_tuplet(token)]):
     beams, unfinished = {}, {}
     for place, chord in enumerate(bar):
         by_voice = defaultdict(list)
@@ -70,7 +71,7 @@ def beams_of(bar):
             if "beamStart" in signs or ("beam" in signs and voice not in unfinished):
                 unfinished[voice] = []
             if voice in unfinished:
-                unfinished[voice].append(min(LENGTHS[without_tuplet(symbol.rhythm)] for symbol in symbols))
+                unfinished[voice].append(min(lengths(symbol.rhythm) for symbol in symbols))
                 beams[place, voice] = unfinished[voice]
                 if "beamStop" in signs:
                     del unfinished[voice]
@@ -217,22 +218,31 @@ def filled(bar, metre):
     return written_out(bar, chosen, cost)
 
 
+def beats_are_three_eighths(bars, metre):
+    solved = [filled(bar, metre) for bar in bars if is_solvable(bar)]
+    beams = [sum(beam) for bar in solved for beam in {id(beam): beam for beam in beams_of(bar, LENGTHS.get).values()}.values()]
+    not_of_three = [beam for beam in beams if beam == QUARTER or beam > THREE_EIGHTHS]
+    return metre % THREE_EIGHTHS == 0 and beams.count(THREE_EIGHTHS) > len(not_of_three)
+
+
 def in_the_metre(chords, metre):
     stretches = [[]]
     for bar in in_bars(chords):
         if has(bar, SIGN):
             stretches.append([])
         stretches[-1].append(bar)
-    written = []
+    written, guessed = [], False
     for bars in filter(None, stretches):
         signs = [symbol for chord in bars[0] for symbol in chord if symbol.rhythm.startswith(SIGN)]
         metre = printed_metre(signs[-1]) if signs else metre
-        if metre is None and (metre := estimated_metre(bars)):
-            if not signs:
-                signs = [EncodedSymbol(f"{SIGN}/4")]
-                written.append(signs)
-            signs[-1].rhythm = "{}{}/{}".format(SIGN, *time_signature_of(signs[-1].rhythm, Fraction(metre, WHOLE)))
-            metre = printed_metre(signs[-1])
+        if metre is None:
+            guessed = guessed or any(has(bar, "note_") for bar in bars)
+            if metre := estimated_metre(bars):
+                if not signs:
+                    signs = [EncodedSymbol(f"{SIGN}/{8 if beats_are_three_eighths(bars, metre) else 4}")]
+                    written.append(signs)
+                signs[-1].rhythm = "{}{}/{}".format(SIGN, *time_signature_of(signs[-1].rhythm, Fraction(metre, WHOLE)))
+                metre = printed_metre(signs[-1])
         for bar in bars:
             written += filled(bar, metre) if metre and is_solvable(bar) else bar
-    return written, metre
+    return written, metre, guessed

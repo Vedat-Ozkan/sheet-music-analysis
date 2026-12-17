@@ -6413,6 +6413,83 @@ Up to 6 pages, and in ChatGPT at any length, steps and answers are as before, ap
 
 **Checked.** A three-page piece handed in page by page, in order and out of order, gives the same score as all pages at once. New tests cover each case above and fail on main. **NOT RUN:** a careful reading in a real Claude chat, the full suite.
 
+### 311. A photo whose reading fails through our fault is our error, and is read again when sent again (2026-12-17, branch `review-fixes-2026-12-17`, nothing deployed)
+
+**Problem** (cold review of 17 December). `read_photo` turned every failure except a timeout into "The notes in this picture could not be read", final for 90 days. A homr process killed for memory, a missing homr or a bug in our own joining code all counted: the user was told to take a better picture, the same photo was answered from the stored failure without starting homr, and the log said `user_error`, so the "Server errors" alert stayed silent.
+
+**Change.** Only what is about the picture is final now: no staves found, staves that cannot be grouped, two pages side by side, a page without bars, staves too small. Everything else leaves `read_photo` as an ordinary exception, and the server treats it as any error of its own: "Something went wrong on our side", `server_error`, the new score given back, nothing final stored. To tell the two apart, `homr_read.py` gives a page it refuses on purpose the outcome `failed` and any other exception `crashed`, the word already used for a killed process. A timeout is as before: the same words, and not final.
+
+**Checks.** A stand-in homr that kills itself, one that reports a bug, and no homr at all: before, each gave the picture's message and one line `user_error`, and homr was not started for the second sending; now each is `server_error` and the second sending starts homr. `tests/test_pictures.py` and `tests/test_read_homr.py` with the real homr and our reader: 108 passed.
+
+**Left as it is.** For a scan, a crash of homr still goes to our reader, and that reading is kept. A crash while a picture is turned into a PDF, or a MIDI file rebuilt, is still answered as a file that cannot be read; those answers are not stored. The pages counted against the shared daily limit are not given back after an error, for PDFs and photos alike.
+
+### 312. A MIDI file's bar lines are never moved without telling the user, and not by half a bar (2026-12-17, branch `review-fixes-2026-12-17`, nothing deployed)
+
+**Problem** (cold review of 17 December). `with_pickup` moves every bar line when the notes that start at some other point of the bar are together 1.5 times as long as those on beat 1. It did so without a word, also when the file states its time signature. "Twinkle, Twinkle" from our own test data, sent through MIDI, came back with every bar line half a bar off, because the long note of each line stands on beat 3.
+
+**Which files need the rule.** Those of programs that write the time signature but do not say that the first bar is short: LilyPond (the Mutopia preludes in our tests), Verovio and music21. MuseScore writes a short first time signature instead; its files are right when left alone.
+
+**Measured.** 250 scores written as MIDI by music21 (52 from our test data, the rest from its library, mostly Bach chorales, which nearly all have a pickup, plus a few users' files) and 34 exported by MuseScore, all compared with the first bar line of the score they came from:
+
+| | Scores | Before: right / wrong and told / wrong and silent | Bar lines left alone, told | Now |
+|---|---|---|---|---|
+| music21, with a pickup | 124 | 30 / 84 / 10 | 0 / 115 / 9 | 30 / 85 / 9 |
+| music21, no pickup | 126 | 118 / 1 / 7 | 125 / 1 / 0 | 123 / 3 / 0 |
+| MuseScore, with a pickup | 23 | 21 / 0 / 2 | 22 / 0 / 1 | 21 / 1 / 1 |
+| MuseScore, no pickup | 11 | 10 / 0 / 1 | 11 / 0 / 0 | 11 / 0 / 0 |
+
+Leaving stated bar lines alone would lose all 30 pickups the rule finds and win 8 scores back. Six of the ten wrong moves were by exactly half a bar in a time signature with an even count, and none of the 30 right ones was: beat 3 of a 4/4 bar is a strong beat itself, so long notes there prove nothing. So the rule stays, such a half-bar shift no longer moves anything, and every move now sets the "pickup unclear" note. Pieces without a pickup that get the note for nothing: 40 of 126 from music21 (35 before) and 4 of 11 from MuseScore (3 before).
+
+**Words.** The note said bar 1 "may begin earlier than bar 1 in your score", which is not true after a wrong move, when it begins later. It now says "earlier or later". The owner has not approved these words yet.
+
+**Still silent and wrong:** 10 scores with a pickup, where most of the length does fall on our beat 1, so nothing in the notes shows the pickup. Nothing is moved in them; the user gets only the general sentence that bar numbers can differ.
+
+**Checks.** Pinned: Twinkle keeps its bar lines, "Amazing Grace" gets its one-beat pickup back and says so. `tests/test_midi_scores.py` and `tests/test_file_kinds.py`: 59 passed.
+
+### 313. A time signature homr could not read is told to the user, and 6/8 is told from 3/4 by its beams (2026-12-17, branch `review-fixes-2026-12-17`, nothing deployed)
+
+**Problem** (cold review of 17 December). When no time signature is printed on a page, as on most photos of a page that is not the first, the length most bars can fill is taken and written into the score as if it were printed, counted in quarters where possible. So 6/8 became 3/4, every beat number counted the wrong beat, and the notice was silent: for homr's readings "guessed" was always false.
+
+**Told.** `homr_read.py` gives a page whose time signature was worked out, wholly or only its upper number, `"metre": "guessed"`; the fact is kept inside the score, as an assumed pickup is, and `problem_spots` returns it. The old sentence, "bars were checked against the most common bar length", is not true here: the note lengths were chosen to fit the guess, and the guess is printed on the page. The new one: "A time signature (the two numbers that say how many beats are in a bar) could not be read, so I worked it out from the length of the bars. Please compare it with your score: if it is wrong, the beat numbers in the analysis are wrong too." The owner has not approved these words yet. Our reader's sentence is unchanged.
+
+**6/8 or 3/4.** A guessed bar that can be divided into three-eighths is counted in eighths when more beams hold exactly three eighths than hold a quarter or more than three eighths, which no beat of 6/8 can. Triplets count as the quarter they fill. Measured on the 44 scans already used (124 pages, 145 parts on a page), each page by itself with its printed time signature removed:
+
+| | Before | Only three eighths against a quarter | Now |
+|---|---|---|---|
+| Right | 91 | 109 | 112 |
+| Right length, wrong beat | 34 | 16 | 13 |
+| Wrong length | 18 | 18 | 18 |
+| None found | 2 | 2 | 2 |
+
+The first version turned three pages of real 3/4 (Medtner, Schulhoff) into 6/8; their many long beams led to the second. Now 21 got right and none got worse. The rule was made while looking at these scans and no unseen ones are left, so on new scans it may do worse. With their printed signatures kept, as users send them, none of the 44 scans changes its time signature; in 5 of them a later sign without a readable upper number now sets the note.
+
+The reviewer's seven single pages, read again by homr: Dvorak Op. 8 No. 1, Wagner's Tristan prelude and Medtner Op. 42 No. 2 went from 3/4 to 6/8 (right); Medtner Op. 48 No. 1 stays 3/8 (right); Liszt's "Au bord d'une source" (3/4 for 12/8), Medtner Op. 42 No. 3 (2/4 for 6/8) and Schulhoff (4/4 for 2/2) stay wrong, because the length is wrong or the same beams fit both. All seven now have the sentence. The shaded bars are the same as before. The Dvorak page was compared with its scan.
+
+The reader's version goes to a8, so a scan or photo sent again is read again; that also clears the photo failures stored as final before entry 311.
+
+**Left as it is.** Each part of a page is still worked out by itself, so a voice that rests for a whole page can get another time signature than the piano below it.
+
+Changing the time signature in a correction does nothing: `correct_bars` with another `ts` on bar 1 is accepted and the score keeps the old one. So a user who says "it is 12/8" cannot have it put right yet, and the sentence does not promise it.
+
+**Checks.** The tests of both readers, corrections, pickups and awkward inputs: 757 passed, 2 expected failures, 1 failed for another reason (two users' files added to the folder today are missing from the list in `test_every_pdf_in_the_test_data_is_a_scan_or_typeset_as_listed`). `tools/diff_check.py --base origin/main pdfwarn`: 80 readings, 0 changed. **NOT RUN:** real phone photos.
+
+### 314. Releases of 16 and 17 December: files up to 25 MB and MIDI, then scans and photos read by homr (2026-12-17)
+
+Written the day after, from the git tags, the pull requests and the owner's notes: the two deploys had no entry, and entries 304 to 307 were written before them and say "nothing deployed" or "not released". A cold review found the gap.
+
+| What | Pull requests | Commit | Live as | Roll back to |
+|---|---|---|---|---|
+| Server without homr (`SCAN_READER=`): 25 MB, MIDI, plain answers for other files, and entries 292 to 300 | #109, #112 | a9a8ba2 | 00075-bk6, 16 December, 11:49 New York time | 00074-6g4 |
+| Server with homr (`SCAN_READER=homr`): scans of up to 4 pages, and photos; entries 305 to 307 | #113 | f2cdb3f | 00076-hn7, 16 December, late evening | 00075-bk6 |
+| Claude plugin 1.13.0 | #114 | ae2c853 | on `main`, 16 December, 22:42 | |
+| ChatGPT package 1.8.0 | #114, #115 | 7113804 | published by OpenAI, 17 December | |
+
+- The website was published after each server: first without photos, then with them.
+- The proxy was deployed before 00075-bk6, for the 25 MB bodies.
+- Entry 307 left the fifth pass mark (no collapsed reading) to the owner. The owner accepted it, the two sentences about shaded bars, and the open licence question about homr while the product is free, and then ran the release.
+- **Rolling back to 00075-bk6** switches homr off, and photos are refused again: the runbook, "Switching off at once", lists the published texts that still promise them.
+- Since the second release every production deploy has to name `SCAN_READER=homr`. The runbook's first command still named our reader until today.
+
 ## Reproducing
 
 ```bash

@@ -191,6 +191,34 @@ def test_our_reader_never_takes_over_a_photo_homr_could_not_read(server, monkeyp
     assert charged(server, "pdf_page") == 1
 
 
+HOMR_THAT_IS_KILLED = """#!/bin/sh
+echo started >> {starts}
+case "$2" in *homr_read.py) kill -9 $$;; esac
+"""
+HOMR_WITH_A_BUG = """#!/bin/sh
+echo started >> {starts}
+case "$2" in *homr_read.py) echo '{{"image": "'$4'", "outcome": "crashed", "problem": "ValueError: a bug"}}';; esac
+"""
+
+
+@pytest.mark.parametrize("homr", [HOMR_THAT_IS_KILLED, HOMR_WITH_A_BUG, None])
+def test_a_failure_of_ours_on_a_photo_is_our_error_and_the_photo_is_read_again_when_sent_again(server, monkeypatch, tmp_path, capsys, homr):
+    starts, program = tmp_path / "starts", tmp_path / "homr"
+    starts.touch()
+    if homr:
+        program.write_text(homr.format(starts=starts))
+        program.chmod(0o755)
+    monkeypatch.setattr(read_homr, "HOMR", str(program))
+    first = attached("read_pdf", PHOTO, monkeypatch)
+    before = len(starts.read_text().splitlines())
+    assert app.OUR_ERROR_MESSAGE.split("{")[0] in text_of(first) and pictures.UNREAD not in text_of(first)
+    assert [line["outcome"] for line in rows(capsys, "read_pdf")] == ["server_error"]
+    program.write_text(HOMR_THAT_IS_KILLED.format(starts=starts))
+    program.chmod(0o755)
+    again = attached("read_pdf", PHOTO, monkeypatch)
+    assert pictures.UNREAD not in text_of(again) and len(starts.read_text().splitlines()) == before + 2
+
+
 @pytest.fixture
 def careful_offered(server, monkeypatch):
     monkeypatch.setattr(app, "CAREFUL_PLATFORMS", {"other", "claude"})

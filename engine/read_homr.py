@@ -41,6 +41,10 @@ class HomrFailed(Exception):
     pass
 
 
+class HomrCrashed(HomrFailed):
+    pass
+
+
 def takes(scan: bool, pages: int) -> bool:
     return scan and pages <= MOST_PAGES
 
@@ -79,7 +83,8 @@ def _read_scan(data: bytes, homr: str, passes: list[dict], audiveris: str = ours
         read = {record["page"]: ET.fromstring(images[record["page"]].with_suffix(".musicxml").read_bytes(), parser=_with_comments())
                 for record in records if record["outcome"] == "done"}
     if not read:
-        raise HomrFailed("; ".join(f"page {record['page']}: {record.get('problem', record['outcome'])}" for record in records))
+        crashed = any(record["outcome"] == "crashed" for record in records)
+        raise (HomrCrashed if crashed else HomrFailed)("; ".join(f"page {record['page']}: {record.get('problem', record['outcome'])}" for record in records))
     heads = {record["page"]: record["note_head"] for record in records if record["outcome"] == "done" and "note_head" in record}
     spacing = ours.scan_staff_spacing(data, heads, lambda width: PAGE_WIDTH / width)
     if spacing is not None and spacing < SMALLEST_USEFUL_SPACING:
@@ -98,6 +103,8 @@ def _read_scan(data: bytes, homr: str, passes: list[dict], audiveris: str = ours
     if len(with_other_staves) > len(read):
         raise HomrFailed(f"our reader found other staves on pages {with_other_staves} than homr on the other pages")
     musicxml = joined_pages([page for _, page in sorted(read.items())])
+    if any(record.get("metre") == "guessed" for record in records):
+        musicxml = ours.with_fact(musicxml, ours.GUESSED_METRE)
     return PdfReading(musicxml, len(images), True, sorted(without_music + with_other_staves), passes,
                       low_resolution=spacing is not None and spacing < SHARP_SCAN_SPACING)
 

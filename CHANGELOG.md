@@ -6,15 +6,37 @@ What changed for users, newest first. Numbers in brackets are entries in `docs/e
 
 - Not released yet: a MusicXML file (.mxl) whose name inside has accented or other non-English letters, as Dorico writes it, is opened; before, it was refused as unreadable [308].
 - Not released yet: a scan that mixes pages of different kinds, such as a worksheet or a title page before a piece, keeps the good reading of the piece; a page that does not fit is left out and named [309].
-- Not released yet: scanned PDFs of up to 4 pages are read by a second reader, which got 58% of the bars of 24 old printed scans completely right where the first got 16%; a photo of one printed page (JPEG, PNG, WebP, HEIC, TIFF) is taken too. More doubtful bars are shaded, and the note says unshaded bars can be wrong as well [300-307].
-- Not released yet: files of up to 25 MB are taken (10 MB before); a MIDI file is turned into written notes and analysed; a MuseScore, Sibelius, Finale or Dorico file is answered with how to export it; a file sent to the wrong tool is led to the right one [304].
-- Not released yet: part-writing mistake labels are placed off the sung words; a PDF chosen in Claude and already read can be analysed by its own id without being read again [292].
-- Not released yet: a key the chat writes as words ("E minor", "Eb major", "f-moll") now reaches the Analysis as text download and keeps its figured-bass numerals; a key that cannot be read is drawn as written and the chat says why there is no text download [294].
-- Not released yet: ChatGPT is told that the careful reading runs in its Work mode and that a PDF already read is ready to be analysed, so a chat in Chat mode should start fewer careful readings it cannot run [297].
-- Not released yet: after a PDF is read, the card offers the music as a MusicXML download (under "More downloads"), without waiting for an analysis; the file holds the reading as it is, misread bars included [300].
-- Not released yet: a typeset PDF with a small logo on every page is read as typeset, not as a scan. Before this, such PDFs got the scan warning and could be told falsely that the scan was too small to read well. A typeset PDF whose words are stored as many small pictures is still taken for a scan [293].
-- Not released yet: in a piece read from a PDF that opens with a short bar before bar 1 (a pickup), the bar numbers match the printed ones more often: when the PDF reader misses the pickup, it is now recognised by how close together its notes are printed, and it is always shaded as doubtful, also when only bars from 1 on are drawn [298].
-- Not released yet: ChatGPT's how-to for the careful reading says "open a new chat and set it to Work" instead of "switch from Chat to Work at the top", in the chat's notes, the listing and the How to use page.
+- Not released yet: in Claude, the careful reading of a PDF of more than 6 pages goes 6 pages at a time and tells the user after each group which pages are read, so a chat that stops keeps the finished pages; the time named before it starts follows the number of pages [310].
+- Not released yet: a photo whose reading fails because of a fault on our side is answered as our error, not as a bad picture, and is read again when it is sent again [311].
+- Not released yet: when the bar lines of a MIDI file are moved because the music seems to start with a pickup, the user is told, and long notes in the middle of the bar no longer move them [312].
+- Not released yet: when a scan or photo shows no readable time signature, the user is told that it was worked out from the bars; 6/8 is no longer written as 3/4 when the beams show groups of three eighth notes [313].
+
+## 2026-12-17: ChatGPT package 1.8.0
+
+- ChatGPT package 1.8.0, published after 1.6.0, names photos and MIDI files in its listing, and its release notes say what changed since 1.6.0 (#114, #115).
+
+## 2026-12-16: Claude plugin 1.13.0
+
+- Claude plugin 1.13.0 names photos of one printed page and MIDI files among the files it takes, in its readme, manifest and skill; before, the skill told Claude to refuse a photo (#114).
+
+## 2026-12-16: server 00076-hn7
+
+Scans and photos read by the new reader (`SCAN_READER=homr`). Claude plugin 1.13.0 and ChatGPT package 1.8.0 followed.
+
+- Scanned PDFs of up to 4 pages are read by a second reader, which got 58% of the bars of 24 old printed scans completely right where the first got 16%; a photo of one printed page (JPEG, PNG, WebP, HEIC, TIFF) is taken too. More doubtful bars are shaded, and the note says unshaded bars can be wrong as well [300-307].
+
+## 2026-12-16: server 00075-bk6
+
+Without the new scan reader: scans read as before, photos refused with a plain sentence. Claude plugin unchanged (1.12.2).
+
+- Files of up to 25 MB are taken (10 MB before); a MIDI file is turned into written notes and analysed; a MuseScore, Sibelius, Finale or Dorico file is answered with how to export it; a file sent to the wrong tool is led to the right one [304].
+- Part-writing mistake labels are placed off the sung words; a PDF chosen in Claude and already read can be analysed by its own id without being read again [292].
+- A key the chat writes as words ("E minor", "Eb major", "f-moll") now reaches the Analysis as text download and keeps its figured-bass numerals; a key that cannot be read is drawn as written and the chat says why there is no text download [294].
+- ChatGPT is told that the careful reading runs in its Work mode and that a PDF already read is ready to be analysed, so a chat in Chat mode should start fewer careful readings it cannot run [297].
+- After a PDF is read, the card offers the music as a MusicXML download (under "More downloads"), without waiting for an analysis; the file holds the reading as it is, misread bars included [300].
+- A typeset PDF with a small logo on every page is read as typeset, not as a scan. Before this, such PDFs got the scan warning and could be told falsely that the scan was too small to read well. A typeset PDF whose words are stored as many small pictures is still taken for a scan [293].
+- In a piece read from a PDF that opens with a short bar before bar 1 (a pickup), the bar numbers match the printed ones more often: when the PDF reader misses the pickup, it is now recognised by how close together its notes are printed, and it is always shaded as doubtful, also when only bars from 1 on are drawn [298].
+- ChatGPT's how-to for the careful reading says "open a new chat and set it to Work" instead of "switch from Chat to Work at the top", in the chat's notes, the listing and the How to use page.
 
 ## 2026-12-13: Claude plugin 1.12.2
 
