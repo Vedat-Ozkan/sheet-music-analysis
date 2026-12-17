@@ -6398,6 +6398,23 @@ Changing the time signature in a correction does nothing: `correct_bars` with an
 
 **Checks.** The tests of both readers, corrections, pickups and awkward inputs: 757 passed, 2 expected failures, 1 failed for another reason (two users' files added to the folder today are missing from the list in `test_every_pdf_in_the_test_data_is_a_scan_or_typeset_as_listed`). `tools/diff_check.py --base origin/main pdfwarn`: 80 readings, 0 changed. **NOT RUN:** real phone photos.
 
+### 311. Releases of 16 and 17 December: files up to 25 MB and MIDI, then scans and photos read by homr (2026-12-17)
+
+Written the day after, from the git tags, the pull requests and the owner's notes: the two deploys had no entry, and entries 304 to 307 were written before them and say "nothing deployed" or "not released". A cold review found the gap.
+
+| What | Pull requests | Commit | Live as | Roll back to |
+|---|---|---|---|---|
+| Server without homr (`SCAN_READER=`): 25 MB, MIDI, plain answers for other files, and entries 292 to 300 | #109, #112 | a9a8ba2 | 00075-bk6, 16 December, 11:49 New York time | 00074-6g4 |
+| Server with homr (`SCAN_READER=homr`): scans of up to 4 pages, and photos; entries 305 to 307 | #113 | f2cdb3f | 00076-hn7, 16 December, late evening | 00075-bk6 |
+| Claude plugin 1.13.0 | #114 | ae2c853 | on `main`, 16 December, 22:42 | |
+| ChatGPT package 1.8.0 | #114, #115 | 7113804 | published by OpenAI, 17 December | |
+
+- The website was published after each server: first without photos, then with them.
+- The proxy was deployed before 00075-bk6, for the 25 MB bodies.
+- Entry 307 left the fifth pass mark (no collapsed reading) to the owner. The owner accepted it, the two sentences about shaded bars, and the open licence question about homr while the product is free, and then ran the release.
+- **Rolling back to 00075-bk6** switches homr off, and photos are refused again: the runbook, "Switching off at once", lists the published texts that still promise them.
+- Since the second release every production deploy has to name `SCAN_READER=homr`. The runbook's first command still named our reader until today.
+
 ## Reproducing
 
 ```bash
