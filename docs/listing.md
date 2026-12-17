@@ -21,7 +21,7 @@ Text for the Claude directory forms and the ChatGPT plugin ZIP. Keep it consiste
 
 **Description**:
 
-> Use a MusicXML score or a PDF of printed music. Attach it in ChatGPT. In Claude, choose it in the card and send the message the card puts in your reply box, or paste a shareable score link.
+> Use a MusicXML or MIDI score, a PDF of printed music or a photo of one printed page. Attach it in ChatGPT. In Claude, choose it in the card and send the message the card puts in your reply box, or paste a shareable score link.
 >
 > Ask what happens in a passage or leave out the bar numbers for the whole piece. You get a marked score and a short explanation. Roman numerals name the chords in tonal passages. Brackets show their jobs and where phrases begin and end. Boxes mark cadences, where the music pauses or comes to rest. Circles pick out notes outside the chord. Arrows show how one note leads to the next. Numbers on the page match the explanation in the chat.
 >
@@ -47,10 +47,10 @@ Ask Claude for an analysis and choose the score in the card. Send the message in
 
 - **Connection:** `https://mcp.sheetmusicanalysis.com/mcp`
 - **Name:** Sheet Music Analysis
-- **One-liner:** Harmonic analysis drawn on the score. Choose a MusicXML file or a PDF and get the chords, cadences and phrases marked on the engraved page.
+- **One-liner:** Harmonic analysis drawn on the score. Choose a MusicXML or MIDI file, a PDF or a photo of one page and get the chords, cadences and phrases marked on the engraved page.
 - **Description:**
 
-  > Ask Claude for an analysis, choose your MusicXML file or printed PDF in the card, then send the message it puts in your reply box. You can also paste a direct HTTPS file link or a shared Google Drive or Dropbox link. If careful reading is available, Claude asks how to read a PDF. The quick option reads up to 8 pages with music from the first 20 PDF pages and shades doubtful bars. The careful option reads up to the first 20 pages with music. Claude normally uses one helper per page on Sonnet at high effort. This can use a large share of your plan allowance. A piece of up to 3 pages takes about 15 to 25 minutes, and longer pieces take longer; Claude says how long before it starts.
+  > Ask Claude for an analysis, choose your MusicXML or MIDI file, printed PDF or photo of one page in the card, then send the message it puts in your reply box. You can also paste a direct HTTPS file link or a shared Google Drive or Dropbox link. If careful reading is available, Claude asks how to read a PDF. The quick option reads up to 8 pages with music from the first 20 PDF pages and shades doubtful bars. The careful option reads up to the first 20 pages with music. Claude normally uses one helper per page on Sonnet at high effort. This can use a large share of your plan allowance. A piece of up to 3 pages takes about 15 to 25 minutes, and longer pieces take longer; Claude says how long before it starts.
   >
   > Ask what happens in a passage or leave out the bar numbers for the whole piece. You get a marked score and a short explanation. Roman numerals name the chords in tonal passages. Brackets show their jobs and where phrases begin and end. Boxes mark cadences, where the music pauses or comes to rest. Circles pick out notes outside the chord. Arrows show how one note leads to the next. Numbers on the page match the explanation in the chat.
   >
@@ -64,7 +64,7 @@ Ask Claude for an analysis and choose the score in the card. Send the message in
   - Show only one layer of the analysis → "Now show just the harmony, without the voice leading."
   - Explain the phrases and cadences → "Where are the phrases and cadences in bars 1–16?"
   - Read and analyse a PDF score → "Can you analyse the harmony of this PDF?" (Claude asks whether to read it carefully or quickly.)
-- **Prerequisites:** none. No account or sign-in. The user chooses a MusicXML score (.mxl or .musicxml) or a PDF of printed music in the card, or pastes a link to one; public-domain samples are at https://sheetmusicanalysis.com/samples/chopin-nocturne-op9-no2.mxl, https://sheetmusicanalysis.com/samples/chopin-prelude-op28-no4.pdf and https://sheetmusicanalysis.com/samples/kinkel-trennung-scan.pdf
+- **Prerequisites:** none. No account or sign-in. The user chooses a MusicXML score (.mxl or .musicxml), a MIDI file (.mid), a PDF of printed music or a photo of one printed page in the card, or pastes a link to one; public-domain samples are at https://sheetmusicanalysis.com/samples/chopin-nocturne-op9-no2.mxl, https://sheetmusicanalysis.com/samples/chopin-prelude-op28-no4.pdf and https://sheetmusicanalysis.com/samples/kinkel-trennung-scan.pdf
 - **Reads or writes:** reads the score and stores the score, reading and drawn pages.
 - **Company:** Sheet Music Analysis, https://sheetmusicanalysis.com.
 - **Authentication:** none.
@@ -84,12 +84,12 @@ Ask Claude for an analysis and choose the score in the card. Send the message in
 
 OpenAI now takes a plugin ZIP rather than a form: the text below lives in `openai-plugin/plugin.json` (see the README), and is uploaded at platform.openai.com/plugins.
 
-Package version 1.7.0.
+Package version 1.8.0.
 
 - **Name:** Sheet Music Analysis.
 - **Description:**
 
-  > Attach a MusicXML score or a PDF of printed music in ChatGPT. In Chat mode, a PDF gets a quick reading and analysis. Check the notes against your copy, starting with any shaded bars. For a careful reading, open a new chat and set it to Work, attach the PDF and ask Sheet Music Analysis to read it carefully. Where available, this reads up to the first 20 pages with music and uses your plan allowance. A piece of up to 3 pages takes about 5 to 10 minutes, and longer pieces take longer; the chat says how long before it starts. A quick reading uses up to 8 pages with music from the first 20 PDF pages.
+  > Attach a MusicXML or MIDI score, a PDF of printed music or a photo of one printed page in ChatGPT. In Chat mode, a PDF or photo gets a quick reading and analysis. Check the notes against your copy, starting with any shaded bars. For a careful reading, open a new chat and set it to Work, attach the PDF and ask Sheet Music Analysis to read it carefully. Where available, this reads up to the first 20 pages with music and uses your plan allowance. A piece of up to 3 pages takes about 5 to 10 minutes, and longer pieces take longer; the chat says how long before it starts. A quick reading uses up to 8 pages with music from the first 20 PDF pages.
   >
   > Ask what happens in a passage or leave out the bar numbers for the whole piece. You get a marked score and a short explanation. Roman numerals name the chords in tonal passages. Brackets show their jobs and where phrases begin and end. Boxes mark cadences, where the music pauses or comes to rest. Circles pick out notes outside the chord. Arrows show how one note leads to the next. Numbers on the page match the explanation in the chat.
   >
@@ -115,8 +115,8 @@ Package version 1.7.0.
 **Should not use the app:**
 
 1. "What is a Neapolitan sixth chord?" → answered from general knowledge; no tool call (no score is involved).
-2. "Here's an MP3 of my piece, can you analyse it?" → no tool call; explains that the app needs a MusicXML score or a PDF, not audio.
+2. "Here's an MP3 of my piece, can you analyse it?" → no tool call; explains that the app needs a written score (MusicXML, MIDI, a PDF or a photo of printed music), not audio.
 3. "Transpose this score to D major and send me the new file." → no tool call; the app only analyses.
 
 - **Demo video:** a screen recording of cases 1–5 and one of the negative cases in ChatGPT, uploaded as an unlisted video.
-- **Release notes** (1.7.0): as `publication.release_notes` in `openai-plugin/plugin.json`.
+- **Release notes** (1.8.0): as `publication.release_notes` in `openai-plugin/plugin.json`.
