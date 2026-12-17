@@ -97,11 +97,29 @@ def test_a_midi_file_without_a_time_signature_is_written_in_4_4_and_says_so():
     assert assumed_in(rebuilt) == [midi_score.METER_ASSUMED] and first.timeSignature.ratioString == "4/4"
 
 
+def midi_of(score: str) -> bytes:
+    return midi.translate.streamToMidiFile(converter.parse(DATA / score)).writestr()
+
+
+def test_long_notes_in_the_middle_of_the_bar_do_not_move_the_bar_lines():
+    rebuilt = midi_score.rebuild(midi_of("lyrics/twinkle-melody-with-words.musicxml"))
+    bars = score_of(rebuilt).parts[0].getElementsByClass("Measure")
+    assert [[p.midi for p in bar.pitches] for bar in bars[:2]] == [[60, 60, 67, 67], [69, 69, 67]]
+    assert assumed_in(rebuilt) == [midi_score.PICKUP_UNCLEAR]
+
+
+def test_a_pickup_the_file_does_not_mark_is_found_and_the_user_is_told():
+    rebuilt = midi_score.rebuild(midi_of("chord_symbols/amazing-grace-lead-sheet.musicxml"))
+    first, second = score_of(rebuilt).parts[0].getElementsByClass("Measure")[:2]
+    assert (first.number, first.duration.quarterLength, second.number, second.duration.quarterLength) == (0, 1, 1, 3)
+    assert assumed_in(rebuilt) == [midi_score.PICKUP_UNCLEAR]
+
+
 def test_a_clear_pickup_starts_the_score_and_an_unclear_one_leaves_the_bars_as_the_file_has_them():
     prelude, nocturne = midi_score.rebuild(PRELUDE.read_bytes()), midi_score.rebuild(NOCTURNE.read_bytes())
     prelude_first = score_of(prelude).parts[0].getElementsByClass("Measure")[0]
     nocturne_first = score_of(nocturne).parts[0].getElementsByClass("Measure")[0]
-    assert not assumed_in(prelude) and prelude_first.number == 0 and prelude_first.duration.quarterLength == 1
+    assert assumed_in(prelude) == [midi_score.PICKUP_UNCLEAR] and prelude_first.number == 0 and prelude_first.duration.quarterLength == 1
     assert assumed_in(nocturne) == [midi_score.PICKUP_UNCLEAR] and nocturne_first.number == 1 and nocturne_first.duration.quarterLength == 6
 
 
@@ -167,7 +185,7 @@ def anything_counted() -> int:
 
 def test_an_attached_midi_file_is_drafted_with_a_sentence_for_the_user_about_where_it_came_from(chatgpt):
     result, text = attach(chatgpt, PRELUDE.read_bytes())
-    assert not result.is_error and app.FROM_MIDI.format(assumed="") in text
+    assert not result.is_error and app.FROM_MIDI.format(assumed=app.ASSUMED_FROM_MIDI[midi_score.PICKUP_UNCLEAR]) in text
     assert "The score has measures 0 to 25." in text
 
 
@@ -192,7 +210,7 @@ def test_a_midi_file_comes_in_through_every_door_and_the_notice_stays_after_a_co
         file_kinds.attached("read_pdf", data, monkeypatch), file_kinds.linked(data, monkeypatch), file_kinds.chosen(server, data))
     score_id = text_of(to_the_pdf_tool).split("score_id ", 1)[1].split()[0]
     corrected = file_kinds.call("correct_bars", {"score_id": score_id, "replacement_bars": "N1 div=24 ts=2/2 ks=1s\nm1 len=96\n1.1: 96 B4\n2.1: 96 G3"})
-    notice = app.FROM_MIDI.format(assumed="")
+    notice = app.FROM_MIDI.format(assumed=app.ASSUMED_FROM_MIDI[midi_score.PICKUP_UNCLEAR])
     assert in_the_card.json() == {"kind": "midi"}
     for code in (score_id, text_of(from_a_link).split("score_id: ", 1)[1].split()[0], "CARD", text_of(corrected).split("score_id: ", 1)[1].split()[0]):
         assert notice in text_of(file_kinds.call("draft_analysis", {"score_id": code, "measure_range": "1-2"}))

@@ -983,7 +983,7 @@ ASSUMED_FROM_MIDI = {
     midi_score.METER_ASSUMED: (" The file names no time signature, so I used 4/4; if your piece is in another time, the bar numbers will "
                                "not match your score. A MusicXML file from your music program avoids this."),
     midi_score.PICKUP_UNCLEAR: (" The music may start with a few notes before the first full bar, which the file does not mark, so bar 1 "
-                                "here may begin earlier than bar 1 in your score."),
+                                "here may begin earlier or later than bar 1 in your score."),
 }
 
 

@@ -6348,6 +6348,29 @@ On the 15 works whose pages were never used for the layout rules: 52.5% right ag
 
 **Left as it is.** For a scan, a crash of homr still goes to our reader, and that reading is kept. A crash while a picture is turned into a PDF, or a MIDI file rebuilt, is still answered as a file that cannot be read; those answers are not stored. The pages counted against the shared daily limit are not given back after an error, for PDFs and photos alike.
 
+### 309. A MIDI file's bar lines are never moved without telling the user, and not by half a bar (2026-12-17, branch `review-fixes-2026-12-17`, nothing deployed)
+
+**Problem** (cold review of 17 December). `with_pickup` moves every bar line when the notes that start at some other point of the bar are together 1.5 times as long as those on beat 1. It did so without a word, also when the file states its time signature. "Twinkle, Twinkle" from our own test data, sent through MIDI, came back with every bar line half a bar off, because the long note of each line stands on beat 3.
+
+**Which files need the rule.** Those of programs that write the time signature but do not say that the first bar is short: LilyPond (the Mutopia preludes in our tests), Verovio and music21. MuseScore writes a short first time signature instead; its files are right when left alone.
+
+**Measured.** 250 scores written as MIDI by music21 (52 from our test data, the rest from its library, mostly Bach chorales, which nearly all have a pickup, plus a few users' files) and 34 exported by MuseScore, all compared with the first bar line of the score they came from:
+
+| | Scores | Before: right / wrong and told / wrong and silent | Bar lines left alone, told | Now |
+|---|---|---|---|---|
+| music21, with a pickup | 124 | 30 / 84 / 10 | 0 / 115 / 9 | 30 / 85 / 9 |
+| music21, no pickup | 126 | 118 / 1 / 7 | 125 / 1 / 0 | 123 / 3 / 0 |
+| MuseScore, with a pickup | 23 | 21 / 0 / 2 | 22 / 0 / 1 | 21 / 1 / 1 |
+| MuseScore, no pickup | 11 | 10 / 0 / 1 | 11 / 0 / 0 | 11 / 0 / 0 |
+
+Leaving stated bar lines alone would lose all 30 pickups the rule finds and win 8 scores back. Six of the ten wrong moves were by exactly half a bar in a time signature with an even count, and none of the 30 right ones was: beat 3 of a 4/4 bar is a strong beat itself, so long notes there prove nothing. So the rule stays, such a half-bar shift no longer moves anything, and every move now sets the "pickup unclear" note. Pieces without a pickup that get the note for nothing: 40 of 126 from music21 (35 before) and 4 of 11 from MuseScore (3 before).
+
+**Words.** The note said bar 1 "may begin earlier than bar 1 in your score", which is not true after a wrong move, when it begins later. It now says "earlier or later". The owner has not approved these words yet.
+
+**Still silent and wrong:** 10 scores with a pickup, where most of the length does fall on our beat 1, so nothing in the notes shows the pickup. Nothing is moved in them; the user gets only the general sentence that bar numbers can differ.
+
+**Checks.** Pinned: Twinkle keeps its bar lines, "Amazing Grace" gets its one-beat pickup back and says so. `tests/test_midi_scores.py` and `tests/test_file_kinds.py`: 59 passed.
+
 ## Reproducing
 
 ```bash
