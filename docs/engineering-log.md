@@ -6415,6 +6415,22 @@ Written the day after, from the git tags, the pull requests and the owner's note
 - **Rolling back to 00075-bk6** switches homr off, and photos are refused again: the runbook, "Switching off at once", lists the published texts that still promise them.
 - Since the second release every production deploy has to name `SCAN_READER=homr`. The runbook's first command still named our reader until today.
 
+### 315. A corrected time signature changes the score, and what a correction leaves out is named (2026-12-17, branch `review-fixes-2026-12-17`, nothing deployed)
+
+**Problem.** The note about a guessed time signature (the entry on 6/8 and 3/4 above) asks the user to check it, but `correct_bars` could not change one. It took `ts=`, compared only the notes, found them unchanged and answered "No bars changed". That was written into the tool's own description: "Header and bar-line key/meter do not change the score".
+
+**Change.**
+- `ts=` on the line of a bar now sets the time signature from that bar on, in every part, up to the next one the score prints. A reading made page by page repeats the same signature at the start of each page; such a repeat does not end the change. Beat numbers, the drawing and the review picture follow. The notes keep their lengths and their beams. The mark of a guessed time signature is taken away.
+- The `ts=` of the first line changes nothing, as before, because chats often copy it from the example. It is now named in the answer, with how to do it.
+- **A new length.** If more than half of the bars would not fill the new time signature, nothing is changed and the answer names the bars, what they hold and what they should hold. Bars are not joined (two of 3/4 into one of 12/8): a misread page has as many bars as the printed one, with squeezed note lengths, so joining would pair the wrong bars. The bars can be sent in the same call with their new notes. If half or fewer do not fit, the change is made, those bars are shaded and the answer names them.
+- **Left out, now named:** `ks=` (key signatures cannot be corrected), loudness, pedal and tempo marks on an `x:` line, and slurs, dots, accents, ornaments or words sent for a bar whose notes are the same as before. Clefs were and are applied.
+
+**Checks.** 48 scores (the stored readings by homr, and test scores), each at its first and its middle bar: 96 of 96 changes to a time signature of the same length were applied, with all notes unchanged and the right stretch of bars; 96 of 96 changes to 7/4, which fits none of them, were refused with a reason. The three cases from the review: Dvorak 3/4 to 6/8 applied (19 bars); Liszt 3/4 to 12/8 applied, because 7 of its 10 bars hold 12/8 already, with the other 3 named and all 10 shaded; Medtner 2/4 to 6/8 applied, 5 of 16 bars named, all shaded as before. A quartet changed for bars 5 to 7 and the Dvorak page were looked at as drawn. Sending bars back unchanged or with one new note gives the same result as before on 9 parts of the test scores.
+
+**The tool's description changed,** so ChatGPT takes it up only after OpenAI's checks, and a staging round is needed first. With the old description a chat is told that the time signature cannot be changed.
+
+**Left as it is.** Beams are not grouped anew for the new time signature. For a scan they are the printed ones; in a careful reading or a score made from MIDI they were made for the old time signature and stay so until the bar is sent again.
+
 ## Reproducing
 
 ```bash
