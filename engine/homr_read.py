@@ -302,7 +302,8 @@ for image in images:
     except NoStaffDetectedError:
         record = {"outcome": "no music"}
     except Exception as error:
-        record = {"outcome": "failed", "problem": f"{type(error).__name__}: {error}"[-300:]}
+        refused = isinstance(error, (TwoPagesSideBySide, GroupingNotKnown))
+        record = {"outcome": "failed" if refused else "crashed", "problem": f"{type(error).__name__}: {error}"[-300:]}
     note_heads = re.findall(r"Average note head height: ([\d.]+)", printed.getvalue())
     if note_heads:
         width = cropped_widths[-1]

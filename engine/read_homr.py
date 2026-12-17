@@ -40,6 +40,10 @@ class HomrFailed(Exception):
     pass
 
 
+class HomrCrashed(HomrFailed):
+    pass
+
+
 def takes(scan: bool, pages: int) -> bool:
     return scan and pages <= MOST_PAGES
 
@@ -78,7 +82,8 @@ def _read_scan(data: bytes, homr: str, passes: list[dict], audiveris: str = ours
         read = {record["page"]: ET.fromstring(images[record["page"]].with_suffix(".musicxml").read_bytes(), parser=_with_comments())
                 for record in records if record["outcome"] == "done"}
     if not read:
-        raise HomrFailed("; ".join(f"page {record['page']}: {record.get('problem', record['outcome'])}" for record in records))
+        crashed = any(record["outcome"] == "crashed" for record in records)
+        raise (HomrCrashed if crashed else HomrFailed)("; ".join(f"page {record['page']}: {record.get('problem', record['outcome'])}" for record in records))
     heads = {record["page"]: record["note_head"] for record in records if record["outcome"] == "done" and "note_head" in record}
     spacing = ours.scan_staff_spacing(data, heads, lambda width: PAGE_WIDTH / width)
     if spacing is not None and spacing < SMALLEST_USEFUL_SPACING:

@@ -6338,6 +6338,16 @@ On the 15 works whose pages were never used for the layout rules: 52.5% right ag
 
 **Limits.** The scans kept back are used up: a later change needs new ones. All are old printed editions, mostly piano; one quartet, two single parts, no photos. The sentence under a reading now says that about 1 in 5 unshaded bars had a mistake in these tests.
 
+### 308. A photo whose reading fails through our fault is our error, and is read again when sent again (2026-12-17, branch `review-fixes-2026-12-17`, nothing deployed)
+
+**Problem** (cold review of 17 December). `read_photo` turned every failure except a timeout into "The notes in this picture could not be read", final for 90 days. A homr process killed for memory, a missing homr or a bug in our own joining code all counted: the user was told to take a better picture, the same photo was answered from the stored failure without starting homr, and the log said `user_error`, so the "Server errors" alert stayed silent.
+
+**Change.** Only what is about the picture is final now: no staves found, staves that cannot be grouped, two pages side by side, a page without bars, staves too small. Everything else leaves `read_photo` as an ordinary exception, and the server treats it as any error of its own: "Something went wrong on our side", `server_error`, the new score given back, nothing final stored. To tell the two apart, `homr_read.py` gives a page it refuses on purpose the outcome `failed` and any other exception `crashed`, the word already used for a killed process. A timeout is as before: the same words, and not final.
+
+**Checks.** A stand-in homr that kills itself, one that reports a bug, and no homr at all: before, each gave the picture's message and one line `user_error`, and homr was not started for the second sending; now each is `server_error` and the second sending starts homr. `tests/test_pictures.py` and `tests/test_read_homr.py` with the real homr and our reader: 108 passed.
+
+**Left as it is.** For a scan, a crash of homr still goes to our reader, and that reading is kept. A crash while a picture is turned into a PDF, or a MIDI file rebuilt, is still answered as a file that cannot be read; those answers are not stored. The pages counted against the shared daily limit are not given back after an error, for PDFs and photos alike.
+
 ## Reproducing
 
 ```bash

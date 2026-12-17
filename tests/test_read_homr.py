@@ -393,7 +393,7 @@ def test_homr_goes_on_after_a_page_it_cannot_read(tmp_path):
     images = {page: tmp_path / f"page-{page}.png" for page in (1, 2)}
     env = {"PATH": os.defpath, "HOME": str(tmp_path)}
     read = read_homr._read_images(HOMR, images, env, time.monotonic() + 120)
-    assert [record["outcome"] for record in read] == ["failed", "failed"]
+    assert [record["outcome"] for record in read] == ["crashed", "crashed"]
 
 
 @with_audiveris
