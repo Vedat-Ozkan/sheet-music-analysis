@@ -65,8 +65,8 @@ MOST_DRAWING_STEPS = 200_000
 CHECK = "This is what I read from your PDF; check it against your copy before I analyse it."
 SCAN_WARNING = "Scanned pages often have reading mistakes, so the analysis may be wrong where the reading is."
 SLURS_LEFT_OUT = "Slurs are not read, because they are often misread from PDFs."
-MAY_BE_MISREAD = ("may be misread: the reader was not sure of the notes or their lengths there. In our tests on old scans, about "
-                  "4 in 5 of the bars without shading were completely right, so they deserve a quick look too.")
+MAY_BE_MISREAD = ("may be misread: the reader was not sure of the notes or their lengths there. Bars without shading can be wrong too: "
+                  "in our tests on old scans, about 1 in 5 of them had a mistake.")
 SHOWN = 4
 DEFAULT_PART_NAMES = {"Voice", "NoName"}
 INSTRUMENT_NAMES = sorted({kind().instrumentName for _, kind in inspect.getmembers(instrument, inspect.isclass)

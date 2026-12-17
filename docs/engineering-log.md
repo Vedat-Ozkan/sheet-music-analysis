@@ -6315,6 +6315,23 @@ The shipped formula is fitted on all 44 scans. Fitted on the tuning scans alone,
 
 **Not done.** Every page repeats the time signature, as before. **NOT RUN:** the unseen scans, the full suite, speed on Cloud Run, photos beyond the existing tests.
 
+### 307. Unseen scans: homr passes four marks, the fifth is the owner's call (2026-12-16, branch `homr-repairs`, nothing released)
+
+**What.** The code of 6b358f1, with the shading formula and the scans fixed beforehand, read each of the 24 scans kept back (1,522 bars, 7 composers) once; our reader read them too. Same rule as in entry 305.
+
+| | Our reader | homr | Needed |
+|---|---|---|---|
+| Bars exactly right | 250 (16.4%) | 876 (57.6%) | 10 points more; it is 41, range 32 to 50 |
+| Unshaded bars that are right | 35.6% | 78.2% | 70% |
+| Wrong or missing without shading | 30.1% | 12.7% | at most 22% |
+| Wrong bass notes at bar starts | 742 of 1,480 | 269 | fewer |
+
+On the 15 works whose pages were never used for the layout rules: 52.5% right against 19.8%, 76.2% of unshaded bars right, 12.1% wrong or missing without shading.
+
+**The fifth mark, no collapsed reading.** Variation 19 of Rachmaninoff's Op. 42 prints an alternative version on two extra staves under bars 1 to 7. Both readers took those staves for more bars: 23 instead of 17. homr's 12 bars there are all shaded and the card warns that much of the reading is doubtful, but later bars are numbered 6 too high and 9 of them are unshaded. The rule did not say whether a reading with that warning counts as a normal result, so it is not called a pass here.
+
+**Limits.** The scans kept back are used up: a later change needs new ones. All are old printed editions, mostly piano; one quartet, two single parts, no photos. The sentence under a reading now says that about 1 in 5 unshaded bars had a mistake in these tests.
+
 ## Reproducing
 
 ```bash
