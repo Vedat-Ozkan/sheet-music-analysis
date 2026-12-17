@@ -1,6 +1,6 @@
 {
   "name": "sheetmusicanalysis",
-  "description": "Harmonic analysis in Claude. Choose a MusicXML score or a printed PDF and see chords, cadences and phrases marked on the page.",
+  "description": "Harmonic analysis in Claude. Choose a MusicXML or MIDI score, a printed PDF or a photo of one page and see chords, cadences and phrases marked on the page.",
   "owner": {
     "name": "Vedat Ozkan",
     "url": "https://sheetmusicanalysis.com"

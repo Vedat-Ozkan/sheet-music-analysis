@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "sheet-music-analysis",
-  "version": "1.7.0",
-  "description": "Attach a MusicXML score or printed PDF. See the chords, phrases and cadences marked on the page, with a short explanation.",
+  "version": "1.8.0",
+  "description": "Attach a MusicXML or MIDI score, a printed PDF or a photo of one page. See the chords, phrases and cadences marked on the page, with a short explanation.",
   "author": {
     "name": "Sheet Music Analysis",
     "email": "support@sheetmusicanalysis.com",
@@ -28,11 +28,11 @@
       "interface": {
         "displayName": "Sheet Music Analysis",
         "shortDescription": "Chords and phrases on the score",
-        "longDescription": "Attach a MusicXML score or a PDF of printed music in ChatGPT. In Chat mode, a PDF gets a quick reading and analysis. Check the notes against your copy, starting with any shaded bars. For a careful reading, open a new chat and set it to Work, attach the PDF and ask Sheet Music Analysis to read it carefully. Where available, this reads up to the first 20 pages with music and uses your plan allowance. A piece of up to 3 pages takes about 5 to 10 minutes, and longer pieces take longer; the chat says how long before it starts. A quick reading uses up to 8 pages with music from the first 20 PDF pages.\n\nAsk what happens in a passage or leave out the bar numbers for the whole piece. You get a marked score and a short explanation. Roman numerals name the chords in tonal passages. Brackets show their jobs and where phrases begin and end. Boxes mark cadences, where the music pauses or comes to rest. Circles pick out notes outside the chord. Arrows show how one note leads to the next. Numbers on the page match the explanation in the chat.\n\nAsk to see just the harmony, the movement of the parts or the phrases. You can check your own Roman numerals against the notes, or ask about classroom part-writing rules in a chorale. For a score with more than four staves, you can ask for the same music on two piano staves. Download the annotated PDF or try a blank worksheet. A very large score may need separate drawings.\n\nIn a test of MusicXML passages from 36 pieces, Claude Opus at medium effort matched 69% of an expert's chords. Two experts matched each other on 70%. A match required the same key, chord and bass note for more than half the chord's length. The test did not measure other models or mistakes in reading a PDF. A borrowed chord can look like a change of key. Music like Debussy’s may have several reasonable readings.",
+        "longDescription": "Attach a MusicXML or MIDI score, a PDF of printed music or a photo of one printed page in ChatGPT. In Chat mode, a PDF or photo gets a quick reading and analysis. Check the notes against your copy, starting with any shaded bars. For a careful reading, open a new chat and set it to Work, attach the PDF and ask Sheet Music Analysis to read it carefully. Where available, this reads up to the first 20 pages with music and uses your plan allowance. A piece of up to 3 pages takes about 5 to 10 minutes, and longer pieces take longer; the chat says how long before it starts. A quick reading uses up to 8 pages with music from the first 20 PDF pages.\n\nAsk what happens in a passage or leave out the bar numbers for the whole piece. You get a marked score and a short explanation. Roman numerals name the chords in tonal passages. Brackets show their jobs and where phrases begin and end. Boxes mark cadences, where the music pauses or comes to rest. Circles pick out notes outside the chord. Arrows show how one note leads to the next. Numbers on the page match the explanation in the chat.\n\nAsk to see just the harmony, the movement of the parts or the phrases. You can check your own Roman numerals against the notes, or ask about classroom part-writing rules in a chorale. For a score with more than four staves, you can ask for the same music on two piano staves. Download the annotated PDF or try a blank worksheet. A very large score may need separate drawings.\n\nIn a test of MusicXML passages from 36 pieces, Claude Opus at medium effort matched 69% of an expert's chords. Two experts matched each other on 70%. A match required the same key, chord and bass note for more than half the chord's length. The test did not measure other models or mistakes in reading a PDF. A borrowed chord can look like a change of key. Music like Debussy’s may have several reasonable readings.",
         "developerName": "Sheet Music Analysis",
         "category": "Education & Research",
         "capabilities": [
-          "Analyse harmony in a MusicXML score or a PDF of printed music",
+          "Analyse harmony in a MusicXML or MIDI score, a PDF of printed music or a photo of one page",
           "Draw the analysis on the engraved page"
         ],
         "websiteURL": "https://sheetmusicanalysis.com",
@@ -147,7 +147,7 @@
               "prompt": "What is a Neapolitan sixth chord?"
             },
             {
-              "description": "Audio instead of a score: the app needs MusicXML or a PDF of printed music, so no tool call; the reply explains that.",
+              "description": "Audio instead of a score: the app needs a written score (MusicXML, MIDI, a PDF or a photo of printed music), so no tool call; the reply explains that.",
               "prompt": "Here's an MP3 of my piece, can you analyse it?"
             },
             {
@@ -160,7 +160,7 @@
         "commerce": false
       },
       "publication": {
-        "release_notes": "Before a careful reading, the chat says how long it should take for your piece: about 5 to 10 minutes for up to 3 pages, longer for longer pieces. It says so again when the reading starts.\nA careful reading keeps a page that has a different number of staves from the others, keeps the sharp or flat on a note tied over from the bar before, and is sent back to be fixed when it puts the music of separate staves onto one staff.\nA very large score, such as a band of 30 parts, is drawn in about half the time.\nA score in which every part rests for a whole line is drawn instead of failing.\nWhen an analysis leaves many bars without chords, the chat is told which bars, so it fills them or tells you which bars it analysed.\nA score you send again counts once against the daily limit."
+        "release_notes": "You can attach a photo of one printed page (JPEG, PNG, WebP, HEIC or TIFF) or a MIDI file. Files can be up to 25 MB.\nScanned PDFs of up to 4 pages and photos are read by a new reader. In our test on 24 old printed scans it got 58% of the bars completely right; the reader before it got 16%.\nMore of the doubtful bars are shaded, and the note under a reading says that bars without shading can be wrong too."
       }
     }
   }
