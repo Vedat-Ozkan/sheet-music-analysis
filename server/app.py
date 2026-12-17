@@ -3117,6 +3117,7 @@ SEVERAL_PARTS = "It has {parts} parts, so a correction with correct_bars names t
 NO_CAREFUL_READING, REFUSED_AGAIN = "If no careful reading can be handed in", "If the corrected hand-in is refused too"
 FALLING_BACK = ("\n{when}, {kept}, and the user is told: \"The careful reading did not work this "
                 "time, so the analysis rests on the quick reading, which makes more mistakes; not all of them are shaded.\"")
+NOTHING_HANDED_IN = "Nothing was handed in: pages holds one answer for each page of the group."
 NO_PAGE_OF_ITS_OWN = (
     "Nothing of this hand-in is kept: entry {number} of pages, which starts with {starts}, is not an answer for a page of its own "
     "among the PDF's {of}. Each entry answers for one page, and each page has one entry: its note list, whose first line is N1 "
@@ -3224,6 +3225,9 @@ async def quick_reading_instead(pdf: dict) -> tuple[str | None, str]:
 async def hand_in_group(source: str, score_id: str, pdf_id: str, pdf: dict, pages: list[str],
                         answers: list[careful_pages.Answer | None]) -> CallToolResult:
     pdf_pages, of = pdf["pages"], page_count(pdf["pages"])
+    if not answers:
+        log("use_careful_reading", platform=source, error="ScoreError", reason=NOTHING_HANDED_IN, outcome="user_error")
+        return error_result(NOTHING_HANDED_IN)
     for position, answer in enumerate(answers):
         if not answer or answer.page > pdf_pages or answer.page in {other.page for other in answers[:position]}:
             log("use_careful_reading", platform=source, error="ScoreError", reason=NO_PAGE_OF_ITS_OWN, pages=len(pages), outcome="user_error")

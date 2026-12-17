@@ -1817,3 +1817,31 @@ def test_every_page_a_partial_score_lacks_is_named_with_its_reason(reading_in_gr
                "takes at most 20 pages with music, so pages 24 to 26 are not in it.")
     assert f"Pages 19 and 20 are not read yet, so the piece is not complete. {reasons} If this chat stops" in text_of(part)
     assert f"Pages 19 and 20 are not in it. {reasons} Bar numbers" in drafted(code_of(part)).splitlines()[0]
+
+
+@pytest.mark.parametrize("group", [
+    ["NOT READ page=7: the helper stopped", one_bar_page(8, "C6")], [one_bar_page(7, "C6"), one_bar_page(8, "C6")],
+    ["NO MUSIC page=7", one_bar_page(8, "C6")]])
+def test_an_exact_repeat_of_a_group_sent_back_gets_the_same_answer_whatever_its_pages_hold(reading_in_groups, group):
+    reading, _ = reading_in_groups(8)
+    hand_in(pages_of(range(1, 7)), reading)
+    app.store.put(app.checked_key(reading, 7), one_bar_page(7, "C6").encode())
+    first = text_of(hand_in(group, reading))
+    assert text_of(hand_in(group, reading)) == first
+    if "kept but not in the score yet" in first:
+        assert drafts_counted() == 1
+
+
+def test_an_empty_hand_in_is_refused(reading_in_groups):
+    reading, _ = reading_in_groups(8)
+    nothing = hand_in([], reading)
+    assert nothing.is_error and text_of(nothing).startswith("Nothing was handed in")
+    assert app.store.get(app.handed_key(reading)) is None
+
+
+def test_a_page_found_without_music_once_is_still_said_to_be_so_after_a_third_answer(reading_in_groups):
+    reading, _ = reading_in_groups(8)
+    hand_in(pages_of(range(1, 7)), reading)
+    hand_in(["NO MUSIC page=2", one_bar_page(7)], reading)
+    whole = text_of(hand_in(["NOT READ page=2: blurred", one_bar_page(8)], reading))
+    assert "measures 1 to 8." in whole and "One reading of page 2 found notes there and another found no music." in whole

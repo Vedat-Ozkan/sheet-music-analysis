@@ -111,10 +111,12 @@ class Record:
         pages = dict(self.pages)
         for answer in answers:
             page = pages.get(answer.page, Page())
-            if page.doubted and (answer.second_reading or answer.kind != NOTES or answer.text != page.notes):
-                page = replace(page, second_answer=answer.kind)
-            pages[answer.page] = (replace(page, notes=answer.text) if answer.kind == NOTES else
-                                  replace(page, without_notes=answer.kind, checked=checked.get(answer.page, page.checked)))
+            kept_no_music = page.without_notes == NO_MUSIC and (page.notes or page.checked)
+            answered = (replace(page, notes=answer.text) if answer.kind == NOTES else replace(
+                page, without_notes=NO_MUSIC if kept_no_music else answer.kind, checked=checked.get(answer.page, page.checked)))
+            if page.doubted and (answer.second_reading or answered != page):
+                answered = replace(answered, second_answer=answer.kind)
+            pages[answer.page] = answered
         return replace(self, pages=pages, answer=self.answer if pages == self.pages else None)
 
     def coverage(self, pdf_pages: int) -> Coverage:
