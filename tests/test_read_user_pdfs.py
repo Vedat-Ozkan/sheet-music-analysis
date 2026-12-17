@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from engine.read_pdf import read_pdf
+from engine.read_pdf import bars_without_a_staff, notice, read_pdf
 
 AUDIVERIS = os.environ.get("AUDIVERIS", "/opt/audiveris/bin/Audiveris")
 USERS = Path(__file__).parent / "data" / "users"
@@ -41,3 +41,14 @@ def test_thin_tab_beams_are_found():
     root = reading("bond-theme-guitar-tab.pdf")
     types = collections.Counter(note.findtext("type") for note in root.iter("note"))
     assert types["eighth"] + types["16th"] > types["quarter"]
+
+
+def test_bars_of_a_system_read_without_its_left_hand_staff_are_named():
+    score = ET.tostring(reading("piano-engraved-systems-pasted-as-pictures.pdf"))
+    assert 32 in bars_without_a_staff(score)
+    assert "missing a staff that is printed in your copy" in notice(score, False, [])
+
+
+def test_bars_beside_an_unread_one_line_percussion_staff_are_named():
+    score = ET.tostring(reading("quartet-typeset-one-line-percussion-bars-merged.pdf"))
+    assert bars_without_a_staff(score)[:3] == [1, 2, 3]

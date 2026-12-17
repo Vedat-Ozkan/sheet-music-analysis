@@ -4,6 +4,7 @@ What changed for users, newest first. Numbers in brackets are entries in `docs/e
 
 ## Unreleased
 
+- Not released yet: when the PDF reader leaves out a whole printed staff, such as a one-line percussion staff or one hand of a piano part on small pasted pictures, the bars it is missing from are named and shaded: "Bars 32, 33, 34, 35 and 1 more are missing a staff that is printed in your copy, so that music is left out (shaded)." Before, those bars came out without that music and mostly unshaded [316].
 - Not released yet: a MusicXML file (.mxl) whose name inside has accented or other non-English letters, as Dorico writes it, is opened; before, it was refused as unreadable [308].
 - Not released yet: a scan that mixes pages of different kinds, such as a worksheet or a title page before a piece, keeps the good reading of the piece; a page that does not fit is left out and named [309].
 - Not released yet: in Claude, the careful reading of a PDF of more than 6 pages goes 6 pages at a time and tells the user after each group which pages are read, so a chat that stops keeps the finished pages; the time named before it starts follows the number of pages [310].
