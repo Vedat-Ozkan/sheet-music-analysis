@@ -2,6 +2,7 @@
 import contextlib
 import io
 import json
+import os
 import re
 import sys
 import time
@@ -13,14 +14,22 @@ from statistics import median
 import cv2
 import homr.main
 import homr.staff_detection
+import homr.staff_parsing
 import homr.staff_relations
+import homr.transformer.decoder_inference
+import homr.transformer.vocabulary
 import numpy as np
 import onnxruntime
 from homr.main import NoStaffDetectedError, ProcessingConfig, process_image
 from homr.model import BarLine, MultiStaff
+from homr.music_xml.builder import PartBuilder
 from homr.music_xml_generator import XmlGeneratorArguments, last_time_signatures
 from homr.resize import calc_target_image_size
 from homr.staff_parsing import _assign_parts
+from homr.transformer.vocabulary import EncodedSymbol, _flatten_chords, _group_into_chords
+
+sys.path.append(os.path.dirname(__file__))
+from homr_lengths import in_the_metre
 
 LEVEL_ENOUGH = 1
 LEFT_OF_THE_MUSIC = 3
@@ -36,6 +45,8 @@ BAR_LINE_IN_PLACE, BAR_LINE_OUT_OF_PLACE = 1, 2
 JOINED, NOT_JOINED = 4, 4
 ENOUGH = 2
 TOGETHER, APART = 1, -1
+BRANCHES = ("length", "pitch", "accidental")
+CERTAINTY = "cost of the lengths, least certain length, pitch, accidental"
 
 threads, images = int(sys.argv[1]), sys.argv[2:]
 open_model = onnxruntime.InferenceSession
@@ -45,8 +56,11 @@ detect_single_staffs = homr.main.detect_single_staffs
 repair_systems = homr.main.repair_systems
 left_page = homr.staff_detection._left_page
 join_pieces = homr.staff_relations.join_pieces_with_model
+parse_staffs = homr.main.parse_staffs
+add_notes = PartBuilder.on_notes
 cropped_widths, out_of_level = [], []
 staffs_before_grouping = []
+metres, symbols_in = {}, defaultdict(list)
 Boundary = namedtuple("Boundary", "in_place out_of_place joined_at_the_left joined")
 
 
@@ -58,11 +72,55 @@ class GroupingNotKnown(Exception):
     pass
 
 
+class LastOutputs(onnxruntime.IOBinding):
+    def get_outputs(self):
+        LastOutputs.kept = super().get_outputs()
+        return LastOutputs.kept
+
+
+def symbol_with_its_chances(**read):
+    symbol = EncodedSymbol(**read)
+    symbol.chances = [output.numpy()[0, -1] for output in LastOutputs.kept[:len(BRANCHES)]]
+    return symbol
+
+
 def open_without_busy_waiting(*args, **kwargs):
     options = onnxruntime.SessionOptions()
     options.intra_op_num_threads = threads
     options.add_session_config_entry("session.intra_op.allow_spinning", "0")
-    return open_model(*args, sess_options=options, **kwargs)
+    model = open_model(*args, sess_options=options, **kwargs)
+    model.io_binding = lambda: LastOutputs(model)
+    return model
+
+
+def as_read(symbols):
+    return symbols
+
+
+def parts_in_their_metre(*args, **kwargs):
+    parts = []
+    for number, symbols in enumerate(parse_staffs(*args, **kwargs)):
+        chords, metres[number] = in_the_metre(_group_into_chords(symbols), metres.get(number))
+        parts.append(_flatten_chords(chords))
+    return parts
+
+
+def add_notes_and_remember_them(builder, group, index):
+    add_notes(builder, group, index)
+    symbols_in[builder.part.id, str(builder.measure.number)] += [symbol for symbol in group.symbols if hasattr(symbol, "chances")]
+
+
+def certainty(symbols):
+    cost = max((symbol.cost_of_the_bar for symbol in symbols if hasattr(symbol, "cost_of_the_bar")), default=0)
+    least = [min((1 / np.exp(branch - branch.max()).sum() for branch in branches), default=1)
+             for branches in zip(*(symbol.chances for symbol in symbols))] or [1] * len(BRANCHES)
+    return " ".join(f"{number:.4f}" for number in (cost, *least))
+
+
+def write_certainty(score):
+    for part in score.iter("part"):
+        for measure in part.iter("measure"):
+            measure.append(ET.Comment(f" {CERTAINTY}: {certainty(symbols_in[part.get('id'), measure.get('number')])} "))
 
 
 def turned(image, degrees):
@@ -220,6 +278,11 @@ homr.main.detect_single_staffs = staffs_of_a_level_page
 homr.main.repair_systems = systems_of_the_page
 homr.staff_relations.join_pieces_with_model = join_pieces_and_keep_staffs
 homr.staff_detection._left_page = both_pages_or_none
+homr.transformer.decoder_inference.EncodedSymbol = symbol_with_its_chances
+homr.transformer.vocabulary._fix_over_eager_tuplets = as_read
+homr.staff_parsing.restore_unmarked_triplets = as_read
+homr.main.parse_staffs = parts_in_their_metre
+PartBuilder.on_notes = add_notes_and_remember_them
 config = ProcessingConfig(enable_debug=False, enable_cache=False, write_staff_positions=False, read_staff_positions=False,
                           selected_staff=-1, transformer_use_gpu=False, segnet_use_gpu=False, coreml_encoder=False,
                           title_detection=False)
@@ -227,10 +290,14 @@ meters = None
 for image in images:
     started = time.monotonic()
     printed = io.StringIO()
+    symbols_in.clear()
     try:
         with contextlib.redirect_stderr(printed):
             read = process_image(image, config, XmlGeneratorArguments(), meters)
-        meters = last_time_signatures(ET.parse(read).getroot())
+        score = ET.parse(read, parser=ET.XMLParser(target=ET.TreeBuilder(insert_comments=True)))
+        write_certainty(score)
+        score.write(read, encoding="utf-8", xml_declaration=True)
+        meters = last_time_signatures(score.getroot())
         record = {"outcome": "done"}
     except NoStaffDetectedError:
         record = {"outcome": "no music"}
@@ -241,5 +308,3 @@ for image in images:
         width = cropped_widths[-1]
         record["note_head"] = round(float(note_heads[-1]) * width / calc_target_image_size(width, 1)[0], 1)
     print(json.dumps({"image": image, **record, "seconds": round(time.monotonic() - started, 1)}), flush=True)
-    if record["outcome"] == "failed":
-        break

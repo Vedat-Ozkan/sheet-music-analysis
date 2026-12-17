@@ -50,8 +50,12 @@ def test_every_repository_file_the_readme_names_exists():
 
 def test_the_credits_name_what_runs_in_one_place_that_every_page_links_to():
     terms = page("terms.html")
-    assert "https://github.com/Vedat-Ozkan/audiveris/tree/5.11.0-sma.8" in terms and "https://mcp.sheetmusicanalysis.com/source" in terms
+    built = re.search(r"liebharc/homr/archive/(\w{40})\.tar\.gz", (ROOT / "Dockerfile.base").read_text())[1]
+    shown = re.sub(r"<[^>]+>", "", terms)
+    assert "Uses homr (https://github.com/liebharc/homr), licensed under AGPL-3.0" in shown
+    assert "homr model weights by the homr contributors, https://github.com/liebharc/homr, licensed under CC BY-SA 4.0" in shown
+    assert f"https://github.com/liebharc/homr/tree/{built}" in terms and "https://mcp.sheetmusicanalysis.com/source" in terms
     assert 'id="credits"' in terms
     for path in SITE.glob("*.html"):
         assert "#credits" in path.read_text(), path.name
-        assert "homr" not in path.read_text().lower(), path.name
+        assert path.name == "terms.html" or "homr" not in path.read_text().lower(), path.name

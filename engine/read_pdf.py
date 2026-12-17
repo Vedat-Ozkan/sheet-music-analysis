@@ -31,7 +31,7 @@ from music21 import instrument
 from engine import text, tint, verovio_workers
 from engine.errors import UserError
 from engine.overlay import S, Box, PageLayout
-from engine.render import Engraving, ScoreError, load_toolkit, score_index
+from engine.render import Engraving, ScoreError, load_toolkit, read_by_homr, score_index, xml_text
 from engine.score import NOTE_TYPE_LENGTH, TOLERANCE, ScoreIndex, bar_length, musicxml_meter
 from engine.triplets import infer_triplets
 from engine.tuplet_rests import infer_tuplet_rests
@@ -65,6 +65,8 @@ MOST_DRAWING_STEPS = 200_000
 CHECK = "This is what I read from your PDF; check it against your copy before I analyse it."
 SCAN_WARNING = "Scanned pages often have reading mistakes, so the analysis may be wrong where the reading is."
 SLURS_LEFT_OUT = "Slurs are not read, because they are often misread from PDFs."
+MAY_BE_MISREAD = ("may be misread: the reader was not sure of the notes or their lengths there. Bars without shading can be wrong too: "
+                  "in our tests on old scans, about 1 in 5 of them had a mistake.")
 SHOWN = 4
 DEFAULT_PART_NAMES = {"Voice", "NoName"}
 INSTRUMENT_NAMES = sorted({kind().instrumentName for _, kind in inspect.getmembers(instrument, inspect.isclass)
@@ -72,6 +74,7 @@ INSTRUMENT_NAMES = sorted({kind().instrumentName for _, kind in inspect.getmembe
 SAME_BAR_WIDTH = 0.02
 PICKUP_SPREAD = 1 / 3
 ASSUMED_PICKUP = "assumed-pickup"
+DOUBTFUL = "doubtful"
 DOUBLE_BARS = {"light-light", "light-heavy", "heavy-light", "heavy-heavy"}
 _SWITCH = "org.audiveris.omr.sheet.ProcessingSwitches."
 _BASE = ["-option", _SWITCH + "indentations=false",
@@ -107,7 +110,6 @@ class PdfReading:
     skipped: list[int] = field(default_factory=list)
     passes: list[dict] = field(default_factory=list)
     low_resolution: bool = False
-    doubtful: list[int] = field(default_factory=list)
 
 SCAN_TOO_SMALL = ("This scan is too small to read: its staff lines are only about {} apart, and a sharp scan "
                   "has at least {}. Scanning the pages again at a higher resolution should let them be read")
@@ -125,9 +127,11 @@ def notice(score: bytes, scan: bool, skipped: list[int], spots=None, low_resolut
     if guessed:
         text += " No time signature was read, so bars were checked against the most common bar length."
     if uneven:
-        verb = "looks" if len(uneven) == 1 else "look"
         who = f"The shaded bars ({_numbers(uneven)[5:]})" if len(uneven) > SHOWN else f"{_numbers(uneven)} (shaded)"
-        text += f" {who} {verb} misread: the beats don't add up, or notes that should line up don't."
+        if read_by_homr(xml_text(score)):
+            text += f" {who} {MAY_BE_MISREAD}"
+        else:
+            text += f" {who} {'looks' if len(uneven) == 1 else 'look'} misread: the beats don't add up, or notes that should line up don't."
     return text + " " + SLURS_LEFT_OUT
 
 
@@ -140,8 +144,24 @@ def _numbers(bars: list[int]) -> str:
     return f"Bars {', '.join(shown)} and {len(bars) - SHOWN} more"
 
 
-def problem_spots(score: bytes) -> tuple[list[int], str | None]:
+def problem_spots(score: bytes) -> tuple[list[int], bool]:
+    if read_by_homr(xml_text(score)):
+        return marked_doubtful(score), False
     return _problem_spots(score, timing=True)
+
+
+def mark_doubtful(bar: ET.Element, place: str) -> None:
+    ET.SubElement(bar, "bookmark", id=f"{DOUBTFUL}-{place}")
+
+
+def is_doubt_mark(element: ET.Element) -> bool:
+    return element.tag == "bookmark" and element.get("id", "").startswith(DOUBTFUL)
+
+
+def marked_doubtful(score: bytes) -> list[int]:
+    marked = {position for part in ET.fromstring(score).iter("part") for position, bar in enumerate(part.iter("measure"), start=1)
+              if any(map(is_doubt_mark, bar))}
+    return [measure.number for measure in score_index(score).measures if any(segment.index in marked for segment in measure.segments)]
 
 
 def _problem_spots(score: bytes, *, timing: bool) -> tuple[list[int], bool]:

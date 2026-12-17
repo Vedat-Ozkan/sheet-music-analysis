@@ -1,3 +1,4 @@
+import copy
 import hashlib
 import io
 import json
@@ -15,7 +16,7 @@ import pikepdf
 import pytest
 from mcp.client.client import Client
 
-from engine import read_homr
+from engine import correct, read_homr
 from engine import read_pdf as pdf_reader
 from engine.read_homr import joined_pages, regroup_voices
 from engine.read_pdf import preview, problem_spots, without_slurs
@@ -40,9 +41,19 @@ PICKUP, NO_PICKUP = (PAGES / "dvorak-op8-1-p1.musicxml").read_bytes(), (PAGES / 
 SCAN, TYPESET = DATA / "chopin-op67-small-page-scan.pdf", DATA / "chopin-28-4-mutopia.pdf"
 READING = (DATA / "chopin_prelude_op28_no4_reading.musicxml").read_bytes()
 QUARTET = [(PAGES / f"mendelssohn-op44-3-ii-p{page}.musicxml").read_bytes() for page in (1, 2)]
+CERTAINTY = "cost of the lengths, least certain length, pitch, accidental: {}"
+LIKELY_RIGHT = CERTAINTY.format("0 0.97 0.99 0.99")
 THREE_PAGES = pages_of_paper(3)
 with_homr = pytest.mark.skipif(not os.path.exists(HOMR), reason="homr is not installed; set HOMR")
 with_audiveris = pytest.mark.skipif(not os.path.exists(AUDIVERIS), reason="Audiveris is not installed; set AUDIVERIS")
+
+
+def page(musicxml: bytes, certainty: str | None = LIKELY_RIGHT) -> ET.Element:
+    root = ET.fromstring(musicxml)
+    for measure in root.iter("measure"):
+        if certainty:
+            measure.append(ET.Comment(certainty))
+    return root
 
 
 def notes_in_time(measure: ET.Element) -> tuple[Counter, dict[str, list[tuple[int, int]]]]:
@@ -77,13 +88,13 @@ def test_regrouped_voices_keep_every_note_in_time_and_never_overlap(page):
 
 @pytest.mark.parametrize("page, first", [(PICKUP, "0"), (NO_PICKUP, "1")], ids=["dvorak", "medtner"])
 def test_only_a_narrow_opening_bar_is_numbered_as_a_pickup(page, first):
-    musicxml, _ = joined_pages([page])
-    assert score_index(without_slurs(musicxml)).measures[0].name == first
+    read = ET.fromstring(page, parser=ET.XMLParser(target=ET.TreeBuilder(insert_comments=True)))
+    assert score_index(without_slurs(joined_pages([read]))).measures[0].name == first
 
 
 def test_pages_join_into_one_score():
-    musicxml, doubtful = joined_pages([PICKUP, PICKUP])
-    assert doubtful == []
+    musicxml = joined_pages([page(PICKUP), page(PICKUP)])
+    assert problem_spots(musicxml) == ([], False)
     bars = len(ET.fromstring(PICKUP).find("part").findall("measure"))
     score = without_slurs(musicxml)
     assert [len(part.findall("measure")) for part in ET.fromstring(score).findall("part")] == [2 * bars]
@@ -91,15 +102,38 @@ def test_pages_join_into_one_score():
 
 
 def test_a_bar_lost_in_one_staff_moves_no_later_page_and_its_line_is_doubtful():
-    musicxml, doubtful = joined_pages(QUARTET)
+    musicxml = joined_pages([page(read) for read in QUARTET])
     parts = ET.fromstring(musicxml).findall("part")
     assert [len(part.findall("measure")) for part in parts] == [102] * 4
     page_2 = ET.fromstring(QUARTET[1]).findall("part")
     for part, read in zip(parts, page_2):
         assert [bar.findtext("note/pitch/step") for bar in part.findall("measure")[51:]] == [
             bar.findtext("note/pitch/step") for bar in read.findall("measure")]
-    in_doubt = [measure for measure in score_index(musicxml).measures if measure.number in doubtful]
+    in_doubt = [measure for measure in score_index(musicxml).measures if measure.number in problem_spots(musicxml)[0]]
     assert [segment.index for measure in in_doubt for segment in measure.segments] == list(range(32, 42))
+
+
+def test_a_bar_our_reader_split_at_a_repeat_moves_no_later_number():
+    [chorus] = [page(PICKUP, None)]
+    bars = chorus.findall("part/measure")
+    full, halves = bars[3], [copy.deepcopy(bars[3]) for _ in range(2)]
+    for half in halves:
+        for element in half.findall("*"):
+            if element.tag in read_homr.TIMED:
+                half.remove(element)
+        note = ET.SubElement(half, "note")
+        pitch = ET.SubElement(note, "pitch")
+        ET.SubElement(pitch, "step").text, ET.SubElement(pitch, "octave").text = "C", "5"
+        ET.SubElement(note, "duration").text = str(pdf_reader._bar_length(full) // 2)
+    ET.SubElement(ET.SubElement(halves[0], "barline", location="right"), "repeat", direction="backward")
+    halves[1].set("number", "X")
+    halves[1].set("implicit", "yes")
+    part = chorus.find("part")
+    place = list(part).index(full)
+    part[place:place + 1] = halves
+    names = [measure.name for measure in score_index(joined_pages([page(NO_PICKUP), chorus, page(NO_PICKUP)])).measures]
+    assert names == [str(number) for number in range(1, len(names) + 1)]
+    assert len(names) == 2 * len(page(NO_PICKUP).findall("part/measure")) + len(bars)
 
 
 STAND_IN = """#!{python}
@@ -113,20 +147,26 @@ if script.endswith("homr_pages.py"):
 for number, image in enumerate(arguments[1:], start=1):
     output = Path(image).with_suffix(".musicxml")
     record = {{"image": image, "outcome": "done", "note_head": 17.0}}
-    text = Path({page!r}).read_text()
-    if number == 2:
+    text = Path({page!r}).read_text().replace("</measure>", "<!-- {certainty} --></measure>")
+    if number == {faulty_page}:
         {fault}
     output.write_text(text)
     print(json.dumps(record), flush=True)
 """
 
 
-def read_with_a_fault(tmp_path, monkeypatch, fault):
-    stand_in, asked = tmp_path / "homr", []
-    stand_in.write_text(STAND_IN.format(python=sys.executable, page=str(PAGES / "dvorak-op8-1-p1.musicxml"), fault=fault))
+def homr_with_a_fault(tmp_path, fault, faulty_page=2) -> str:
+    stand_in = tmp_path / "homr"
+    stand_in.write_text(STAND_IN.format(python=sys.executable, page=str(PAGES / "dvorak-op8-1-p1.musicxml"),
+                                        certainty=LIKELY_RIGHT, fault=fault, faulty_page=faulty_page))
     stand_in.chmod(0o755)
-    monkeypatch.setattr(pdf_reader, "read_pdf", lambda *args, **kwargs: asked.append(args) or pdf_reader.PdfReading(READING, 3, True))
-    return read_homr.read_pdf(THREE_PAGES, str(stand_in)), asked
+    return str(stand_in)
+
+
+def read_with_a_fault(tmp_path, monkeypatch, fault, ours=pdf_reader.PdfReading(READING, 3, True), faulty_page=2):
+    asked = []
+    monkeypatch.setattr(pdf_reader, "read_pdf", lambda *args, **kwargs: asked.append(args) or ours)
+    return read_homr.read_pdf(THREE_PAGES, homr_with_a_fault(tmp_path, fault, faulty_page)), asked
 
 
 def test_a_page_homr_says_has_no_music_is_left_out(tmp_path, monkeypatch):
@@ -135,17 +175,82 @@ def test_a_page_homr_says_has_no_music_is_left_out(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("fault", [
-    'record.update(outcome="failed", problem="IndexError: index 258 is out of bounds")',
     'text = text.replace("<duration>", "<duration>0.5", 3)',
     'text = text.replace("<software>homr</software>", "")',
     'text = "<score-partwise><part-list/></score-partwise>"',
     'print("a library says hello")',
     'print(json.dumps(record)[:20]); sys.exit(1)',
-], ids=["homr-fails", "broken-duration", "no-software", "no-bars", "stray-line", "cut-off"])
+], ids=["broken-duration", "no-software", "no-bars", "stray-line", "cut-off"])
 def test_our_reader_reads_the_pdf_when_anything_goes_wrong_on_a_page(tmp_path, monkeypatch, fault):
     reading, asked = read_with_a_fault(tmp_path, monkeypatch, fault)
     assert len(asked) == 1 and reading.musicxml == READING
     assert reading.passes[-1]["outcome"] == "given up"
+
+
+HOMR_FAILS = 'record.update(outcome="failed", problem="IndexError: index 258 is out of bounds")'
+
+
+def test_a_page_homr_cannot_read_is_read_by_our_reader_alone_and_doubted(tmp_path, monkeypatch):
+    reading, asked = read_with_a_fault(tmp_path, monkeypatch, HOMR_FAILS)
+    assert [len(pdf_reader.open_pdf(data).pages) for data, _ in asked] == [1]
+    bars, between = len(page(PICKUP).findall("part/measure")), len(ET.fromstring(READING).findall("part/measure"))
+    [part] = ET.fromstring(reading.musicxml).findall("part")
+    assert len(part.findall("measure")) == 2 * bars + between
+    measures = score_index(reading.musicxml).measures
+    doubted = [segment.index for measure in measures if measure.number in problem_spots(reading.musicxml)[0] for segment in measure.segments]
+    assert doubted == list(range(bars + 1, bars + between + 1))
+
+
+def test_a_page_with_other_staves_than_homr_found_is_not_joined(tmp_path, monkeypatch):
+    quartet = pdf_reader.PdfReading(QUARTET[0], 1, True)
+    reading, asked = read_with_a_fault(tmp_path, monkeypatch, HOMR_FAILS, quartet)
+    assert [len(pdf_reader.open_pdf(data).pages) for data, *_ in asked] == [1, 3]
+    assert reading.passes[-1]["outcome"] == "given up" and reading.musicxml == QUARTET[0]
+
+
+def test_the_pickup_our_reader_found_on_page_1_stays_bar_0(tmp_path, monkeypatch):
+    with_pickup = ET.fromstring(READING)
+    for number, bar in enumerate(with_pickup.findall("part/measure")):
+        bar.set("number", str(number))
+    first = with_pickup.find("part/measure")
+    first.set("implicit", "yes")
+    for note in first.findall("note")[1:] + first.findall("backup"):
+        first.remove(note)
+    ours = pdf_reader.PdfReading(ET.tostring(with_pickup), 1, True)
+    reading, _ = read_with_a_fault(tmp_path, monkeypatch, HOMR_FAILS, ours, faulty_page=1)
+    assert [measure.name for measure in score_index(reading.musicxml).measures][:3] == ["0", "1", "2"]
+
+
+@pytest.mark.parametrize("error", [pdf_reader.ScanTooSmall("too small"), pdf_reader.ReadError("nothing read")], ids=["too-small", "nothing"])
+def test_our_reader_gets_the_whole_scan_when_it_cannot_read_the_one_page(tmp_path, monkeypatch, error):
+    asked = []
+
+    def ours(data, *args, **kwargs):
+        asked.append(len(pdf_reader.open_pdf(data).pages))
+        if asked == [1]:
+            raise error
+        return pdf_reader.PdfReading(READING, 3, True)
+
+    monkeypatch.setattr(pdf_reader, "read_pdf", ours)
+    assert read_homr.read_pdf(THREE_PAGES, homr_with_a_fault(tmp_path, HOMR_FAILS)).musicxml == READING and asked == [1, 3]
+
+
+@pytest.mark.parametrize("certainty, doubted", [(LIKELY_RIGHT, False), (CERTAINTY.format("30 0.97 0.99 0.99"), True),
+                                                (CERTAINTY.format("0 0.5 0.5 0.5"), True), (None, True)],
+                         ids=["sure", "lengths-do-not-fit", "symbols-unsure", "no-certainty"])
+def test_a_bar_is_doubted_by_what_homr_was_sure_of(certainty, doubted):
+    musicxml = joined_pages([page(PICKUP, certainty)])
+    bars = [measure.number for measure in score_index(musicxml).measures]
+    assert problem_spots(musicxml)[0] == (bars if doubted else [])
+
+
+@pytest.mark.parametrize("pages, doubted", [([PICKUP, PICKUP, QUARTET[0]], range(35, 86)), ([PICKUP, QUARTET[0]], range(1, 69)),
+                                            ([QUARTET[0], PICKUP], range(1, 69))], ids=["odd-page-out", "piano-first", "quartet-first"])
+def test_every_bar_of_a_page_without_the_usual_staves_is_doubted(pages, doubted):
+    musicxml = joined_pages([page(read) for read in pages])
+    marked = {segment.index for measure in score_index(musicxml).measures if measure.number in problem_spots(musicxml)[0]
+              for segment in measure.segments}
+    assert marked == set(doubted)
 
 
 @pytest.mark.parametrize("height, drawn", [(842, True), (2000, False)], ids=["a4", "strip"])
@@ -165,6 +270,92 @@ def test_homr_reads_a_real_scan():
     assert reading.scan and reading.skipped == []
     assert [(record["reader"], record["outcome"]) for record in reading.passes] == [("homr", "done")] * reading.pages
     assert len(ET.fromstring(reading.musicxml).find("part").findall("measure")) > 10
+
+
+@with_homr
+def test_homr_fills_the_bars_of_a_real_scan_and_doubts_only_some_of_them():
+    musicxml = read_homr.read_pdf(SCAN.read_bytes(), HOMR, "/audiveris/is/not/here").musicxml
+    measures = score_index(musicxml).measures
+    inside = measures[1:-1]
+    assert sum(measure.length == measure.full_length for measure in inside) >= 0.9 * len(inside)
+    assert 0 < len(problem_spots(musicxml)[0]) < len(measures)
+
+
+SOLVE = """
+import sys, json
+sys.path.append({engine!r})
+import numpy as np, homr_lengths as solver
+from homr.transformer.vocabulary import EncodedSymbol
+def note(token):
+    symbol = EncodedSymbol(token, "C4", "_", "_", "_", "upper")
+    symbol.chances = [np.zeros(len(solver.default_config.rhythm_vocab))]
+    symbol.chances[0][solver.TOKENS[token]] = 20
+    return [symbol]
+solver.MOST_FOR_A_BAR = {most_ways}
+bars = [chord for _ in range(6) for chord in (*map(note, ["note_4"] * 3), [EncodedSymbol("barline")])]
+sign = [[EncodedSymbol({sign!r})]] if {sign!r} else []
+before = {before} and int({before} * solver.WHOLE)
+chords, metre = solver.in_the_metre(sign + bars, before)
+symbols = [symbol for chord in chords for symbol in chord]
+print(json.dumps(dict(metre=metre / solver.WHOLE, signs=[s.rhythm for s in symbols if s.rhythm.startswith("time")],
+                      lengths=[s.rhythm for s in symbols if solver.is_timed(s)],
+                      costs=[float(s.cost_of_the_bar) for s in symbols if solver.is_timed(s)])))
+"""
+
+
+def solved(sign=None, before=None, most_ways=20) -> dict:
+    script = SOLVE.format(engine=str(read_homr.READ_IMAGES.parent), sign=sign, before=before, most_ways=most_ways)
+    return json.loads(subprocess.run([HOMR, "-c", script], capture_output=True, check=True).stdout)
+
+
+@with_homr
+@pytest.mark.parametrize("sign, before, metre, signs", [
+    (None, 0.5, 0.5, []), ("timeSignature2/4", 0.75, 0.5, ["timeSignature2/4"]), ("timeSignature3/4", 0.5, 0.75, ["timeSignature3/4"]),
+    ("timeSignature/4", 0.5, 0.75, ["timeSignature3/4"]), (None, None, 0.75, ["timeSignature3/4"]),
+], ids=["carried-on", "printed", "printed-anew", "printed-without-beats", "nothing-printed"])
+def test_bars_are_solved_and_doubted_in_the_metre_the_score_shows(sign, before, metre, signs):
+    read = solved(sign, before)
+    assert (read["metre"], read["signs"]) == (metre, signs)
+    assert all((cost == 0) == (metre == 0.75) for cost in read["costs"])
+
+
+@with_homr
+def test_a_bar_without_any_way_to_fill_it_stays_as_read_and_is_doubted():
+    read = solved("timeSignature3/4", most_ways=0)
+    assert read["lengths"] == ["note_4"] * 18
+    chance = read_homr.chance_of_a_right_bar(page(PICKUP, CERTAINTY.format(f"{read['costs'][0]} 1 1 1")).findall("part/measure")[:1])
+    assert chance < read_homr.RIGHT_BARS["limit"]
+
+
+def two_on_one_sheet(scan: Path) -> bytes:
+    import pypdfium2
+    from PIL import Image
+
+    [page] = pypdfium2.PdfDocument(scan.read_bytes())
+    picture = page.render(scale=1800 / page.get_width()).to_pil().convert("L")
+    sheet, out = Image.new("L", (2 * picture.width, picture.height)), io.BytesIO()
+    for place in (0, picture.width):
+        sheet.paste(picture, (place, 0))
+    sheet.save(out, "PDF", resolution=200)
+    return out.getvalue()
+
+
+@with_homr
+@with_audiveris
+def test_only_the_page_homr_refuses_goes_to_our_reader():
+    joined, out = pikepdf.new(), io.BytesIO()
+    for pdf in (SCAN.read_bytes(), two_on_one_sheet(SCAN), SCAN.read_bytes()):
+        joined.pages.extend(pikepdf.open(io.BytesIO(pdf)).pages)
+    joined.save(out)
+    reading = read_homr.read_pdf(out.getvalue(), HOMR, AUDIVERIS)
+    by_homr = [record for record in reading.passes if record.get("reader") == "homr"]
+    assert [record["outcome"] for record in by_homr] == ["done", "failed", "done"]
+    assert {record["page"] for record in reading.passes if record not in by_homr} == {2}
+    measures, marked = score_index(reading.musicxml).measures, problem_spots(reading.musicxml)[0]
+    alone = len(score_index(read_homr.read_pdf(SCAN.read_bytes(), HOMR, "/audiveris/is/not/here").musicxml).measures)
+    assert len(measures) > 2 * alone
+    assert all(measure.number in marked for measure in measures[alone:-alone])
+    assert not all(measure.number in marked for measure in measures[-alone:])
 
 
 def without_its_left_edge(scan: Path, share: float) -> bytes:
@@ -196,13 +387,13 @@ def test_a_page_whose_staves_are_grouped_wrongly_is_not_a_reading(scan, cut):
 
 
 @with_homr
-def test_homr_stops_at_the_first_page_it_cannot_read(tmp_path):
+def test_homr_goes_on_after_a_page_it_cannot_read(tmp_path):
     for page in (1, 2):
         (tmp_path / f"page-{page}.png").write_bytes(b"not a picture")
     images = {page: tmp_path / f"page-{page}.png" for page in (1, 2)}
     env = {"PATH": os.defpath, "HOME": str(tmp_path)}
     read = read_homr._read_images(HOMR, images, env, time.monotonic() + 120)
-    assert [record["outcome"] for record in read] == ["failed", "crashed"]
+    assert [record["outcome"] for record in read] == ["failed", "failed"]
 
 
 @with_audiveris
@@ -234,19 +425,32 @@ def test_the_server_gives_scans_to_homr_and_other_pdfs_to_our_reader(monkeypatch
         assert app.store.get(f"scores/pdf-card-{version}-{hashlib.sha256(pdf.read_bytes()).hexdigest()}.json")
 
 
-def test_bars_homr_leaves_in_doubt_are_shaded_on_the_card_and_after_a_correction(monkeypatch, tmp_path):
+def test_the_card_the_warning_and_a_correction_shade_only_the_bars_homr_leaves_in_doubt(monkeypatch, tmp_path):
     monkeypatch.setattr(app, "store", app.LocalStore(tmp_path))
     monkeypatch.setattr(app, "HOMR_READS_SCANS", True)
-    musicxml, doubtful = joined_pages(QUARTET)
-    monkeypatch.setattr(app.read_homr, "read_pdf", lambda data: pdf_reader.PdfReading(musicxml, 2, True, doubtful=doubtful))
+    piano = page(PICKUP)
+    doubtful = piano.findall("part/measure")[:20]
+    for measure in doubtful:
+        measure.remove(measure[-1])
+    musicxml = joined_pages([piano])
+    monkeypatch.setattr(app.read_homr, "read_pdf", lambda data: pdf_reader.PdfReading(musicxml, 1, True))
 
     async def read():
         await app.read_pdf_data(SCAN.read_bytes(), "other", None, "read_pdf")
         card = json.loads(app.store.get(app.card_of(hashlib.sha256(SCAN.read_bytes()).hexdigest(), homr=True)))
-        return await app.shaded_bars(card["score_id"]), json.loads(app.store.get(app.doubted_key(card["score_id"])))
+        score = app.store.get(f"scores/{card['score_id']}")
+        bar = correct.bars_from_musicxml(score, 5)
+        changed = re.sub(r"\b([A-G])(#|b)?(\d)\b", lambda note: f"{note[1]}{note[2] or ''}{int(note[3]) + 1}", bar, count=1)
+        async with Client(app.mcp) as client:
+            corrected = await client.call_tool("correct_bars", {"score_id": card["score_id"], "replacement_bars": changed})
+        return card, await app.shaded_bars(card["score_id"]), await app.shaded_bars(corrected.structured_content["score_id"])
 
-    shaded, kept = anyio.run(read)
-    assert set(doubtful) <= set(shaded) and kept == doubtful
+    card, shaded, after_the_correction = anyio.run(read)
+    assert len(shaded) == len(doubtful) and len(card["shaded_bars"]) == len(doubtful)
+    assert after_the_correction == [bar for bar in shaded if bar != 5]
+    assert "may be misread: the reader was not sure" in card["notice"] and "add up" not in card["notice"]
+    warning = app.doubtful_reading(card)
+    assert f"{len(doubtful)} of its" in warning and "because they may be misread." in warning
 
 
 def test_a_chosen_scan_homr_has_read_is_named_by_its_score(monkeypatch, tmp_path):
@@ -297,7 +501,7 @@ def ask_in_chat(tool, **arguments):
 def asked_about_a_scan(monkeypatch, tmp_path):
     monkeypatch.setattr(app, "store", app.LocalStore(tmp_path))
     monkeypatch.setattr(app, "CAREFUL_PLATFORMS", {"other"})
-    joined = joined_pages([PICKUP])[0]
+    joined = joined_pages([page(PICKUP)])
     monkeypatch.setattr(app.read_homr, "read_pdf", lambda data: pdf_reader.PdfReading(joined, 1, True))
     monkeypatch.setattr(app.pdf_reader, "read_pdf", lambda data: pdf_reader.PdfReading(READING, 1, True))
     app.store.put("scores/CARD.pdf", SCAN.read_bytes())
