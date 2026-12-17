@@ -79,8 +79,8 @@ def token(text: str) -> Token:
     return Token(parts["sounding"], len(parts["opened"]), len(parts["closed"]), "." in parts["signs"], ">" in parts["signs"])
 
 
-def encode(index: ScoreIndex, first: int | None = None, last: int | None = None) -> str:
-    measures = index.select(first, last)
+def encode(index: ScoreIndex, first: int | None = None, last: int | None = None, *, include_pickup: bool = True) -> str:
+    measures = index.select(first, last, include_pickup=include_pickup)
     div = index.ppq
     meter, key = index.meter, index.key_signature or "0"
     lines = [f"{VERSION} div={div} ts={meter} ks={key}" + (" orn=upper" if index.ornaments_from_above else "")]

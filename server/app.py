@@ -23,6 +23,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
+from fractions import Fraction
 from pathlib import Path
 from typing import Literal
 from urllib.parse import parse_qs, urlencode, urljoin, urlparse
@@ -994,13 +995,20 @@ def midi_note(musicxml: str) -> str:
     return "" if assumed is None else FROM_MIDI.format(assumed="".join(said for fact, said in ASSUMED_FROM_MIDI.items() if fact in assumed))
 
 
+def beats_in_words(beats: dict[str, Fraction]) -> str:
+    (meter, length), *others = beats.items()
+    said = [f"{float(length):g} quarter note{'' if length == 1 else 's'}" + (f" in {meter}" if meter else "")]
+    said += [f"{float(length):g} in {meter or 'the bars without a time signature'}" for meter, length in others]
+    return ", ".join(said[:-1]) + " and " + said[-1] if others else said[0]
+
+
 def make_draft(score: bytes, code: str, named: tuple[str, str] | None, student_analysis: str | None = None) -> str:
     with stage("parse"):
         mei = load_toolkit(score).getMEI()
         index = ScoreIndex(mei)
     with stage("build"):
         first, last = index.numbers(named) or (None, None)
-        unit = index.measure(first or index.measures[-1].number).beat_length
+        beats = {bar.meter: bar.beat_length for bar in index.select(first, last)}
         numbers = index.name_span
         sections = [
             ("part_writing", lambda: part_writing.as_text(index, None, first, last)),
@@ -1010,7 +1018,7 @@ def make_draft(score: bytes, code: str, named: tuple[str, str] | None, student_a
         ]
         return (
             f"score_id: {code}\n" + DRAFT_IS_MATERIAL
-            + f"The score has measures {numbers}. One beat = {float(unit):g} quarter notes.\n"
+            + f"The score has measures {numbers}. One beat = {beats_in_words(beats)}.\n"
             + (WORDS_LEFT_OUT if read_by_homr(xml_text(score)) else "") + midi_note(xml_text(score))
             + ANNOTATION_FORMAT + drawing_plan(mei, index) + "\n"
             + NOTES_GUIDE

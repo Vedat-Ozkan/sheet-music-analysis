@@ -7,10 +7,13 @@ import pytest
 
 from engine import correct, from_notes, notes
 from engine.performance import marked_index
-from engine.read_pdf import GUESSED_METRE, clean, problem_spots, with_fact, without_slurs
+from engine.read_homr import joined_pages
+from engine.read_pdf import GUESSED_METRE, clean, mark_doubtful, problem_spots, with_fact, without_slurs
 from engine.render import HOMR_READING, engrave, load_toolkit
 from engine.score import ScoreIndex
 from kit import note_rules
+from tests.test_careful_reading import PAGES
+from tests.test_read_homr import page
 
 DATA = Path(__file__).parent / "data/chopin_prelude_op28_no4_audiveris.mxl"
 TRUTH = Path(__file__).parents[1] / "spike/omr/truth/chopin-prelude-4.mxl"
@@ -209,10 +212,15 @@ HOMR_PAGE = DATA.parent / "homr" / "dvorak-op8-1-p1.musicxml"
 QUARTET = DATA.parent / "homr" / "mendelssohn-op44-3-ii-p1.musicxml"
 
 
+def joined_page(path: Path) -> bytes:
+    return without_slurs(joined_pages([page(path.read_bytes())]))
+
+
 def with_time_signatures(score: bytes, changes: dict[str, str], part: str | None = None) -> str:
     lines = []
     for bar, meter in changes.items():
-        header, named, *voices = correct.bars_from_musicxml(score, index(score).bar(bar).number, part=part).splitlines()
+        header, *listed = correct.bars_from_musicxml(score, index(score).bar(bar).number, part=part).splitlines()
+        named, *voices = listed[next(place for place, line in enumerate(listed) if line.startswith(f"m{bar} ")):]
         lines += [f"{named.split(' ts=')[0]} ts={meter}", *voices]
     return "\n".join([header, *lines])
 
@@ -241,7 +249,7 @@ def test_a_corrected_time_signature_counts_the_beats_anew_and_keeps_every_note()
 
 
 def test_a_time_signature_corrected_in_mid_piece_holds_until_the_next_one_in_every_part():
-    score = QUARTET.read_bytes()
+    score = joined_page(QUARTET)
     name = index(score).measures[4].name
     back = index(score).measures[7].name
     after = correct.replace_bars(score, with_time_signatures(score, {name: "3/4", back: "6/8"}, "P2"), part="P2")
@@ -260,7 +268,7 @@ def test_a_time_signature_repeated_where_a_page_begins_does_not_end_a_corrected_
 
 def test_a_time_signature_most_bars_do_not_fill_is_refused_until_the_bars_come_with_it():
     score = READ.read_bytes()
-    with pytest.raises(correct.CorrectionError, match="bars 1, 2, 3, 4 and 20 more would not fill 3/4"):
+    with pytest.raises(correct.CorrectionError, match="bars 1, 2, 3, 4 and 20 more do not fit 3/4"):
         correct.replace_bars(score, with_time_signatures(score, {"1": "3/4"}))
     bars = [f"m{bar.name} len=72{' ts=3/4' * (bar.name == '1')}\n1.1: 72 B4\n2.1: 72 G3" for bar in index(score).measures[1:]]
     after = correct.replace_bars(score, "\n".join(["N1 div=24 ts=2/2 ks=1s", *bars]))
@@ -277,3 +285,55 @@ def test_what_a_correction_leaves_out_is_named(written, said):
     assert correct.not_applied(score, text) == [] and text.replace(*written) != text
     [left_out] = correct.not_applied(score, text.replace(*written, 1))
     assert said in left_out
+
+
+def test_a_new_bar_length_is_checked_in_every_part():
+    score = joined_page(QUARTET)
+    lines = with_time_signatures(score, {"6": "6/8"}, "P2").splitlines()[1:]
+    with pytest.raises(correct.CorrectionError, match="bar 5 does not fit 2/4. In bar 5 P1 .*holds 3 quarter notes, P3 .*, P4 .*holds 3 .*holds 2 quarter"):
+        correct.replace_bars(score, "\n".join(["N1 div=4 ts=6/8 ks=0", "m5 len=8 ts=2/4", "1.1: 8 G4", *lines]), part="P2")
+
+
+def test_bars_of_another_part_that_do_not_fit_are_shaded_and_named():
+    score = joined_page(QUARTET)
+    root = ET.fromstring(score)
+    for number, part in enumerate(root.findall("part")):
+        for bar in part.findall("measure")[:5 if number else 4]:
+            for note in bar.findall("note") + bar.findall("backup") + bar.findall("forward"):
+                bar.remove(note)
+            divisions = int(part.findtext("measure/attributes/divisions"))
+            bar.append(ET.fromstring(f"<note><pitch><step>C</step><octave>4</octave></pitch><duration>{2 * divisions}</duration><voice>1</voice></note>"))
+    score = ET.tostring(root)
+    after = correct.replace_bars(score, with_time_signatures(score, {"1": "2/4", "6": "6/8"}, "P2"), part="P2")
+    assert 5 in problem_spots(after)[0]
+    assert "do not add up to 2/4 in bar 5" in correct.review_correction(score, after, part="P2").notes[1]
+
+
+def test_parts_of_different_length_are_a_plain_answer():
+    score = QUARTET.read_bytes()
+    assert correct.replace_bars(score, correct.bars_from_musicxml(score, 5, part="P2"), part="P2")
+    with pytest.raises(correct.NotCorrectable, match="its parts do not all have the same number of bars"):
+        correct.replace_bars(score, with_time_signatures(score, {"5": "3/4"}, "P2"), part="P2")
+
+
+def test_a_new_time_signature_after_a_pickup_keeps_slurs_ties_and_shading():
+    root = ET.fromstring(from_notes.score_from_pages(PAGES))
+    mark_doubtful(root.findall("part/measure")[1], "bar-1")
+    score = ET.tostring(root)
+    assert index(score).measures[0].is_pickup
+    both = correct.bars_from_musicxml(score, 1).replace("m1 ", "m1 ts=3/4 ")
+    alone = "\n".join([both.splitlines()[0], both[both.index("m1 "):]])
+    for text in (both, alone):
+        after = correct.replace_bars(score, text)
+        assert index(after).bar("1").meter == "3/4"
+        for kept in ("slur", "tied", "bookmark"):
+            assert len(list(ET.fromstring(after).iter(kept))) == len(list(ET.fromstring(score).iter(kept))) > 0
+
+
+def test_a_pickup_may_be_shorter_than_its_bar_but_not_longer():
+    score = READ.read_bytes()
+    shorter = correct.replace_bars(score, with_time_signatures(score, {"0": "3/8", "1": "2/2"}))
+    assert meters(shorter) == [("0", "3/8"), ("1", "2/2")]
+    assert "do not add up" not in correct.review_correction(score, shorter).notes[0]
+    with pytest.raises(correct.CorrectionError, match="bar 0 does not fit 1/8"):
+        correct.replace_bars(score, with_time_signatures(score, {"0": "1/8", "1": "2/2"}))

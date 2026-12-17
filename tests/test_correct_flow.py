@@ -265,3 +265,11 @@ def test_server_corrects_a_time_signature_and_names_what_it_left_out(tmp_path, m
     assert 'the time signature is now 4/4, up to bar 24' in text and len(data['image_urls']) == 1
     data, text = corrected(bar.replace('ts=2/2', 'ts=4/4'))
     assert data['score_id'] == 'READ18' and 'Not changed by this correction: ts=4/4 in the first line' in text
+
+
+def test_a_draft_says_how_long_a_beat_is_in_each_time_signature():
+    bars = correct.bars_from_musicxml(READING.read_bytes(), 18).replace('m18 len=96', 'm18 len=96 ts=4/4')
+    after = correct.replace_bars(READING.read_bytes(), bars)
+    assert 'One beat = 2 quarter notes in 2/2 and 1 in 4/4.' in app.make_draft(after, 'MIXED', None)
+    assert 'One beat = 1 quarter note in 4/4.' in app.make_draft(after, 'MIXED', ('18', '24'))
+    assert 'One beat = 2 quarter notes in 2/2.' in app.make_draft(after, 'MIXED', ('1', '4'))

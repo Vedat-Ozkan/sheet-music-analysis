@@ -8,7 +8,7 @@ import pytest
 from mcp.client.client import Client
 from music21 import converter, meter, midi
 
-from engine import midi_score
+from engine import correct, midi_score
 from engine.render import load_toolkit
 from engine.score import ScoreIndex
 from server import app
@@ -214,3 +214,13 @@ def test_a_midi_file_comes_in_through_every_door_and_the_notice_stays_after_a_co
     assert in_the_card.json() == {"kind": "midi"}
     for code in (score_id, text_of(from_a_link).split("score_id: ", 1)[1].split()[0], "CARD", text_of(corrected).split("score_id: ", 1)[1].split()[0]):
         assert notice in text_of(file_kinds.call("draft_analysis", {"score_id": code, "measure_range": "1-2"}))
+
+
+def test_a_corrected_time_signature_ends_the_note_that_4_4_was_assumed(chatgpt):
+    _, text = attach(chatgpt, without_time_signatures(ETUDE.read_bytes()))
+    code = text.split("score_id: ", 1)[1].split()[0]
+    bars = correct.bars_from_musicxml(app.store.get(f"scores/{code}"), 1)
+    corrected = text_of(file_kinds.call("correct_bars", {"score_id": code, "replacement_bars": bars.replace("m1 ", "m1 ts=2/2 ")}))
+    again = text_of(file_kinds.call("draft_analysis", {"score_id": corrected.split("score_id: ", 1)[1].split()[0], "measure_range": "1-2"}))
+    assert app.ASSUMED_FROM_MIDI[midi_score.METER_ASSUMED] in text
+    assert app.FROM_MIDI.format(assumed="") in again

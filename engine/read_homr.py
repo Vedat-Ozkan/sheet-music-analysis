@@ -28,6 +28,7 @@ PAGE_WIDTH = 2480
 SHARP_SCAN_SPACING = 4.5
 SMALLEST_USEFUL_SPACING = 3.5
 WIDEST_PICKUP = 0.7
+TOO_TALL = 3
 READER = f"homr-1.0-c9e60c0-a8-else-{ours.READER}"
 RENDER_PAGES = Path(__file__).with_name("homr_pages.py")
 READ_IMAGES = Path(__file__).with_name("homr_read.py")
@@ -75,8 +76,11 @@ def _read_scan(data: bytes, homr: str, passes: list[dict], audiveris: str = ours
         source = Path(work) / "score.pdf"
         source.write_bytes(data)
         env = {"PATH": os.defpath, "HOME": work}
-        subprocess.run([homr, "-I", str(RENDER_PAGES), str(source), work, str(PAGE_WIDTH), str(ours.MOST_DRAWN_PIXELS)],
-                       env=env, check=True, capture_output=True, timeout=HOMR_SECONDS)
+        drawn = subprocess.run([homr, "-I", str(RENDER_PAGES), str(source), work, str(PAGE_WIDTH), str(ours.MOST_DRAWN_PIXELS), str(TOO_TALL)],
+                               env=env, capture_output=True, timeout=HOMR_SECONDS)
+        if drawn.returncode == TOO_TALL:
+            raise HomrFailed(drawn.stderr.decode(errors="replace").strip())
+        drawn.check_returncode()
         images = {number: Path(work) / f"page-{number}.png" for number in range(1, len(pdf.pages) + 1)}
         records = _read_images(homr, images, env, deadline)
         passes += records

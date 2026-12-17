@@ -476,6 +476,11 @@ def assumed_in(musicxml: str) -> list[str] | None:
     return found[1].split() if found else None
 
 
+def without_assumed_meter(root: ET.Element) -> None:
+    for field in root.iterfind(f"identification/miscellaneous/miscellaneous-field[@name='{MADE_FROM_MIDI}']"):
+        field.text = " ".join(fact for fact in field.text.split() if fact != METER_ASSUMED)
+
+
 def _saying_so(musicxml: bytes, assumed: list[str]) -> bytes:
     root = ET.fromstring(musicxml)
     facts = ET.SubElement(root.find("identification"), "miscellaneous")
