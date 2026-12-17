@@ -6394,6 +6394,25 @@ A choir piece and the hymn photo of entry 302 come out as before. Of the 68 eval
 
 **Checks.** `tests/test_read_homr.py`: new tests for each case above, and the sonata and the user's file with both real readers; four of them failed before. With `tests/test_pictures.py` all pass. The drawn pages were looked at beside the originals. The user's file was also sent through the server's own code here. **NOT RUN:** the full suite, staging, a real chat.
 
+### 310. Claude reads a long PDF carefully in groups of 6 pages, and the time named follows the groups (2026-12-17, branch `careful-in-groups-2026-12-17`)
+
+**Why.** On 2026-12-16 a careful reading of 17 pages started 17 helpers at once in Claude. All stopped within 90 seconds of each other, 12 minutes in, after 553 page looks; 3 pages were checked, nothing was handed in, and the user got nothing. The steps asked for one hand-in at the end. A second hand-in under the same id did not add to the first: the server kept only the memory of pages sent back, so each hand-in built a score from its own pages, plus any list a helper had checked.
+
+**Change, in Claude, for a PDF of more than 6 pages.** The steps name groups of 6 pages. The server keeps the handed-in note lists of a reading and builds the score again from all of them at every hand-in, so ties, split bars, staves, time signature and bar numbers cross a group's edge through the code that already joins pages. The answer names the pages in the score, the pages not read, and the next group.
+- A score that is not finished carries a mark. The draft and the drawing open with a warning that names the pages it holds and lacks, the card's caption says "only pages 1 to 6 of 17 pages", and a corrected copy keeps the mark. It is not remembered as the PDF's careful reading until no page is left.
+- Out of order: pages are put in page order, the missing ones are named as the next group, and the warning says that bar numbers after a missing page are too low. Two pages on either side of a gap are compared as neighbours, so one may be sent back without need; the comparison is made afresh when the gap is filled.
+- Sent back: the group's pages are kept, only the doubted page is read and handed in again. A group that cannot be built is not kept, and the part read before stays.
+- One careful reading still counts once against the daily limit, however many groups it has, and a limit reached between two groups does not stop it.
+- A page without music is handed in as `NO MUSIC page=N`, so a forgotten page is not taken for an empty one.
+
+Up to 6 pages, and in ChatGPT at any length, steps and answers are as before, apart from the minutes in Claude: 56 answers compared with main, all the same.
+
+**Time.** Only two readings have finished in production since the helpers went to high effort (2026-12-13): 5 pages each, 18.3 and 20.4 minutes from start to stored score. The earlier ones in production ran at medium effort: 1 to 4 pages 1.6 to 15.5 minutes (seven readings, test days left out), 14 pages 30.7 minutes all at once. Claude's estimate is now 15 to 25 minutes for each group begun: up to 6 pages 15 to 25, up to 12 30 to 50, up to 18 45 to 75, up to 20 60 to 100. Before: 15 to 25 up to 3 pages, 20 to 30 up to 10, 25 to 40 up to 20. Everything past 5 pages is an estimate that takes each group to last as long as a whole 5-page reading. ChatGPT's ranges stay: its finished readings of 1 to 4 pages took 1.4 to 14 minutes (once 25), and no whole reading of a longer piece has finished there.
+
+**Price.** Groups make a long reading slower, and they do not lower what it costs the user: a 17-page piece can still pass a five-hour allowance. What changes is that the finished groups are kept.
+
+**Checked.** A three-page piece handed in page by page, in order and out of order, gives the same score as all pages at once. New tests cover each case above and fail on main. **NOT RUN:** a careful reading in a real Claude chat, the full suite.
+
 ## Reproducing
 
 ```bash
