@@ -2703,7 +2703,8 @@ CORRECT_BARS_DESCRIPTION = (
     "Each staff.voice line uses numbers to set the duration for following tokens, + for chords, r for rests, "
     "g for grace notes (u for slashed ones) and ~ for ties to the next note; pitches are sounding pitches (e.g. F#4, Bb3), "
     "except in a careful reading, which shows every part as printed and takes the printed pitches. "
-    "Each voice fills the whole existing bar, rests included. A bar line may also carry ts= or ks= where the meter or key signature changes. Header and bar-line key/meter do not change the score. "
+    "Each voice fills the whole existing bar, rests included. ts= on a bar line sets the time signature from that bar on, up to the next one the score prints; "
+    "bars whose length it changes are sent in the same call, with the new length. The ts= and ks= of the first line and the ks= of a bar line do not change the score. "
     "part (a part id or name) is for a score with multiple parts; staff numbers count within that part. Returns a new score_id, PNGs of only the changed bars "
     "and a note per bar; runs no model. The original score_id stays unchanged."
 )
@@ -2730,6 +2731,8 @@ async def correct_bars(
     try:
         with stage("parse"):
             after = await in_turn(lambda: correct.replace_bars(before, replacement_bars, part=part))
+            left_out = await in_turn(lambda: correct.not_applied(before, replacement_bars, part=part))
+        not_changed = f"\nNot changed by this correction: {'; '.join(left_out)}." if left_out else ""
         if not await take("render", source):
             log("limit", tool="correct_bars", platform=source)
             return error_result(LIMIT_MESSAGE)
@@ -2738,7 +2741,7 @@ async def correct_bars(
         if not review.changed_bars:
             log("correct_bars", platform=source, changed=0)
             return structured_result(
-                f"No bars changed: the replacement matches the score, so score_id {score_id} stays the one to use.",
+                f"No bars changed: the replacement matches the score, so score_id {score_id} stays the one to use.{not_changed}",
                 {"score_id": score_id, "changed_bars": [], "image_urls": [], "notes": {}})
         with stage("render"):
             pages = await in_turn(
@@ -2776,7 +2779,7 @@ async def correct_bars(
     log("correct_bars", platform=source, changed=len(review.changed_bars), pages=len(pages))
     descriptions = list(review.notes.values())
     text = (
-        f"score_id: {code} (the corrected score; the previous one, {score_id}, is unchanged)\n" + "\n".join(descriptions)
+        f"score_id: {code} (the corrected score; the previous one, {score_id}, is unchanged)\n" + "\n".join(descriptions) + not_changed
         + "\nQuestion for the user: do the redrawn bars match their copy?"
         + ("\nPNGs: " + " ".join(urls) if urls else "")
     )

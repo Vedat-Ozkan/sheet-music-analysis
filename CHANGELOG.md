@@ -10,6 +10,7 @@ What changed for users, newest first. Numbers in brackets are entries in `docs/e
 - Not released yet: a photo whose reading fails because of a fault on our side is answered as our error, not as a bad picture, and is read again when it is sent again [311].
 - Not released yet: when the bar lines of a MIDI file are moved because the music seems to start with a pickup, the user is told, and long notes in the middle of the bar no longer move them [312].
 - Not released yet: when a scan or photo shows no readable time signature, the user is told that it was worked out from the bars; 6/8 is no longer written as 3/4 when the beams show groups of three eighth notes [313].
+- Not released yet: a wrong time signature can be corrected in the chat, from any bar on; if the bars do not fit the new one, or a part of a correction is not used, the user is told instead of it being dropped silently [315].
 
 ## 2026-12-17: ChatGPT package 1.8.0
 

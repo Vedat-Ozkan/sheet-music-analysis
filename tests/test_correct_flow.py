@@ -248,3 +248,20 @@ def test_a_reading_whose_parts_have_different_bar_counts_is_refused_as_not_corre
     assert result.is_error
     assert result.content[0].text == ('This score cannot be corrected here: its parts do not all have the same number of bars '
                                       '(part P1 has 39, part P2 has 40). score_id STADT is unchanged.')
+
+
+def test_server_corrects_a_time_signature_and_names_what_it_left_out(tmp_path, monkeypatch):
+    monkeypatch.setattr(app, 'store', app.LocalStore(tmp_path))
+    app.store.put('scores/READ18', READING.read_bytes())
+    bar = correct.bars_from_musicxml(READING.read_bytes(), 18)
+
+    def corrected(text):
+        result = asyncio.run(app.mcp.call_tool('correct_bars', {'score_id': 'READ18', 'replacement_bars': text}))
+        return result.structured_content, next(item.text for item in result.content if item.type == 'text')
+
+    data, text = corrected(bar.replace('m18 len=96', 'm18 len=96 ts=4/4'))
+    after = ScoreIndex(load_toolkit(app.store.get(f"scores/{data['score_id']}")).getMEI())
+    assert [after.bar(name).meter for name in ('17', '18', '24')] == ['2/2', '4/4', '4/4']
+    assert 'the time signature is now 4/4, up to bar 24' in text and len(data['image_urls']) == 1
+    data, text = corrected(bar.replace('ts=2/2', 'ts=4/4'))
+    assert data['score_id'] == 'READ18' and 'Not changed by this correction: ts=4/4 in the first line' in text

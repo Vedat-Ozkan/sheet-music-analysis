@@ -1337,6 +1337,12 @@ def with_fact(score: bytes, fact: str) -> bytes:
     return ET.tostring(root, encoding="utf-8", xml_declaration=True)
 
 
+def without_fact(root: ET.Element, fact: str) -> None:
+    for details in root.findall("identification/miscellaneous"):
+        for field in details.findall(f"miscellaneous-field[@name='{fact}']"):
+            details.remove(field)
+
+
 def has_fact(root: ET.Element, fact: str) -> bool:
     return root.find(f"identification/miscellaneous/miscellaneous-field[@name='{fact}']") is not None
 
