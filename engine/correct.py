@@ -12,9 +12,9 @@ from music21.duration import Duration
 
 from engine import notes, tint
 from engine.errors import UserError
-from engine.midi_score import without_assumed_meter
+from engine.midi_score import ASSUMED_METER, without_assumed_meter
 from engine.overlay import Box, PageLayout
-from engine.read_pdf import ASSUMED_PICKUP, GUESSED_METRE, has_fact, is_doubt_mark, mark_doubtful, without_fact
+from engine.read_pdf import ASSUMED_PICKUP, DOUBTFUL, GUESSED_METRE, fact_text, has_fact, is_doubt_mark, mark_doubtful, without_fact
 from engine.render import Engraving, incoming_ties, load_toolkit, musicxml_text, read_by_homr, score_index, shorten_ties
 from engine.score import PITCH, Mark, Measure, ScoreIndex, spelled
 
@@ -259,17 +259,22 @@ def _misfits(root: ET.Element, whole: ScoreIndex) -> list[tuple[Measure, dict[st
         full = bar.full_length
         if full is None:
             continue
+        ends = bar is whole.measures[-1] or root.find(f"part/measure[{bar.last_index}]/barline/repeat[@direction='backward']") is not None
         wrong = {part: length for part, length in held.items() if length > full or 0 < length < full and not (
-            bar.is_pickup or bar is whole.measures[-1] and length + pickup.get(part, 0) == full)}
+            bar.is_pickup or ends and length + pickup.get(part, 0) == full)}
         if wrong:
             found.append((bar, wrong))
     return found
 
 
-def _refuse_bars_of_another_length(root: ET.Element, selected: str, before: ScoreIndex, after: ScoreIndex,
-                                   retimed: set[int]) -> list[tuple[Measure, dict[str, Fraction]]]:
+def _refuse_bars_put_together_anew(before: ScoreIndex, after: ScoreIndex) -> None:
     if [(bar.number, bar.index) for bar in before.measures] != [(bar.number, bar.index) for bar in after.measures]:
         raise NotCorrectable("this time signature would change which bars belong together")
+
+
+def _refuse_bars_of_another_length(root: ET.Element, selected: str, before: ScoreIndex, after: ScoreIndex,
+                                   retimed: set[int]) -> list[tuple[Measure, dict[str, Fraction]]]:
+    _refuse_bars_put_together_anew(before, after)
     old_length = {bar.index: bar.full_length for bar in before.measures}
     left_over = [(bar, held) for bar, held in _misfits(root, after) if bar.index in retimed and bar.full_length != old_length[bar.index]]
     if 2 * len(left_over) > sum(bar.index in retimed for bar in after.measures):
@@ -291,8 +296,14 @@ def _refuse_bars_of_another_length(root: ET.Element, selected: str, before: Scor
 
 def _finished(root: ET.Element, selected: str, before: ScoreIndex | None, retimed: set[int]) -> bytes:
     if retimed:
-        left_over = _refuse_bars_of_another_length(root, selected, before, score_index(ET.tostring(root)), retimed)
+        after = score_index(ET.tostring(root))
+        left_over = _refuse_bars_of_another_length(root, selected, before, after, retimed)
         if read_by_homr(ET.tostring(root, encoding="unicode")):
+            still_wrong = {f"{DOUBTFUL}-time-{part}-{bar.index}" for bar, held in _misfits(root, after) for part in held}
+            for measure in root.iterfind("part/measure"):
+                for mark in measure.findall("bookmark"):
+                    if mark.get("id", "").startswith(f"{DOUBTFUL}-time-") and mark.get("id") not in still_wrong:
+                        measure.remove(mark)
             for bar, held in left_over:
                 for part in held:
                     measure = root.find(f"part[@id='{part}']").findall("measure")[bar.index - 1]
@@ -373,10 +384,13 @@ def replace_bars(score: bytes, corrected: str, *, part: str | None = None) -> by
             whole = score_index(ET.tostring(root))
             retimed = _write_time_signatures(root, whole, wanted)
         if retimed:
-            without_fact(root, GUESSED_METRE)
-            if any(bar.index in retimed for bar in whole.measures[:2] if not bar.is_pickup):
-                without_assumed_meter(root)
             root, selected, index = _read(ET.tostring(root), part)
+            _refuse_bars_put_together_anew(before, index)
+            in_force = {bar.meter for bar in index.measures if not bar.is_pickup}
+            if not in_force & set(fact_text(root, GUESSED_METRE).split()):
+                without_fact(root, GUESSED_METRE)
+            if ASSUMED_METER not in in_force:
+                without_assumed_meter(root)
         replacements = {}
         current = None
         held = {}

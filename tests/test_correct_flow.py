@@ -272,4 +272,6 @@ def test_a_draft_says_how_long_a_beat_is_in_each_time_signature():
     after = correct.replace_bars(READING.read_bytes(), bars)
     assert 'One beat = 2 quarter notes in 2/2 and 1 in 4/4.' in app.make_draft(after, 'MIXED', None)
     assert 'One beat = 1 quarter note in 4/4.' in app.make_draft(after, 'MIXED', ('18', '24'))
+    assert app.beats_in_words({'': 1, '3/4': 1}) == '1 quarter note in the bars without a time signature and 1 in 3/4'
+    assert app.beats_in_words({'': 1}) == '1 quarter note'
     assert 'One beat = 2 quarter notes in 2/2.' in app.make_draft(after, 'MIXED', ('1', '4'))

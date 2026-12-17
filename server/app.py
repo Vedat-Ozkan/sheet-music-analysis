@@ -995,10 +995,13 @@ def midi_note(musicxml: str) -> str:
     return "" if assumed is None else FROM_MIDI.format(assumed="".join(said for fact, said in ASSUMED_FROM_MIDI.items() if fact in assumed))
 
 
+NO_METER = "the bars without a time signature"
+
+
 def beats_in_words(beats: dict[str, Fraction]) -> str:
     (meter, length), *others = beats.items()
-    said = [f"{float(length):g} quarter note{'' if length == 1 else 's'}" + (f" in {meter}" if meter else "")]
-    said += [f"{float(length):g} in {meter or 'the bars without a time signature'}" for meter, length in others]
+    said = [f"{float(length):g} quarter note{'' if length == 1 else 's'}" + (f" in {meter or NO_METER}" if meter or others else "")]
+    said += [f"{float(length):g} in {meter or NO_METER}" for meter, length in others]
     return ", ".join(said[:-1]) + " and " + said[-1] if others else said[0]
 
 

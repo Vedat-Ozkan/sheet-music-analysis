@@ -6518,6 +6518,13 @@ Written the day after, from the git tags, the pull requests and the owner's note
 - The draft gave one beat length for the whole score, taken from its last bar (an older fault). It now names each time signature among the bars asked for: "One beat = 1.5 quarter notes in 6/8 and 1 in 3/4."
 - Repeated on the same 48 scores: 94 of 96 changes of the same length applied as before; the other 2 are the stored quartet page whose parts have 51 and 50 bars, now refused. All 96 changes to 7/4 refused.
 
+**After a second outside review** (Neon; five findings here, each reproduced first):
+- The note that a time signature was assumed (4/4 for a MIDI file) or worked out (homr) went at the first correction, also when bars were still left in it. It now goes only when no bar holds that time signature any more. For that, homr's reading keeps the time signatures it worked out, not just that it worked one out.
+- A time signature that splits a bar written in two pieces around a repeat sign got "Measure 5 does not exist" when bars came with it. Whether bars stay together is now checked before anything else, so the answer says why.
+- A bar shaded only because it did not fit a corrected time signature stays shaded no longer once it fits again. Any other shading stays.
+- A short bar before a repeat sign that completes the pickup, as a first ending often does, is no longer named as not adding up. Supplying such a bar shorter in a change of bar length is still refused (rare; left as it is).
+- The draft named no time signature for opening bars that have none: it now says "1 quarter note in the bars without a time signature and 1 in 3/4".
+
 **The tool's description changed,** so ChatGPT takes it up only after OpenAI's checks, and a staging round is needed first. With the old description a chat is told that the time signature cannot be changed.
 
 **Left as it is.** Beams are not grouped anew for the new time signature. For a scan they are the printed ones; in a careful reading or a score made from MIDI they were made for the old time signature and stay so until the bar is sent again.

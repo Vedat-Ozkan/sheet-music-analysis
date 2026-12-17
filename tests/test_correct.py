@@ -337,3 +337,57 @@ def test_a_pickup_may_be_shorter_than_its_bar_but_not_longer():
     assert "do not add up" not in correct.review_correction(score, shorter).notes[0]
     with pytest.raises(correct.CorrectionError, match="bar 0 does not fit 1/8"):
         correct.replace_bars(score, with_time_signatures(score, {"0": "1/8", "1": "2/2"}))
+
+
+def test_a_guessed_time_signature_stays_marked_while_bars_are_left_under_it():
+    score = with_fact(joined_page(HOMR_PAGE), GUESSED_METRE, "6/8")
+    later = correct.replace_bars(score, with_time_signatures(score, {"5": "3/4"}))
+    assert problem_spots(later)[1]
+    assert not problem_spots(correct.replace_bars(later, with_time_signatures(later, {"1": "3/4"})))[1]
+
+
+def small_score(*bars: str, time: str = "4/4") -> bytes:
+    beats, unit = time.split("/")
+    first = f"<attributes><divisions>1</divisions><time><beats>{beats}</beats><beat-type>{unit}</beat-type></time></attributes>"
+    return ("<score-partwise><part-list><score-part id='P1'><part-name/></score-part></part-list><part id='P1'>"
+            + bars[0].replace(">", f">{first}", 1) + "".join(bars[1:]) + "</part></score-partwise>").encode()
+
+
+def small_bar(number: str, length: int, extra: str = "", more: str = "") -> str:
+    kind = {1: "quarter", 2: "half", 4: "whole"}[length]
+    return (f"<measure number='{number}' {extra}><note><pitch><step>C</step><octave>5</octave></pitch><duration>{length}</duration>"
+            f"<voice>1</voice><type>{kind}</type></note>{more}</measure>")
+
+
+REPEAT = "<barline location='right'><repeat direction='backward'/></barline>"
+
+
+def test_a_time_signature_that_parts_a_bar_split_at_a_repeat_is_refused_for_that_reason():
+    score = small_score(small_bar("1", 4), small_bar("2", 2, more=REPEAT), small_bar("X", 2, "implicit='yes'"), small_bar("3", 4), small_bar("4", 4))
+    assert [len(bar.segments) for bar in index(score).measures] == [1, 2, 1, 1]
+    with pytest.raises(correct.NotCorrectable, match="which bars belong together"):
+        correct.replace_bars(score, "N1 div=1 ts=4/4 ks=0\nm1 len=2 ts=2/4\n1.1: 2 C5\nm3 len=2\n1.1: 2 C5\nm4 len=2\n1.1: 2 C5")
+
+
+def test_a_bar_shaded_for_its_length_alone_is_clear_again_when_it_adds_up():
+    root = ET.fromstring(joined_page(HOMR_PAGE))
+    divisions = int(root.findtext("part/measure/attributes/divisions"))
+    bars = root.findall("part/measure")
+    for bar in bars[:3]:
+        for timed in bar.findall("note") + bar.findall("backup") + bar.findall("forward"):
+            bar.remove(timed)
+        bar.append(ET.fromstring(f"<note><rest/><duration>{2 * divisions}</duration><voice>1</voice></note>"))
+    mark_doubtful(bars[1], "1-1-2")
+    score = ET.tostring(root)
+    shaded = problem_spots(score)[0]
+    assert 2 in shaded and 4 not in shaded
+    shorter = correct.replace_bars(score, with_time_signatures(score, {"1": "2/4", "5": "6/8"}))
+    assert problem_spots(shorter)[0] == sorted({*shaded, 4})
+    assert problem_spots(correct.replace_bars(shorter, with_time_signatures(shorter, {"4": "6/8"})))[0] == shaded
+
+
+def test_a_short_bar_before_a_repeat_that_completes_the_pickup_is_not_named():
+    score = small_score(small_bar("0", 1, "implicit='yes'"), *[small_bar(str(n), 2, more="<note><rest/><duration>1</duration><voice>1</voice><type>quarter</type></note>") for n in (1, 2)],
+                        small_bar("3", 2, more=REPEAT), small_bar("4", 2), time="3/4")
+    after = correct.replace_bars(score, with_time_signatures(score, {"1": "6/8"}))
+    assert "do not add up" not in correct.review_correction(score, after).notes[1]

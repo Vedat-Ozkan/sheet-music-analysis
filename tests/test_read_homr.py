@@ -175,7 +175,7 @@ def test_a_page_homr_says_has_no_music_is_left_out(tmp_path, monkeypatch):
 
 
 def test_the_user_is_told_when_the_time_signature_was_guessed(tmp_path, monkeypatch):
-    guessed, _ = read_with_a_fault(tmp_path, monkeypatch, 'record["metre"] = "guessed"')
+    guessed, _ = read_with_a_fault(tmp_path, monkeypatch, 'record["guessed_metres"] = ["6/8"]')
     read, _ = read_with_a_fault(tmp_path, monkeypatch, "pass")
     told = [pdf_reader.METRE_GUESSED in pdf_reader.notice(without_slurs(reading.musicxml), True, []) for reading in (guessed, read)]
     assert told == [True, False]
@@ -381,8 +381,8 @@ def solved(sign=None, before=None, most_ways=20, notes=(("note_4",),) * 3) -> di
 
 @with_homr
 @pytest.mark.parametrize("sign, before, metre, signs, guessed", [
-    (None, 0.5, 0.5, [], False), ("timeSignature2/4", 0.75, 0.5, ["timeSignature2/4"], False), ("timeSignature3/4", 0.5, 0.75, ["timeSignature3/4"], False),
-    ("timeSignature/4", 0.5, 0.75, ["timeSignature3/4"], True), (None, None, 0.75, ["timeSignature3/4"], True),
+    (None, 0.5, 0.5, [], []), ("timeSignature2/4", 0.75, 0.5, ["timeSignature2/4"], []), ("timeSignature3/4", 0.5, 0.75, ["timeSignature3/4"], []),
+    ("timeSignature/4", 0.5, 0.75, ["timeSignature3/4"], ["3/4"]), (None, None, 0.75, ["timeSignature3/4"], ["3/4"]),
 ], ids=["carried-on", "printed", "printed-anew", "printed-without-beats", "nothing-printed"])
 def test_bars_are_solved_and_doubted_in_the_metre_the_score_shows(sign, before, metre, signs, guessed):
     read = solved(sign, before)

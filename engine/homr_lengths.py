@@ -231,18 +231,19 @@ def in_the_metre(chords, metre):
         if has(bar, SIGN):
             stretches.append([])
         stretches[-1].append(bar)
-    written, guessed = [], False
+    written, guessed = [], []
     for bars in filter(None, stretches):
         signs = [symbol for chord in bars[0] for symbol in chord if symbol.rhythm.startswith(SIGN)]
         metre = printed_metre(signs[-1]) if signs else metre
         if metre is None:
-            guessed = guessed or any(has(bar, "note_") for bar in bars)
             if metre := estimated_metre(bars):
                 if not signs:
                     signs = [EncodedSymbol(f"{SIGN}/{8 if beats_are_three_eighths(bars, metre) else 4}")]
                     written.append(signs)
                 signs[-1].rhythm = "{}{}/{}".format(SIGN, *time_signature_of(signs[-1].rhythm, Fraction(metre, WHOLE)))
                 metre = printed_metre(signs[-1])
+            if any(has(bar, "note_") for bar in bars):
+                guessed.append(signs[-1].rhythm.removeprefix(SIGN) if signs else "")
         for bar in bars:
             written += filled(bar, metre) if metre and is_solvable(bar) else bar
     return written, metre, guessed

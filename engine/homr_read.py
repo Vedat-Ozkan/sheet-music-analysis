@@ -101,7 +101,7 @@ def parts_in_their_metre(*args, **kwargs):
     parts = []
     for number, symbols in enumerate(parse_staffs(*args, **kwargs)):
         chords, metres[number], guessed = in_the_metre(_group_into_chords(symbols), metres.get(number))
-        metres_guessed.append(guessed)
+        metres_guessed.extend(guessed)
         parts.append(_flatten_chords(chords))
     return parts
 
@@ -300,7 +300,7 @@ for image in images:
         write_certainty(score)
         score.write(read, encoding="utf-8", xml_declaration=True)
         meters = last_time_signatures(score.getroot())
-        record = {"outcome": "done", **({"metre": "guessed"} if any(metres_guessed) else {})}
+        record = {"outcome": "done", **({"guessed_metres": sorted(set(metres_guessed))} if metres_guessed else {})}
     except NoStaffDetectedError:
         record = {"outcome": "no music"}
     except Exception as error:
