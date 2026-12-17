@@ -25,7 +25,7 @@ from engine.score import ScoreIndex
 from kit import note_rules, notetool
 from music21.common import opFrac
 from music21.duration import quarterConversion
-from server import app
+from server import app, careful_pages
 from tests.test_chord_symbols import LEAD_SHEET, PRINTED, printed_symbols
 
 DATA = Path(__file__).parent / "data"
@@ -1506,7 +1506,7 @@ def test_a_group_that_cannot_be_built_leaves_the_part_read_before(reading_in_gro
 
 def test_pages_without_music_and_stopped_helpers_are_accounted_for_group_by_group(reading_in_groups):
     reading, _ = reading_in_groups(9)
-    nothing = text_of(hand_in(["NO MUSIC", "NO MUSIC page=2"], reading))
+    nothing = text_of(hand_in(["NO MUSIC page=2"], reading))
     assert "there is no score_id yet" in nothing and "Next: pages 1 and 3 to 7," in nothing
     app.store.put(app.checked_key(reading, 8), one_bar_page(8).encode())
     part = text_of(hand_in(["NO MUSIC page=1", *map(one_bar_page, (3, 4, 5)), "NOT READ page=6: the helper stopped"], reading))
@@ -1632,16 +1632,15 @@ def test_an_answer_built_while_another_group_arrives_is_built_again_with_it(read
 
     def slow_build(pages):
         built = build(pages)
-        if len(pages) == 6 and reading_stored(reading) and not arrived:
+        if len(pages) == 7 and not arrived:
             arrived.append(True)
-            app.add_to_record(reading, pages_of((7, 8)), {})
+            record = careful_pages.Record.load(app.store.get(app.handed_key(reading)))
+            app.store.put(app.handed_key(reading), record.with_answers([careful_pages.parsed(page) for page in pages_of((8,))], {}).dump())
         return built
 
-    def reading_stored(reading):
-        return app.store.get(app.handed_key(reading)) is not None
-
     monkeypatch.setattr(app.from_notes, "hand_in", slow_build)
-    assert "measures 1 to 8." in text_of(hand_in(pages_of(range(1, 7)), reading)) and arrived
+    hand_in(pages_of(range(1, 7)), reading)
+    assert "measures 1 to 8." in text_of(hand_in(pages_of((7,)), reading)) and arrived
 
 
 def test_a_page_with_notes_keeps_them_when_another_answer_says_it_has_no_music_and_the_user_is_told(reading_in_groups):
@@ -1716,3 +1715,104 @@ def test_a_reading_without_any_notes_says_why(reading_in_groups):
     reading, _ = reading_in_groups(7)
     mixed = text_of(hand_in([*(f"NO MUSIC page={number}" for number in range(1, 7)), "NOT READ page=7: blurred"], reading))
     assert "I could not make out the notes on page 7 of your score and found no music on pages 1 to 6" in mixed
+
+
+def long_page(number, bars):
+    return f"N1 page={number} div=1 ts=4/4 ks=0\n" + "\n".join(f"m{bar} len=4\n1.1: 4 C4" for bar in range(1, bars + 1))
+
+
+def test_a_group_that_makes_the_piece_too_long_leaves_the_reading_as_it_was(reading_in_groups):
+    reading, _ = reading_in_groups(8)
+    first = text_of(hand_in([long_page(1, 510)], reading))
+    kept = app.store.get(app.handed_key(reading))
+    refused = hand_in([long_page(2, 510)], reading)
+    assert refused.is_error and "1020 bars together" in text_of(refused) and f"score_id {code_of_text(first)}" in text_of(refused)
+    assert app.store.get(app.handed_key(reading)) == kept
+    assert text_of(hand_in([long_page(1, 510)], reading)) == first
+    assert "measures 1 to 511, from pages 1 and 3" in text_of(hand_in([one_bar_page(3)], reading))
+
+
+def code_of_text(text):
+    return re.search(r"score_id: (\w+)", text)[1]
+
+
+def test_a_reading_refused_at_the_daily_limit_is_never_seen_as_charged(reading_in_groups, monkeypatch):
+    monkeypatch.setitem(app.DAILY_LIMITS, "draft", 1)
+    reading, _ = reading_in_groups(8)
+    take, others = app.take, []
+
+    async def someone_else_first(kind, source, amount=1):
+        if not others:
+            others.append(await take(kind, "someone else"))
+            others.append(await app.mcp.call_tool("use_careful_reading", {"score_id": reading, "pages": pages_of((7, 8))}))
+        return await take(kind, source, amount)
+
+    monkeypatch.setattr(app, "take", someone_else_first)
+    refused = hand_in(pages_of(range(1, 7)), reading)
+    assert text_of(refused) == text_of(others[1]) == app.LIMIT_MESSAGE
+    assert app.store.get(app.handed_key(reading)) is None and drafts_counted() == 1
+    monkeypatch.setitem(app.DAILY_LIMITS, "draft", 2)
+    hand_in(pages_of(range(1, 7)), reading)
+    assert "measures 1 to 8." in text_of(hand_in(pages_of((7, 8)), reading)) and drafts_counted() == 2
+
+
+def test_the_charge_is_given_back_when_the_score_cannot_be_stored(reading_in_groups, monkeypatch):
+    reading, _ = reading_in_groups(8)
+
+    async def broken(*_):
+        raise OSError("no room")
+
+    monkeypatch.setattr(app, "store_careful_score", broken)
+    assert "Something went wrong on our side" in text_of(hand_in(pages_of(range(1, 7)), reading))
+    assert drafts_counted() == 0 and app.store.get(app.handed_key(reading)) is None
+
+
+@pytest.mark.parametrize("wrong", [
+    "", "NO MUSIC", "READ AGAIN page=7\n", "READ AGAIN page=7", "NOT READ: blurred", f"READ AGAIN page=7\n{one_bar_page(8)}",
+    f"READ AGAIN page=99\n{one_bar_page(7)}", "READ AGAIN page=7\nNO MUSIC page=8", one_bar_page(9), "NO MUSIC page=9", one_bar_page(8, "D4")])
+def test_a_hand_in_with_an_answer_for_no_page_of_its_own_is_refused_whole(reading_in_groups, wrong):
+    reading, _ = reading_in_groups(8)
+    hand_in(pages_of(range(1, 7)), reading)
+    kept = app.store.get(app.handed_key(reading))
+    refused = hand_in([one_bar_page(8), wrong], reading)
+    assert refused.is_error and text_of(refused).startswith("Nothing of this hand-in is kept: entry 2 ")
+    assert app.store.get(app.handed_key(reading)) == kept
+
+
+@pytest.mark.parametrize("answer, said", [
+    ("NO MUSIC page=7", "and a second reading found no music there. Its bar 7 is shaded"),
+    ("NOT READ page=7: blurred", "and I could not check it again. Its bar 7 is shaded")])
+@pytest.mark.parametrize("marked", ["", "READ AGAIN page=7\n"])
+def test_a_page_sent_back_may_be_answered_without_notes_and_the_user_hears_one_story(reading_in_groups, answer, said, marked):
+    reading, _ = reading_in_groups(8)
+    hand_in(pages_of(range(1, 7)), reading)
+    hand_in(pages_of((7, 8), "C6"), reading)
+    whole = text_of(hand_in([marked + answer], reading))
+    assert "measures 1 to 8." in whole and said in whole
+    assert ("could not check it again" in whole) != ("found no music" in whole)
+
+
+def test_the_kept_answer_goes_when_a_stopped_helpers_list_arrives_or_an_earlier_list_returns(reading_in_groups):
+    reading, _ = reading_in_groups(8)
+    hand_in(pages_of(range(1, 7)), reading)
+    stopped = ["NOT READ page=7: the helper stopped", one_bar_page(8)]
+    assert "measures 1 to 7." in text_of(hand_in(stopped, reading))
+    app.store.put(app.checked_key(reading, 7), one_bar_page(7).encode())
+    assert "measures 1 to 8." in text_of(hand_in(stopped, reading))
+    for pitch in ("D4", "C4"):
+        changed = hand_in([one_bar_page(2, pitch)], reading)
+        assert app.store.get(f"scores/{code_of(changed)}") == from_notes.score_from_pages(
+            [one_bar_page(number, pitch if number == 2 else "C4") for number in range(1, 9)])
+    assert drafts_counted() == 1
+
+
+def test_every_page_a_partial_score_lacks_is_named_with_its_reason(reading_in_groups):
+    reading, _ = reading_in_groups(26)
+    hand_in([one_bar_page(1), "NO MUSIC page=2", "NOT READ page=3: blurred", *pages_of((4, 5, 6))], reading)
+    for start in (7, 13):
+        hand_in(pages_of(range(start, start + 6)), reading)
+    part = hand_in(pages_of((21, 22, 23)), reading)
+    reasons = ("The notes on page 3 could not be made out, so it is not in it. Page 2 was taken to have no music. A careful reading "
+               "takes at most 20 pages with music, so pages 24 to 26 are not in it.")
+    assert f"Pages 19 and 20 are not read yet, so the piece is not complete. {reasons} If this chat stops" in text_of(part)
+    assert f"Pages 19 and 20 are not in it. {reasons} Bar numbers" in drafted(code_of(part)).splitlines()[0]

@@ -2,30 +2,38 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 
 from engine.from_notes import Doubt
 from kit import note_rules
 
-NOT_READ = re.compile(r"\s*NOT READ page=([1-9]\d*):")
-NO_MUSIC = re.compile(r"\s*NO MUSIC page=([1-9]\d*)\b")
-NO_MUSIC_UNNUMBERED = re.compile(r"\s*NO MUSIC\s*")
-READ_AGAIN = re.compile(r"\s*READ AGAIN page=[1-9]\d*[^\S\n]*\n")
+WITHOUT_NOTES = re.compile(r"\s*(?:(NOT READ) page=([1-9]\d*):|(NO MUSIC) page=([1-9]\d*)\b)")
+READ_AGAIN = re.compile(r"\s*READ AGAIN page=([1-9]\d*)[^\S\n]*\n")
+NOTES, NO_MUSIC, NOT_READ = "notes", "NO MUSIC", "NOT READ"
 HELPER_STOPPED = "the helper stopped"
 MOST_PAGES = 20
 
 
-def note_list(answer: str) -> str | None:
-    return None if NOT_READ.match(answer) or NO_MUSIC.match(answer) else READ_AGAIN.sub("", answer, count=1)
+@dataclass(frozen=True)
+class Answer:
+    page: int
+    kind: str
+    text: str
+    second_reading: bool = False
+
+    @property
+    def stopped(self) -> bool:
+        return self.kind == NOT_READ and HELPER_STOPPED in self.text
 
 
-def page_of(answer: str) -> int:
-    said = NOT_READ.match(answer) or NO_MUSIC.match(answer)
-    return int(said[1]) if said else note_rules.page_number(note_list(answer)) or 0
-
-
-def stopped(answer: str) -> bool:
-    return bool(NOT_READ.match(answer)) and HELPER_STOPPED in answer
+def parsed(text: str) -> Answer | None:
+    again = READ_AGAIN.match(text)
+    text = text[again.end():] if again else text
+    said = WITHOUT_NOTES.match(text)
+    page = int(said[2] or said[4]) if said else note_rules.page_number(text)
+    if not page or again and int(again[1]) != page:
+        return None
+    return Answer(page, (said[1] or said[3]) if said else NOTES, text, bool(again))
 
 
 def page_runs(numbers: list[int]) -> str:
@@ -42,59 +50,45 @@ def page_runs(numbers: list[int]) -> str:
 
 @dataclass
 class Coverage:
-    lists: list[str]
-    in_score: list[int]
+    lists: list[tuple[int, str]]
     unfinished: list[int]
     not_read: list[int]
-    left_out: list[int]
     no_music: list[int]
     awaited: list[int]
     beyond: list[int]
+
+    @property
+    def in_score(self) -> list[int]:
+        return sorted(number for number, _ in self.lists)
 
     @property
     def lacks(self) -> bool:
         return bool(self.not_read or self.awaited or self.beyond)
 
 
-def coverage(lists: list[str], unfinished: dict[int, str], not_read: set[int], pdf_pages: int, no_music: set[int] | None = None) -> Coverage:
-    numbered = [(note_rules.page_number(page) or 0, page) for page in [*lists, *unfinished.values()]]
+def coverage(lists: list[tuple[int, str]], unfinished: dict[int, str], not_read: set[int], pdf_pages: int,
+             no_music: set[int] | None = None) -> Coverage:
+    numbered = [*lists, *unfinished.items()]
     with_music = sorted([*(number for number, _ in numbered), *not_read])[:MOST_PAGES]
     last = with_music[-1] if len(with_music) == MOST_PAGES else pdf_pages
     left_out = [number for number in range(1, last + 1) if number not in with_music]
+    awaited = [] if no_music is None else [number for number in left_out if number not in no_music]
     return Coverage(
-        lists=[page for number, page in numbered if number <= last],
-        in_score=sorted(number for number, _ in numbered if number <= last),
+        lists=[(number, page) for number, page in numbered if number <= last],
         unfinished=sorted(number for number in unfinished if number <= last),
         not_read=sorted(number for number in not_read if number <= last),
-        left_out=left_out,
-        no_music=[number for number in left_out if number in (no_music or ())],
-        awaited=[] if no_music is None else [number for number in left_out if number not in no_music],
+        no_music=[number for number in left_out if number not in awaited],
+        awaited=awaited,
         beyond=list(range(last + 1, pdf_pages + 1)))
 
 
 @dataclass
 class Page:
-    answers: list[str] = field(default_factory=list)
+    notes: str | None = None
     checked: str | None = None
+    without_notes: str | None = None
     doubted: list[str] = field(default_factory=list)
-    answers_when_sent_back: int | None = None
-    second_reading_logged: bool = False
-
-    @property
-    def lists(self) -> list[str]:
-        return [notes for answer in self.answers if (notes := note_list(answer))]
-
-    @property
-    def said_no_music(self) -> bool:
-        return any(map(NO_MUSIC.match, self.answers))
-
-    @property
-    def waits_for_second_answer(self) -> bool:
-        return self.answers_when_sent_back == len(self.answers)
-
-    @property
-    def read_twice(self) -> bool:
-        return self.answers_when_sent_back is not None and any(map(note_list, self.answers[self.answers_when_sent_back:]))
+    second_answer: str | None = None
 
 
 @dataclass
@@ -113,42 +107,35 @@ class Record:
     def dump(self) -> bytes:
         return json.dumps(asdict(self)).encode()
 
-    def add(self, answers: list[str], checked: dict[int, str]) -> bool:
-        added = False
+    def with_answers(self, answers: list[Answer], checked: dict[int, str]) -> Record:
+        pages = dict(self.pages)
         for answer in answers:
-            page = self.pages.setdefault(page_of(answer), Page())
-            if answer not in page.answers:
-                page.answers.append(answer)
-                page.checked = checked.get(page_of(answer), page.checked) if stopped(answer) else page.checked
-                added = True
-        if added:
-            self.answer = None
-        return added
+            page = pages.get(answer.page, Page())
+            if page.doubted and (answer.second_reading or answer.kind != NOTES or answer.text != page.notes):
+                page = replace(page, second_answer=answer.kind)
+            pages[answer.page] = (replace(page, notes=answer.text) if answer.kind == NOTES else
+                                  replace(page, without_notes=answer.kind, checked=checked.get(answer.page, page.checked)))
+        return replace(self, pages=pages, answer=self.answer if pages == self.pages else None)
 
     def coverage(self, pdf_pages: int) -> Coverage:
-        lists, unfinished, not_read, no_music = [], {}, set(), set()
-        for number, page in self.pages.items():
-            if page.lists:
-                lists.append(page.lists[-1])
-            elif page.checked:
-                unfinished[number] = page.checked
-            else:
-                (no_music if NO_MUSIC.match(page.answers[-1]) else not_read).add(number)
-        return coverage(lists, unfinished, not_read, pdf_pages, no_music)
+        def without(kind: str) -> set[int]:
+            return {number for number, page in self.pages.items() if not (page.notes or page.checked) and page.without_notes == kind}
+
+        return coverage([(number, page.notes) for number, page in self.pages.items() if page.notes],
+                        {number: page.checked for number, page in self.pages.items() if page.checked and not page.notes},
+                        without(NOT_READ), pdf_pages, without(NO_MUSIC))
 
     def both_notes_and_no_music(self, in_score: list[int]) -> list[int]:
-        return [number for number in in_score if self.pages[number].said_no_music]
+        return [number for number in in_score if self.pages[number].without_notes == NO_MUSIC]
 
     def to_read_again(self, doubts: list[Doubt]) -> list[Doubt]:
-        return [doubt for doubt in doubts
-                if (page := self.pages[doubt.page]).answers_when_sent_back is None or page.waits_for_second_answer]
+        return [doubt for doubt in doubts if not (page := self.pages[doubt.page]).doubted or not page.second_answer]
 
     def send_back(self, doubts: list[Doubt]) -> None:
         for doubt in doubts:
             page = self.pages[doubt.page]
-            page.answers_when_sent_back = len(page.answers)
-            page.doubted = sorted({*page.doubted, doubt.rule})
+            self.pages[doubt.page] = replace(page, doubted=sorted({*page.doubted, doubt.rule}))
 
-    def read_again(self, doubt: Doubt) -> bool:
+    def second_answer(self, doubt: Doubt) -> str | None:
         page = self.pages[doubt.page]
-        return page.read_twice and doubt.rule in page.doubted
+        return page.second_answer if page.second_answer != NOTES or doubt.rule in page.doubted else None

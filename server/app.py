@@ -3040,23 +3040,6 @@ async def partial_reading(score_id: str) -> dict[str, str]:
     return json.loads(await anyio.to_thread.run_sync(store.get, partial_key(score_id)) or b"{}")
 
 
-def add_to_record(score_id: str, answers: list[str], checked: dict[int, str]) -> None:
-    while True:
-        raw, version = store.get_versioned(handed_key(score_id))
-        record = careful_pages.Record.load(raw)
-        if not record.add(answers, checked) or store.put_if(handed_key(score_id), record.dump(), version):
-            return
-
-
-def give_back_the_charge(score_id: str) -> None:
-    while True:
-        raw, version = store.get_versioned(handed_key(score_id))
-        record = careful_pages.Record.load(raw)
-        record.charged, record.answer, record.score_id = False, None, None
-        if store.put_if(handed_key(score_id), record.dump(), version):
-            return
-
-
 def remember_looked(key: str, area: list[int]) -> None:
     while True:
         raw, version = store.get_versioned(key)
@@ -3108,7 +3091,7 @@ PART_STORED = (
     "score_id: {code}\nThe careful reading so far is stored: measures {first} to {last}, from {given} of the PDF's {of}. It is not "
     "the whole piece: {waiting} {are} not handed in yet.\n"
     "Tell the user now, and go on in the same turn: \"I have read {given} of your score's {of} so far. {waiting_first} {are} "
-    "not read yet, so the piece is not complete. If this chat stops, ask me here to carry on with the careful reading, or "
+    "not read yet, so the piece is not complete.{why} If this chat stops, ask me here to carry on with the careful reading, or "
     "to analyse the pages read so far.\"\n{in_doubt}{next_group} If the user asks to stop here, score_id {code} "
     "is ready for draft_analysis."
 )
@@ -3118,6 +3101,7 @@ NEXT_GROUP = ("Next: {pages}, a helper for each, as in step 1; their answers are
 ONLY_PART = "Warning for the user: \"This is only part of your score: it holds {given} of {of}.{why}\"\n"
 NOT_IN_IT = " {pages} {are} not in it."
 COULD_NOT_BE_MADE_OUT = " The notes on {pages} could not be made out, so {it} not in it."
+TAKEN_FOR_NO_MUSIC = " {pages} {were} taken to have no music."
 OVER_THE_LIMIT = " A careful reading takes at most {count} pages with music, so {pages} {are} not in it."
 NUMBERS_AFTER_A_GAP = " Bar numbers after a missing page may be too low."
 ONLY_PART_CAPTION = ", only {given} of {of}"
@@ -3127,11 +3111,18 @@ STILL_IN_DOUBT = "Note for the user: \"{said}, and {checked}. {shaded}\"\n"
 SHADED_PAGE = ("Its bar {first} is shaded because it may be misread.", "Its bars ({first} to {last}) are shaded because they may be misread.")
 SHADED_NAMED = ("It is shaded because it may be misread.", "They are shaded because they may be misread.")
 SHADED_NEXT_TO = ("{bars} is shaded.", "{bars} are shaded.")
-READ_AGAIN, NOT_READ_AGAIN = "a second reading did not change that", "I could not check it again"
+NOT_READ_AGAIN = "I could not check it again"
+AFTER_A_SECOND_ANSWER = {careful_pages.NOTES: "a second reading did not change that", careful_pages.NO_MUSIC: "a second reading found no music there"}
 SEVERAL_PARTS = "It has {parts} parts, so a correction with correct_bars names the part it is for (part=).\n"
 NO_CAREFUL_READING, REFUSED_AGAIN = "If no careful reading can be handed in", "If the corrected hand-in is refused too"
 FALLING_BACK = ("\n{when}, {kept}, and the user is told: \"The careful reading did not work this "
                 "time, so the analysis rests on the quick reading, which makes more mistakes; not all of them are shaded.\"")
+NO_PAGE_OF_ITS_OWN = (
+    "Nothing of this hand-in is kept: entry {number} of pages, which starts with {starts}, is not an answer for a page of its own "
+    "among the PDF's {of}. Each entry answers for one page, and each page has one entry: its note list, whose first line is N1 "
+    "page=N div=... ts=... ks=..., or NO MUSIC page=N, or NOT READ page=N: and why. The line READ AGAIN page=N above an answer "
+    "names the same page as that answer. The whole group is handed in again with this put right."
+)
 GROUP_REFUSED = "A page does not fit; a corrected hand-in takes every page of this group again: "
 BUILD_REFUSED, CANNOT_BE_BUILT = "A page does not fit; a corrected hand-in takes every page again: ", "The careful reading cannot be built: "
 
@@ -3161,32 +3152,30 @@ async def use_careful_reading(ctx: Context, score_id: str, pages: list[str]) -> 
         log("limit", tool="use_careful_reading", platform=source)
         return error_result(LIMIT_MESSAGE)
     pdf_pages = pdf["pages"]
-    lists = [page for answer in pages if (page := careful_pages.note_list(answer)) and not careful_pages.NO_MUSIC_UNNUMBERED.fullmatch(page)] \
-        if in_groups else [page for page in pages if not careful_pages.NOT_READ.match(page)]
-    numbers = [note_rules.page_number(page) or 0 for page in lists]
-    not_read = {careful_pages.page_of(page) for page in pages if careful_pages.NOT_READ.match(page)} - set(numbers)
-    if len(lists) + len(not_read) > pdf_pages or max([*numbers, *not_read, *(map(careful_pages.page_of, pages) if in_groups else ())], default=0) > pdf_pages:
+    answers = [careful_pages.parsed(page) for page in pages]
+    if in_groups:
+        return await hand_in_group(source, score_id, pdf_id, pdf, pages, answers)
+    lists = [(note_rules.page_number(page) or 0, page) for page, answer in zip(pages, answers) if not (answer and answer.kind == careful_pages.NOT_READ)]
+    numbers = [number for number, _ in lists]
+    not_read = {answer.page for answer in answers if answer and answer.kind == careful_pages.NOT_READ} - set(numbers)
+    if len(lists) + len(not_read) > pdf_pages or max([*numbers, *not_read], default=0) > pdf_pages:
         too_many = f"This PDF has {page_count(pdf_pages)}; hand in one note list for each of its pages, with its page number."
         log("use_careful_reading", platform=source, error="ScoreError", reason=too_many, pages=len(lists), outcome="user_error")
         return error_result(too_many)
-    quick_id = await quick_score_id(pdf) if "digest" in pdf else None
-    kept_reading = (QUICK_STAYS.format(score_id=quick_id) if quick_id else
-                    QUICK_FOLLOWS.format(again=pdf["again"]) if "digest" in pdf else QUICK_AS_IT_IS)
-    stopped = {careful_pages.page_of(page) for page in pages if careful_pages.stopped(page)}
-    if in_groups:
-        return await hand_in_group(source, score_id, pdf_id, pdf, pages, lists, await last_checked(score_id, sorted(stopped)), kept_reading)
+    quick_id, kept_reading = await quick_reading_instead(pdf)
+    stopped = {answer.page for answer in answers if answer and answer.stopped}
     unfinished = await last_checked(score_id, [number for number in range(1, pdf_pages + 1)
                                                if number not in numbers and (number not in not_read or number in stopped)]) \
         if remembered and (lists or not quick_id) else {}
     covered = careful_pages.coverage(lists, unfinished, not_read - set(unfinished), pdf_pages)
     if covered.not_read and not covered.lists:
-        return nothing_read(source, covered, FALLING_BACK.format(when=NO_CAREFUL_READING, kept=kept_reading))
+        return nothing_read(source, replace(covered, no_music=[]), FALLING_BACK.format(when=NO_CAREFUL_READING, kept=kept_reading))
     try:
-        built, named, covered = await built_from(covered, pdf_pages)
+        built, named, covered = await built_from(covered)
     except UserError as error:
         return refused(source, error, covered, BUILD_REFUSED, lambda when: FALLING_BACK.format(when=when, kept=kept_reading))
     if not built:
-        return nothing_read(source, covered, FALLING_BACK.format(when=NO_CAREFUL_READING, kept=kept_reading))
+        return nothing_read(source, replace(covered, no_music=[]), FALLING_BACK.format(when=NO_CAREFUL_READING, kept=kept_reading))
     await add_picture_doubts(pdf, covered, built, named)
     sent_back, rechecked = record.get("sent_back", {}), set(record.get("rechecked", []))
     for page, rules in sent_back.items():
@@ -3194,8 +3183,8 @@ async def use_careful_reading(ctx: Context, score_id: str, pages: list[str]) -> 
             for rule in rules:
                 output_checks.recheck(rule, int(page), any(doubt.rule == rule and doubt.page == int(page) for doubt in built.doubts))
             rechecked.add(page)
-    def read_again(doubt: from_notes.Doubt) -> bool:
-        return str(doubt.page) in rechecked and doubt.rule in sent_back[str(doubt.page)]
+    def second_answer(doubt: from_notes.Doubt) -> str | None:
+        return careful_pages.NOTES if str(doubt.page) in rechecked and doubt.rule in sent_back[str(doubt.page)] else None
 
     new = [doubt for doubt in built.doubts if str(doubt.page) not in sent_back]
     for doubt in new:
@@ -3205,7 +3194,8 @@ async def use_careful_reading(ctx: Context, score_id: str, pages: list[str]) -> 
         await anyio.to_thread.run_sync(store.put, careful_key(score_id), json.dumps(
             {**record, "sent_back": sent_back, "rechecked": sorted(rechecked)}).encode())
     if new and remembered:
-        return sent_back_answer(source, score_id, covered, SENT_BACK, new)
+        log_sent_back(source, covered, new)
+        return CallToolResult(content=[TextContent(type="text", text=sent_back_text(score_id, SENT_BACK, new))])
     if not await take("draft", source):
         log("limit", tool="use_careful_reading", platform=source)
         return error_result(LIMIT_MESSAGE)
@@ -3214,82 +3204,90 @@ async def use_careful_reading(ctx: Context, score_id: str, pages: list[str]) -> 
         await keep_fact(pdf_id, "careful", code)
     log_careful_score(source, built, named, covered, pdf_pages)
     given, of = pages_named(covered.in_score), page_count(pdf_pages)
-    part_only = ((PART_OF_THE_PDF.format(given=given, of=of) if covered.left_out else "")
-                 + (HANDING_IN_THE_REST.format(given=given, of=of) if covered.left_out and len(covered.in_score + covered.not_read) < CAREFUL_PAGES else "")
+    part_only = ((PART_OF_THE_PDF.format(given=given, of=of) if covered.no_music else "")
+                 + (HANDING_IN_THE_REST.format(given=given, of=of) if covered.no_music and len(covered.in_score + covered.not_read) < CAREFUL_PAGES else "")
                  + beyond_the_limit(covered, given, of))
     return CallToolResult(content=[TextContent(type="text", text=careful_score_text(
-        code, built, named, part_only, notes_for_the_user(built, named, covered, read_again)))])
+        code, built, named, part_only, notes_for_the_user(built, named, covered, second_answer)))])
 
 
 async def record_of_pages(score_id: str) -> careful_pages.Record:
     return careful_pages.Record.load(await anyio.to_thread.run_sync(store.get, handed_key(score_id)))
 
 
-async def hand_in_group(source: str, score_id: str, pdf_id: str, pdf: dict, answers: list[str], lists: list[str],
-                        checked: dict[int, str], kept_reading: str) -> CallToolResult:
+async def quick_reading_instead(pdf: dict) -> tuple[str | None, str]:
+    quick_id = await quick_score_id(pdf) if "digest" in pdf else None
+    return quick_id, (QUICK_STAYS.format(score_id=quick_id) if quick_id else
+                      QUICK_FOLLOWS.format(again=pdf["again"]) if "digest" in pdf else QUICK_AS_IT_IS)
+
+
+async def hand_in_group(source: str, score_id: str, pdf_id: str, pdf: dict, pages: list[str],
+                        answers: list[careful_pages.Answer | None]) -> CallToolResult:
     pdf_pages, of = pdf["pages"], page_count(pdf["pages"])
+    for position, answer in enumerate(answers):
+        if not answer or answer.page > pdf_pages or answer.page in {other.page for other in answers[:position]}:
+            log("use_careful_reading", platform=source, error="ScoreError", reason=NO_PAGE_OF_ITS_OWN, pages=len(pages), outcome="user_error")
+            return error_result(NO_PAGE_OF_ITS_OWN.format(number=position + 1, starts=json.dumps(pages[position][:60]), of=of))
+    _, kept_reading = await quick_reading_instead(pdf)
+    checked = await last_checked(score_id, [answer.page for answer in answers if answer.stopped])
+    to_give_back = False
 
     def falling_back(when: str) -> str:
-        return (PART_STAYS.format(when=when, code=handed.score_id, given=handed.given, of=of) if handed.score_id
+        return (PART_STAYS.format(when=when, code=before.score_id, given=before.given, of=of) if before.score_id
                 else FALLING_BACK.format(when=when, kept=kept_reading))
 
-    handed = await record_of_pages(score_id)
-    covered = careful_pages.coverage(lists, {}, set(), pdf_pages)
     try:
-        if lists:
-            with stage("parse"):
-                await in_turn(from_notes.hand_in, lists)
-    except UserError as error:
-        return refused(source, error, covered, GROUP_REFUSED, falling_back)
-    await anyio.to_thread.run_sync(add_to_record, score_id, [
-        answer for answer in answers if not careful_pages.NO_MUSIC_UNNUMBERED.fullmatch(answer)], checked)
-    while True:
-        raw, version = await anyio.to_thread.run_sync(store.get_versioned, handed_key(score_id))
-        handed = careful_pages.Record.load(raw)
-        if handed.answer:
-            log("use_careful_reading", platform=source, pages=len(lists), answer="same_again")
-            return CallToolResult(content=[TextContent(type="text", text=handed.answer)])
-        covered = handed.coverage(pdf_pages)
-        try:
-            built, named, covered = await built_from(covered, pdf_pages) if covered.lists else (None, {}, covered)
-        except UserError as error:
-            return refused(source, error, covered, GROUP_REFUSED, falling_back)
-        if not built:
-            if covered.awaited:
-                log("use_careful_reading", platform=source, pages=0, answer="no_notes_yet", not_read=covered.not_read)
-                return CallToolResult(content=[TextContent(type="text", text=NO_NOTES_YET.format(next_group=next_group(score_id, covered)))])
+        while True:
+            raw, version = await anyio.to_thread.run_sync(store.get_versioned, handed_key(score_id))
+            before = careful_pages.Record.load(raw)
+            handed = before.with_answers(answers, checked)
+            if handed.answer:
+                log("use_careful_reading", platform=source, pages=len(answers), answer="same_again")
+                return CallToolResult(content=[TextContent(type="text", text=handed.answer)])
+            covered, code, again = handed.coverage(pdf_pages), None, []
+            try:
+                built, named, covered = await built_from(covered) if covered.lists else (None, {}, covered)
+            except UserError as error:
+                return refused(source, error, covered, GROUP_REFUSED, falling_back)
+            if built:
+                await add_picture_doubts(pdf, covered, built, named)
+                again = handed.to_read_again(built.doubts)
+            if again:
+                handed.send_back(again)
+                handed.answer = sent_back_text(score_id, SENT_BACK_IN_GROUPS, again)
+            elif built:
+                if not (handed.charged or to_give_back):
+                    if not await take("draft", source):
+                        log("limit", tool="use_careful_reading", platform=source)
+                        return error_result(LIMIT_MESSAGE)
+                    to_give_back = True
+                code = await store_careful_score(built, covered, pdf_pages)
+                handed.charged, handed.score_id, handed.given = True, code, careful_pages.page_runs(covered.in_score)
+                handed.answer = group_text(code, score_id, built, named, covered, handed, of)
+            if await anyio.to_thread.run_sync(store.put_if, handed_key(score_id), handed.dump(), version):
+                to_give_back = to_give_back and handed.charged == before.charged
+                break
+    finally:
+        if to_give_back:
+            await take("draft", source, -1)
+    if not built:
+        if not covered.awaited:
             return nothing_read(source, covered, falling_back(NO_CAREFUL_READING))
-        await add_picture_doubts(pdf, covered, built, named)
-        again = handed.to_read_again(built.doubts)
-        first_charge = not again and not handed.charged
-        if again:
-            new = [doubt for doubt in again if not handed.pages[doubt.page].doubted]
-            handed.send_back(again)
-            sent_back = sent_back_answer(source, score_id, covered, SENT_BACK_IN_GROUPS, again)
-            handed.answer = sent_back.content[0].text
-        else:
-            code = await store_careful_score(built, covered, pdf_pages)
-            handed.charged, handed.score_id, handed.given = True, code, careful_pages.page_runs(covered.in_score)
-            handed.answer = group_text(code, score_id, built, named, covered, handed, of)
-        second = [page for page in handed.pages.items() if page[1].read_twice and not page[1].second_reading_logged and page[0] in built.bars]
-        for _, page in second:
-            page.second_reading_logged = True
-        if await anyio.to_thread.run_sync(store.put_if, handed_key(score_id), handed.dump(), version):
-            break
-    for number, page in second:
-        for rule in page.doubted:
-            output_checks.recheck(rule, number, any(doubt.rule == rule and doubt.page == number for doubt in built.doubts))
-    if again:
-        for doubt in new:
+        log("use_careful_reading", platform=source, pages=0, answer="no_notes_yet", not_read=covered.not_read)
+        return CallToolResult(content=[TextContent(type="text", text=NO_NOTES_YET.format(next_group=next_group(score_id, covered)))])
+    for number, page in handed.pages.items():
+        if page.second_answer == careful_pages.NOTES and before.pages[number].second_answer != careful_pages.NOTES and number in built.bars:
+            for rule in page.doubted:
+                output_checks.recheck(rule, number, any(doubt.rule == rule and doubt.page == number for doubt in built.doubts))
+    for doubt in again:
+        if doubt.page not in before.pages or not before.pages[doubt.page].doubted:
             output_checks.report(doubt.rule, [doubt.page])
-        return sent_back
-    if first_charge and not await take("draft", source):
-        await anyio.to_thread.run_sync(give_back_the_charge, score_id)
-        log("limit", tool="use_careful_reading", platform=source)
-        return error_result(LIMIT_MESSAGE)
-    if "digest" in pdf and not covered.awaited:
-        await keep_fact(pdf_id, "careful", code)
-    log_careful_score(source, built, named, covered, pdf_pages)
+    if again:
+        log_sent_back(source, covered, again)
+    else:
+        if "digest" in pdf and not covered.awaited:
+            await keep_fact(pdf_id, "careful", code)
+        log_careful_score(source, built, named, covered, pdf_pages)
     return CallToolResult(content=[TextContent(type="text", text=handed.answer)])
 
 
@@ -3301,13 +3299,13 @@ def next_group(score_id: str, covered: careful_pages.Coverage) -> str:
 def group_text(code: str, score_id: str, built: from_notes.HandIn, named: dict[int, str], covered: careful_pages.Coverage,
                handed: careful_pages.Record, of: str) -> str:
     given, bars = careful_pages.page_runs(covered.in_score), list(named.values())
-    notes = notes_for_the_user(built, named, covered, handed.read_again)
+    notes = notes_for_the_user(built, named, covered, handed.second_answer)
     if both := handed.both_notes_and_no_music(covered.in_score):
         notes += NOTES_AND_NO_MUSIC.format(pages=careful_pages.page_runs(both), those="that page" if len(both) == 1 else "those pages")
     if covered.awaited:
         waiting = careful_pages.page_runs(covered.awaited)
         return PART_STORED.format(code=code, first=bars[0], last=bars[-1], given=given, of=of, waiting=waiting, waiting_first=waiting.capitalize(),
-                                  are=is_or_are(covered.awaited), in_doubt=notes, next_group=next_group(score_id, covered))
+                                  are=is_or_are(covered.awaited), why=why_absent(covered), in_doubt=notes, next_group=next_group(score_id, covered))
     part_only = NO_MUSIC_ON.format(given=given, of=of, no_music=careful_pages.page_runs(covered.no_music),
                                    have="has" if len(covered.no_music) == 1 else "have") if covered.no_music else ""
     return careful_score_text(code, built, named, part_only + beyond_the_limit(covered, given, of), notes)
@@ -3317,26 +3315,25 @@ def is_or_are(numbers: list[int]) -> str:
     return "is" if len(numbers) == 1 else "are"
 
 
-async def built_from(covered: careful_pages.Coverage, pdf_pages: int) -> tuple[from_notes.HandIn | None, dict[int, str], careful_pages.Coverage]:
+async def built_from(covered: careful_pages.Coverage) -> tuple[from_notes.HandIn | None, dict[int, str], careful_pages.Coverage]:
     with stage("parse"):
         try:
-            built = await in_turn(from_notes.hand_in, covered.lists)
+            built = await in_turn(from_notes.hand_in, [page for _, page in covered.lists])
         except UserError:
             if not covered.unfinished:
                 raise
-            finished = [page for page in covered.lists if note_rules.page_number(page) not in covered.unfinished]
-            covered = replace(covered, lists=finished, in_score=[number for number in covered.in_score if number not in covered.unfinished],
+            covered = replace(covered, lists=[(number, page) for number, page in covered.lists if number not in covered.unfinished],
                               not_read=sorted([*covered.not_read, *covered.unfinished]), unfinished=[])
-            if not finished:
+            if not covered.lists:
                 return None, {}, covered
-            built = await in_turn(from_notes.hand_in, finished)
+            built = await in_turn(from_notes.hand_in, [page for _, page in covered.lists])
         named = await in_turn(lambda: {measure.number: measure.name for measure in score_index(built.score).measures})
     return built, named, covered
 
 
 async def add_picture_doubts(pdf: dict, covered: careful_pages.Coverage, built: from_notes.HandIn, named: dict[int, str]) -> None:
     try:
-        built.doubts.extend(await picture_doubts(pdf, covered.lists, built, named))
+        built.doubts.extend(await picture_doubts(pdf, [page for _, page in covered.lists], built, named))
     except Exception as error:
         output_checks.not_run(picture_check.MEASURED, sorted(built.bars), type(error).__name__)
 
@@ -3354,10 +3351,12 @@ def refused(source: str, error: UserError, covered: careful_pages.Coverage, page
     return error_result((CANNOT_BE_BUILT if whole else page_refused) + str(error) + falling_back(NO_CAREFUL_READING if whole else REFUSED_AGAIN))
 
 
-def sent_back_answer(source: str, score_id: str, covered: careful_pages.Coverage, text: str, doubts: list[from_notes.Doubt]) -> CallToolResult:
+def log_sent_back(source: str, covered: careful_pages.Coverage, doubts: list[from_notes.Doubt]) -> None:
     log("use_careful_reading", platform=source, pages=len(covered.lists), answer="sent_back", sent_back=sorted({doubt.page for doubt in doubts}))
-    return CallToolResult(content=[TextContent(type="text", text=text.format(
-        reasons="\n".join(f"- {doubt.reason}" for doubt in doubts), score_id=clean_id(score_id)))])
+
+
+def sent_back_text(score_id: str, text: str, doubts: list[from_notes.Doubt]) -> str:
+    return text.format(reasons="\n".join(f"- {doubt.reason}" for doubt in doubts), score_id=clean_id(score_id))
 
 
 def bars_to_shade(built: from_notes.HandIn, covered: careful_pages.Coverage) -> list[int]:
@@ -3376,19 +3375,22 @@ async def store_careful_score(built: from_notes.HandIn, covered: careful_pages.C
 
 
 def only_part(covered: careful_pages.Coverage, of: str) -> dict[str, str]:
-    given, awaited, not_read, beyond = (careful_pages.page_runs(numbers) if numbers else "" for numbers in (
-        covered.in_score, covered.awaited, covered.not_read, covered.beyond))
-    gap = min([*covered.awaited, *covered.not_read], default=covered.in_score[-1]) < covered.in_score[-1]
-    why = ((NOT_IN_IT.format(pages=awaited.capitalize(), are=is_or_are(covered.awaited)) if awaited else "")
-           + (COULD_NOT_BE_MADE_OUT.format(pages=not_read, it="it is" if len(covered.not_read) == 1 else "they are") if not_read else "")
-           + (OVER_THE_LIMIT.format(count=CAREFUL_PAGES, pages=beyond, are=is_or_are(covered.beyond)) if beyond and not awaited else "")
-           + (NUMBERS_AFTER_A_GAP if gap else ""))
+    given, missing = careful_pages.page_runs(covered.in_score), [*covered.awaited, *covered.not_read]
+    why = (NOT_IN_IT.format(pages=careful_pages.page_runs(covered.awaited).capitalize(), are=is_or_are(covered.awaited)) if covered.awaited else "")
+    why += why_absent(covered) + (NUMBERS_AFTER_A_GAP if missing and min(missing) < covered.in_score[-1] else "")
     return {"warning": ONLY_PART.format(given=given, of=of, why=why), "caption": ONLY_PART_CAPTION.format(given=given, of=of)}
+
+
+def why_absent(covered: careful_pages.Coverage) -> str:
+    not_read, no_music, beyond = covered.not_read, covered.no_music, covered.beyond
+    return ((COULD_NOT_BE_MADE_OUT.format(pages=careful_pages.page_runs(not_read), it="it is" if len(not_read) == 1 else "they are") if not_read else "")
+            + (TAKEN_FOR_NO_MUSIC.format(pages=careful_pages.page_runs(no_music).capitalize(), were="was" if len(no_music) == 1 else "were") if no_music else "")
+            + (OVER_THE_LIMIT.format(count=CAREFUL_PAGES, pages=careful_pages.page_runs(beyond), are=is_or_are(beyond)) if beyond else ""))
 
 
 def log_careful_score(source: str, built: from_notes.HandIn, named: dict[int, str], covered: careful_pages.Coverage, pdf_pages: int) -> None:
     log("use_careful_reading", platform=source, pages=len(covered.lists), pdf_pages=pdf_pages, bars=len(named),
-        chars_in=sum(map(len, covered.lists)), bars_shaded=len(bars_to_shade(built, covered)), not_read=covered.not_read,
+        chars_in=sum(len(page) for _, page in covered.lists), bars_shaded=len(bars_to_shade(built, covered)), not_read=covered.not_read,
         unfinished=covered.unfinished, waiting=covered.awaited or None)
 
 
@@ -3397,9 +3399,9 @@ def beyond_the_limit(covered: careful_pages.Coverage, given: str, of: str) -> st
                                    verb=is_or_are(covered.beyond)) if covered.beyond else ""
 
 
-def notes_for_the_user(built: from_notes.HandIn, named: dict[int, str], covered: careful_pages.Coverage, read_again) -> str:
+def notes_for_the_user(built: from_notes.HandIn, named: dict[int, str], covered: careful_pages.Coverage, second_answer) -> str:
     unfinished, not_read = covered.unfinished, covered.not_read
-    notes = still_in_doubt(built, named, read_again) + "".join(f"Note for the user: \"{said}\"\n" for said in built.notes)
+    notes = still_in_doubt(built, named, second_answer) + "".join(f"Note for the user: \"{said}\"\n" for said in built.notes)
     notes += UNFINISHED_NOTE.format(
         pages=pages_named(unfinished), it="that page" if len(unfinished) == 1 else "those pages", are=is_or_are(unfinished),
         held="; ".join(f"page {number}: {len(built.bars[number])} bar{'s' * (len(built.bars[number]) != 1)}" for number in unfinished)) if unfinished else ""
@@ -3415,14 +3417,14 @@ def careful_score_text(code: str, built: from_notes.HandIn, named: dict[int, str
             f"score_id {code} is ready for draft_analysis.")
 
 
-def still_in_doubt(built: from_notes.HandIn, named: dict[int, str], read_again) -> str:
-    grouped: dict[tuple[int, str, bool], list[from_notes.Doubt]] = {}
+def still_in_doubt(built: from_notes.HandIn, named: dict[int, str], second_answer) -> str:
+    grouped: dict[tuple[int, str, str | None], list[from_notes.Doubt]] = {}
     for doubt in sorted(built.doubts, key=lambda doubt: doubt.page):
         if built.bars[doubt.page]:
-            grouped.setdefault((doubt.page, doubt.said, read_again(doubt)), []).append(doubt)
+            grouped.setdefault((doubt.page, doubt.said, second_answer(doubt)), []).append(doubt)
     notes = []
-    for (page, said, again), doubts in grouped.items():
-        checked = READ_AGAIN if again else NOT_READ_AGAIN
+    for (page, said, second), doubts in grouped.items():
+        checked = AFTER_A_SECOND_ANSWER.get(second, NOT_READ_AGAIN)
         if all(doubt.bars for doubt in doubts):
             names = [named[bar] for bar in sorted({bar for doubt in doubts for bar in doubt.bars})]
             bars, one = picture_check.listed(names), len(names) == 1
