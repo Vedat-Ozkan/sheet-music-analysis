@@ -581,7 +581,8 @@ def musicxml_file(score: bytes) -> bytes:
             rootfiles = [e for e in container.iter() if e.tag.endswith("rootfile") and e.get("full-path")]
             chosen = next((e for e in rootfiles if e.get("media-type") in (None, "application/vnd.recordare.musicxml+xml")),
                           rootfiles[0])
-            return member(chosen.get("full-path"))
+            path = chosen.get("full-path")
+            return member(path if path in archive.namelist() else path.encode().decode("cp437"))
     except (zipfile.BadZipFile, KeyError, IndexError, ET.ParseError) as error:
         raise ScoreError("This file is not MusicXML: its .mxl archive could not be read") from error
 

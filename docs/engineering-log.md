@@ -6338,6 +6338,24 @@ On the 15 works whose pages were never used for the layout rules: 52.5% right ag
 
 **Limits.** The scans kept back are used up: a later change needs new ones. All are old printed editions, mostly piano; one quartet, two single parts, no photos. The sentence under a reading now says that about 1 in 5 unshaded bars had a mistake in these tests.
 
+### 308. An .mxl file whose score has an accented name is opened (2026-12-17, branch `user-files-2026-12-17`, nothing deployed)
+
+**What happened.** A user's file, exported by Dorico 6.2, was answered with "its .mxl archive could not be read". The file is sound.
+
+**Cause.** An .mxl file is a zip archive that names its score twice: in the archive's own list and in `META-INF/container.xml`. Dorico writes the first name in UTF-8 without setting the mark that says so, and Python then reads it in an old character set (cp437): "é" becomes two other characters, and the name from the container is not found. Any letter outside plain English in the name is enough.
+
+**Change.** `musicxml_file` looks for the name as the container writes it and, if the archive does not hold it, for the same name read in the old character set. Two checking tools had their own copy of the old code and now call `musicxml_file`. The other places that open archives take the names from the archive's own list, so they never compare the two: the file-kind check, the PDF reader, the piano reduction.
+
+| The user's file | Before | Now |
+|---|---|---|
+| Recognised as MusicXML | yes | yes |
+| Opened | no | 36 bars, 3 pages drawn |
+| Analysis, bar correction, piano reduction | no | yes |
+
+**Checks.** `tests/test_musicxml_opener.py` has a small archive with an accented name and no mark: it fails before and passes after, through the analysis and a bar correction. The drawn first page was looked at; the original on paper is not here to compare with.
+
+**Not covered.** A name written in any other character set, or with accents stored as separate characters in one of the two places. No such file has been seen.
+
 ## Reproducing
 
 ```bash

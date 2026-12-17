@@ -13,15 +13,20 @@ LABELLED = Path(__file__).parent / "data/check_analysis/musescore-roman.musicxml
 DECLARATION = b'<?xml version="1.0" encoding="UTF-8"?>'
 
 
-def packed(score: bytes, media_type: str | None, rootfile: bool = True) -> bytes:
+def packed(score: bytes, media_type: str | None, rootfile: bool = True, path: str = "score.xml") -> bytes:
     kind = f' media-type="{media_type}"' if media_type else ""
-    listed = f'<rootfile full-path="score.xml"{kind}/>' if rootfile else ""
+    listed = f'<rootfile full-path="{path}"{kind}/>' if rootfile else ""
     container = f'<?xml version="1.0"?><container><rootfiles>{listed}</rootfiles></container>'
     archive = io.BytesIO()
     with zipfile.ZipFile(archive, "w") as mxl:
         mxl.writestr("META-INF/container.xml", container)
         mxl.writestr("score.xml", score)
     return archive.getvalue()
+
+
+def packed_under_an_accented_name_not_marked_as_utf8(score: bytes) -> bytes:
+    name = "été.xml"
+    return packed(score, None, path=name).replace(b"score.xml", name.encode())
 
 
 def utf16(score: bytes) -> bytes:
@@ -33,6 +38,7 @@ VARIANTS = {
     "mxl-text-xml": lambda score: packed(score, "text/xml"),
     "mxl-musicxml-type": lambda score: packed(score, "application/vnd.recordare.musicxml+xml"),
     "mxl-no-type": lambda score: packed(score, None),
+    "mxl-accented-name": packed_under_an_accented_name_not_marked_as_utf8,
     "utf-8-bom": lambda score: codecs.BOM_UTF8 + score,
     "utf-16": utf16,
 }
