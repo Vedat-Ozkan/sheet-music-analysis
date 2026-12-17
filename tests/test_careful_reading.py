@@ -1411,6 +1411,7 @@ def reading_in_groups(tmp_path, monkeypatch):
     monkeypatch.setattr(app, "store", app.LocalStore(tmp_path))
     monkeypatch.setattr(app, "CAREFUL_PLATFORMS", {"claude"})
     monkeypatch.setattr(app, "platform", lambda ctx: "claude")
+    monkeypatch.setattr(app, "counter_lock", asyncio.Lock())
 
     def start(pages):
         app.store.put("scores/QUICK1", QUICK_READING.read_bytes())
