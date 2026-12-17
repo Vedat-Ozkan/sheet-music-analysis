@@ -160,7 +160,7 @@
         "commerce": false
       },
       "publication": {
-        "release_notes": "You can attach a photo of one printed page (JPEG, PNG, WebP, HEIC or TIFF) or a MIDI file. Files can be up to 25 MB.\nScanned PDFs of up to 4 pages and photos are read by a new reader. In our test on 24 old printed scans it got 58% of the bars completely right; the reader before it got 16%.\nMore of the doubtful bars are shaded, and the note under a reading says that bars without shading can be wrong too."
+        "release_notes": "You can attach a photo of one printed page (JPEG, PNG, WebP, HEIC or TIFF) or a MIDI file. Files can be up to 25 MB.\nScanned PDFs of up to 4 pages and photos are read by a new reader. In our test on 24 old printed scans it got 58% of the bars completely right; the reader before it got 16%.\nMore of the doubtful bars are shaded, and the note under a reading says that bars without shading can be wrong too.\nBefore a careful reading, the chat says how long it should take for your piece: about 5 to 10 minutes for up to 3 pages, longer for longer pieces.\nA careful reading keeps a page that has a different number of staves from the others, and keeps the sharp or flat on a note tied over from the bar before.\nA very large score, such as a band of 30 parts, is drawn in about half the time.\nWhen an analysis leaves many bars without chords, the chat is told which bars, so it fills them or tells you which bars it analysed."
       }
     }
   }
