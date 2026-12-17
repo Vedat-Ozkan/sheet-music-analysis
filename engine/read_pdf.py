@@ -1339,8 +1339,8 @@ def with_fact(score: bytes, fact: str) -> bytes:
 
 def without_fact(root: ET.Element, fact: str) -> None:
     for details in root.findall("identification/miscellaneous"):
-        for field in details.findall(f"miscellaneous-field[@name='{fact}']"):
-            details.remove(field)
+        for told in details.findall(f"miscellaneous-field[@name='{fact}']"):
+            details.remove(told)
 
 
 def has_fact(root: ET.Element, fact: str) -> bool:

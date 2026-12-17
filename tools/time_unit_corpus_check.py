@@ -9,7 +9,6 @@ Set CORRECT_ENGINE_ROOT to a folder holding another copy of engine/ to check tha
 from __future__ import annotations
 
 import argparse
-import io
 import json
 import os
 import subprocess

@@ -16,7 +16,7 @@ from engine.midi_score import without_assumed_meter
 from engine.overlay import Box, PageLayout
 from engine.read_pdf import ASSUMED_PICKUP, GUESSED_METRE, has_fact, is_doubt_mark, mark_doubtful, without_fact
 from engine.render import Engraving, incoming_ties, load_toolkit, musicxml_text, read_by_homr, score_index, shorten_ties
-from engine.score import PITCH, Mark, Measure, ScoreIndex, parse_meter, spelled
+from engine.score import PITCH, Mark, Measure, ScoreIndex, spelled
 
 
 class CorrectionError(UserError):
