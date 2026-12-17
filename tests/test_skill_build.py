@@ -24,3 +24,8 @@ def test_the_marketplace_lists_the_built_plugin_under_its_own_name_and_version()
     manifest = json.loads((ROOT / entry["source"] / ".claude-plugin" / "plugin.json").read_text())
     assert entry["name"] == manifest["name"]
     assert "version" not in entry
+
+
+def test_the_chatgpt_subtitle_fits_openais_limit():
+    manifest = json.loads((ROOT / "openai-plugin" / "plugin.json").read_text())
+    assert len(manifest["extensions"]["com.openai"]["interface"]["shortDescription"]) <= 30
