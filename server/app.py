@@ -1935,13 +1935,18 @@ CAREFUL_PAGES = careful_pages.MOST_PAGES
 CAREFUL_GROUP = {"claude": 6, "other": 2}
 CAREFUL_MINUTES = {"claude": ((6, "15 to 25"), (12, "30 to 50"), (18, "45 to 75"), (CAREFUL_PAGES, "60 to 100")),
                    "other": ((CAREFUL_PAGES, "5 to 10"),)}
-CAREFUL_STARTING = ("Before the first step, once the user has said yes, tell them: \"The careful reading is starting. "
-                    "For this piece it should take about {minutes} minutes, and little shows while it works; I'll come back "
-                    "with the result.\"\n")
+IF_THE_CHAT_GOES_QUIET = ("A faint or crowded page can take longer. If nothing has come after that time, the chat may have stopped: "
+                          "write 'continue' and I carry on from where the reading was.")
+CAREFUL_STARTING = {
+    source: ("Before the first step, once the user has said yes, tell them: \"The careful reading is starting. "
+             "For this piece it should take about {minutes} minutes, and little shows while it works; I'll come back "
+             "with the result." + quiet + "\"\n")
+    for source, quiet in (("claude", " " + IF_THE_CHAT_GOES_QUIET), ("other", ""))}
 CAREFUL_STARTING_IN_GROUPS = {
     "claude": (
         "Before the first step, once the user has said yes, tell them: \"The careful reading is starting. For this piece it "
-        "should take about {minutes} minutes. I read {group} pages at a time and tell you after each group which pages are done.\"\n"),
+        "should take about {minutes} minutes. I read {group} pages at a time and tell you after each group which pages are done. "
+        + IF_THE_CHAT_GOES_QUIET + "\"\n"),
     "other": (
         "Before the first step, once the user has said yes, tell them: \"The careful reading of {now} is starting. "
         "It should take about {minutes} minutes, and little shows while it works. I'll come back with the analysis of these "
@@ -2919,7 +2924,7 @@ async def careful_reading(ctx: Context, score_id: str) -> CallToolResult:
     printed = digest and await anyio.to_thread.run_sync(store.get, printed_key(digest))
     file = (PDF_OF_THE_PICTURE.format(address=await anyio.to_thread.run_sync(published_once, printed, digest))
             if source != "claude" and printed and fact_of_pdf(pictures.is_made_here, printed) else ATTACHED_PDF)
-    starting = (for_product(CAREFUL_STARTING_IN_GROUPS, source) if grouped else CAREFUL_STARTING).format(
+    starting = for_product(CAREFUL_STARTING_IN_GROUPS if grouped else CAREFUL_STARTING, source).format(
         minutes=careful_minutes(pages, source), group=group, now=now)
     return CallToolResult(content=[TextContent(type="text", text=ask + under_way + starting + steps.format(now=now,
         pages=page_count(pages), limit=FIRST_PAGES_IN_GROUPS.format(count=CAREFUL_PAGES) if pages > CAREFUL_PAGES else "", score_id=reading, group=group, file=file, files=" ".join(KIT_FILES),

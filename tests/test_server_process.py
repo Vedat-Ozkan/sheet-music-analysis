@@ -229,7 +229,7 @@ def test_the_careful_reading_is_offered_only_on_the_platforms_it_is_switched_on_
         if CLAUDE in offered_to:
             asked_in_claude, starting_in_claude = careful_call(url, CLAUDE, "careful_reading", score_id="QUICK1N")["content"][0]["text"].split("\n")[:2]
             assert f'"{app.careful_warning(3, "claude")} Shall I go ahead?"' in asked_in_claude and "usage allowance" in asked_in_claude
-            assert starting_in_claude == app.CAREFUL_STARTING.format(minutes="15 to 25").rstrip("\n")
+            assert starting_in_claude == app.CAREFUL_STARTING["claude"].format(minutes="15 to 25").rstrip("\n")
 
 
 def test_the_chord_symbols_of_pages_handed_in_reach_the_table_of_notes(tmp_path):

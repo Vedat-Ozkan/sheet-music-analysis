@@ -6581,6 +6581,7 @@ Warned pieces: both percussion user files (every bar: 72 of 72, 15 of 15), our p
 **Review.** A fresh Opus session found 9 faults in the first version (3a58c8e), each reproduced: a restart at page 1, bars drawn twice or not again, a readable strip refused, a missed "to Work", memory on a long strip, tests that did not test the measuring. All fixed, with a test each, except two that cannot be tested here: a sandbox cleared between turns (the answer now says how to get the steps again) and the shared daily limits (each 2 pages takes one draft and one drawing).
 
 **Claude pieces replayed** in real Claude chats (Max plan, Sonnet 5.5 medium, production): a 2-page typeset song whose user had left after 90 seconds was handed in after 14 minutes.
+A photocopied 2-page aria whose user's reading had ended without a hand-in: the chat's turn ended by itself while both helpers were still reading, the chat listed both as "Stopped" at about 32 minutes, and the user saw no message. Asked "are you done?", it resumed both helpers and handed in at 42 minutes. So a Claude reading can stop with the session, and any message from the user brings it back; nobody was told. Claude's starting sentence now says that a faint or crowded page can take longer than the time named and to write 'continue' if the chat goes quiet.
 
 ## Reproducing
 
