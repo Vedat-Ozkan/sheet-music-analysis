@@ -184,6 +184,10 @@ def _marked(score: bytes, is_mark) -> list[int]:
     return [measure.number for measure in score_index(score).measures if any(segment.index in marked for segment in measure.segments)]
 
 
+def shaded_bars(score: bytes, uneven: list[int]) -> list[int]:
+    return sorted(set(uneven) | set(bars_without_a_staff(score)))
+
+
 def with_unread_staves_marked(reading: PdfReading, data: bytes) -> PdfReading:
     laid_out = read_staves(reading.musicxml)
     if not laid_out:
@@ -307,7 +311,7 @@ TOP_CLEARANCE = 3 * tint.SPACE
 
 def preview(score: bytes, spots=None) -> Engraving:
     uneven, guessed = spots or problem_spots(score)
-    shaded = sorted(set(uneven) | set(bars_without_a_staff(score)))
+    shaded = shaded_bars(score, uneven)
     return shade(load_toolkit(score, PREVIEW_OPTIONS, labelled_bars=shaded), (shaded, guessed))
 
 
@@ -471,10 +475,10 @@ def _drawn_apart(work, data: bytes, *numbers: int):
     try:
         answered = subprocess.run(command, input=data, stdout=subprocess.PIPE, timeout=STAFF_CHECK_SECONDS, check=True,
                                   cwd=Path(__file__).parent.parent)
-    except subprocess.SubprocessError as error:
+        return json.loads(answered.stdout)
+    except (subprocess.SubprocessError, OSError, ValueError) as error:
         log.warning("Staves not looked for: %s", type(error).__name__)
         return None
-    return json.loads(answered.stdout)
 
 
 def answer(work) -> None:
