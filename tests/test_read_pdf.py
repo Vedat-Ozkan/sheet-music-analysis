@@ -1,4 +1,5 @@
 import collections
+import functools
 import gzip
 import io
 import os
@@ -19,7 +20,8 @@ from PIL import Image
 from engine import tint
 from engine.overlay import Box, PageLayout
 from engine.performance import marked_index
-from engine.read_pdf import MOST_DRAWN_PIXELS, MUSIC_LOOKAHEAD, has_staves, pages_to_read, unread_pages, drawn_pixels, enlarged_for_interline, file_facts, is_scan, page_width_height, without_oversize_pages, text_meaning, PREVIEW_OPTIONS, SETTINGS, AudiverisRun, RawReading, ReadError, ScanTooSmall, audiveris_facts, audiveris_options, audiveris_read, clean, join_movements, notice, number_bars, open_pdf, preview, problem_spots, _problem_spots, read_pdf, uses_leland, without_slurs
+from engine.missing_staves import printed_staves, read_staves, systems_without_a_staff
+from engine.read_pdf import MOST_DRAWN_PIXELS, MUSIC_LOOKAHEAD, has_staves, pages_to_read, unread_pages, drawn_pixels, enlarged_for_interline, file_facts, is_scan, page_width_height, without_oversize_pages, text_meaning, PREVIEW_OPTIONS, SETTINGS, AudiverisRun, RawReading, ReadError, ScanTooSmall, audiveris_facts, audiveris_options, audiveris_read, bars_without_a_staff, clean, join_movements, notice, number_bars, open_pdf, preview, problem_spots, _problem_spots, read_pdf, uses_leland, without_slurs
 from engine.render import engrave, load_toolkit, noteless_beams
 from engine.score import ScoreIndex
 from engine.triplets import infer_triplets
@@ -803,3 +805,31 @@ def test_a_long_pdf_with_no_staves_on_the_pages_looked_at_is_not_read():
     with pytest.raises(ReadError, match=f"No printed music was found on the first {MUSIC_LOOKAHEAD} pages") as raised:
         pages_to_read(pdf_of_pages([1] * MUSIC_LOOKAHEAD + [3]))
     assert raised.value.lasting
+
+
+@functools.cache
+def chopin_reading() -> bytes:
+    return read_pdf((Path(__file__).parent / "data/chopin-28-4-mutopia.pdf").read_bytes(), audiveris=AUDIVERIS).musicxml
+
+
+@pytest.mark.skipif(not os.path.exists(AUDIVERIS), reason="Audiveris is not installed; set AUDIVERIS")
+def test_a_complete_reading_names_no_bar_without_a_staff():
+    assert bars_without_a_staff(chopin_reading()) == []
+
+
+@pytest.mark.skipif(not os.path.exists(AUDIVERIS), reason="Audiveris is not installed; set AUDIVERIS")
+def test_a_system_read_with_one_staff_less_than_printed_is_found():
+    printed = printed_staves((Path(__file__).parent / "data/chopin-28-4-mutopia.pdf").read_bytes(), 1)[0]
+    systems = read_staves(chopin_reading())[0]
+    assert systems_without_a_staff(printed, systems) == []
+    systems[2]["tops"] = systems[2]["tops"][:1]
+    assert systems_without_a_staff(printed, systems) == [systems[2]["positions"]]
+
+
+def test_bars_missing_a_staff_are_told_and_shaded():
+    root = ET.fromstring(without_slurs(clean((Path(__file__).parent / "data/chopin_prelude_op28_no4_audiveris.mxl").read_bytes())))
+    ET.SubElement(root.find("part/measure[@number='5']"), "bookmark", id="unread-staff-5")
+    score = ET.tostring(root)
+    assert bars_without_a_staff(score) == [5]
+    assert "Bar 5 is missing a staff that is printed in your copy, so that music is left out (shaded)." in notice(score, False, [])
+    assert preview(score).svgs[0].count('fill="#FFE066" fill-opacity="0.35"') == 3

@@ -6528,6 +6528,30 @@ Written the day after, from the git tags, the pull requests and the owner's note
 
 **Left as it is.** Beams are not grouped anew for the new time signature. For a scan they are the printed ones; in a careful reading or a score made from MIDI they were made for the old time signature and stay so until the bar is sent again. Saying `ts=` with the time signature a bar already has does not count as setting it, because chats copy the bars' own lines back; so a guessed time signature that was right keeps its note.
 
+### 316. Bars from which the PDF reader left out a printed staff are named and shaded (2026-12-17, branch `missing-staff-warning`, nothing deployed)
+
+**Problem.** The reader sometimes leaves out a whole printed staff: a one-line percussion staff (never read; the option is off), or one staff of a piano pair on small pasted pictures. With the coming reader release 5.11.0-sma.9 the bar lines of such systems come out right, so the bars are no longer merged and shaded: the music of the missed staff is simply absent, and the user was not told. Example: the pasted-pictures piano piece, bars 32-36, no left hand, no shading.
+
+**Test.** After a reading, our own staff tracing (`kit/notetool.py`, the one careful reading uses) finds the five-line staves printed on each page and groups them into systems by their bar lines. Beside each system it also looks for a one-line staff: a lone solid line, 2 to 16 staff spaces away, that at least 2 bar lines run down (or up) to. The reading's own layout (`<print>`: system, staff and top distances) gives where each read staff sits. The printed staves are matched to the read ones by a straight-line fit of their heights, leaving out up to 3 printed staves; the fit must hold within half a staff space, or the page is not judged. A system is missing a staff when its printed group holds a left-out five-line staff or a one-line staff. Pages are not judged when the tracing fails, the counts of pages differ, fewer than 3 staves were read on the page or more than 3 are missing. `engine/missing_staves.py`; `read_pdf` marks the bars with a bookmark, `notice` names them, `preview` shades them. `problem_spots`, the choice between readings, corrections and careful reading are unchanged (`tools/diff_check.py pdfwarn`: 80 readings, 0 changed).
+
+**The sentence:** "Bars 32, 33, 34, 35 and 1 more are missing a staff that is printed in your copy, so that music is left out (shaded)." The owner has not approved these words yet.
+
+**Measured** on stored readings, each with the current jar (sma.8) and the new one (sma.9), every flag looked at on the page:
+
+| Set | Readings | Warned | Right | False |
+|---|---|---|---|---|
+| The 21 pieces the new reader changes | 21 x 2 | 7 pieces (both jars) | 7 | 0 |
+| The reader's 22 controls (2 refused as too small) | 20 x 2 | 1 (the band photo: 5 staves printed, 4 read) | 1 | 0 |
+| Benchmark run `marks1` (all sets) | 291 | 2 (Schubert D 703 bars 22-28, a quartet bar 40: a part not read) | 2 | 0 |
+
+Warned pieces: both percussion user files (every bar: 72 of 72, 15 of 15), our percussion drawing hGW4 (20 of 30 bars), the pasted-pictures piano (32-36), a piano piece read on one staff (all 25), a voice-and-piano page (bars 1-8), Medtner Op. 34 No. 3 (13-16). With sma.8 the same systems are named, with fewer bars, as they were merged.
+
+**Missed:** our other percussion drawing (a_7YgQ: more than 3 staves missing on a page, so not judged), some systems of hGW4, a voice staff that is not joined to the piano by bar lines, homr's readings (scans and photos: no layout in its output). How many of the 289 silent benchmark readings lack a staff was not counted.
+
+**Cost.** The tracing runs in the subprocess the reader already uses, at most 60 s: about 1.5-3.5 s a page here (median 6.8 s a benchmark piece, longest 38 s for an 11-page file), added to every reading by our reader.
+
+**Checks.** With the new jar (sma.9): `tests/test_read_pdf.py`, `tests/test_read_homr.py` and `tests/test_awkward.py`: 625 passed, 2 expected failures. The new tests (a complete reading names nothing; a read system with one staff less is found; the sentence and the shading; the two user files, skipped when absent) pass with sma.9 and with sma.8. The shaded preview of the pasted-pictures piece was compared with its page: bars 32-36 shaded, the left hand printed there and absent from the reading. **NOT RUN:** the full suite, staging, real chats, homr's readings of scans and photos (no layout, so never judged).
+
 ## Reproducing
 
 ```bash
