@@ -225,7 +225,7 @@ def test_the_careful_reading_is_offered_only_on_the_platforms_it_is_switched_on_
         warning = app.careful_warning(3, "chatgpt")
         assert steps["content"][0]["text"].startswith("These steps are for after the user's yes to this question")
         assert f'"{warning} Shall I go ahead?"' in steps["content"][0]["text"].split("\n", 1)[0]
-        assert steps["content"][0]["text"].split("\n")[1] == app.CAREFUL_STARTING_IN_GROUPS["other"].format(minutes="5 to 10", group=2).rstrip("\n")
+        assert steps["content"][0]["text"].split("\n")[1] == app.CAREFUL_STARTING_IN_GROUPS["other"].format(minutes="5 to 10", now="pages 1 and 2").rstrip("\n")
         if CLAUDE in offered_to:
             asked_in_claude, starting_in_claude = careful_call(url, CLAUDE, "careful_reading", score_id="QUICK1N")["content"][0]["text"].split("\n")[:2]
             assert f'"{app.careful_warning(3, "claude")} Shall I go ahead?"' in asked_in_claude and "usage allowance" in asked_in_claude
