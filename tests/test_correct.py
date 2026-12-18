@@ -1,4 +1,5 @@
 import copy
+import re
 from fractions import Fraction
 from pathlib import Path
 import xml.etree.ElementTree as ET
@@ -370,6 +371,21 @@ def test_a_time_signature_with_bars_of_the_same_length_is_set_on_a_score_without
     score = small_score(*[small_bar(str(n), 4) for n in range(1, 5)])
     after = retimed(score, {"1": "2/2"})
     assert meters(after) == [("1", "2/2")] and sounding(after) == sounding(score)
+
+
+def test_a_time_signature_is_not_changed_when_the_parts_have_different_ones():
+    root = ET.fromstring(joined_page(QUARTET))
+    sign = root.find("part[@id='P3']/measure/attributes/time")
+    sign.find("beats").text, sign.find("beat-type").text = "3", "4"
+    score = ET.tostring(root)
+    with pytest.raises(correct.NotCorrectable, match="same time signatures"):
+        retimed(score, {index(score).measures[0].name: "3/4"}, "P1")
+
+
+def test_a_time_signature_is_not_added_to_a_score_that_has_none():
+    score = re.sub(rb"<time.*?</time>", b"", small_score(*[small_bar(str(n), 4) for n in range(1, 3)]))
+    with pytest.raises(correct.CorrectionError, match="bar 1 has none in this score"):
+        correct.replace_bars(score, "N1 div=1 ts=4/4 ks=0\nm1 len=4 ts=4/4\n1.1: 4 C5")
 
 
 def test_short_endings_that_complete_the_pickup_are_not_named():

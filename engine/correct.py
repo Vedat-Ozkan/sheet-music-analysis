@@ -91,6 +91,13 @@ def _refuse_parts_of_different_length(parts: list[ET.Element]) -> None:
                              + ", ".join(f"part {name} has {count}" for name, count in lengths.items()) + ")")
 
 
+def _refuse_parts_of_different_time(parts: list[ET.Element]) -> None:
+    times = {tuple((place, sign.findtext("beats"), sign.findtext("beat-type")) for place, bar in enumerate(part.findall("measure"))
+                   for sign in bar.iter("time")) for part in parts}
+    if len(times) > 1:
+        raise NotCorrectable("its parts do not all have the same time signatures, so a time signature cannot be changed in all of them at once")
+
+
 def _drop_absent_parts(part_list: ET.Element | None, kept: str) -> None:
     if part_list is None:
         return
@@ -205,6 +212,7 @@ def _write_time_signatures(root: ET.Element, whole: ScoreIndex, wanted: dict[int
         if not starts and not new:
             continue
         _refuse_parts_of_different_length(root.findall("part"))
+        _refuse_parts_of_different_time(root.findall("part"))
         written = True
         for bars in (part.findall("measure") for part in root.findall("part")):
             for place in places:
@@ -230,10 +238,13 @@ def _write_time_signature(bar: ET.Element, meter: str) -> None:
 def _refuse_another_bar_length(wanted: list[tuple[Measure, str]]) -> None:
     for bar, asked in wanted:
         count, unit = parse_meter(asked)
+        if bar.full_length is None:
+            raise CorrectionError(f"The time signature was not changed: bar {bar.name} has none in this score, and one cannot be added here. "
+                                  "The user can name the right time signature in the chat instead")
         if bar.full_length != Fraction(4 * count, unit):
             raise CorrectionError(
                 "The time signature was not changed: it can be changed only to one whose bars are as long as before (such as 3/4 and 6/8, "
-                f"or 4/4 and 2/2), because otherwise the bar lines would move. Bar {bar.name} is in {bar.meter or 'no time signature'}, and "
+                f"or 4/4 and 2/2), because otherwise the bar lines would move. Bar {bar.name} is in {bar.meter}, and "
                 f"{asked} has bars of another length. The user can name the right time signature in the chat instead")
 
 

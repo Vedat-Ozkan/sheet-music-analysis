@@ -175,7 +175,7 @@ def test_a_page_homr_says_has_no_music_is_left_out(tmp_path, monkeypatch):
 
 
 def test_the_user_is_told_when_the_time_signature_was_guessed(tmp_path, monkeypatch):
-    guessed, _ = read_with_a_fault(tmp_path, monkeypatch, 'record["metre"] = "guessed"')
+    guessed, _ = read_with_a_fault(tmp_path, monkeypatch, 'text = text.replace("<time>", "<time id=\\"guessed-time-1\\">", 1)', faulty_pages=(1,))
     read, _ = read_with_a_fault(tmp_path, monkeypatch, "pass")
     told = [pdf_reader.METRE_GUESSED in pdf_reader.notice(without_slurs(reading.musicxml), True, []) for reading in (guessed, read)]
     assert told == [True, False]
