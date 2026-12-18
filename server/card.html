@@ -87,7 +87,7 @@
 <div class="suggest" id="suggest" hidden>
   <span id="suggest-closed">Ideas or problems?<button id="suggest-open">Suggest something</button></span>
   <form id="suggest-form" hidden>
-    <label for="suggestion">What would you like it to do? Ideas, problems, anything.</label>
+    <label for="suggestion" id="suggest-question">What would you like it to do? Ideas, problems, anything.</label>
     <textarea id="suggestion" maxlength="1000" rows="3"></textarea>
     <span>Only what you type here is sent to us.</span>
     <span>To show us this chat, use its Share button, copy the link and paste it here. We can then read that chat. Please don't share a chat that holds personal details.</span>
@@ -119,6 +119,7 @@
   let answeredHere = false;
   let report = null;
   let askedHere = false;
+  let askedForFeedback = false;
   const ANALYSE_MESSAGE = "Please analyse this score now.";
   const ASKED = "Asked the chat to analyse this score.";
   const NOT_ASKED = "It could not be started from here. Type \"analyse this score\" in the chat.";
@@ -172,6 +173,7 @@
     }
     document.getElementById("more").hidden = !Object.values(extras).some(Boolean);
     document.getElementById("suggest").hidden = false;
+    if (metadata && metadata.ask_for_feedback && !(window.openai && window.openai.widgetState && window.openai.widgetState.suggested)) askForFeedback();
     const rated = window.openai && window.openai.widgetState && window.openai.widgetState.rated;
     document.getElementById("rating").hidden = !askForRating || (Boolean(rated) && !answeredHere);
   }
@@ -201,6 +203,7 @@
   download("pdf", () => pdfUrl);
   for (const name in extras) download(name, () => extras[name]);
 
+  const FEEDBACK_QUESTION = "You've used Sheet Music Analysis before. What is one thing you'd like it to do better?";
   const SAY_WHAT_WENT_WRONG = "You can say what went wrong below.";
 
   function rate(helpful) {
@@ -253,6 +256,12 @@
   document.getElementById("up").addEventListener("click", () => rate(true));
   document.getElementById("down").addEventListener("click", () => rate(false));
 
+  function askForFeedback() {
+    if (askedForFeedback) return;
+    askedForFeedback = true;
+    document.getElementById("suggest-question").textContent = FEEDBACK_QUESTION;
+    openSuggestion();
+  }
   function openSuggestion(announcedIn) {
     if (!document.getElementById("suggest-form").hidden) return;
     if (announcedIn) announcedIn.textContent += " " + SAY_WHAT_WENT_WRONG;
@@ -292,6 +301,7 @@
       document.getElementById("suggest-form").hidden = true;
       document.getElementById("suggestion").value = "";
       document.getElementById("suggest-status").textContent = "Sent. Thank you; we read every message.";
+      if (window.openai && window.openai.setWidgetState) window.openai.setWidgetState({ suggested: true });
     });
   });
 

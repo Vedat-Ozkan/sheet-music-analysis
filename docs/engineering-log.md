@@ -6583,6 +6583,16 @@ Warned pieces: both percussion user files (every bar: 72 of 72, 15 of 15), our p
 **Claude pieces replayed** in real Claude chats (Max plan, Sonnet 5.5 medium, production): a 2-page typeset song whose user had left after 90 seconds was handed in after 14 minutes.
 A photocopied 2-page aria whose user's reading had ended without a hand-in: the chat's turn ended by itself while both helpers were still reading, the chat listed both as "Stopped" at about 32 minutes, and the user saw no message. Asked "are you done?", it resumed both helpers and handed in at 42 minutes. So a Claude reading can stop with the session, and any message from the user brings it back; nobody was told. Claude's starting sentence now says that a faint or crowded page can take longer than the time named and to write 'continue' if the chat goes quiet.
 
+### 320. Asking returning users for feedback
+
+**Why.** From 18 November to 18 December nobody used "Suggest something" or the thumbs. In that month 99 people in ChatGPT got a drawn score and 17 of them did so on more than one day.
+
+**Built.** `users/<code>/feedback` keeps the day of the first analysis, the day we asked and the day of an answer. After a whole analysis is drawn in ChatGPT on a later day than the first, the result ends with one question for the chat to ask, and the card opens its box with the same question. At most once in 30 days, not after an answer, not while a careful reading is partly done, and never together with the thumbs. An answer typed in the chat comes through the new tool `send_feedback`, which is logged like a suggestion with `typed_in: chat`; `feedback_asked` is logged each time we ask. Claude sends no user, so nobody is asked there. A record that cannot be written never stops the drawing. The privacy page names the new record and the answer typed in the chat.
+
+**Existing users** are counted from their first analysis after the release, because the older records hold months, not analyses.
+
+**NOT RUN:** real ChatGPT. Extra text in a result has stopped the Instant setting before, so this needs the staging test.
+
 ## Reproducing
 
 ```bash

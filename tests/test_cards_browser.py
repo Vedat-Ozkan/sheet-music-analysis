@@ -461,6 +461,19 @@ def test_analysis_card_sends_a_suggestion(page, server):
     expect(card.locator("#suggest-form")).to_be_hidden()
 
 
+def test_analysis_card_opens_the_box_with_a_question_for_a_returning_user(page, server):
+    card = open_card(page, server, "card.html", openai=True)
+    deliver(page, links(server), {"ask_for_feedback": True})
+    text = card.get_by_label("You've used Sheet Music Analysis before. What is one thing you'd like it to do better?")
+    expect(text).to_be_visible()
+    expect(text).not_to_be_focused()
+    text.fill("Louder bass")
+    card.get_by_role("button", name="Send", exact=True).click()
+    expect(card.locator("#suggest-status")).to_have_text("Sent. Thank you; we read every message.")
+    deliver(page, links(server), {"ask_for_feedback": True})
+    expect(card.locator("#suggest-form")).to_be_hidden()
+
+
 def test_analysis_card_cancel_closes_the_suggestion_form(page, server):
     card = open_card(page, server, "card.html")
     deliver(page, links(server))
