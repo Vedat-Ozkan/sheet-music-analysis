@@ -92,7 +92,7 @@ SETTINGS = [_BASE, _BASE + _SMALL + ["-option", _SWITCH + "implicitTuplets=true"
 THIN_BEAM_SETTINGS = [setting + ["-option", "org.audiveris.omr.sheet.ScaleBuilder.beamMinFraction=0.2"]
                       for setting in SETTINGS]
 _LELAND = ["-option", "org.audiveris.omr.ui.symbol.MusicFont.defaultMusicFamily=Leland"]
-READER = "5.11.0-sma.8-best2-tuplet-rests-eight-leland-ocr-r9-page-size-marks-thin-beams-fingering"
+READER = "5.11.0-sma.9-best2-tuplet-rests-eight-leland-ocr-r9-page-size-marks-thin-beams-fingering"
 MIN_NOTES = 0.95
 RETRY_ABOVE = 3
 

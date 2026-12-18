@@ -6457,7 +6457,7 @@ Checked: 60 random runs of 7 to 14 pages with shuffled, repeated and simultaneou
 
 Leaving stated bar lines alone would lose all 30 pickups the rule finds and win 8 scores back. Six of the ten wrong moves were by exactly half a bar in a time signature with an even count, and none of the 30 right ones was: beat 3 of a 4/4 bar is a strong beat itself, so long notes there prove nothing. So the rule stays, such a half-bar shift no longer moves anything, and every move now sets the "pickup unclear" note. Pieces without a pickup that get the note for nothing: 40 of 126 from music21 (35 before) and 4 of 11 from MuseScore (3 before).
 
-**Words.** The note said bar 1 "may begin earlier than bar 1 in your score", which is not true after a wrong move, when it begins later. It now says "earlier or later". The owner has not approved these words yet.
+**Words.** The note said bar 1 "may begin earlier than bar 1 in your score", which is not true after a wrong move, when it begins later. It now says "earlier or later". The owner approved these words on 2026-12-18.
 
 **Still silent and wrong:** 10 scores with a pickup, where most of the length does fall on our beat 1, so nothing in the notes shows the pickup. Nothing is moved in them; the user gets only the general sentence that bar numbers can differ.
 
@@ -6467,7 +6467,7 @@ Leaving stated bar lines alone would lose all 30 pickups the rule finds and win 
 
 **Problem** (cold review of 17 December). When no time signature is printed on a page, as on most photos of a page that is not the first, the length most bars can fill is taken and written into the score as if it were printed, counted in quarters where possible. So 6/8 became 3/4, every beat number counted the wrong beat, and the notice was silent: for homr's readings "guessed" was always false.
 
-**Told.** `homr_read.py` gives a page whose time signature was worked out, wholly or only its upper number, `"metre": "guessed"`; the fact is kept inside the score, as an assumed pickup is, and `problem_spots` returns it. The old sentence, "bars were checked against the most common bar length", is not true here: the note lengths were chosen to fit the guess, and the guess is printed on the page. The new one: "A time signature (the two numbers that say how many beats are in a bar) could not be read, so I worked it out from the length of the bars. Please compare it with your score: if it is wrong, the beat numbers in the analysis are wrong too." The owner has not approved these words yet. Our reader's sentence is unchanged.
+**Told.** `homr_read.py` gives a page whose time signature was worked out, wholly or only its upper number, `"metre": "guessed"`; the fact is kept inside the score, as an assumed pickup is, and `problem_spots` returns it. The old sentence, "bars were checked against the most common bar length", is not true here: the note lengths were chosen to fit the guess, and the guess is printed on the page. The new one: "A time signature (the two numbers that say how many beats are in a bar) could not be read, so I worked it out from the length of the bars. Please compare it with your score: if it is wrong, the beat numbers in the analysis are wrong too." The owner approved these words on 2026-12-18. Our reader's sentence is unchanged.
 
 **6/8 or 3/4.** A guessed bar that can be divided into three-eighths is counted in eighths when more beams hold exactly three eighths than hold a quarter or more than three eighths, which no beat of 6/8 can. Triplets count as the quarter they fill. Measured on the 44 scans already used (124 pages, 145 parts on a page), each page by itself with its printed time signature removed:
 
@@ -6534,7 +6534,7 @@ Written the day after, from the git tags, the pull requests and the owner's note
 
 **Test.** After a reading, our own staff tracing (`kit/notetool.py`, the one careful reading uses) finds the five-line staves printed on each page and groups them into systems by their bar lines. Beside each system it also looks for a one-line staff: a lone solid line, 2 to 16 staff spaces away, that at least 2 bar lines run down (or up) to. The reading's own layout (`<print>`: system, staff and top distances) gives where each read staff sits. The printed staves are matched to the read ones by a straight-line fit of their heights, leaving out up to 3 printed staves; the fit must hold within half a staff space, or the page is not judged. A system is missing a staff when its printed group holds a left-out five-line staff or a one-line staff. Pages are not judged when the tracing fails, the counts of pages differ, fewer than 3 staves were read on the page or more than 3 are missing. `engine/missing_staves.py`; `read_pdf` marks the bars with a bookmark, `notice` names them, and `shaded_bars` adds them to the shaded bars, which the preview, the stored list (the drawn analysis, the doubtful-reading warning) and a corrected score all use. A staff trace whose process cannot start or answers garbage is not judged, as a time-out is. `problem_spots`, the choice between readings, corrections and careful reading are unchanged (`tools/diff_check.py pdfwarn`: 80 readings, 0 changed).
 
-**The sentence:** "Bars 32, 33, 34, 35 and 1 more are missing a staff that is printed in your copy, so that music is left out (shaded)." The owner has not approved these words yet.
+**The sentence:** "Bars 32, 33, 34, 35 and 1 more are missing a staff that is printed in your copy, so that music is left out (shaded)." The owner approved these words on 2026-12-18.
 
 **Measured** on stored readings, each with the current jar (sma.8) and the new one (sma.9), every flag looked at on the page:
 
@@ -6551,6 +6551,18 @@ Warned pieces: both percussion user files (every bar: 72 of 72, 15 of 15), our p
 **Cost.** The tracing runs in the subprocess the reader already uses, at most 60 s: about 1.5-3.5 s a page here (median 6.8 s a benchmark piece, longest 38 s for an 11-page file), added to every reading by our reader.
 
 **Checks.** With the new jar (sma.9): `tests/test_read_pdf.py`, `tests/test_read_homr.py` and `tests/test_awkward.py`: 625 passed, 2 expected failures. The new tests (a complete reading names nothing; a read system with one staff less is found; the sentence and the shading; the two user files, skipped when absent) pass with sma.9 and with sma.8. The shaded preview of the pasted-pictures piece was compared with its page: bars 32-36 shaded, the left hand printed there and absent from the reading. **NOT RUN:** the full suite, staging, real chats, homr's readings of scans and photos (no layout, so never judged).
+
+### 317. The PDF reader keeps bar lines that run on to a one-line percussion staff: release 5.11.0-sma.9 (2026-12-18, nothing deployed)
+
+**Problem.** Two user scores with a one-line percussion staff under the strings came out with whole systems merged into one bar: 21 of 72 printed bars, and 5 of 15. Audiveris drops a bar line that sticks out of its staff as a stem ("extending peaks"), and a bar line running down to a one-line staff sticks out by design.
+
+**Change.** In the fork (`BarsRetriever.java`, branch `sma-5.11.0-bars-to-one-line-staff`, tag `5.11.0-sma.9` at 24668f3bf), before dropping such a bar line the reader looks for a one-line staff: a solid line, among the lines it set aside as not part of a five-line staff, that spans at least 30% of the staff's width, and is the first such line that lies 3 or more staff spaces past the staff or past the line before it. The bar line is kept only when its ink runs on to that line, with no white gap longer than a quarter staff space and no more than 25% white in all. The check runs only for bar lines that stick out, so ordinary pages read as before. Four outside review rounds (sloped lines, systems side by side, the right edge, tilted pages) shaped it.
+
+**Measured.** The two user scores: 72 of 72 bars, 15 of 15. Over all 1,583 stored PDFs no reading fails that did not fail with sma.8; 23 pieces change, 22 controls read exactly as before; the step's slowest page went from 1 ms to 7 ms. Full suite with the new jar: 3,836 passed.
+
+**Limits.** A one-line staff closer than 3 staff spaces, one broken by a clef within a staff space of the start bar, or one sloped more than about 2 staff spaces on a scan is not recognised, and its bar lines are dropped as before. The one-line staff itself is still not read; entry 316 tells the user.
+
+**Repo.** `Dockerfile.base`, `.github/workflows/test.yml` (URL, checksum, cache key), `READER` in `engine/read_pdf.py` (so stored readings are read again), `README.md`, `site/terms.html`; `tests/test_read_user_pdfs.py` expects 72 bars from the quartet user file.
 
 ## Reproducing
 

@@ -52,3 +52,8 @@ def test_bars_of_a_system_read_without_its_left_hand_staff_are_named():
 def test_bars_beside_an_unread_one_line_percussion_staff_are_named():
     score = ET.tostring(reading("quartet-typeset-one-line-percussion-bars-merged.pdf"))
     assert bars_without_a_staff(score)[:3] == [1, 2, 3]
+
+
+def test_bar_lines_that_run_on_to_a_one_line_percussion_staff_are_kept():
+    root = reading("quartet-typeset-one-line-percussion-bars-merged.pdf")
+    assert len(root.find("part").findall("measure")) == 72
