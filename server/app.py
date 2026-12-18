@@ -22,7 +22,7 @@ import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, replace
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from fractions import Fraction
 from pathlib import Path
 from typing import Literal
@@ -74,6 +74,7 @@ MAX_SCORE_BYTES = MOST_MEGABYTES * 1024 * 1024
 DOWNLOAD_SECONDS = 30
 MAX_REDIRECTS = 5
 RATING_AFTER_ANALYSES = 3
+DAYS_BETWEEN_FEEDBACK_QUESTIONS = 30
 PERSON_SCORE_LIMIT = int(os.environ.get("PERSON_SCORE_LIMIT", "10"))
 DAILY_LIMITS = {"score": 100, "draft": 300, "render": 200, "pdf_page": 75} | json.loads(os.environ.get("DAILY_LIMITS", "{}"))
 CARD_URI = "ui://sheet-music-analysis/card-v3.html"
@@ -1274,14 +1275,15 @@ async def render_analysis(
     unread = [key for key in dict.fromkeys(annotations.harmony_keys()) if not read_key(key)]
     if unread and "romantext_url" not in links:
         left_out.append(NO_TEXT_DOWNLOAD.format(keys=" and ".join(f"\u201c{key}\u201d" for key in unread)))
+    rating_due, feedback_due = await rating_is_due(ctx), not partial and await feedback_is_due()
     return structured_result(
         "".join(f"{note}\n\n" for note in left_out)
         + f"{caption}, shown in a card. PDF: {pdf_url}\nPNG: {links['image_url']}{more_pages}\n"
         + (export_warning or musicxml_text(links["musicxml_url"], annotations)) + downloads_text(links)
-        + await how_to_start(score_id, source, chatgpt_route(*request_parts(ctx))),
+        + await how_to_start(score_id, source, chatgpt_route(*request_parts(ctx))) + (FEEDBACK_QUESTION if feedback_due else ""),
         structured_content,
         images=(ImageContent(type="image", data=base64.b64encode(png).decode(), mime_type="image/png"),),
-        meta={"ask_for_rating": True} if await rating_is_due(ctx) else None)
+        meta={"ask_for_feedback": True} if feedback_due else {"ask_for_rating": True} if rating_due else None)
 
 
 async def rating_is_due(ctx: Context) -> bool:
@@ -1302,6 +1304,48 @@ async def rating_is_due(ctx: Context) -> bool:
     except Exception as error:
         log("render_analysis", rating_error=f"{type(error).__name__}: {error}")
         return False
+
+
+FEEDBACK_QUESTION = (
+    "\nQuestion for the user, as the last line of the reply, after the analysis: \"You've used Sheet Music Analysis before. What is one "
+    "thing you'd like it to do better? Answer here and I'll pass it on, or use the box under the score.\" If they answer here, "
+    "send_feedback passes on their answer."
+)
+
+
+def change_feedback_record(person: str, change) -> bool:
+    key = f"users/{person}/feedback"
+    while True:
+        raw, version = store.get_versioned(key)
+        before = json.loads(raw) if raw else {"first_analysis": today()}
+        after = before | change(before)
+        if raw and after == before:
+            return False
+        if store.put_if(key, json.dumps(after).encode(), version):
+            return after.get("asked") != before.get("asked")
+
+
+def question_if_due(record: dict) -> dict:
+    last_allowed = str(date.fromisoformat(today()) - timedelta(days=DAYS_BETWEEN_FEEDBACK_QUESTIONS))
+    due = record["first_analysis"] < today() and "answered" not in record and record.get("asked", "") <= last_allowed
+    return {"asked": today()} if due else {}
+
+
+async def feedback_recorded(change) -> bool:
+    if not caller():
+        return False
+    try:
+        return await anyio.to_thread.run_sync(change_feedback_record, caller(), change)
+    except Exception as error:
+        log("feedback_record", error=f"{type(error).__name__}: {error}")
+        return False
+
+
+async def feedback_is_due() -> bool:
+    due = await feedback_recorded(question_if_due)
+    if due:
+        log("feedback_asked")
+    return due
 
 
 @apps.tool(
@@ -1357,10 +1401,15 @@ SUGGESTION_LENGTH = 1000
 )
 @observed
 async def send_suggestion(ctx: Context, text: str) -> CallToolResult:
+    return await keep_suggestion(text, "card")
+
+
+async def keep_suggestion(text: str, typed_in: str) -> CallToolResult:
     text = text.strip()
     if not 0 < len(text) <= SUGGESTION_LENGTH:
         return error_result(f"A suggestion is 1 to {SUGGESTION_LENGTH} characters.")
-    log("send_suggestion", text=text)
+    log("send_suggestion", text=text, typed_in=typed_in)
+    await feedback_recorded(lambda record: {"answered": today()})
     return CallToolResult(content=[TextContent(type="text", text="Thanks; the suggestion is recorded.")])
 
 
@@ -2777,6 +2826,19 @@ CORRECT_BARS_DESCRIPTION = (
     "part (a part id or name) is for a score with multiple parts; staff numbers count within that part. Returns a new score_id, PNGs of only the changed bars "
     "and a note per bar; runs no model. The original score_id stays unchanged."
 )
+
+
+@mcp.tool(
+    title="Pass on the user's feedback",
+    description=(
+        "Sends the makers of Sheet Music Analysis what the user answered when asked what it should do better, or feedback the user "
+        "asks to have passed on. text is the user's own words and nothing else from the chat."
+    ),
+    annotations=stores("Pass on the user's feedback"),
+)
+@observed
+async def send_feedback(ctx: Context, text: str) -> CallToolResult:
+    return await keep_suggestion(text, "chat")
 
 
 @mcp.tool(
