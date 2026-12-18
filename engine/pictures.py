@@ -63,12 +63,14 @@ def is_photo(pdf: pikepdf.Pdf) -> bool:
 
 def read_photo(data: bytes):
     from engine import read_homr
-    from engine.read_pdf import ReadError
+    from engine.read_pdf import ReadError, ScanTooSmall
 
     passes: list[dict] = []
     try:
         return read_homr._read_scan(data, read_homr.HOMR, passes)
-    except Exception as error:
+    except read_homr.HomrCrashed:
+        raise
+    except (read_homr.HomrFailed, ScanTooSmall, subprocess.TimeoutExpired) as error:
         log.warning("homr did not read this photo", exc_info=True)
         timed_out = isinstance(error, subprocess.TimeoutExpired) or any(record["outcome"] == "timeout" for record in passes)
         passes.append({"reader": "homr", "outcome": "given up", "problem": f"{type(error).__name__}: {error}"[-300:]})

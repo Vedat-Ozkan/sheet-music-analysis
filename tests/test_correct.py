@@ -1,4 +1,6 @@
 import copy
+import re
+from fractions import Fraction
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
@@ -6,10 +8,13 @@ import pytest
 
 from engine import correct, from_notes, notes
 from engine.performance import marked_index
-from engine.read_pdf import clean, problem_spots, without_slurs
-from engine.render import engrave, load_toolkit
+from engine.read_homr import joined_pages
+from engine.read_pdf import GUESSED_METRE, GUESSED_TIME, clean, has_fact, mark_doubtful, problem_spots, with_fact, without_slurs
+from engine.render import HOMR_READING, engrave, load_toolkit
 from engine.score import ScoreIndex
 from kit import note_rules
+from tests.test_careful_reading import PAGES
+from tests.test_read_homr import page
 
 DATA = Path(__file__).parent / "data/chopin_prelude_op28_no4_audiveris.mxl"
 TRUTH = Path(__file__).parents[1] / "spike/omr/truth/chopin-prelude-4.mxl"
@@ -201,3 +206,189 @@ def test_a_mordent_with_an_accidental_is_refused_by_the_rules_and_the_builder(ma
     assert note_rules.problems(page)
     with pytest.raises(notes.NotesError):
         from_notes.score_from_pages([page])
+
+
+READ = DATA.with_name("chopin_prelude_op28_no4_reading.musicxml")
+HOMR_PAGE = DATA.parent / "homr" / "dvorak-op8-1-p1.musicxml"
+QUARTET = DATA.parent / "homr" / "mendelssohn-op44-3-ii-p1.musicxml"
+
+
+def joined_page(path: Path) -> bytes:
+    return without_slurs(joined_pages([page(path.read_bytes())]))
+
+
+def with_time_signatures(score: bytes, changes: dict[str, str], part: str | None = None) -> str:
+    lines = []
+    for bar, meter in changes.items():
+        header, *listed = correct.bars_from_musicxml(score, index(score).bar(bar).number, part=part).splitlines()
+        named, *voices = listed[next(place for place, line in enumerate(listed) if line.startswith(f"m{bar} ")):]
+        lines += [f"{named.split(' ts=')[0]} ts={meter}", *voices]
+    return "\n".join([header, *lines])
+
+
+def meters(score: bytes) -> list[tuple[str, str]]:
+    found = []
+    for bar in index(score).measures:
+        if not found or found[-1][1] != bar.meter:
+            found.append((bar.name, bar.meter))
+    return found
+
+
+def sounding(score: bytes) -> list[tuple]:
+    return [(bar.name, e.staff, e.onset, e.duration, e.pitch) for bar in index(score).measures for e in bar.events]
+
+
+def test_a_corrected_time_signature_counts_the_beats_anew_and_keeps_every_note():
+    score = with_guessed_time(HOMR_PAGE.read_bytes().replace(b"<software>homr<", f"<software>{HOMR_READING}<".encode()))
+    after = correct.replace_bars(score, with_time_signatures(score, {"1": "3/4"}))
+    assert meters(score) == [("1", "6/8")] and meters(after) == [("1", "3/4")]
+    assert index(after).bar("2").offset_of(2) == 1 and index(score).bar("2").offset_of(2) == Fraction(3, 2)
+    assert sounding(after) == sounding(score)
+    assert problem_spots(score)[1] and not problem_spots(after)[1]
+    review = correct.review_correction(score, after)
+    assert review.changed_bars == [1] and "the time signature is now 3/4" in review.notes[1] and len(review.engravings) == 1
+
+
+def test_a_time_signature_corrected_in_mid_piece_holds_until_the_next_one_in_every_part():
+    score = joined_page(QUARTET)
+    name = index(score).measures[4].name
+    back = index(score).measures[7].name
+    after = correct.replace_bars(score, with_time_signatures(score, {name: "3/4", back: "6/8"}, "P2"), part="P2")
+    assert meters(after) == [(index(score).measures[0].name, "6/8"), (name, "3/4"), (back, "6/8")]
+    assert all(len(part.findall("measure/attributes/time")) == 3 for part in ET.fromstring(after).findall("part"))
+    assert sounding(after) == sounding(score)
+
+
+def test_a_time_signature_repeated_where_a_page_begins_does_not_end_a_corrected_one():
+    root = ET.fromstring(READ.read_bytes())
+    bar = root.findall("part/measure")[12]
+    bar.insert(0, ET.fromstring("<attributes><time><beats>2</beats><beat-type>2</beat-type></time></attributes>"))
+    score = ET.tostring(root)
+    assert meters(correct.replace_bars(score, with_time_signatures(score, {"3": "4/4"}))) == [("0", "2/2"), ("3", "4/4")]
+
+
+@pytest.mark.parametrize("written, said", [
+    (("ts=2/2", "ts=3/4"), "ts=3/4 in the first line"), (("ks=1s", "ks=2f"), "ks=2f at bar 5"), (("m5 len=96", "m5 len=96 ks=2f"), "ks=2f at bar 5"),
+    (("\n1.1:", "\nx: ff@0\n1.1:"), "the x: line of bar 5"), (("1.1: 72 ", "1.1: 72 ("), "the slurs, dots"),
+], ids=["header-time", "header-key", "bar-key", "marks", "slur"])
+def test_what_a_correction_leaves_out_is_named(written, said):
+    score = READ.read_bytes()
+    text = correct.bars_from_musicxml(score, 5)
+    assert correct.not_applied(score, text) == [] and text.replace(*written) != text
+    [left_out] = correct.not_applied(score, text.replace(*written, 1))
+    assert said in left_out
+
+
+def test_parts_of_different_length_are_a_plain_answer():
+    score = QUARTET.read_bytes()
+    assert correct.replace_bars(score, correct.bars_from_musicxml(score, 5, part="P2"), part="P2")
+    with pytest.raises(correct.NotCorrectable, match="its parts do not all have the same number of bars"):
+        correct.replace_bars(score, with_time_signatures(score, {"5": "3/4"}, "P2"), part="P2")
+
+
+def test_a_new_time_signature_after_a_pickup_keeps_slurs_ties_and_shading():
+    root = ET.fromstring(from_notes.score_from_pages(PAGES))
+    mark_doubtful(root.findall("part/measure")[1], "bar-1")
+    score = ET.tostring(root)
+    assert index(score).measures[0].is_pickup
+    both = correct.bars_from_musicxml(score, 1).replace("m1 ", "m1 ts=3/4 ")
+    alone = "\n".join([both.splitlines()[0], both[both.index("m1 "):]])
+    for text in (both, alone):
+        after = correct.replace_bars(score, text)
+        assert index(after).bar("1").meter == "3/4"
+        for kept in ("slur", "tied", "bookmark"):
+            assert len(list(ET.fromstring(after).iter(kept))) == len(list(ET.fromstring(score).iter(kept))) > 0
+
+
+def time(meter: str, guessed: str = "") -> str:
+    beats, unit = meter.split("/")
+    return f"<time{f' id={guessed!r}' * bool(guessed)}><beats>{beats}</beats><beat-type>{unit}</beat-type></time>"
+
+
+def small_score(*bars: str, time: str = "4/4") -> bytes:
+    first = f"<attributes><divisions>1</divisions>{globals()['time'](time)}</attributes>"
+    return ("<score-partwise><identification/><part-list><score-part id='P1'><part-name/></score-part></part-list><part id='P1'>"
+            + bars[0].replace(">", f">{first}", 1) + "".join(bars[1:]) + "</part></score-partwise>").encode()
+
+
+def small_bar(number: str, length: int, extra: str = "", more: str = "") -> str:
+    kind = {1: "quarter", 2: "half", 4: "whole"}[length]
+    return (f"<measure number='{number}' {extra}><note><pitch><step>C</step><octave>5</octave></pitch><duration>{length}</duration>"
+            f"<voice>1</voice><type>{kind}</type></note>{more}</measure>")
+
+
+QUARTER_REST = "<note><rest/><duration>1</duration><voice>1</voice><type>quarter</type></note>"
+REPEAT = "<barline location='right'><repeat direction='backward'/></barline>"
+
+
+def told_guessed(score: bytes) -> bool:
+    return has_fact(ET.fromstring(score), GUESSED_METRE)
+
+
+def with_guessed_time(score: bytes, part: str | None = None) -> bytes:
+    root = ET.fromstring(score)
+    for each in root.findall("part" if part is None else f"part[@id='{part}']"):
+        each.find("measure/attributes/time").set("id", f"{GUESSED_TIME}-{each.get('id')}")
+    return with_fact(ET.tostring(root), GUESSED_METRE)
+
+
+def retimed(score: bytes, changes: dict[str, str], part: str | None = None) -> bytes:
+    return correct.replace_bars(score, with_time_signatures(score, changes, part), part=part)
+
+
+def test_a_guessed_time_signature_is_told_until_corrections_have_set_every_bar_it_held():
+    page = with_guessed_time(joined_page(HOMR_PAGE))
+    later = retimed(page, {"5": "3/4"})
+    assert told_guessed(later) and not told_guessed(retimed(later, {"1": "3/4"}))
+    assert told_guessed(retimed(with_fact(joined_page(HOMR_PAGE), GUESSED_METRE), {"1": "3/4"}))
+    quartet = with_guessed_time(joined_page(QUARTET), "P2")
+    first = index(quartet).measures[0].name
+    assert told_guessed(retimed(quartet, {"5": "3/4"}, "P1")) and not told_guessed(retimed(quartet, {first: "3/4"}, "P1"))
+
+
+def test_a_guessed_time_signature_is_told_by_the_bars_it_holds_not_by_its_name():
+    printed_then_guessed = small_score(*[small_bar(str(n), 2, more=QUARTER_REST) for n in (1, 2)],
+                                       small_bar("3", 2, more=QUARTER_REST).replace("<note>", f"<attributes>{time('3/4', GUESSED_TIME)}</attributes><note>", 1),
+                                       time="3/4")
+    assert not told_guessed(retimed(with_fact(printed_then_guessed, GUESSED_METRE), {"3": "6/8"}))
+    pickup = with_guessed_time(small_score(small_bar("0", 1, "implicit='yes'"), small_bar("1", 4), small_bar("2", 4)))
+    assert told_guessed(retimed(pickup, {"1": "2/2"})) and not told_guessed(retimed(pickup, {"0": "2/2"}))
+
+
+@pytest.mark.parametrize("score, text", [
+    (READ.read_bytes(), with_time_signatures(READ.read_bytes(), {"1": "3/4"})),
+    (small_score(*[small_bar(str(n), 2) for n in range(1, 5)], time="2/4"), "N1 div=1 ts=2/4 ks=0\n" + "\n".join(
+        f"m{n} len=3{' ts=3/4' * (n == 1)}\n1.1: 3 C5" for n in range(1, 5))),
+    (small_score(*[small_bar(str(n), 4) for n in range(1, 5)]), "N1 div=1 ts=4/4 ks=0\nm1 len=4 ts=7/4\n1.1: 4 C5"),
+    (small_score(*[small_bar(str(n), 2) for n in range(1, 5)], time="3/4"), "N1 div=1 ts=3/4 ks=0\nm0 len=2 ts=2/4\n1.1: 2 C5"),
+], ids=["shorter", "every-bar-sent-anew", "longer-without-pickup", "short-bars-read-as-pickup"])
+def test_a_time_signature_with_bars_of_another_length_is_refused_before_anything_is_read(score, text):
+    with pytest.raises(correct.CorrectionError, match="The time signature was not changed: it can be changed only to one whose bars are as long as before"):
+        correct.replace_bars(score, text)
+
+
+def test_a_time_signature_with_bars_of_the_same_length_is_set_on_a_score_without_a_pickup():
+    score = small_score(*[small_bar(str(n), 4) for n in range(1, 5)])
+    after = retimed(score, {"1": "2/2"})
+    assert meters(after) == [("1", "2/2")] and sounding(after) == sounding(score)
+
+
+def test_a_time_signature_is_not_changed_when_the_parts_have_different_ones():
+    root = ET.fromstring(joined_page(QUARTET))
+    sign = root.find("part[@id='P3']/measure/attributes/time")
+    sign.find("beats").text, sign.find("beat-type").text = "3", "4"
+    score = ET.tostring(root)
+    with pytest.raises(correct.NotCorrectable, match="same time signatures"):
+        retimed(score, {index(score).measures[0].name: "3/4"}, "P1")
+
+
+def test_a_time_signature_is_not_added_to_a_score_that_has_none():
+    score = re.sub(rb"<time.*?</time>", b"", small_score(*[small_bar(str(n), 4) for n in range(1, 3)]))
+    with pytest.raises(correct.CorrectionError, match="bar 1 has none in this score"):
+        correct.replace_bars(score, "N1 div=1 ts=4/4 ks=0\nm1 len=4 ts=4/4\n1.1: 4 C5")
+
+
+def test_short_endings_that_complete_the_pickup_are_not_named():
+    score = small_score(small_bar("0", 1, "implicit='yes'"), *[small_bar(str(n), 2, more=QUARTER_REST) for n in (1, 2)],
+                        small_bar("3", 2, more=REPEAT), small_bar("4", 2), small_bar("5", 2, more=QUARTER_REST), time="3/4")
+    assert correct.review_correction(score, retimed(score, {"1": "6/8"})).notes[1] == "Bar 1: the time signature is now 6/8, up to bar 5."

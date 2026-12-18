@@ -63,11 +63,9 @@ def read_score(path: Path, cleaned: bool) -> bytes:
 
 
 def part_ids(score: bytes) -> list[str]:
-    if score[:2] == b"PK":
-        with zipfile.ZipFile(io.BytesIO(score)) as archive:
-            container = ET.fromstring(archive.read("META-INF/container.xml"))
-            score = archive.read(next(e.get("full-path") for e in container.iter() if e.tag.endswith("rootfile")))
-    root = ET.fromstring(score)
+    from engine.render import musicxml_file
+
+    root = ET.fromstring(musicxml_file(score))
     if root.tag != "score-partwise":
         return []
     return [part.get("id") for part in root.findall("part")]

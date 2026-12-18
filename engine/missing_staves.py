@@ -1,0 +1,148 @@
+from __future__ import annotations
+
+import os
+import tempfile
+import xml.etree.ElementTree as ET
+from itertools import combinations
+
+import numpy as np
+
+STAFF_HEIGHT = 40
+MOST_UNREAD = 3
+FEWEST_READ = 3
+FIT_WITHIN = 0.5
+LINE_FILL, LINE_NEAR, LINE_FAR, LINE_ALONE = 0.8, 2, 16, 2
+NEIGHBOUR_FILL, BAR_LINE_INK, FEWEST_BAR_LINES = 0.3, 0.95, 2
+
+
+def printed_staves(data: bytes, *numbers: int) -> list[dict | None]:
+    from engine.picture_check import page_image
+    from kit import notetool
+
+    pages = []
+    with tempfile.TemporaryDirectory() as folder:
+        path = os.path.join(folder, "page.png")
+        for number in numbers:
+            page_image(data, number, path)
+            try:
+                image, systems = notetool.analyse(path)
+            except SystemExit:
+                pages.append(None)
+                continue
+            pages.append({"space": float(np.median([system["sp"] for system in systems])),
+                          "systems": [{"tops": [float(staff["L"][0][_middle(system)]) for staff in system["staves"]],
+                                       "one_line": _one_line_staves(image < 0.5, systems, index)}
+                                      for index, system in enumerate(systems)]})
+    return pages
+
+
+def _middle(system: dict) -> int:
+    return (system["x0"] + system["x1"]) // 2
+
+
+def _one_line_staves(ink: np.ndarray, systems: list[dict], index: int) -> int:
+    system = systems[index]
+    space, middle = system["sp"], _middle(system)
+    top, bottom = system["staves"][0]["L"][0][middle], system["staves"][-1]["L"][4][middle]
+    above = systems[index - 1]["staves"][-1]["L"][4][middle] + LINE_NEAR * space if index else 0
+    below = systems[index + 1]["staves"][0]["L"][0][middle] - LINE_NEAR * space if index + 1 < len(systems) else len(ink)
+    filled = ink[:, system["x0"]:system["x1"] + 1].mean(1)
+    sides = ((range(int(bottom + LINE_NEAR * space), int(min(bottom + LINE_FAR * space, below))), system["staves"][-1]["L"][0]),
+             (range(int(top - LINE_NEAR * space), int(max(top - LINE_FAR * space, above)), -1), system["staves"][0]["L"][4]))
+    found = 0
+    for rows, far_line in sides:
+        line = next((row for row in rows if filled[row] >= LINE_FILL and _alone(filled, row, space)), None)
+        found += int(line is not None and _bar_lines_to(ink, system, far_line, line) >= FEWEST_BAR_LINES)
+    return found
+
+
+def _alone(filled: np.ndarray, row: int, space: float) -> bool:
+    return not any(filled[other] >= NEIGHBOUR_FILL for other in range(max(0, int(row - LINE_ALONE * space)), min(len(filled), int(row + LINE_ALONE * space)))
+                   if abs(other - row) > space / 2)
+
+
+def _bar_lines_to(ink: np.ndarray, system: dict, far_line: np.ndarray, line: int) -> int:
+    runs: list[list[int]] = []
+    for x in range(system["x0"], system["x1"] + 1):
+        first, end = sorted((int(far_line[x]), line))
+        if ink[first:end + 1, max(x - 1, 0):x + 2].any(1).mean() < BAR_LINE_INK:
+            continue
+        if runs and x - runs[-1][-1] <= 2:
+            runs[-1].append(x)
+        else:
+            runs.append([x])
+    return sum(len(run) <= system["sp"] for run in runs)
+
+
+def read_staves(score: bytes) -> list[list[dict]] | None:
+    root = ET.fromstring(score)
+    parts = root.findall("part")
+    staves = [int(part.findtext("measure/attributes/staves") or 1) for part in parts]
+    pages: list[list[dict]] = []
+    bottom = 0.0
+    for position, bars in enumerate(zip(*(part.findall("measure") for part in parts)), start=1):
+        prints = [bar.find("print") for bar in bars]
+        starts = prints[0] is not None and (prints[0].get("new-system") == "yes" or prints[0].get("new-page") == "yes")
+        if pages and not starts:
+            pages[-1][-1]["positions"].append(position)
+            continue
+        if not pages or prints[0] is not None and prints[0].get("new-page") == "yes":
+            pages.append([])
+            bottom = float(root.findtext("defaults/page-layout/page-margins/top-margin") or 0)
+        tops = _staff_tops(prints, staves, bottom)
+        if tops is None:
+            return None
+        pages[-1].append({"positions": [position], "tops": tops})
+        bottom = tops[-1] + STAFF_HEIGHT if tops else bottom
+    return pages
+
+
+def _staff_tops(prints: list, staves: list[int], bottom: float) -> list[float] | None:
+    tops: list[float] = []
+    for laid_out, count in zip(prints, staves):
+        system = laid_out.find("system-layout") if laid_out is not None else None
+        if system is None:
+            continue
+        for staff in range(1, count + 1):
+            if not tops and staff == 1:
+                gap = system.findtext("top-system-distance") or system.findtext("system-distance")
+                start = bottom
+            else:
+                gap = laid_out.findtext(f"staff-layout[@number='{staff}']/staff-distance")
+                start = tops[-1] + STAFF_HEIGHT
+            if gap is None:
+                return None
+            tops.append(start + float(gap))
+    return tops
+
+
+def systems_without_a_staff(printed: dict, read: list[dict]) -> list[list[int]]:
+    shown = [(top, group) for group, system in enumerate(printed["systems"]) for top in system["tops"]]
+    found = [(top, system) for system, laid_out in enumerate(read) for top in laid_out["tops"]]
+    unread = len(shown) - len(found)
+    if not 0 <= unread <= MOST_UNREAD or len(found) < FEWEST_READ:
+        return []
+    heights = np.stack([[top for top, _ in found], np.ones(len(found))], 1)
+    best = None
+    for left_out in combinations(range(len(shown)), unread):
+        kept = np.array([top for index, (top, _) in enumerate(shown) if index not in left_out])
+        (scale, shift), *_ = np.linalg.lstsq(heights, kept, rcond=None)
+        error = np.abs(heights @ (scale, shift) - kept).max()
+        if scale > 0 and (best is None or error < best[0]):
+            best = (error, left_out)
+    if best is None or best[0] >= FIT_WITHIN * printed["space"]:
+        return []
+    left_out = best[1]
+    kept_groups = [group for index, (_, group) in enumerate(shown) if index not in left_out]
+    missing = {group: printed["systems"][group]["one_line"] for group in range(len(printed["systems"]))}
+    for index in left_out:
+        missing[shown[index][1]] += 1
+    systems = sorted({system for group, (_, system) in zip(kept_groups, found) if missing[group]})
+    return [read[system]["positions"] for system in systems]
+
+
+def positions_without_a_staff(printed: list[dict | None], read: list[list[dict]]) -> list[int]:
+    if len(printed) != len(read):
+        return []
+    return sorted({position for page, systems in zip(printed, read) if page
+                   for positions in systems_without_a_staff(page, systems) for position in positions})

@@ -12,6 +12,7 @@ import time
 import urllib.error
 import urllib.request
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -1054,3 +1055,24 @@ def test_photos_are_promised_only_where_homr_reads_scans(tmp_path, reader, promi
     for text in shown:
         assert ("photo of one printed page" in text) == ("JPEG" in text) == promised and "MIDI" in text
     assert (".heic" in card) == promised
+
+
+@pytest.mark.parametrize("groups", [((1, 2, 3, 4, 5, 6), (7, 8)), ((7, 8), (3, 4), (5, 6), (1, 2)), ((1, 2, 3, 4, 5, 6, 7, 8),) * 3])
+def test_groups_handed_in_by_calls_at_the_same_moment_end_in_one_whole_score_counted_once(tmp_path, groups):
+    (tmp_path / "scores").mkdir()
+    (tmp_path / "scores" / "PRELUDE1.reading").write_text(json.dumps({"pages": 8}))
+    (tmp_path / "scores" / "PRELUDE1").write_bytes(NOCTURNE.read_bytes())
+    groups = [[f"N1 page={page} div=1 ts=4/4 ks=0\nm{page} len=4\n1.1: 4 C4" for page in group] for group in groups]
+    with running_server(tmp_path, CAREFUL_READING="chatgpt,claude") as (url, _):
+        steps = careful_call(url, CLAUDE, "careful_reading", score_id="PRELUDE1")["content"][0]["text"]
+        own = re.search(r"own score_id \((\w+)\)", steps)[1]
+
+        def handed_in(pages):
+            return careful_call(url, CLAUDE, "use_careful_reading", score_id=own, pages=pages)["content"][0]["text"]
+
+        with ThreadPoolExecutor(len(groups)) as calls:
+            answers = list(calls.map(handed_in, groups))
+        again = [handed_in(pages) for pages in groups]
+    whole = {answer for answer in answers if "The careful reading is stored: measures 1 to 8." in answer}
+    assert len(whole) == 1 and set(again) == whole
+    assert sum(json.loads(path.read_text())["draft"] for path in tmp_path.glob("usage/*.json")) == 1

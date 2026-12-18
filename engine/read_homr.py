@@ -28,15 +28,21 @@ PAGE_WIDTH = 2480
 SHARP_SCAN_SPACING = 4.5
 SMALLEST_USEFUL_SPACING = 3.5
 WIDEST_PICKUP = 0.7
-READER = f"homr-1.0-c9e60c0-a7-else-{ours.READER}"
+TOO_TALL = 3
+READER = f"homr-1.0-c9e60c0-a8-else-{ours.READER}"
 RENDER_PAGES = Path(__file__).with_name("homr_pages.py")
 READ_IMAGES = Path(__file__).with_name("homr_read.py")
 CERTAINTY = re.compile("cost of the lengths, least certain length, pitch, accidental: (.+)")
 RIGHT_BARS = json.loads(Path(__file__).with_name("homr_right_bars.json").read_text())
+NO_STAVES = ours.KNOWN_PROBLEMS["No regularly spaced lines found"]
 TIMED = {"note", "backup", "forward"}
 
 
 class HomrFailed(Exception):
+    pass
+
+
+class HomrCrashed(HomrFailed):
     pass
 
 
@@ -70,28 +76,40 @@ def _read_scan(data: bytes, homr: str, passes: list[dict], audiveris: str = ours
         source = Path(work) / "score.pdf"
         source.write_bytes(data)
         env = {"PATH": os.defpath, "HOME": work}
-        subprocess.run([homr, "-I", str(RENDER_PAGES), str(source), work, str(PAGE_WIDTH), str(ours.MOST_DRAWN_PIXELS)],
-                       env=env, check=True, capture_output=True, timeout=HOMR_SECONDS)
+        drawn = subprocess.run([homr, "-I", str(RENDER_PAGES), str(source), work, str(PAGE_WIDTH), str(ours.MOST_DRAWN_PIXELS), str(TOO_TALL)],
+                               env=env, capture_output=True, timeout=HOMR_SECONDS)
+        if drawn.returncode == TOO_TALL:
+            raise HomrFailed(drawn.stderr.decode(errors="replace").strip())
+        drawn.check_returncode()
         images = {number: Path(work) / f"page-{number}.png" for number in range(1, len(pdf.pages) + 1)}
         records = _read_images(homr, images, env, deadline)
         passes += records
         read = {record["page"]: ET.fromstring(images[record["page"]].with_suffix(".musicxml").read_bytes(), parser=_with_comments())
                 for record in records if record["outcome"] == "done"}
     if not read:
-        raise HomrFailed("; ".join(f"page {record['page']}: {record.get('problem', record['outcome'])}" for record in records))
+        crashed = any(record["outcome"] == "crashed" for record in records)
+        raise (HomrCrashed if crashed else HomrFailed)("; ".join(f"page {record['page']}: {record.get('problem', record['outcome'])}" for record in records))
     heads = {record["page"]: record["note_head"] for record in records if record["outcome"] == "done" and "note_head" in record}
     spacing = ours.scan_staff_spacing(data, heads, lambda width: PAGE_WIDTH / width)
     if spacing is not None and spacing < SMALLEST_USEFUL_SPACING:
         raise ours.ScanTooSmall(ours.SCAN_TOO_SMALL.format(ours._pixels(max(1, round(spacing))), ours.SHARP_SCAN_INTERLINE), passes, lasting=True)
-    layouts = [_layout(page) for page in read.values()]
-    for record in records:
-        if record["outcome"] not in ("done", "no music"):
-            page = _read_by_ours(data, record["page"], audiveris, deadline, passes)
-            if _layout(page) not in layouts:
-                raise HomrFailed(f"page {record['page']}: our reader found other staves there than homr on the other pages")
-            read[record["page"]] = page
+    staves_homr_found = {_staves_in_all(page) for page in read.values()}
+    without_music = [record["page"] for record in records if record["outcome"] == "no music"]
+    with_other_staves = []
+    for number in [record["page"] for record in records if record["outcome"] not in ("done", "no music")]:
+        page = _read_by_ours(data, number, audiveris, deadline, passes)
+        if page is None:
+            without_music.append(number)
+        elif _staves_in_all(page) in staves_homr_found:
+            read[number] = page
+        else:
+            with_other_staves.append(number)
+    if len(with_other_staves) > len(read):
+        raise HomrFailed(f"our reader found other staves on pages {with_other_staves} than homr on the other pages")
     musicxml = joined_pages([page for _, page in sorted(read.items())])
-    return PdfReading(musicxml, len(images), True, [record["page"] for record in records if record["outcome"] == "no music"], passes,
+    if ours.guessed_times(ET.fromstring(musicxml)):
+        musicxml = ours.with_fact(musicxml, ours.GUESSED_METRE)
+    return PdfReading(musicxml, len(images), True, sorted(without_music + with_other_staves), passes,
                       low_resolution=spacing is not None and spacing < SHARP_SCAN_SPACING)
 
 
@@ -103,10 +121,17 @@ def _layout(page: ET.Element) -> list[str]:
     return [part.findtext("measure/attributes/staves", "1") for part in page.findall("part")]
 
 
-def _read_by_ours(data: bytes, page: int, audiveris: str, deadline: float, passes: list[dict]) -> ET.Element:
+def _staves_in_all(page: ET.Element) -> int:
+    return sum(map(int, _layout(page)))
+
+
+def _read_by_ours(data: bytes, page: int, audiveris: str, deadline: float, passes: list[dict]) -> ET.Element | None:
     try:
         reading = ours.read_pdf(ours.only_pages(data, [page]), audiveris, seconds=deadline - time.monotonic())
     except ours.ReadError as error:
+        if error.passes and all(NO_STAVES in record.get("problems", []) for record in error.passes):
+            passes += [record | {"page": page} for record in error.passes]
+            return None
         raise HomrFailed(f"page {page}: our reader did not read it either: {error}") from error
     passes += [record | {"page": page} for record in reading.passes]
     return ET.fromstring(reading.musicxml)

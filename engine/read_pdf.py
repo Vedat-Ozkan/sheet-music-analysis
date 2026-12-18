@@ -30,6 +30,7 @@ from music21 import instrument
 
 from engine import text, tint, verovio_workers
 from engine.errors import UserError
+from engine.missing_staves import positions_without_a_staff, printed_staves, read_staves
 from engine.overlay import S, Box, PageLayout
 from engine.render import Engraving, ScoreError, load_toolkit, read_by_homr, score_index, xml_text
 from engine.score import NOTE_TYPE_LENGTH, TOLERANCE, ScoreIndex, bar_length, musicxml_meter
@@ -67,14 +68,18 @@ SCAN_WARNING = "Scanned pages often have reading mistakes, so the analysis may b
 SLURS_LEFT_OUT = "Slurs are not read, because they are often misread from PDFs."
 MAY_BE_MISREAD = ("may be misread: the reader was not sure of the notes or their lengths there. Bars without shading can be wrong too: "
                   "in our tests on old scans, about 1 in 5 of them had a mistake.")
+STAFF_NOT_READ = "{bars} {verb} missing a staff that is printed in your copy, so that music is left out (shaded)."
+METRE_GUESSED = ("A time signature (the two numbers that say how many beats are in a bar) could not be read, so I worked it out from "
+                 "the length of the bars. Please compare it with your score: if it is wrong, the beat numbers in the analysis are wrong too.")
 SHOWN = 4
 DEFAULT_PART_NAMES = {"Voice", "NoName"}
 INSTRUMENT_NAMES = sorted({kind().instrumentName for _, kind in inspect.getmembers(instrument, inspect.isclass)
                            if issubclass(kind, instrument.Instrument) and kind().instrumentName} - DEFAULT_PART_NAMES)
 SAME_BAR_WIDTH = 0.02
 PICKUP_SPREAD = 1 / 3
-ASSUMED_PICKUP = "assumed-pickup"
-DOUBTFUL = "doubtful"
+ASSUMED_PICKUP, GUESSED_METRE = "assumed-pickup", "guessed-metre"
+GUESSED_TIME = "guessed-time"
+DOUBTFUL, UNREAD_STAFF = "doubtful", "unread-staff"
 DOUBLE_BARS = {"light-light", "light-heavy", "heavy-light", "heavy-heavy"}
 _SWITCH = "org.audiveris.omr.sheet.ProcessingSwitches."
 _BASE = ["-option", _SWITCH + "indentations=false",
@@ -87,7 +92,7 @@ SETTINGS = [_BASE, _BASE + _SMALL + ["-option", _SWITCH + "implicitTuplets=true"
 THIN_BEAM_SETTINGS = [setting + ["-option", "org.audiveris.omr.sheet.ScaleBuilder.beamMinFraction=0.2"]
                       for setting in SETTINGS]
 _LELAND = ["-option", "org.audiveris.omr.ui.symbol.MusicFont.defaultMusicFamily=Leland"]
-READER = "5.11.0-sma.8-best2-tuplet-rests-eight-leland-ocr-r9-page-size-marks-thin-beams-fingering"
+READER = "5.11.0-sma.9-best2-tuplet-rests-eight-leland-ocr-r9-page-size-marks-thin-beams-fingering"
 MIN_NOTES = 0.95
 RETRY_ABOVE = 3
 
@@ -123,12 +128,17 @@ def notice(score: bytes, scan: bool, skipped: list[int], spots=None, low_resolut
     if skipped:
         pages = ", ".join(str(page) for page in skipped)
         text += f" Page{'s' if len(skipped) > 1 else ''} {pages} could not be read, so that music is missing."
+    if unread := bars_without_a_staff(score):
+        index = score_index(score)
+        text += " " + STAFF_NOT_READ.format(bars=_numbers([index.measure(bar).printed for bar in unread]),
+                                            verb="is" if len(unread) == 1 else "are")
     uneven, guessed = spots or problem_spots(score)
+    by_homr = read_by_homr(xml_text(score))
     if guessed:
-        text += " No time signature was read, so bars were checked against the most common bar length."
+        text += f" {METRE_GUESSED}" if by_homr else " No time signature was read, so bars were checked against the most common bar length."
     if uneven:
         who = f"The shaded bars ({_numbers(uneven)[5:]})" if len(uneven) > SHOWN else f"{_numbers(uneven)} (shaded)"
-        if read_by_homr(xml_text(score)):
+        if by_homr:
             text += f" {who} {MAY_BE_MISREAD}"
         else:
             text += f" {who} {'looks' if len(uneven) == 1 else 'look'} misread: the beats don't add up, or notes that should line up don't."
@@ -146,7 +156,7 @@ def _numbers(bars: list[int]) -> str:
 
 def problem_spots(score: bytes) -> tuple[list[int], bool]:
     if read_by_homr(xml_text(score)):
-        return marked_doubtful(score), False
+        return marked_doubtful(score), has_fact(ET.fromstring(score), GUESSED_METRE)
     return _problem_spots(score, timing=True)
 
 
@@ -159,9 +169,40 @@ def is_doubt_mark(element: ET.Element) -> bool:
 
 
 def marked_doubtful(score: bytes) -> list[int]:
+    return _marked(score, is_doubt_mark)
+
+
+def bars_without_a_staff(score: bytes) -> list[int]:
+    return _marked(score, lambda element: element.tag == "bookmark" and element.get("id", "").startswith(UNREAD_STAFF))
+
+
+def _marked(score: bytes, is_mark) -> list[int]:
     marked = {position for part in ET.fromstring(score).iter("part") for position, bar in enumerate(part.iter("measure"), start=1)
-              if any(map(is_doubt_mark, bar))}
+              if any(map(is_mark, bar))}
+    if not marked:
+        return []
     return [measure.number for measure in score_index(score).measures if any(segment.index in marked for segment in measure.segments)]
+
+
+def shaded_bars(score: bytes, uneven: list[int]) -> list[int]:
+    return sorted(set(uneven) | set(bars_without_a_staff(score)))
+
+
+def with_unread_staves_marked(reading: PdfReading, data: bytes) -> PdfReading:
+    laid_out = read_staves(reading.musicxml)
+    if not laid_out:
+        return reading
+    pages = [number for number in range(1, len(open_pdf(data).pages) + 1) if number not in reading.skipped]
+    printed = _drawn_apart(printed_staves, data, *pages)
+    positions = positions_without_a_staff(printed, laid_out) if printed else []
+    if not positions:
+        return reading
+    root = ET.fromstring(reading.musicxml)
+    bars = root.find("part").findall("measure")
+    for position in positions:
+        ET.SubElement(bars[position - 1], "bookmark", id=f"{UNREAD_STAFF}-{position}")
+    reading.musicxml = ET.tostring(root, encoding="utf-8", xml_declaration=True)
+    return reading
 
 
 def _problem_spots(score: bytes, *, timing: bool) -> tuple[list[int], bool]:
@@ -222,7 +263,7 @@ def _problem_spots(score: bytes, *, timing: bool) -> tuple[list[int], bool]:
             guessed = True
             part_bars = [(position, number, common[0][0], voices) for position, number, _, voices in part_bars]
         bars.extend((*bar, guessed) for bar in part_bars if bar[2])
-    sure_pickup = bool(measures) and measures[0].is_pickup and not has_assumed_pickup(root)
+    sure_pickup = bool(measures) and measures[0].is_pickup and not has_fact(root, ASSUMED_PICKUP)
     uneven = []
     for i, (position, number, full, voices, guessed) in enumerate(bars):
         longest = max(voices.values())
@@ -269,8 +310,9 @@ TOP_CLEARANCE = 3 * tint.SPACE
 
 
 def preview(score: bytes, spots=None) -> Engraving:
-    spots = spots or problem_spots(score)
-    return shade(load_toolkit(score, PREVIEW_OPTIONS, labelled_bars=spots[0]), spots)
+    uneven, guessed = spots or problem_spots(score)
+    shaded = shaded_bars(score, uneven)
+    return shade(load_toolkit(score, PREVIEW_OPTIONS, labelled_bars=shaded), (shaded, guessed))
 
 
 def _ending_brackets(layout: PageLayout) -> list[Box]:
@@ -433,10 +475,10 @@ def _drawn_apart(work, data: bytes, *numbers: int):
     try:
         answered = subprocess.run(command, input=data, stdout=subprocess.PIPE, timeout=STAFF_CHECK_SECONDS, check=True,
                                   cwd=Path(__file__).parent.parent)
-    except subprocess.SubprocessError as error:
+        return json.loads(answered.stdout)
+    except (subprocess.SubprocessError, OSError, ValueError) as error:
         log.warning("Staves not looked for: %s", type(error).__name__)
         return None
-    return json.loads(answered.stdout)
 
 
 def answer(work) -> None:
@@ -681,8 +723,8 @@ def read_pdf(data: bytes, audiveris: str = AUDIVERIS, raw=None, seconds: float =
     data = without_oversize_pages(data)
     deadline = time.monotonic() + seconds
     try:
-        return _resolution_checked(_read_with_every_setting(data, audiveris, raw, pages, scan, leland, deadline),
-                                   data, scan)
+        return with_unread_staves_marked(
+            _resolution_checked(_read_with_every_setting(data, audiveris, raw, pages, scan, leland, deadline), data, scan), data)
     except ReadError as error:
         interlines = [value for record in error.passes for value in record.get("too_close_interlines", []) if value]
         if not interlines:
@@ -697,7 +739,7 @@ def read_pdf(data: bytes, audiveris: str = AUDIVERIS, raw=None, seconds: float =
         error.passes = [*first_passes, *retry_passes]
         raise _explained(error, scan, (data, first_passes), (enlarged, retry_passes))
     reading.passes = [*first_passes, *reading.passes]
-    return reading
+    return with_unread_staves_marked(reading, enlarged)
 
 
 def _resolution_checked(reading: PdfReading, data: bytes, scan: bool) -> PdfReading:
@@ -1321,16 +1363,31 @@ def number_packed_pickup(score: bytes) -> bytes | None:
         for bar in part.findall("measure"):
             _shift_number(bar, -1)
         part.find("measure").set("implicit", "yes")
+    return with_fact(ET.tostring(root), ASSUMED_PICKUP)
+
+
+def with_fact(score: bytes, fact: str) -> bytes:
+    root = ET.fromstring(score)
     identification = root.find("identification")
     details = identification.find("miscellaneous")
     if details is None:
         details = ET.SubElement(identification, "miscellaneous")
-    ET.SubElement(details, "miscellaneous-field", name=ASSUMED_PICKUP)
+    ET.SubElement(details, "miscellaneous-field", name=fact)
     return ET.tostring(root, encoding="utf-8", xml_declaration=True)
 
 
-def has_assumed_pickup(root: ET.Element) -> bool:
-    return root.find(f"identification/miscellaneous/miscellaneous-field[@name='{ASSUMED_PICKUP}']") is not None
+def without_fact(root: ET.Element, fact: str) -> None:
+    for details in root.findall("identification/miscellaneous"):
+        for told in details.findall(f"miscellaneous-field[@name='{fact}']"):
+            details.remove(told)
+
+
+def guessed_times(root: ET.Element) -> list[ET.Element]:
+    return [sign for sign in root.iter("time") if sign.get("id", "").startswith(GUESSED_TIME)]
+
+
+def has_fact(root: ET.Element, fact: str) -> bool:
+    return root.find(f"identification/miscellaneous/miscellaneous-field[@name='{fact}']") is not None
 
 
 def _notes_spread(bars: tuple[ET.Element, ...]) -> float:

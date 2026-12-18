@@ -12,10 +12,11 @@ from music21.duration import Duration
 
 from engine import notes, tint
 from engine.errors import UserError
+from engine.midi_score import without_assumed_meter
 from engine.overlay import Box, PageLayout
-from engine.read_pdf import has_assumed_pickup, is_doubt_mark
+from engine.read_pdf import ASSUMED_PICKUP, GUESSED_METRE, guessed_times, has_fact, is_doubt_mark, without_fact
 from engine.render import Engraving, incoming_ties, load_toolkit, musicxml_text, score_index, shorten_ties
-from engine.score import PITCH, Mark, ScoreIndex, spelled
+from engine.score import PITCH, Mark, Measure, ScoreIndex, parse_meter, spelled
 
 
 class CorrectionError(UserError):
@@ -31,6 +32,7 @@ class CorrectionFault(Exception):
 
 
 ACCIDENTALS = {-3: "triple-flat", -2: "flat-flat", -1: "flat", 0: "natural", 1: "sharp", 2: "double-sharp", 3: "triple-sharp"}
+BEFORE_TIME = {"footnote", "level", "divisions", "key"}
 AFTER_ACCIDENTAL = {"time-modification", "stem", "notehead", "staff", "beam", "notations", "lyric"}
 SLUR_NUMBERS = range(1, 17)
 ORNAMENT_TAGS = {"tr": "trill-mark", "mu": "inverted-mordent", "ml": "mordent", "tu": "turn", "tl": "inverted-turn"}
@@ -75,14 +77,25 @@ def _read(score: bytes, part: str | None):
     index = score_index(ET.tostring(isolated))
     bars = selected.findall("measure")
     if [s.index for m in index.measures for s in m.segments] != list(range(1, len(bars) + 1)):
-        lengths = {p.get("id"): len(p.findall("measure")) for p in parts}
-        if len(set(lengths.values())) > 1:
-            raise NotCorrectable("its parts do not all have the same number of bars ("
-                                 + ", ".join(f"part {name} has {count}" for name, count in lengths.items()) + ")")
+        _refuse_parts_of_different_length(parts)
         raise CorrectionFault("XML measures cannot be mapped to indexed segments")
     if selected.find(".//transpose") is not None:
         raise NotCorrectable("corrections of parts written for a transposing instrument are not supported yet")
     return root, selected, index
+
+
+def _refuse_parts_of_different_length(parts: list[ET.Element]) -> None:
+    lengths = {part.get("id"): len(part.findall("measure")) for part in parts}
+    if len(set(lengths.values())) > 1:
+        raise NotCorrectable("its parts do not all have the same number of bars ("
+                             + ", ".join(f"part {name} has {count}" for name, count in lengths.items()) + ")")
+
+
+def _refuse_parts_of_different_time(parts: list[ET.Element]) -> None:
+    times = {tuple((place, sign.findtext("beats"), sign.findtext("beat-type")) for place, bar in enumerate(part.findall("measure"))
+                   for sign in bar.iter("time")) for part in parts}
+    if len(times) > 1:
+        raise NotCorrectable("its parts do not all have the same time signatures, so a time signature cannot be changed in all of them at once")
 
 
 def _drop_absent_parts(part_list: ET.Element | None, kept: str) -> None:
@@ -118,9 +131,9 @@ def _durations(note_list: str) -> set[Fraction]:
             for token in line.split(":", 1)[1].split() if token.isdigit()}
 
 
-def _bars_from_index(selected, index, first, last=None):
+def _bars_from_index(selected, index, first, last=None, *, include_pickup=True):
     staves = max([int(e.text) for e in selected.findall("measure/attributes/staves")] or [1])
-    text = notes.encode(index, first, last if last is not None else first)
+    text = notes.encode(index, first, last if last is not None else first, include_pickup=include_pickup)
     div = index.ppq
     lines = []
     measure = None
@@ -180,6 +193,108 @@ def _read_voice(body: str, div: int, name: str, label: str) -> tuple[Fraction, l
     return total, groups
 
 
+def _written_on_bar_lines(corrected: str, index: ScoreIndex, sign: str) -> list[tuple[Measure, str]]:
+    return [(index.bar(notes.bar_line_name(line)), field.removeprefix(sign)) for line in map(str.strip, corrected.splitlines()[1:])
+            if line.startswith("m") for field in line.split()[1:] if field.startswith(sign) and field != sign]
+
+
+def _write_time_signatures(root: ET.Element, whole: ScoreIndex, wanted: dict[int, str]) -> bool:
+    written, new, before = False, None, ""
+    for measure in whole.measures:
+        if measure.meter != before:
+            new = None
+        before = measure.meter
+        places = [segment.index for segment in measure.segments]
+        asked = next((wanted[place] for place in places if place in wanted), new or measure.meter)
+        starts = asked != (new or measure.meter)
+        if starts:
+            new = asked if asked != measure.meter else None
+        if not starts and not new:
+            continue
+        _refuse_parts_of_different_length(root.findall("part"))
+        _refuse_parts_of_different_time(root.findall("part"))
+        written = True
+        for bars in (part.findall("measure") for part in root.findall("part")):
+            for place in places:
+                for attributes in bars[place - 1].findall("attributes"):
+                    for sign in attributes.findall("time"):
+                        attributes.remove(sign)
+            if starts:
+                _write_time_signature(bars[places[0] - 1], asked)
+    return written
+
+
+def _write_time_signature(bar: ET.Element, meter: str) -> None:
+    attributes = bar.find("attributes")
+    if attributes is None:
+        attributes = ET.Element("attributes")
+        bar.insert(0, attributes)
+    sign = ET.Element("time")
+    for tag, number in zip(("beats", "beat-type"), meter.split("/")):
+        ET.SubElement(sign, tag).text = number
+    attributes.insert(next((i for i, child in enumerate(attributes) if child.tag not in BEFORE_TIME), len(attributes)), sign)
+
+
+def _refuse_another_bar_length(wanted: list[tuple[Measure, str]]) -> None:
+    for bar, asked in wanted:
+        count, unit = parse_meter(asked)
+        if bar.full_length is None:
+            raise CorrectionError(f"The time signature was not changed: bar {bar.name} has none in this score, and one cannot be added here. "
+                                  "The user can name the right time signature in the chat instead")
+        if bar.full_length != Fraction(4 * count, unit):
+            raise CorrectionError(
+                "The time signature was not changed: it can be changed only to one whose bars are as long as before (such as 3/4 and 6/8, "
+                f"or 4/4 and 2/2), because otherwise the bar lines would move. Bar {bar.name} is in {bar.meter}, and "
+                f"{asked} has bars of another length. The user can name the right time signature in the chat instead")
+
+
+def _same_notes(selected: ET.Element, index: ScoreIndex, supplied: Measure) -> bool:
+    reference = notes.decode(_bars_from_index(selected, index, index.bar(supplied.name).number)).bar(supplied.name)
+
+    def sounding(bar: Measure) -> list[tuple]:
+        return [(e.staff, e.layer, e.onset, e.duration, e.pitch, e.grace, e.tied, e.attack) for e in bar.events]
+
+    return sounding(supplied) == sounding(reference) and supplied.length == reference.length
+
+
+def _is_more_than_notes(line: str) -> bool:
+    label, body = line.split(":", 1)
+    return bool(notes.WORDS_LABEL.fullmatch(label)) or label != "x" and any(
+        token.slurs_opened or token.slurs_closed or token.staccato or token.accent for token in map(notes.token, body.split()))
+
+
+def not_applied(score: bytes, corrected: str, *, part: str | None = None) -> list[str]:
+    _, selected, index = _read(score, part)
+    decoded = notes.decode(corrected.strip())
+    header = dict(field.split("=", 1) for field in corrected.strip().splitlines()[0].split()[1:])
+    first = index.bar(decoded.measures[0].name)
+    own = {sign: {bar.number: value for bar, value in _written_on_bar_lines(corrected.strip(), index, sign)} for sign in ("ts=", "ks=")}
+    written, name = {}, ""
+    for line in map(str.strip, corrected.strip().splitlines()[1:]):
+        if line.startswith("m"):
+            name = notes.bar_line_name(line).lower()
+            written[name] = []
+        elif line:
+            written[name].append(line)
+    ignored = []
+    if first.number not in own["ts="] and header["ts"] not in ("", index.meter, first.meter):
+        ignored.append(f"ts={header['ts']} in the first line (bar {first.name} is in {first.meter or 'no time signature'}; "
+                       f"ts= on the line of a bar changes the time signature from that bar on)")
+    if first.number not in own["ks="] and header.get("ks", "0") not in (index.key_signature or "0", first.key_signature or "0"):
+        own["ks="] = {first.number: header["ks"], **own["ks="]}
+    ignored += [f"ks={key} at bar {index.measure(number).name} (key signatures cannot be corrected; the sharps and flats of the notes can)"
+                for number, key in own["ks="].items() if key != (index.measure(number).key_signature or "0")]
+    for bar in decoded.measures:
+        kept = {(mark.kind, mark.value, mark.offset) for mark in index.bar(bar.name).marks}
+        if any(mark.kind != "ornament" and (mark.kind, mark.value, mark.offset) not in kept for mark in bar.marks):
+            ignored.append(f"the x: line of bar {bar.name} (loudness, pedal and tempo marks stay as they are)")
+        more = any(map(_is_more_than_notes, written[bar.name])) or any(
+            mark.kind == "ornament" and mark not in index.bar(bar.name).marks for mark in bar.marks)
+        if more and _same_notes(selected, index, bar):
+            ignored.append(f"the slurs, dots, accents, ornaments and words of bar {bar.name} (a bar whose notes are the score's own is left as it is)")
+    return ignored
+
+
 def _handed_out_voices(canonical: str, div: int, name: str) -> dict[tuple[int, int], tuple[Fraction, list]]:
     voices = {}
     for line in canonical.splitlines():
@@ -200,6 +315,14 @@ def replace_bars(score: bytes, corrected: str, *, part: str | None = None) -> by
         if div <= 0:
             raise CorrectionError("div must be positive")
         decoded = notes.decode(corrected)
+        if wanted := _written_on_bar_lines(corrected, index, "ts="):
+            _refuse_another_bar_length(wanted)
+            guessed = guessed_times(root)
+            if _write_time_signatures(root, score_index(ET.tostring(root)), {bar.index: meter for bar, meter in wanted}):
+                if guessed and not guessed_times(root):
+                    without_fact(root, GUESSED_METRE)
+                    without_assumed_meter(root)
+                root, selected, index = _read(ET.tostring(root), part)
         replacements = {}
         current = None
         held = {}
@@ -236,13 +359,10 @@ def replace_bars(score: bytes, corrected: str, *, part: str | None = None) -> by
         for number, voices in replacements.items():
             original = index.measure(number)
             name = original.name
-            canonical = _bars_from_index(selected, index, number)
+            canonical = _bars_from_index(selected, index, number, include_pickup=False)
             supplied = decoded.bar(name)
-            reference = notes.decode(canonical).bar(name)
-            def signature(bar):
-                return [(e.staff, e.layer, e.onset, e.duration, e.pitch, e.grace, e.tied, e.attack) for e in bar.events]
             canonical_voices = {line.split(":", 1)[0] for line in canonical.splitlines() if ":" in line}
-            if (signature(supplied) == signature(reference) and supplied.length == reference.length
+            if (_same_notes(selected, index, supplied)
                     and {f"{staff}.{voice}" for staff, voice in voices} == canonical_voices
                     and not any(group.clef for _, groups in voices.values() for group in groups)):
                 unchanged.add(number)
@@ -255,7 +375,7 @@ def replace_bars(score: bytes, corrected: str, *, part: str | None = None) -> by
                     timed = timed or element.tag in {"note", "backup", "forward"}
             if set(s for s, _ in voices) != set(range(1, staves + 1)):
                 raise CorrectionError(f"Bar {name}: include all {staves} staves")
-            filled = original.is_pickup and has_assumed_pickup(root) and supplied.length == original.full_length
+            filled = original.is_pickup and has_fact(root, ASSUMED_PICKUP) and supplied.length == original.full_length
             expected = original.full_length if filled else original.length
             as_read = _durations(canonical)
             handed_out = _handed_out_voices(canonical, index.ppq, name)
@@ -692,12 +812,16 @@ def review_correction(before: bytes, after: bytes, *, part: str | None = None) -
             break
         above += max((int(s.text) for s in other.iterfind("measure/attributes/staves")), default=1)
     changed, printed, descriptions, marked = [], [], {}, set()
+    retimed = _time_signature_notes(old, new)
     for original, corrected in zip(old.measures, new.measures):
-        if events(original) == events(corrected) and original.length == corrected.length:
+        same_notes = events(original) == events(corrected) and original.length == corrected.length
+        if same_notes and corrected.number not in retimed:
             continue
         changed.append(corrected.number)
         printed.append(corrected.printed)
-        descriptions[corrected.printed] = _change_note(original, corrected)
+        descriptions[corrected.printed] = " ".join(([] if same_notes else [_change_note(original, corrected)]) + retimed.get(corrected.number, []))
+        if same_notes:
+            continue
         marked |= {(corrected.number, e.staff + above, e.onset, e.duration, e.pitch, e.tied, e.grace)
                    for e in _changed_events(original, corrected)}
     ranges = []
@@ -707,6 +831,19 @@ def review_correction(before: bytes, after: bytes, *, part: str | None = None) -
         else:
             ranges.append((number, number))
     return CorrectionReview(printed, ranges, [_engrave_marked(after, bounds, marked) for bounds in ranges], descriptions)
+
+
+def _time_signature_notes(old: ScoreIndex, new: ScoreIndex) -> dict[int, list[str]]:
+    stretches = []
+    for before, after in zip(old.measures, new.measures):
+        if before.meter == after.meter:
+            stretches.append([])
+        elif not stretches or not stretches[-1] or stretches[-1][-1].meter != after.meter:
+            stretches.append([after])
+        else:
+            stretches[-1].append(after)
+    return {bars[0].number: [f"Bar {bars[0].name}: the time signature is now {bars[0].meter}, up to bar {bars[-1].name}."]
+            for bars in filter(None, stretches)}
 
 
 def _changed_events(old_bar, new_bar):
