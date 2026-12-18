@@ -1,0 +1,10 @@
+N1 page=1 div=8 ts=4/4 ks=5s
+m1 len=32
+1.1: clef=G 2 r B3 C#4 D#4 E4 F#4 G#4 A#4 6 B4 2 C#5 6 C#5 1 B4 C#5
+2.1: clef=F 4 B2 r 8 r 2 r B3 A#3 G#3 F#3 E3 D#3 C#3
+m2 len=32
+1.1: 2 D#5 A#4 B4 D#5 E5 A#4 B4 E5 F#5 B4 G#5 F#5 E5 D#5 C#5 B4
+2.1: 4 B2 r 6 C#3 1 B2 C#3 4 D#3 2 r E3 6 E3 1 D#3 E3
+m3 len=32
+1.1: 2 A#4 E#4 F#4 C#5 A#4 C#5 F#4 C#5 A#4 E#4 F#4 C#5 A#4 C#5 F#4 C#5
+2.1: 4 F#3 A#3 C#4 A#3 F#3 A#3 C#4 E3

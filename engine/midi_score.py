@@ -13,6 +13,7 @@ from pathlib import Path
 from music21 import chord, clef, duration, key, layout, meter, note, pitch, stream, tempo, tie
 from music21.musicxml.m21ToXml import GeneralObjectExporter
 
+from engine.beams import beam_score
 from engine.errors import UserError
 from engine.read_pdf import GUESSED_TIME
 from kit.note_rules import MAX_BAR_LENGTH, MAX_BARS, MAX_STAVES
@@ -484,6 +485,10 @@ def without_assumed_meter(root: ET.Element) -> None:
 
 def _saying_so(musicxml: bytes, assumed: list[str]) -> bytes:
     root = ET.fromstring(musicxml)
+    for note in root.iter("note"):
+        for mark in note.findall("beam") + note.findall("stem"):
+            note.remove(mark)
+    beam_score(root)
     facts = ET.SubElement(root.find("identification"), "miscellaneous")
     ET.SubElement(facts, "miscellaneous-field", name=MADE_FROM_MIDI).text = " ".join(["yes", *assumed])
     if METER_ASSUMED in assumed:
