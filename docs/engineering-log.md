@@ -6566,6 +6566,19 @@ Warned pieces: both percussion user files (every bar: 72 of 72, 15 of 15), our p
 
 **Repo.** `Dockerfile.base`, `.github/workflows/test.yml` (URL, checksum, cache key), `READER` in `engine/read_pdf.py` (so stored readings are read again), `README.md`, `site/terms.html`; `tests/test_read_user_pdfs.py` expects 72 bars from the quartet user file.
 
+### 318. Careful readings in ChatGPT stopped when the user's allowance ran out: 2 pages at a time (2026-12-18, branch `chatgpt-two-pages`, nothing deployed)
+
+**Problem.** From 4 to 18 December 14 people started a careful reading in ChatGPT and 7 handed one in (our own accounts left out). Nothing reaches the server between the two calls, so the logs give no reason.
+
+**Replayed** in a real paid ChatGPT (Plus, GPT-6.2 Sol at Medium, production 00076-hn7) with the users' own files; the prompts were guessed. One line of homework: handed in, 5% of the five-hour allowance. Two choir pages with the tab closed after a minute: handed in. Two 5-page scores in one message, beside the choir chat: 4 pages handed in and sent back, then "You're out of usage"; 95% of the allowance went in under 15 minutes on these 12 pages. Every real case stopping for this reason is likely, not proven. One real chat went from the careful to the quick reading inside one turn (one request id), without the user.
+
+**Also found.** ChatGPT merged Chat and Work on 14 December (OpenAI's release notes); a new chat starts at Instant, which reaches us as the ordinary route, and Medium as the agent route, so "set it to Work" named a switch that is gone. The careful reading was offered for a picture 379 pixels wide. The chat wrote a harmonic analysis in prose before its reading was handed in.
+
+**Changed.** ChatGPT uses the part-by-part hand-in Claude has for more than 6 pages [310], with 2 pages a part. Each answer asks for the analysis of the pages just read and gives the question, with the usage warning, for the user; the next pages follow only after a yes. Pages without music are passed over without a question. The steps say: nothing about the harmony before the hand-in, no change to the quick reading unasked, one PDF at a time. Claude's steps are unchanged. Both calls log `careful_id`, so a reading can be followed.
+
+**Too small.** Before the question, a scan's staff spacing is measured in the picture's own pixels on its first 3 pages (the widest counts); where no staff is traced over a quarter of the page's width, the spacing usual for the page's width is taken. Under 3.5 it is refused. Of 69 scans (users' files, the 21 coarse pages, the test data) only the 379-pixel picture falls under it (3.0); the next are 3.97 and 3.99, pages careful readings got largely right. Cost: 0.3 to 3.9 s a scan, before the question.
+
+
 ## Reproducing
 
 ```bash

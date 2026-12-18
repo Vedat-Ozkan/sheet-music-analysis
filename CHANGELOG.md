@@ -4,6 +4,9 @@ What changed for users, newest first. Numbers in brackets are entries in `docs/e
 
 ## Unreleased
 
+- Not released yet: in ChatGPT, the careful reading of a PDF goes 2 pages at a time: the chat draws the analysis of those pages, says how much of the plan's usage 2 more pages can take, and reads on only after a yes; before, it read up to 20 pages at once and could use up a five-hour allowance before anything was handed in [318].
+- Not released yet: the notes on how to start the careful reading in ChatGPT say "choose Medium or higher in the model menu", since ChatGPT no longer has a Work mode to set [318].
+- Not released yet: a scan or picture too small for any reading (staff lines less than 3.5 pixels apart) is refused with the reason before a careful reading is offered [318].
 - Not released yet: bar lines that run from a staff down or up to a one-line percussion staff are kept, so such systems are no longer merged into one long bar; two user scores now read 72 of 72 and 15 of 15 bars, against 21 and 5 (PDF reader 5.11.0-sma.9) [317].
 - Not released yet: when the PDF reader leaves out a whole printed staff, such as a one-line percussion staff or one hand of a piano part on small pasted pictures, the bars it is missing from are named and shaded: "Bars 32, 33, 34, 35 and 1 more are missing a staff that is printed in your copy, so that music is left out (shaded)." Before, those bars came out without that music and mostly unshaded [316].
 - Not released yet: a MusicXML file (.mxl) whose name inside has accented or other non-English letters, as Dorico writes it, is opened; before, it was refused as unreadable [308].

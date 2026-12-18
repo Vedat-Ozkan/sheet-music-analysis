@@ -96,7 +96,7 @@ class Record:
     pages: dict[int, Page] = field(default_factory=dict)
     charged: bool = False
     score_id: str | None = None
-    given: str | None = None
+    stored: list[int] = field(default_factory=list)
     answer: str | None = None
 
     @classmethod

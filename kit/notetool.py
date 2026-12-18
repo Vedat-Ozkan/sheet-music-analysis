@@ -48,6 +48,12 @@ def line_fives(ink):
     return col[:n][ok], m[:, ok], sp[ok]
 
 
+def staff_spacing(g, least_columns=1):
+    spacings = line_fives(flat(g, g.shape[1] // 20) < 0.7)[2]
+    columns = np.bincount(np.round(spacings * 2).astype(int), minlength=1)
+    return columns.argmax() / 2 if columns.max() >= least_columns else None
+
+
 def find_staves(ink, sp):
     W = ink.shape[1]
     col, m, d = line_fives(ink)
@@ -222,10 +228,9 @@ def analyse(path):
     g = cv2.imread(path, 0)
     if g is None:
         raise SystemExit(f'cannot read image {path}')
-    spacings = line_fives(flat(g, g.shape[1] // 20) < 0.7)[2]
-    if not len(spacings):
+    sp = staff_spacing(g)
+    if not sp:
         raise SystemExit(f'no staff lines found in {path}')
-    sp = np.bincount(np.round(spacings * 2).astype(int)).argmax() / 2
     z = int(np.ceil(12 / sp))
     ink = (flat(cv2.resize(g, None, fx=z, fy=z, interpolation=cv2.INTER_CUBIC), int(4 * sp * z)) < 0.7).astype(np.uint8)
     columns = []

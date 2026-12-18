@@ -225,7 +225,7 @@ def test_the_careful_reading_is_offered_only_on_the_platforms_it_is_switched_on_
         warning = app.careful_warning(3, "chatgpt")
         assert steps["content"][0]["text"].startswith("These steps are for after the user's yes to this question")
         assert f'"{warning} Shall I go ahead?"' in steps["content"][0]["text"].split("\n", 1)[0]
-        assert steps["content"][0]["text"].split("\n")[1] == app.CAREFUL_STARTING.format(minutes="5 to 10").rstrip("\n")
+        assert steps["content"][0]["text"].split("\n")[1] == app.CAREFUL_STARTING_IN_GROUPS["other"].format(minutes="5 to 10", group=2).rstrip("\n")
         if CLAUDE in offered_to:
             asked_in_claude, starting_in_claude = careful_call(url, CLAUDE, "careful_reading", score_id="QUICK1N")["content"][0]["text"].split("\n")[:2]
             assert f'"{app.careful_warning(3, "claude")} Shall I go ahead?"' in asked_in_claude and "usage allowance" in asked_in_claude
@@ -622,12 +622,12 @@ def test_an_ordinary_chatgpt_turn_is_told_how_to_start_the_careful_reading_and_t
             call = {"name": "careful_reading", "arguments": {"score_id": "QUICK1N"}, "_meta": meta}
             answers[name] = json.loads(as_client(url, agent, "tools/call", call))["result"]["content"][0]["text"]
     for name in ("agent", "unknown", "claude"):
-        assert ("look_at_page" if name == "claude" else "kit/reader.md") in answers[name] and "set it to Work" not in answers[name], name
+        assert ("look_at_page" if name == "claude" else "kit/reader.md") in answers[name] and "To start it" not in answers[name], name
     ordinary = answers["ordinary"]
     assert "kit/" not in ordinary and "curl" not in ordinary and "is starting" not in ordinary
-    assert ('Note for the user: "I can\'t start the careful reading in this chat. To start it, open a new chat '
-            'and set it to Work, attach your score again and ask Sheet Music Analysis for the careful '
-            'reading."') in ordinary
+    assert ('Note for the user: "The careful reading does not work with the Instant setting. To start it, choose Medium or '
+            'higher in the model menu next to the message box, then ask Sheet Music Analysis here for the careful reading. '
+            'With Instant, only the quick reading works."') in ordinary
     assert "thinking" not in ordinary
     assert "QUICK1N" not in ordinary
     assert ordinary.endswith("Meanwhile the quick reading stays as it is, and its analysis goes ahead now if it is not drawn yet.")
@@ -638,7 +638,7 @@ def test_an_ordinary_chatgpt_turn_is_told_how_to_start_the_careful_reading_and_t
     with running_server(tmp_path, CAREFUL_READING="chatgpt", CHATGPT_APP_NAME="sheet-music-staging") as (url, _):
         call = {"name": "careful_reading", "arguments": {"score_id": "QUICK1N"}, "_meta": SOMEONE_ELSE[1]}
         on_staging = json.loads(as_client(url, ORDINARY_TURN[0], "tools/call", call))["result"]["content"][0]["text"]
-    assert "attach your score again and ask sheet-music-staging for the careful reading" in on_staging
+    assert "then ask sheet-music-staging here for the careful reading" in on_staging
 
 
 def called(server, caller, name, **arguments):
@@ -653,11 +653,11 @@ def test_a_second_ordinary_turn_is_told_the_careful_reading_cannot_run_in_this_c
             called(url, caller, "careful_reading", score_id="QUICK1N")["content"][0]["text"]
             for caller in (ORDINARY_TURN, ORDINARY_TURN, SOMEONE_ELSE, AGENT_TURN))
     for told_how in (first, someone_else):
-        assert "To start it, open a new chat and set it to Work" in told_how
+        assert "To start it, choose Medium or higher in the model menu" in told_how
     assert "To start it" not in second and "kit/" not in second and "is starting" not in second
-    assert ('Note for the user: "The careful reading runs only in ChatGPT\'s Work mode. If a new chat has no Chat | '
-            'Work switch at the top, which can depend on your ChatGPT plan, the quick reading is what I can give you '
-            'here."') in second
+    assert ('Note for the user: "The careful reading needs Medium or higher in the model menu next to the message box. If you '
+            'cannot choose that, because your ChatGPT plan does not have it or your usage has run out, the quick reading is '
+            'what I can give you here."') in second
     assert second.endswith("Meanwhile the quick reading stays as it is, and its analysis goes ahead now if it is not drawn yet.")
     assert "kit/reader.md" in with_the_agent
     assert [line["answer"] for line in logged_lines(tmp_path, "careful_reading")] == [
@@ -672,9 +672,10 @@ ROUTES = {"agent": AGENT_TURN, "ordinary": ORDINARY_TURN, "unknown": UNKNOWN_CHA
 HOW_TO_START_AFTER_THE_ANALYSIS = (
     '\nNote for the user: "This analysis rests on the quick reading of your score, which makes more mistakes, and not all '
     'of them are shaded. The careful reading is more accurate: the chat reads each page itself. A careful reading of this '
-    'piece\'s 1 page takes about 5 to 10 minutes, far longer than the quick one, uses your own plan\'s usage, and downloads and runs a small measuring tool from '
-    'Sheet Music Analysis in this chat. To start it, open a new chat and set it to Work, attach your '
-    'score and ask Sheet Music Analysis for the careful reading."')
+    f'piece\'s 1 page takes about 5 to 10 minutes, far longer than the quick one, and uses a lot of your plan: 2 pages can use '
+    f'{app.ALLOWANCE_FOR_TWO_PAGES}. {app.WHERE_USAGE_SHOWS} {app.RUNS_A_TOOL} To start it, choose Medium or higher in the '
+    'model menu next to the message box, then ask Sheet Music Analysis here for the careful reading. With Instant, only the '
+    'quick reading works."')
 
 
 def store_pdfs_per_route(tmp_path, kind):
@@ -855,10 +856,10 @@ def test_a_claude_caller_reads_a_page_carefully_with_tool_calls_only_and_chatgpt
     assert checked[0]["type"] == "image" and "0 errors, 92 pitches outside the key signature\nNot yet looked at" in checked[-1]["text"]
     assert not handed_in.get("isError") and handed_in["content"][0]["text"].startswith("score_id: ")
     assert "in the chat's code sandbox" in steps[CHATGPT] and "curl -fsSL" in steps[CHATGPT] and "kit/reader.md" in steps[CHATGPT]
-    assert "downloads and runs a small measuring tool from Sheet Music Analysis in this chat" in steps[CHATGPT]
+    assert app.RUNS_A_TOOL in steps[CHATGPT]
     described = {agent: listed[agent]["careful_reading"]["description"] for agent in listed}
     assert "look_at_page" not in listed[CHATGPT] and "measuring script downloaded from this server" in described[CHATGPT]
-    assert "ChatGPT's Work mode" in described[CHATGPT] and "Work mode" not in described[CLAUDE]
+    assert "a ChatGPT turn at Medium effort or higher" in described[CHATGPT] and "ChatGPT" not in described[CLAUDE]
     assert "ready for draft_analysis" in described[CHATGPT] and "new chat" not in described[CHATGPT]
     assert "python3 kit/notetool.py layout IMAGE overview.png" in kit_reader
 
