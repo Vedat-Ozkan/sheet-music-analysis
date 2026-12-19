@@ -278,9 +278,13 @@ def _bar_problems(bars: list[dict], div: int) -> list[str]:
     held, open_slurs, taken, octaves, open_lines = {}, {}, 0, {}, {}
     for bar in bars:
         name, length, full = bar["name"], Fraction(bar["units"], div), _full(bar["meter"])
-        if previous is not None and int(name) <= int(previous):
-            found.append(f"Bar {name}: bar numbers go up from one bar to the next, and m{previous} comes before it")
-        previous = name
+        second_part = previous is not None and int(name) == int(previous[0])
+        if second_part and previous[1] + length != full:
+            found.append(f"Bar {name}: only the two parts of a bar split by the end of a line or a double bar line have one number, and "
+                         f"together they last {full} quarter notes, not {previous[1] + length}")
+        elif previous is not None and int(name) < int(previous[0]):
+            found.append(f"Bar {name}: bar numbers go up from one bar to the next, and m{previous[0]} comes before it")
+        previous = name, full if second_part else length
         if length > MAX_BAR_LENGTH:
             found.append(f"Bar {name}: len= makes this bar longer than {MAX_BAR_LENGTH} quarter notes")
         if length != full and (not length or (length * 32).denominator != 1):

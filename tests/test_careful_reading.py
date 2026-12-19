@@ -666,6 +666,8 @@ BAD_PAGES = [
      "The note list has 1001 bars; at most 1000 can be built"),
     ("N1 page=1 div=4 ts=4/4 ks=0\nm5 len=16\n1.1: 16 C4\nm3 len=16\n1.1: 16 D4",
      "Bar 3: bar numbers go up from one bar to the next, and m5 comes before it"),
+    ("N1 page=1 div=4 ts=4/4 ks=0\nm1 len=16\n1.1: 16 C4\nm1 len=4\n1.1: 4 D4", "Bar 1: only the two parts of a bar split by the end "
+     "of a line or a double bar line have one number, and together they last 4 quarter notes, not 5"),
     ("N1 page=1 div=4 ts=4/4 ks=0\nm1 len=260\n1.1: 260 C4", "Bar 1: len= makes this bar longer than 64 quarter notes"),
     ("N1 page=1 div=3 ts=4/4 ks=0\nm1 len=12\n1.1: 12 C4\nm2 len=5\n1.1: 4 C4 1 D4", "Bar 2: len= gives a length no bar can have"),
     ("N1 div=4 ts=4/4 ks=0\nm1 len=16\n1.1: 16 C4", note_rules.HEADING),
@@ -1414,6 +1416,17 @@ def test_two_short_bars_inside_a_page_without_a_repeat_sign_stay_two_bars():
     page = "N1 page=1 div=1 ts=4/4 ks=0\nm1 len=4\n1.1: clef=G 4 C5\nm2 len=3\n1.1: 3 D5\nm3 len=1\n1.1: 1 E5\nm4 len=4\n1.1: 4 F5"
     measures = ScoreIndex(load_toolkit(from_notes.hand_in([page]).score).getMEI()).measures
     assert [(measure.name, measure.length) for measure in measures] == [("1", 4), ("2", 3), ("3", 1), ("4", 4)]
+
+
+def test_a_bar_that_runs_over_the_end_of_a_line_is_one_bar_when_both_parts_have_its_number():
+    page = ("N1 page=1 div=1 ts=4/4 ks=0\nm0 len=1\n1.1: clef=G 1 C5\n1.1w: And\nm1 len=4\n1.1: 4 D5\n1.1w: sin-\nm2 len=3\nc: C@0\n"
+            "1.1: 3 E5~\n1.1w: ners\nm2 len=1\nc: F@0\n1.1: 1 E5\n1.1w: ~plunged\nm3 len=4\n1.1: 4 F5\n1.1w: be-")
+    built = from_notes.hand_in([page])
+    measures = ScoreIndex(load_toolkit(built.score).getMEI()).measures
+    assert [(measure.name, measure.length) for measure in measures] == [("0", 1), ("1", 4), ("2", 4), ("3", 4)]
+    assert syllables_under_notes(built.score)[2:4] == [("E", ["start"], "ners"), ("E", ["stop"], "plunged")]
+    assert chord_symbols_of(built.score) == [("2", 0, "C"), ("2", 3, "F")]
+    assert built.written == {1: [0, 1, 2, 2, 3]}
 
 
 def test_pages_are_joined_in_page_order_whatever_order_they_are_handed_in():

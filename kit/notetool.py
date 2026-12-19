@@ -634,7 +634,7 @@ def check(a):
                     else:
                         full = div * 4 * int(value.split('/')[0]) // int(value.split('/')[1])
                 if length != full:
-                    print(f'{bar}: NOTE len={length} but a full bar is {full}; only a pickup, a bar split by a repeat sign or a bar split by the page turn may be shorter')
+                    print(f'{bar}: NOTE len={length} but a full bar is {full}; only a pickup or a bar split in two may be shorter: by a repeat sign, by the page turn, or by the end of a line or a double bar line (its second part then takes the same number)')
                 continue
             m = re.fullmatch(r'(\d+\.\d+):(.*)', line)
             if not m or bar is None:

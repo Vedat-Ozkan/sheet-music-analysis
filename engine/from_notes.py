@@ -244,6 +244,7 @@ class _Bar:
     continues: bool = False
     keys: dict[int, str] = field(default_factory=dict)
     opens_page: bool = False
+    second_part: bool = False
 
 
 @dataclass
@@ -443,7 +444,7 @@ def _placed(bar: _Bar, places: dict[int, int], left_out: set[int]) -> _Bar:
 
 
 def _page_bars(number: int, lines: list[str], scale: int, meter: str, key: str) -> list[_Bar]:
-    bars, opening_keys = [], {}
+    bars, opening_keys, name = [], {}, None
     for line in lines:
         label, _, body = line.partition(":")
         if stated := note_rules.staff_key(line):
@@ -456,7 +457,8 @@ def _page_bars(number: int, lines: list[str], scale: int, meter: str, key: str) 
             changes = {name: value for name, value in opening.items() if value} | dict(
                 part.split("=", 1) for part in found["changes"].split())
             bars.append(_Bar(int(found["length"]) * scale, changes, pages={number},
-                             keys=opening_keys if not bars else {}, opens_page=not bars))
+                             keys=opening_keys if not bars else {}, opens_page=not bars, second_part=line.split()[0] == name))
+            name = line.split()[0]
         elif not bars:
             raise notes.NotesError(f"Page {number}: a voice line needs a bar line like 'm3 len=96' before it")
         elif label == "x":
@@ -479,7 +481,7 @@ def _joined(pages: list[_Page], div: int, meter: str, key: str) -> tuple[list[_B
             if turn:
                 bar = replace(bar, words={label: _words_after_the_turn(bars[-1].voices.get(label), bar.voices.get(label), words, div)
                                           for label, words in bar.words.items()})
-            if bars and (turn or _repeat_between(bars[-1], bar)) and _completes(bars[-1], bar, div, meter, key):
+            if bars and (turn or bar.second_part or _repeat_between(bars[-1], bar)) and _completes(bars[-1], bar, div, meter, key):
                 if _repeat_between(bars[-1], bar):
                     bars.append(replace(bar, continues=True))
                 else:
