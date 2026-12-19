@@ -716,8 +716,9 @@ class PageLayout:
             except PositionError:
                 continue
             entry = unique.setdefault((mark.kind, first.id, second.id if second else None), [mark, []])
-            if mark.label and mark.label not in entry[1]:
-                entry[1].append(mark.label)
+            label = text.with_signs(mark.label or "")
+            if label and label not in entry[1]:
+                entry[1].append(label)
         entries = sorted(unique.values(), key=lambda entry: entry[0].kind != "bracket")
         pairs: dict[tuple, list] = {}
         for entry in entries:
@@ -1219,7 +1220,7 @@ class PageLayout:
             for piece in pieces:
                 self._span(piece.system, piece.x0, piece.x1)
         tick = -150 if below else 150
-        string = phrase.label
+        string = text.with_signs(phrase.label)
         size = PHRASE_LETTER_SIZE if re.fullmatch(r"[A-Za-z][′']?", string) else LABEL_SIZE
         label_width = text.width(string, size)
         label_y = 90 + size * 0.75 if below else -90

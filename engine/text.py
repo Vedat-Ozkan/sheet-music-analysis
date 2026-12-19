@@ -68,6 +68,13 @@ def pretty_key(key: str) -> str:
     return key[:1] + key[1:].translate(SYMBOLS)
 
 
+SPELLED_SIGN = re.compile(r"(?<![A-Za-z])[A-G](?:bb?|##?)(?=$|[^a-z]|m|dim|aug|sus|add|alt|o\d|o$)|[b#](?=\d)|(?<![A-Za-z])[b#]{1,2}(?=[IViv])")
+
+
+def with_signs(words: str) -> str:
+    return SPELLED_SIGN.sub(lambda found: found[0].translate(SYMBOLS), words)
+
+
 FIGURE = 0.72
 FIGURES = re.compile(r"1[0-3]|\d")
 SUSPENSION = re.compile(r"^\d+[–-]\d+$")
@@ -93,6 +100,7 @@ def _numeral_chunks(part: str, size: float, x: float, bold: bool, inversion_lett
         part, letter = part[:-1], part[-1]
     match = NUMERAL.match(part)
     if not match:
+        part = with_signs(part)
         return [Chunk(part, x, 0, size, bold)], x + width(part, size, bold)
     chunks: list[Chunk] = []
     base = match["accidental"].translate(SYMBOLS) + ("V" if match["root"] == "Cad" else match["root"])
@@ -148,6 +156,7 @@ def numeral(label: str, size: float, bold: bool = False, *, inversion_letters: b
                                          suspension if last else None)
         chunks.extend(part_chunks)
     if note:
+        note = with_signs(note)
         note_size = size * 0.7
         x += size * 0.25
         chunks.append(Chunk(note, x, 0, note_size, bold))

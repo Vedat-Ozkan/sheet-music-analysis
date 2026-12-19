@@ -24,6 +24,14 @@ def test_a_chord_number_of_two_digits_is_one_figure(label, figures):
     assert [chunk.text for chunk in chunks if chunk.text.isdigit()] == figures
 
 
+@pytest.mark.parametrize("label,drawn", [
+    ("Bbm", "B♭m"), ("Ebmaj7", "E♭maj7"), ("F#7alt", "F♯7alt"), ("Gb/C", "G♭/C"), ("D/F#", "D/F♯"), ("Em7(b5)", "Em7(♭5)"),
+    ("C7(b9,#9)", "C7(♭9,♯9)"), ("C#dim7", "C♯dim7"), ("Absus4", "A♭sus4"), ("bVImaj7", "♭VImaj7"), ("V7 Bb pedal", "V7B♭ pedal"),
+    ("Bdim", "Bdim"), ("Badd9", "Badd9"), ("bass", "bass"), ("Ebbing", "Ebbing"), ("B♭m", "B♭m")])
+def test_chord_names_have_printed_sharps_and_flats(label, drawn):
+    assert "".join(chunk.text for chunk in text.numeral(label, 400)[0]) == drawn
+
+
 def test_quality_and_accidental_symbols():
     assert [chunk.text for chunk in text.numeral("viio7", 400)[0]] == ["vii", "°", "7"]
     assert [chunk.text for chunk in text.numeral("ii/o65", 400)[0]] == ["ii", "ø", "6", "5"]
