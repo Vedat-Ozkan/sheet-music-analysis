@@ -6667,9 +6667,9 @@ Measured on 375 stored readings with a correct score:
 | whole bars that open a piece | 10 | 0.46 to 1.0 | 0 |
 | whole bars anywhere | 178 | from 0.19 | 6, none of them misread as short |
 
-The new rule changes none of these readings. Of 171 readings in the test data and from this week's users it changes one piece, Bach's Allemande (0.07): its bars are now numbered as printed. Limits: no opening bar in the stored readings is a whole bar of one column misread as short, so the evidence against a false pickup is indirect. Such a pickup stays shaded, as in entry 298. A half-bar pickup with its notes spread out (another user's file, 68 against 146) is still bar 1.
+The new rule changes none of these readings. Of 171 readings in the test data and from this week's users it changes one piece, Bach's Allemande (0.07): its first page, compared with the original, is now numbered as printed (bars 1 to 10). Limits: no opening bar in the stored readings is a whole bar of one column misread as short, so the evidence against a false pickup is indirect. Such a pickup stays shaded, as in entry 298. A half-bar pickup with its notes spread out (another user's file, 68 against 146) is still bar 1.
 
-**Checks.** Pickup, text, notation, drawing, ChatGPT flow and same-file tests before the review: 425 passed, 4 skipped. A second session reviewed faults 1 to 4; its finding is under 3. **NOT RUN:** the full suite (GitHub runs it), `tools/diff_check.py`, real chats.
+**Checks.** Pickup, text, notation, drawing, ChatGPT flow and same-file tests: 425 passed, 4 skipped. After the correction of the sign rule: the text, pickup, notation and drawing tests, 392 passed, 4 skipped; the ChatGPT flow and awkward-input tests, 449 passed, 2 expected failures. Pages of three users' scores were looked at before and after. A second session reviewed faults 1 to 4; its finding is under 3. The pickup rule and the corrected sign rule are not reviewed yet. **NOT RUN:** the full suite (GitHub runs it), `tools/diff_check.py`, real chats.
 
 ## Reproducing
 
