@@ -675,7 +675,7 @@ def _bar_line(bar: ET.Element, side: str, repeat: bool, ending: str | None, kind
     if repeat:
         ET.SubElement(line, "bar-style").text = "heavy-light" if side == "left" else "light-heavy"
     if ending:
-        ET.SubElement(line, "ending", number=ending, type=kind).text = ending + "."
+        ET.SubElement(line, "ending", number=ending.replace(",", ", "), type=kind).text = ending.replace(",", ".") + "."
     if repeat:
         ET.SubElement(line, "repeat", direction="forward" if side == "left" else "backward")
 

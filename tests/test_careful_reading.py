@@ -661,7 +661,7 @@ BAD_PAGES = [
     (BAR + "1.1: 16 " + "(" * 17 + "C4" + ")" * 16, "Bar 1, voice 1.1: more than 16 slurs are open at once"),
     (BAR + "1.1: 16 (C4", "A slur starts in voice 1.1 and never ends; close it with ) after its last note"),
     (BAR.replace("len=16", "len=16 rep=twice") + "1.1: 16 C4", "A repeat sign is written rep=start, rep=end or rep=both, not rep=twice"),
-    (BAR.replace("len=16", "len=16 ending=a") + "1.1: 16 C4", "An ending is written ending=1, ending=2 and so on, not ending=a"),
+    (BAR.replace("len=16", "len=16 ending=a") + "1.1: 16 C4", "An ending is written ending=1, ending=2 and so on, or ending=1,2 for a bracket marked 1.2., not ending=a"),
     ("N1 page=1 div=4 ts=4/4 ks=0\ni: Flute\n" + BAR[28:] + "1.1: 16 C4", "Line 2: the instruments line looks like 'i: 1=Flute "
      "2=Clarinet in Bb', one number=name for each staff, numbered 1 to 32 from the top"),
     ("N1 page=1 div=4 ts=4/4 ks=0\nt: 1 ks=flat\n" + BAR[28:] + "1.1: 16 C4", STAFF_KEY_LINE.format(line=2)),
@@ -675,7 +675,7 @@ BAD_PAGES = [
 RULES_ONLY = {"Staves are numbered 1 to 32 from the top and voices 1 to 8", "The note list has 1001 bars; at most 1000 can be built",
               "Bar 1: len= makes this bar longer than 64 quarter notes",
               "Bar 1: include all 1 staves", "A repeat sign is written rep=start, rep=end or rep=both, not rep=twice",
-              "An ending is written ending=1, ending=2 and so on, not ending=a"}
+              "An ending is written ending=1, ending=2 and so on, or ending=1,2 for a bracket marked 1.2., not ending=a"}
 
 
 def builds_without_the_rules(page):
@@ -1309,6 +1309,15 @@ def test_first_and_second_endings_become_brackets_over_their_bars():
               [(ending.get("number"), ending.get("type")) for ending in line.findall("ending")]) for bar in bars for line in bar.findall("barline")]
     assert found == [("1", "left", True, []), ("2", "left", False, [("1", "start")]), ("3", "right", True, [("1", "stop")]),
                      ("4", "left", False, [("2", "start")]), ("4", "right", False, [("2", "stop")])]
+
+
+def test_an_ending_for_the_first_two_times_is_one_bracket_marked_1_2_and_is_played_twice():
+    page = ("N1 page=1 div=1 ts=4/4 ks=0\nm1 len=4 rep=start\n1.1: 4 C5\nm2 len=4 ending=1,2 rep=end\n1.1: 4 D5\n"
+            "m3 len=4 ending=3\n1.1: 4 E5")
+    score = from_notes.hand_in([page]).score
+    endings = [(ending.get("number"), ending.get("type"), ending.text) for ending in ET.fromstring(score).iter("ending")]
+    assert endings == [("1, 2", "start", "1.2."), ("1, 2", "stop", "1.2."), ("3", "start", "3."), ("3", "stop", "3.")]
+    assert [measure.name for measure in marked_index(score).played] == ["1", "2", "1", "2", "1", "3"]
 
 
 def test_a_careful_reading_that_cannot_be_handed_in_leaves_the_chat_the_quick_reading_to_analyse(tmp_path, monkeypatch):
