@@ -6645,6 +6645,32 @@ These are people's transcriptions of editions, not the prints themselves. Brahms
 
 **Limit.** Claude's scores are stored before they are loaded, so they were never lost, but their log line does not name the stored copy.
 
+### 325. Five small faults on the drawn page (2026-12-19, branch `fix-page-wording`, nothing deployed)
+
+All five were seen on pages real users got this week.
+
+**1. "See below" with nothing below it.** The key at the foot of the PDF said "see below" beside the numbered circle, but the explanations are only in the chat (3 people in one group of ten, 6 more in another). The PDF now says "explained in the chat". The card keeps "see below", the owner's choice in entry 183: there the chat's text does stand below. The PNG download is the card's picture, so it still says "see below".
+
+**2. 13 and 11 as stacked digits.** `_numeral_chunks` split the figures into single digits, so a 13th chord read like a figured-bass 1 over 3. The figures 10 to 13 are now one number; 65, 43, 42 and the like are stacked as before.
+
+**3. "Bbm" with a letter b.** Keys and numerals had real signs, chord names did not. `text.with_signs` now sets them after a note letter, before a figure inside a chord name (♭9, ♯11) and before a whole numeral (♭VImaj7). The same holds for the words on brackets, arrows and cadence boxes ("B♭ pedal"). The first version took any b or # before a digit or an i, and the review showed it turning "bitonal" into "♭itonal" and a phrase "b1" into "♭1"; ordinary words are now left alone and pinned in a test. Left plain: lower-case "bb minor", because "bb" also means bars, and a figure standing alone after a space ("V7 b9"). All 119 different labels with a b or # in this week's users' analyses come out without a letter b or # left. The text, MusicXML and log keep the label as the chat wrote it.
+
+**4. The PDF of a reading had no shading.** Not a decision: neither this log nor the changelog mentions it, and the code has made the PDF from the unshaded drawing since the first version. The PDF now shades the bars the card shades, with the line "may be misread from the PDF; check it against the original" at its foot. A reading stored before this keeps its old PDF.
+
+**5. A one-note pickup was bar 1.** `number_packed_pickup` (entry 298) compares how far the first and last notes of the bars lie apart. One note has no such distance, and the rule left those bars alone on purpose: a whole bar with one chord, misread as short, looks the same. The width of the bar tells them apart. When the opening notes stand in one column, the rule now compares the room from the first note to the bar line, with the same limit of a third of the next two bars. No known width, no change.
+
+Measured on 375 stored readings with a correct score:
+
+| Bars whose notes stand in one column, two full bars after them | Number | Room against the next bars | Under the limit |
+|---|---|---|---|
+| real pickups (all marked by the reader itself) | 48 | 0.08 to 0.39 | 45 |
+| whole bars that open a piece | 10 | 0.46 to 1.0 | 0 |
+| whole bars anywhere | 178 | from 0.19 | 6, none of them misread as short |
+
+The new rule changes none of these readings. Of 171 readings in the test data and from this week's users it changes one piece, Bach's Allemande (0.07): its bars are now numbered as printed. Limits: no opening bar in the stored readings is a whole bar of one column misread as short, so the evidence against a false pickup is indirect. Such a pickup stays shaded, as in entry 298. A half-bar pickup with its notes spread out (another user's file, 68 against 146) is still bar 1.
+
+**Checks.** Pickup, text, notation, drawing, ChatGPT flow and same-file tests before the review: 425 passed, 4 skipped. A second session reviewed faults 1 to 4; its finding is under 3. **NOT RUN:** the full suite (GitHub runs it), `tools/diff_check.py`, real chats.
+
 ## Reproducing
 
 ```bash
