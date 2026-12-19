@@ -140,7 +140,7 @@ def test_simple_and_compound_meter_beams_on_real_scores():
         b'<beat-type>2</beat-type>', b'<beat-type>4</beat-type>')
     compound = (READING.parent / 'chopin_nocturne_op9_no2.mxl').read_bytes()
     for source, old_pitch, new_pitch, expected in [
-        (simple, 'B4', 'A4', ['begin', 'end'] * 4),
+        (simple, 'B4', 'A4', ['begin', 'continue', 'continue', 'end'] * 2),
         (compound, 'G5', 'F5', ['begin', 'continue', 'end'] * 4),
     ]:
         text = correct.bars_from_musicxml(source, 2).replace(old_pitch, new_pitch)

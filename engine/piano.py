@@ -4,6 +4,7 @@ import copy
 import math
 import os
 import tempfile
+import xml.etree.ElementTree as ET
 from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
@@ -14,6 +15,7 @@ from music21.common.numberTools import opFrac
 from music21.stream import makeNotation
 from music21.musicxml.m21ToXml import GeneralObjectExporter
 
+from engine.beams import beam_score
 from engine.errors import UserError
 from engine.render import score_index
 from engine.score import ScoreIndex, beat_length, spelled
@@ -81,7 +83,9 @@ def reduce(score: bytes, measures: tuple[int, int] | None, keep: Iterable[tuple[
             raise PianoError(UNWRITABLE_BAR.format(first=span[0], last=span[1], name=index.name_of(bar)))
     exporter = GeneralObjectExporter(out)
     exporter.makeNotation = False
-    return exporter.parse()
+    root = ET.fromstring(exporter.parse())
+    beam_score(root)
+    return ET.tostring(root, encoding="utf-8", xml_declaration=True)
 
 
 def _unwritable_bar(hand: stream.Part) -> int | None:
@@ -94,8 +98,6 @@ def _notate(hand: stream.Part) -> None:
         makeNotation.makeAccidentalsInMeasureStream(hand)
     for measure in hand.getElementsByClass(stream.Measure):
         measure.flattenUnnecessaryVoices(inPlace=True)
-    if not hand.streamStatus.beams:
-        makeNotation.makeBeams(hand, inPlace=True)
     for measure in hand.getElementsByClass(stream.Measure):
         for written in (measure, *measure.voices):
             if not written.streamStatus.tuplets:
@@ -208,37 +210,6 @@ def _beat(signature: meter.TimeSignature | None) -> float:
         return float(signature.beatDuration.quarterLength)
     except meter.TimeSignatureException:
         return float(beat_length(signature.numerator, signature.denominator))
-
-
-def _beam(voice: stream.Stream, beat: float) -> None:
-    beat_of = lambda element: int(float(element.offset) / beat + 1e-6)
-    with_tuplets = {beat_of(element) for element in voice.notesAndRests if element.duration.tuplets}
-    groups: dict[tuple[int, ...], list] = {}
-    for element in voice.notesAndRests:
-        key = (beat_of(element), int(Fraction(element.offset) // _beam_span(element, beat))) if beat_of(element) in with_tuplets else (beat_of(element),)
-        groups.setdefault(key, []).append(element)
-    for group in groups.values():
-        run = []
-        for element in group + [None]:
-            if element is not None and not element.isRest and element.duration.type in ("eighth", "16th", "32nd") and not element.beams.beamsList:
-                run.append(element)
-                continue
-            if len(run) > 1:
-                same = len({x.duration.type for x in run}) == 1
-                for i, x in enumerate(run):
-                    kind = "start" if i == 0 else "stop" if i == len(run) - 1 else "continue"
-                    if same:
-                        x.beams.fill(x.duration.type, type=kind)
-                    else:
-                        x.beams.append(kind)
-            run = []
-
-
-def _beam_span(element, beat: float) -> Fraction:
-    written = element.duration
-    group = Fraction(duration.convertTypeToQuarterLength(written.type)) * written.tuplets[0].numberNotesNormal if written.tuplets else 0
-    pulse = Fraction(beat) if beat <= 1.5 else 1
-    return max(group, pulse)
 
 
 @dataclass(eq=False)
@@ -470,7 +441,6 @@ def _voice(notes: list[_Note], length: float, beat: float, flat_key: bool) -> st
             for n, written in zip(here, element.notes if element.isChord else [element]):
                 written.tie = _edge_tie(n.start < c or n.comes_in, n.end > d or n.goes_out)
             voice.insert(c, element)
-    _beam(voice, beat)
     return voice
 
 

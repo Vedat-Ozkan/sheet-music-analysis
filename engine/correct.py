@@ -7,10 +7,10 @@ from collections import Counter
 from dataclasses import dataclass, replace
 from fractions import Fraction
 
-from music21 import meter, note as m21note
 from music21.duration import Duration
 
 from engine import notes, tint
+from engine.beams import write_beams
 from engine.errors import UserError
 from engine.midi_score import without_assumed_meter
 from engine.overlay import Box, PageLayout
@@ -738,54 +738,9 @@ def _write_lyrics(lyrics: list[tuple[tuple[int, int], ET.Element, str]]) -> None
 
 def _beam_voice(voice_notes, measure, segment, divisions):
     length = measure.length
-    signature = meter.TimeSignature(measure.meter or f"{length.numerator}/{4 * length.denominator}")
-    offset = next(s.start for s in measure.segments if s.index == segment)
-    offset += measure.pickup_padding
-    run, start, ratio = [], offset, None
-
-    def finish():
-        if not run:
-            return
-        rhythm = []
-        for element in run:
-            value = m21note.Rest() if element.find("rest") is not None else m21note.Note()
-            value.duration = Duration(Fraction(element.findtext("duration")) / divisions)
-            rhythm.append(value)
-        try:
-            beams = signature.getBeams(rhythm, measureStartOffset=0 if ratio else start)
-        except meter.MeterException:
-            return
-        if ratio and len(run) > 1 and all(b is not None for b in beams):
-            for i, beam in enumerate(beams):
-                beam.setByNumber(1, "start" if i == 0 else "stop" if i == len(run) - 1 else "continue")
-        for element, group in zip(run, beams):
-            if group is None or element.find("rest") is not None:
-                continue
-            insertion = next((i for i, child in enumerate(element) if child.tag == "notations"), len(element))
-            for beam in group:
-                value = {"start": "begin", "stop": "end", "continue": "continue",
-                         "partial": "forward hook" if beam.direction == "right" else "backward hook"}[beam.type]
-                mark = ET.Element("beam", number=str(beam.number))
-                mark.text = value
-                element.insert(insertion, mark)
-                insertion += 1
-
-    for element in voice_notes:
-        if element.find("chord") is not None or element.find("grace") is not None:
-            continue
-        mod = element.find("time-modification")
-        current = ET.tostring(mod) if mod is not None else None
-        if run and (current != ratio or element.find("notations/tuplet[@type=\"start\"]") is not None):
-            finish()
-            run = []
-        if not run:
-            start, ratio = offset, current
-        run.append(element)
-        offset += Fraction(element.findtext("duration")) / divisions
-        if element.find("notations/tuplet[@type=\"stop\"]") is not None:
-            finish()
-            run = []
-    finish()
+    signature = parse_meter(measure.meter or f"{length.numerator}/{4 * length.denominator}")
+    start = next(s.start for s in measure.segments if s.index == segment)
+    write_beams(voice_notes, signature, start + measure.pickup_padding, divisions)
 
 
 @dataclass
