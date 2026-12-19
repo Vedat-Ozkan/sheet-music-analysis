@@ -6576,6 +6576,8 @@ Warned pieces: both percussion user files (every bar: 72 of 72, 15 of 15), our p
 
 **Checks.** An end-to-end test sends the known crashing score through `draft_analysis` and `read_pdf` as a ChatGPT user. `tests/test_verovio_workers.py`: 18 passed, 1 skipped (needs the PDF reader).
 
+**Found by the review.** An .mxl whose compressed data is damaged, encrypted or packed with a method we do not know was answered as our error. It is now refused as a file that could not be read, like other damaged archives; a test covers the three.
+
 **Limit.** Claude's scores are stored before they are loaded, so they were never lost, but their log line does not name the stored copy.
 
 ## Reproducing

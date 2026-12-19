@@ -72,3 +72,21 @@ def test_an_mxl_without_a_rootfile_is_refused_as_not_musicxml(local_store):
     app.store.put("scores/EMPTY", packed(LABELLED.read_bytes(), None, rootfile=False))
     result = asyncio.run(app.draft_analysis(None, score_id="EMPTY"))
     assert result.is_error and "This file is not MusicXML: its .mxl archive could not be read" in result.content[0].text
+
+
+def with_bytes_changed(mxl: bytes, signature: bytes, at: int, changed: bytes) -> bytes:
+    data, start = bytearray(mxl), -1
+    while (start := data.find(signature, start + 1)) >= 0:
+        data[start + at:start + at + len(changed)] = changed
+    return bytes(data)
+
+
+@pytest.mark.parametrize("signature, at, changed", [
+    (b"PK\x03\x04", 60, b"\xff" * 8),
+    (b"PK\x01\x02", 10, b"\x63\x00"),
+    (b"PK\x01\x02", 8, b"\x01\x00"),
+], ids=["damaged", "unknown-compression", "encrypted"])
+def test_an_mxl_that_cannot_be_unpacked_is_refused_as_the_files_fault(local_store, signature, at, changed):
+    app.store.put("scores/LOCKED", with_bytes_changed(packed(LABELLED.read_bytes(), None), signature, at, changed))
+    result = asyncio.run(app.mcp.call_tool("draft_analysis", {"score_id": "LOCKED"}))
+    assert result.is_error and "its .mxl archive could not be read" in result.content[0].text
