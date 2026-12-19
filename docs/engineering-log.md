@@ -6662,6 +6662,28 @@ These are people's transcriptions of editions, not the prints themselves. Brahms
 
 **Limit.** Claude's scores are stored before they are loaded, so they were never lost, but their log line does not name the stored copy.
 
+### 330. A careful reading that stopped goes on instead of starting again at page 1 (2026-12-19, branch `fix-resume-reading`, nothing deployed)
+
+**Seen in the logs of 13 to 19 December.** A ChatGPT user (u-02e29f8f) asked twice to go on with two readings under way, with the readings' own ids; both calls were refused, and the steps then given began at page 1. A Claude reading of 6 pages had every page checked at least once and was never handed in; asked for again, it would have begun at page 1.
+
+**Cause.** The server remembered which reading of a PDF was under way only from its first hand-in, and only for readings in groups. Notes that a Claude helper had checked were stored, but used only when a hand-in named that page's helper as stopped or left the page out. `careful_reading` did not know a reading's own id.
+
+**Change.**
+
+- The reading under way is remembered from its first steps, for every length, until a reading in one go is stored or no page of a reading in groups is awaited. `careful_reading` then gives the same reading id again.
+- Claude: the steps name the pages whose checked notes are kept, and `look_at_page`, step instructions, gives them to the page's new helper, who compares them with the page and completes them. They are not put in the score as they are: a checked list fits the rules but can stop in the middle of the page. A page that was handed in or sent back gets no earlier notes, because its second reading must not lean on the first.
+- ChatGPT: the server has no notes before a hand-in there, because they are written and checked in the chat's sandbox. The steps say that page files still in the sandbox are kept. This helps only in the same sandbox.
+- `careful_reading` with a running reading's own id goes on with that reading. With a finished one's it does what it does for the PDF's id.
+- The question "carefully or quickly?" says which pages are kept. A file asked for again more than an hour after a yes, with pages kept, gets this question; before, it went to the quick reading without a word.
+
+**Whose file.** In ChatGPT, the user's code. Claude sends none: there it is the file's own id, or the same file sent again from the same browser (the device code of the upload card). A reading from a caller without either is never offered to anyone.
+
+**Limits.** In Claude, nothing is found again for a file opened from a link a second time, from another browser, or when the careful reading was asked for with the quick reading's score_id, which people with the same file share; the reading's own id still works in these cases. Two chats of one person about one file now share one reading.
+
+**Checks.** Two end-to-end tests against a running server: in Claude, a 4-page scan whose first page was checked is asked for again in the same chat, in a new chat from the same browser, from another browser and from none, then handed in; in ChatGPT, a 7-page PDF on a later day, by the same and by another user. A third covers the own id, for a reading in one go and one in groups. 974 tests passed with the first change (careful reading, question, links, call log, ChatGPT flow); with both, 131 tests of the careful hand-in, question and links, and 229 of the server process, wire files, pictures, structured results, call log and ChatGPT flow. **NOT RUN:** the full suite, real Claude and ChatGPT chats, staging, the two picture tests that need homr, the outside review; whether a helper that goes on from kept notes reads as well as one that starts fresh is not measured.
+
+No tool description changed, so the golden wire files are as they were.
+
 ## Reproducing
 
 ```bash
