@@ -6645,6 +6645,29 @@ These are people's transcriptions of editions, not the prints themselves. Brahms
 
 **Limit.** Claude's scores are stored before they are loaded, so they were never lost, but their log line does not name the stored copy.
 
+### 326. Time signatures, upbeats, beams and keys: six faults from the cold reviews (2026-12-19, branch `fix-time-signatures`, nothing deployed)
+
+**Upbeat left in the wrong time signature.** A time signature corrected on bar 1 was written from bar 1 on, so an upbeat before it kept the wrong one and the "worked out" sentence stayed. When the bar after an upbeat is corrected and both stood under the same time signature, the upbeat now changes too. The Dvořák Op. 8 No. 1 scan reading with a guessed 3/4, corrected to 6/8 on bar 1: before, bar 0 in 3/4 and bars 1 to 16 in 6/8; now all in 6/8 and the sentence is gone.
+
+**A MIDI file's upbeat lost without a word.** When most of the length fell on the file's own beat 1, the bar lines were taken as certain, however close another beat came. They are now certain only when beat 1 has 1.5 times the length of every other point, the measure already used for moving them. No bar line moves differently. 217 scores written as MIDI by music21 (150 first files of its Bach collection and our test data, those that could be used):
+
+| | Scores | Before: right / wrong and told / wrong and silent | Now |
+|---|---|---|---|
+| with an upbeat | 143 | 42 / 90 / 11 | 42 / 99 / 2 |
+| no upbeat | 74 | 72 / 2 / 0 | 72 / 2 / 0 |
+
+**What got worse:** pieces without an upbeat whose right bar lines carry the "may start with a few notes" note rose from 34 to 46 of 74. A limit of 1.2 would add 5 instead of 11 or 12, but leave two more lost upbeats silent.
+
+**Beams of the old time signature.** Only rewritten bars were beamed anew. Scores built from a careful reading now carry the mark `built-from-note-lists`, MIDI scores already carried one, and after a corrected time signature all beams of such a score are written again. Dvořák's Silhouette No. 1, page 3, misread as 3/4 and corrected to 6/8, now has the same beams as when read as 6/8 at once. Beams from a print or the user's own file stay. Careful readings stored before this change have no mark and keep their old beams.
+
+**6/16, 9/16 and 12/16.** `is_compound` in `engine/score.py` is now the only rule for beat lengths, beams and missed triplets. The Medtner page in 12/16 is counted in dotted eighths, not sixteenths, so beat numbers and the speed of tempo words change there. `eval/audio.py` keeps its own line, which writes out "/8" time signatures only.
+
+**Keys in words.** "E flat major", "F sharp minor", "A-flat major" and "B flat" are read; before, they were not.
+
+**Bars refused when sent back.** After a refused correction the chat gets the bars "to edit", but that list left out empty staves, and also the rests at the end of a voice. Either made the next try fail. The list now holds both. One note changed in each bar handed out, refused before and after: Mozart K. 545 scan reading 24 and 7 of 40, Dvořák 2 and 0 of 17, Chopin 4 and 0 of 25. The 7 are bars with a clef or key change inside, a separate limit. A list the chat writes itself without an empty staff is still refused, and the answer then shows the whole bar.
+
+**Checks.** 2,016 tests in 19 files for corrections, reading by note list, MIDI, beams, piano version, export, playing, part writing and awkward files pass; one is skipped (40 minutes long). New tests use the Dvořák, Mozart, Chopin, Medtner and Bach files of the test data. **NOT RUN:** the full suite, the PDF reader, homr, real chats.
+
 ## Reproducing
 
 ```bash
