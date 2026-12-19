@@ -6645,6 +6645,44 @@ These are people's transcriptions of editions, not the prints themselves. Brahms
 
 **Limit.** Claude's scores are stored before they are loaded, so they were never lost, but their log line does not name the stored copy.
 
+### 322. A bar is shaded when one of its staves is not filled, and bars before the first time signature are checked (2026-12-19, branch `fix-shading-gaps`, nothing deployed)
+
+**Seen.** In a user's 12-page piano score, 2/4 was first read at bar 20. Bars 1 to 19 carried no shade, though at least nine of them had lost a staff or part of one. Later bars with an empty staff, and a bar of another user's score whose dotted half note had lost its dot, were unshaded too, because the other hand filled the bar.
+
+**Cause.** `_problem_spots` judged a bar by its longest voice, and dropped every bar that had no known length. Both compare the bar with a time signature and never its staves with each other.
+
+**Change.** Every staff of a bar must be filled, by notes or rests, from the start of the bar to the end of its longest staff. No time signature is needed for that. A staff is excused when
+
+- it is blank through the whole piece (a worksheet with an empty bass staff),
+- it has a whole-bar rest,
+- its own voice goes on in the neighbouring staff, or
+- it is empty and the neighbouring staff carries two voices, so both hands are written there.
+
+Bars before the first time signature that was read are also compared with the commonest bar length among them, if more than half of them have it. The staff check only shades; it does not take part in choosing between two readings.
+
+**Measured against answer keys.** "Only a rest" means that all notes are right and a printed rest is missing.
+
+| Readings with a key | Bars | Shaded before | Newly shaded | Notes or lengths wrong | Only a rest missing | Bar is right |
+|---|---|---|---|---|---|---|
+| 291, stored 4 November | 10,028 | 1,827 | 330 | 178 | 117 | 35 (11%) |
+| 221, stored 7 November, same pieces | 9,660 | 1,710 | 272 | 133 | 104 | 35 (13%) |
+
+No bar lost its shade. Of the scans' 85 new bars, 1 is right. Run on the 236 correct scores themselves, the new checks shade 17 bars, all in one Debussy song with unmarked changes of metre and hidden rests.
+
+**Measured on users' readings** (57 from 13 to 19 December, 3,743 bars): 1,519 bars shaded before, 134 more now, 54 of them in the 12-page score. 74 of the new bars were looked at beside the print; 72 could be compared. 70 are misread, about 23 of them by a lost rest only. 2 are right: the print leaves the rest of the staff blank.
+
+**What got worse.** More yellow: 3 of the 57 users' readings and 25 of the 291 (mostly single lines of 3 to 7 bars) pass the half at which the chat says that much of the reading is doubtful. Prints that leave out rests get false shading; the Debussy song has most of it.
+
+**Running cost.** No benchmark or December reading that had 3 or fewer bad bars now has more, so none of them asks for the second reading for that reason.
+
+**Tried and dropped.** Excusing a staff that is blank for one line: it hid bars 1, 2 and 37 of the 12-page score. Taking the commonest length without a majority: a score with bars of every length went from 4 to 73 bad bars. Reporting short bars in a score without any time signature when most bars agree: of 10 new bars on the benchmark 9 were right.
+
+**Still unshaded.** Three lost dots in a 16-bar exercise whose time signature was not read and whose bass staff is blank: nothing on the page is left to compare with.
+
+In the 12-page score, bars 1, 2, 5, 6, 9, 10, 12, 16 and 19 are now shaded. Bars 11, 13, 14 and 15 are still not: each was read at half its length, with nothing in the bar that runs longer. Before the first time signature a short bar is not reported, and three of them would also pass as two halves of one bar.
+
+**Checks.** `tests/test_read_pdf.py`: 150 passed, 19 skipped (need the PDF reader). The Chopin Prelude reading in the test data gains bar 11, where the dotted half note of the melody is missing. @@REST@@
+
 ## Reproducing
 
 ```bash
