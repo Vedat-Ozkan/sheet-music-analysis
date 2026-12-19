@@ -17,6 +17,7 @@ from engine.overlay import Box, PageLayout
 from engine.read_pdf import ASSUMED_PICKUP, GUESSED_METRE, guessed_times, has_fact, is_doubt_mark, without_fact
 from engine.render import Engraving, incoming_ties, load_toolkit, musicxml_text, score_index, shorten_ties
 from engine.score import PITCH, Mark, Measure, ScoreIndex, parse_meter, spelled
+from engine.signs import write_signs
 
 
 class CorrectionError(UserError):
@@ -31,9 +32,7 @@ class CorrectionFault(Exception):
     pass
 
 
-ACCIDENTALS = {-3: "triple-flat", -2: "flat-flat", -1: "flat", 0: "natural", 1: "sharp", 2: "double-sharp", 3: "triple-sharp"}
 BEFORE_TIME = {"footnote", "level", "divisions", "key"}
-AFTER_ACCIDENTAL = {"time-modification", "stem", "notehead", "staff", "beam", "notations", "lyric"}
 SLUR_NUMBERS = range(1, 17)
 ORNAMENT_TAGS = {"tr": "trill-mark", "mu": "inverted-mordent", "ml": "mordent", "tu": "turn", "tl": "inverted-turn"}
 ACCIDENTAL_MARKS = {"s": "sharp", "f": "flat", "n": "natural", "x": "double-sharp", "ss": "sharp-sharp", "ff": "flat-flat"}
@@ -428,7 +427,7 @@ def replace_bars(score: bytes, corrected: str, *, part: str | None = None) -> by
     pending_voices = {}
     written_voices = {(e.staff, e.layer) for m in index.measures for e in m.events}
     open_slurs, slur_numbers_taken = {}, set()
-    clefs, fifths, keys, lyrics = {}, 0, {}, []
+    clefs, lyrics = {}, []
     divisions = math.lcm(div, *[int(e.text) for e in selected.findall("measure/attributes/divisions")])
     if selected.find("measure/attributes/divisions") is None:
         first = selected.find("measure")
@@ -442,7 +441,6 @@ def replace_bars(score: bytes, corrected: str, *, part: str | None = None) -> by
         for element in bar:
             change = element.find("divisions") if element.tag == "attributes" else None
             if element.tag == "attributes":
-                fifths = int(element.findtext("key/fifths", str(fifths)))
                 for clef in element.findall("clef"):
                     clefs[int(clef.get("number", "1"))] = (clef.findtext("sign"), int(clef.findtext("line", "0")),
                                                           int(clef.findtext("clef-octave-change", "0")))
@@ -457,7 +455,6 @@ def replace_bars(score: bytes, corrected: str, *, part: str | None = None) -> by
         number = position_in_file
         if number not in replacements:
             continue
-        keys[number] = fifths
         cursor = start = Fraction(0)
         owner = owners[number]
         segment_start = next(segment.start for segment in owner.segments if segment.index == number)
@@ -599,9 +596,7 @@ def replace_bars(score: bytes, corrected: str, *, part: str | None = None) -> by
     for (staff, voice), numbers in open_slurs.items():
         if numbers:
             raise CorrectionError(f"A slur starts in voice {staff}.{voice} and never ends; close it with ) after its last note")
-    bars = selected.findall("measure")
-    for number, key in keys.items():
-        _write_accidentals(bars[number - 1], key)
+    write_signs(selected.findall("measure"))
     _write_lyrics(lyrics)
     result = ET.tostring(root, encoding="utf-8", xml_declaration=True)
     _, _, after = _read(result, part)
@@ -709,33 +704,6 @@ def _taken(ornaments: list, staff: int, voice: int, at: Fraction, pitch: str) ->
 def _pitch_name(pitch: ET.Element) -> str:
     alter = int(float(pitch.findtext("alter", "0")))
     return pitch.findtext("step") + ("#" * alter if alter > 0 else "b" * -alter) + pitch.findtext("octave")
-
-
-def _write_accidentals(bar: ET.Element, fifths: int) -> None:
-    in_key = {step: 1 for step in "FCGDAEB"[:max(fifths, 0)]} | {step: -1 for step in "BEADGCF"[:max(-fifths, 0)]}
-    cursor = onset = Fraction(0)
-    sounding = []
-    for element in bar:
-        if element.tag in {"backup", "forward"}:
-            cursor += Fraction(element.findtext("duration", "0")) * (-1 if element.tag == "backup" else 1)
-        elif element.tag == "note":
-            if element.find("chord") is None:
-                onset = cursor
-                if element.find("grace") is None:
-                    cursor += Fraction(element.findtext("duration", "0"))
-            if element.find("pitch") is not None:
-                sounding.append((onset, len(sounding), element))
-    altered = {}
-    for _, _, note in sorted(sounding, key=lambda entry: entry[:2]):
-        if any(tie.get("type") == "stop" for tie in note.findall("tie")):
-            continue
-        place = (note.findtext("staff", "1"), note.findtext("pitch/step"), note.findtext("pitch/octave"))
-        alter = int(float(note.findtext("pitch/alter", "0")))
-        if alter != altered.get(place, in_key.get(place[1], 0)) and alter in ACCIDENTALS:
-            sign = ET.Element("accidental")
-            sign.text = ACCIDENTALS[alter]
-            note.insert(next((i for i, child in enumerate(note) if child.tag in AFTER_ACCIDENTAL), len(note)), sign)
-        altered[place] = alter
 
 
 def _write_lyrics(lyrics: list[tuple[tuple[int, int], ET.Element, str]]) -> None:
