@@ -9,13 +9,14 @@ from fractions import Fraction
 
 from engine import correct, notes
 from engine.errors import UserError
+from engine.printed_numbers import as_printed
 from engine.reduce import midi
 from engine.score import Measure, alteration
 from kit import note_rules
 
 REST_TYPES = ("whole", "half", "quarter", "eighth", "16th", "32nd", "64th", "128th")
 DIVISIONS = 32
-BAR_LINE = re.compile(r"m\d+ len=(?P<length>\d+)(?P<changes>(?: (?:ts|ks|rep|ending)=\S+)*)")
+BAR_LINE = re.compile(r"m\d+ len=(?P<length>\d+)(?P<changes>(?: (?:ts|ks|rep|ending|no)=\S+)*)")
 CHORD_NAME = re.compile(r"(?P<root>[A-G])(?P<sign>[#b♯♭]?)(?P<kind>.*?)(?:/(?P<bass>[A-G])(?P<bass_sign>[#b♯♭]?))?")
 TRANSPOSING_NAME = re.compile(r"\bin [a-g](?:[b#♭♯]|[- ](?:flat|sharp))?\b|\bhorns?\b|\bsaxophones?\b|\bcor anglais\b",
                               re.IGNORECASE)
@@ -90,8 +91,6 @@ def hand_in(pages: list[str]) -> HandIn:
 
 
 def _named_bars(score: bytes, names: list[str]) -> bytes:
-    if all(name.isdigit() for name in names):
-        return score
     root = ET.fromstring(score)
     for part in root.iter("part"):
         for measure, name in zip(part.findall("measure"), names):
@@ -317,8 +316,10 @@ def _join(pages: list[str]) -> _Joined:
                 printed.setdefault(place, HAND.sub("", name))
     bars, places = _joined(read, div, meter, key)
     _sounding(bars, div)
-    names = _bar_names(bars, div, meter)
-    numbers = [int(name.rstrip("a")) for name in names]
+    counted = _bar_names(bars, div, meter)
+    names = _numbered_as_printed(counted, bars, div, meter)
+    bars_left_over = any(not name.isdigit() and not bar.continues for name, bar in zip(names, bars))
+    numbers = [int(name.rstrip("a")) for name in (counted if bars_left_over else names)]
     concert = any(re.match(r"i:\s*concert\b", line.strip()) for page in pages for line in page.splitlines())
     keys, printed_apart, split = _staff_keys(bars, key, instruments)
     doubts += _register_doubts(bars, [page.number for page in read])
@@ -510,6 +511,12 @@ def _bar_names(bars: list[_Bar], div: int, meter: str) -> list[str]:
             names.append(str(number))
             number += 1
     return names
+
+
+def _numbered_as_printed(names: list[str], bars: list[_Bar], div: int, meter: str) -> list[str]:
+    printed = {position: int(bar.changes["no"]) for position, bar in enumerate(bars) if "no" in bar.changes}
+    first_line = next((position for position in printed if position), len(bars))
+    return as_printed(names, printed, first_line, bool(bars) and _short(bars[0], div, meter)) or names
 
 
 def _sounding(bars: list[_Bar], div: int) -> None:

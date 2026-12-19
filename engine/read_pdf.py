@@ -28,7 +28,7 @@ from pathlib import Path
 import pikepdf
 from music21 import instrument
 
-from engine import text, tint, verovio_workers
+from engine import printed_numbers, text, tint, verovio_workers
 from engine.errors import UserError
 from engine.missing_staves import positions_without_a_staff, printed_staves, read_staves
 from engine.overlay import S, Box, PageLayout
@@ -80,6 +80,7 @@ INSTRUMENT_NAMES = sorted({kind().instrumentName for _, kind in inspect.getmembe
 SAME_BAR_WIDTH = 0.02
 PICKUP_SPREAD = 1 / 3
 ASSUMED_PICKUP, GUESSED_METRE = "assumed-pickup", "guessed-metre"
+NUMBERED_AS_PRINTED = "numbered-as-printed"
 GUESSED_TIME = "guessed-time"
 DOUBTFUL, UNREAD_STAFF = "doubtful", "unread-staff"
 DOUBLE_BARS = {"light-light", "light-heavy", "heavy-light", "heavy-heavy"}
@@ -267,7 +268,8 @@ def _problem_spots(score: bytes, *, timing: bool) -> tuple[list[int], bool]:
             guessed = True
             part_bars = [(position, number, common[0][0], voices) for position, number, _, voices in part_bars]
         bars.extend((*bar, guessed) for bar in part_bars if bar[2])
-    sure_pickup = bool(measures) and measures[0].is_pickup and not has_fact(root, ASSUMED_PICKUP)
+    opens_with_a_pickup = bool(measures) and (measures[0].is_pickup or root.find("part/measure").get("implicit") == "yes")
+    sure_pickup = opens_with_a_pickup and not has_fact(root, ASSUMED_PICKUP)
     uneven = []
     for i, (position, number, full, voices, guessed) in enumerate(bars):
         longest = max(voices.values())
@@ -281,7 +283,7 @@ def _problem_spots(score: bytes, *, timing: bool) -> tuple[list[int], bool]:
         neighbours = [bars[j] for j in (i - 1, i + 1) if 0 <= j < len(bars) and bars[j][0] != position]
         halves = any(abs(longest + max(other[3].values()) - full) <= TOLERANCE for other in neighbours)
         first, last = position == 1 and sure_pickup, position == max(bar[0] for bar in bars)
-        pickup = max(bars[0][3].values()) if measures[0].is_pickup and max(bars[0][3].values()) < bars[0][2] else Fraction(0)
+        pickup = max(bars[0][3].values()) if opens_with_a_pickup and max(bars[0][3].values()) < bars[0][2] else Fraction(0)
         completes = last and abs(pickup + longest - full) <= TOLERANCE
         if longest > full + TOLERANCE or overlapping or (short and not (first or completes or halves)):
             if number is not None and number not in uneven:
@@ -843,8 +845,9 @@ def _read_with_every_setting(data: bytes, audiveris: str, raw, pages: int, scan:
         raise ReadError("Reading this PDF took too long" if timed_out else NOTHING_READ, passes, lasting=found_nothing)
     counts = [_pitched_notes(reading[0]) for reading in readings]
     complete = [reading for reading, count in zip(readings, counts) if count >= MIN_NOTES * max(counts)]
-    musicxml, skipped, _ = min(complete, key=lambda reading: (len(reading[1]), len(reading[2])))
-    return PdfReading(repaired(musicxml), pages, scan, skipped, passes)
+    musicxml, skipped, _, systems = min(complete, key=lambda reading: (len(reading[1]), len(reading[2])))
+    printed = printed_numbers.numbers_beside(data, systems, deadline - time.monotonic())
+    return PdfReading(numbered_as_printed(repaired(musicxml), printed), pages, scan, skipped, passes)
 
 
 def repaired(musicxml: bytes) -> bytes:
@@ -958,7 +961,7 @@ def _read(data: bytes, audiveris: str, setting: int, leland: bool, deadline: flo
         return record, None
     try:
         musicxml = clean(read.mxl)
-        return record, (musicxml, read.skipped, _problem_spots(musicxml, timing=False)[0])
+        return record, (musicxml, read.skipped, _problem_spots(musicxml, timing=False)[0], read.systems)
     except (ScoreError, verovio_workers.VerovioFailed, zipfile.BadZipFile, ET.ParseError) as error:
         record["outcome"] = f"unusable output ({type(error).__name__})"
         return record, None
@@ -990,7 +993,17 @@ def audiveris_read(data: bytes, audiveris: str, setting: int, leland: bool, dead
             return RawReading(None, [], facts)
         skipped = sorted({int(page) for page in re.findall(r"Sheet \S+#(\d+) flagged as invalid", run_.output)})
         facts["movements"] = len(scores)
-        return RawReading(join_movements([score.read_bytes() for score in scores]), skipped, facts)
+        movements = [score.read_bytes() for score in scores]
+        return RawReading(join_movements(movements), skipped, facts, _systems(movements, facts["interlines"]))
+
+
+def _systems(movements: list[bytes], interlines: dict[int, list[int]]) -> list[printed_numbers.System]:
+    spaces = {page: statistics.median(found) for page, found in interlines.items()}
+    systems, bars_before = [], 0
+    for movement in map(_archived_score, movements):
+        systems += printed_numbers.systems_of(movement, spaces, bars_before)
+        bars_before += len(_longest_part(movement))
+    return systems
 
 
 def _movement_number(score: Path) -> int:
@@ -1095,6 +1108,7 @@ class RawReading:
     mxl: bytes | None
     skipped: list[int]
     facts: dict
+    systems: list[printed_numbers.System] = field(default_factory=list)
 
 
 @dataclass
@@ -1380,7 +1394,8 @@ def number_packed_pickup(score: bytes) -> bytes | None:
     root = ET.fromstring(score)
     parts = root.findall("part")
     opening = list(zip(*(part.findall("measure") for part in parts)))[:3]
-    if len(opening) < 3 or opening[0][0].get("number") != "1" or opening[0][0].get("implicit") == "yes":
+    if (len(opening) < 3 or opening[0][0].get("number") != "1" or opening[0][0].get("implicit") == "yes"
+            or has_fact(root, NUMBERED_AS_PRINTED)):
         return None
     divisions = [int(part.findtext("measure/attributes/divisions") or 1) for part in parts]
     missing, full = [], None
@@ -1398,6 +1413,24 @@ def number_packed_pickup(score: bytes) -> bytes | None:
             _shift_number(bar, -1)
         part.find("measure").set("implicit", "yes")
     return with_fact(ET.tostring(root), ASSUMED_PICKUP)
+
+
+def numbered_as_printed(score: bytes, printed: dict[int, int]) -> bytes:
+    root = ET.fromstring(score)
+    parts = [part.findall("measure") for part in root.findall("part")]
+    opening = [bars[0] for bars in parts]
+    full = _full_bar(opening[0])
+    length = max(Fraction(_bar_length(bar), int(bar.findtext("attributes/divisions") or 1)) for bar in opening)
+    first_line = next((bar for bar, measure in enumerate(parts[0]) if bar and printed_numbers.starts_a_line(measure)), len(parts[0]))
+    names = printed_numbers.as_printed([bar.get("number") for bar in parts[0]], printed, first_line, full is not None and length < full)
+    if names is None:
+        return score
+    for bars in parts:
+        for bar, name in zip(bars, names):
+            bar.set("number", name)
+        if names[0] == "0":
+            bars[0].set("implicit", "yes")
+    return with_fact(ET.tostring(root), NUMBERED_AS_PRINTED)
 
 
 def with_fact(score: bytes, fact: str) -> bytes:
@@ -1440,7 +1473,8 @@ def _second_half(before: tuple, after: tuple) -> bool:
             and length + later_length == full
             and label.isdigit() and label != "0" and later_label.isdigit() and later_label != label
             and later_bars[0].get("implicit") != "yes"
-            and any(barline.find("repeat") is not None or barline.findtext("bar-style") in DOUBLE_BARS for barline in barlines))
+            and (printed_numbers.starts_a_line(later_bars[0])
+                 or any(barline.find("repeat") is not None or barline.findtext("bar-style") in DOUBLE_BARS for barline in barlines)))
 
 
 def _octave_shifts_in_time_order(measure: ET.Element) -> list[ET.Element]:
