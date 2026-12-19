@@ -90,6 +90,7 @@ PROXY_KEYS = [key.encode() for key in (os.environ.get("PROXY_KEY"), os.environ.g
 REFUSED_BODY_SECONDS = 3
 OWN_ADDRESS = os.environ.get("OWN_ADDRESS", "").rstrip("/")
 HOMR_READS_SCANS = os.environ.get("SCAN_READER") == "homr"
+ASKS_FOR_FEEDBACK = os.environ.get("ASK_FOR_FEEDBACK") == "yes"
 SOURCE = os.environ.get("SOURCE", "https://github.com/Vedat-Ozkan/sheet-music-analysis")
 CLAUDE_UI_DOMAIN = hashlib.sha256(CONNECTOR_URL.encode()).hexdigest()[:32] + ".claudemcpcontent.com"
 HERE = Path(__file__).parent
@@ -1336,7 +1337,7 @@ def change_feedback_record(person: str, change) -> bool:
 def question_if_due(record: dict) -> dict:
     last_allowed = str(date.fromisoformat(today()) - timedelta(days=DAYS_BETWEEN_FEEDBACK_QUESTIONS))
     due = record["first_analysis"] < today() and "answered" not in record and record.get("asked", "") <= last_allowed
-    return {"asked": today()} if due else {}
+    return {"asked": today()} if due and ASKS_FOR_FEEDBACK else {}
 
 
 async def feedback_recorded(change) -> bool:

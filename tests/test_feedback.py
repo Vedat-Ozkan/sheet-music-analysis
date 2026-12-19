@@ -12,6 +12,8 @@ ONE_CHORD = {"annotations": [{"type": "harmony", "at": {"measure": 1, "beat": 1}
 
 @pytest.fixture
 def on_day(chopin, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(app, "ASKS_FOR_FEEDBACK", True)
+
     def call(day, tool="render_analysis", person="person-1", **arguments):
         monkeypatch.setattr(app, "today", lambda: day)
 
@@ -38,6 +40,13 @@ def test_a_returning_user_is_asked_once_in_thirty_days_and_not_after_an_answer(o
     lines = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.startswith("{")]
     assert [(line["text"], line["typed_in"]) for line in lines if line.get("text")] == [("Louder bass notes", "chat")]
     assert not asked(on_day("2027-03-01"))
+
+
+def test_a_question_held_back_until_the_tool_is_published_is_not_used_up(on_day, monkeypatch):
+    monkeypatch.setattr(app, "ASKS_FOR_FEEDBACK", False)
+    assert not any(asked(on_day(day)) for day in ("2026-12-01", "2026-12-02"))
+    monkeypatch.setattr(app, "ASKS_FOR_FEEDBACK", True)
+    assert asked(on_day("2026-12-02"))
 
 
 def test_an_answer_in_the_card_also_ends_the_questions(on_day):
