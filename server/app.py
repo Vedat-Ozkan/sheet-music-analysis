@@ -2024,11 +2024,12 @@ CAREFUL_QUESTION = (
     "This PDF is not read yet: it has {count}, {kind}. No score_id exists for it yet.\n"
     "Question for the user, before any reading: \"Your score can be read in two ways. The careful reading is "
     "recommended: it is more accurate, because the chat reads each page itself. {warning} The quick reading takes about "
-    "a minute a page or less, but it makes more mistakes, and not all of them are shaded.{first_only} Shall I read it "
+    "a minute a page or less, but it makes more mistakes, and not all of them are shaded.{first_only}{begun} Shall I read it "
     "carefully, or quickly?\"\n"
     "A yes to the careful reading is the user's request for careful_reading with the reading id {reading}. Any other "
     "answer is a request for the quick reading: {again} reads the PDF.{without_a_sandbox}"
 )
+BEGUN_BEFORE = " A careful reading of this file was started before; what it has of {pages} is kept, and it would go on from there."
 WITHOUT_A_SANDBOX = {"claude": "", "other": " In a chat without a code sandbox the quick reading follows at once."}
 QUESTION_STATUS = "Your score is not read yet: the chat asks whether to read it carefully or quickly."
 QUICK_FIRST_PAGES = " The quick reading takes only the first {count} pages."
@@ -2161,6 +2162,15 @@ NOT_A_PDF_READING = ("A careful reading is possible only for a PDF that has been
                      "reading id or the score_id of its quick reading.")
 ALREADY_READ = ("This PDF's careful reading is under way: {kept} {are} read and kept, and these steps go on from there. "
                 "What is kept is not read again.\n")
+BEGUN = {
+    "claude": ("This PDF's careful reading was started before. The notes its helpers had checked for {pages} are kept but may be incomplete: "
+               "look_at_page gives them to that page's new helper, who goes on from them.\n"),
+    "other": ("This PDF's careful reading was started before. Where the sandbox still holds a page file (pageN.n1) that a helper wrote for "
+              "this PDF, it is kept: a finished one is handed in as it is, and a new helper goes on from an unfinished one.\n")}
+GO_ON_FROM = (
+    "\n\n## Your page was begun before\n\nAnother helper stopped before it answered for page {page}. Below is the last note list it had checked. "
+    "It fits the rules but can be incomplete or misread. Go on from it instead of starting again: compare every bar with the page, "
+    "correct what differs, write what is missing, and answer with the whole list.\n\n{notes}")
 CORRECTED_SO_FAR = (
     "These corrections were made to the pages read so far:\n{corrections}\n"
     "Question for the user, once and in plain words, only if this chat does not show what they said about them: which of these "
@@ -2310,7 +2320,8 @@ async def question_first(data: bytes, digest: str, card_key: str, source: str, r
         await keep_fact(reading, "quick", card_key)
         return None
     call = current_call.get() or {}
-    if not asks or "yes" in record or time.time() - record.get("asked", 0) < ASKED_FOR_SECONDS:
+    just_asked = time.time() - record.get("asked", 0) < ASKED_FOR_SECONDS
+    if not asks or just_asked or "yes" in record and not await pages_begun(reading, record):
         if asks:
             call["careful"] = "no"
         await keep_fact(reading, "quick", card_key)
@@ -2326,11 +2337,13 @@ async def question_first(data: bytes, digest: str, card_key: str, source: str, r
         unread = {"reason": too_small, "too_small": True, "reference": secrets.token_hex(4)}
         log(tool, platform=source, outcome="user_error", error="ScanTooSmall", reason=unread["reason"], reference=unread["reference"], pages=pages)
         return unread_result(unread, source)
-    question = {"pages": pages, "again": CALL_AGAIN[tool], "digest": digest, "asked": time.time(), "card": card_key}
+    question = {"pages": pages, "again": CALL_AGAIN[tool], "digest": digest, "asked": time.time(), "card": card_key,
+                "file": await first_sent(chosen)}
     await anyio.to_thread.run_sync(store.put, reading_key(reading), json.dumps(question).encode())
     call.update(careful="asked", pages=pages, scan=scan)
     first_only = QUICK_FIRST_PAGES.format(count=pdf_reader.READ_PAGES) if pages > pdf_reader.READ_PAGES else ""
-    text = CAREFUL_QUESTION.format(count=page_count(pages), kind="made from the user's picture" if photo else "a scan" if scan else "typeset", reading=reading,
+    begun = await pages_begun(reading, question)
+    text = CAREFUL_QUESTION.format(begun=BEGUN_BEFORE.format(pages=careful_pages.page_runs(begun)) if begun else "", count=page_count(pages), kind="made from the user's picture" if photo else "a scan" if scan else "typeset", reading=reading,
                                    warning=careful_warning(pages, source), first_only=first_only, again=CALL_AGAIN[tool],
                                    without_a_sandbox=for_product(WITHOUT_A_SANDBOX, source))
     return structured_result(text + ("\n" + ONLY_ONE_PHOTO if photo else ""), {"status": QUESTION_STATUS})
@@ -2988,16 +3001,22 @@ async def careful_reading(ctx: Context, score_id: str) -> CallToolResult:
         (current_call.get() or {})["careful"] = "yes"
         await keep_fact(clean_id(score_id), "yes")
     addresses = [f"{PUBLIC_BASE_URL}/kit", *([KIT_ELSEWHERE] if KIT_ELSEWHERE else [])]
-    grouped = in_groups(pages, source)
-    reading, covered = await reading_under_way(score_id, pdf) if grouped else (None, None)
-    under_way = ALREADY_READ.format(kept=careful_pages.page_runs(answered_pages(covered, pages)),
-                                    are=is_or_are(answered_pages(covered, pages))) if covered else ""
+    reading = await reading_under_way(score_id, pdf)
+    record = await careful_record(reading) if reading else {"pdf": clean_id(score_id), **({"in_groups": True} if in_groups(pages, source) else {})}
+    grouped = "in_groups" in record
+    covered = (await record_of_pages(reading)).coverage(pages) if reading else careful_pages.Record().coverage(pages)
+    under_way = ""
+    if reading:
+        if answered := answered_pages(covered, pages):
+            under_way = ALREADY_READ.format(kept=careful_pages.page_runs(answered), are=is_or_are(answered))
+        if (begun := await notes_begun(reading, record, covered.awaited)) or source != "claude":
+            under_way += for_product(BEGUN, source).format(pages=careful_pages.page_runs(sorted(begun)) if begun else "")
     if reading and (corrections := (await corrected((await record_of_pages(reading)).score_id)).get("corrections")):
         under_way += CORRECTED_SO_FAR.format(corrections=word_for_word(corrections))
-    if not reading:
-        reading, covered = secrets.token_hex(8).upper(), careful_pages.Record().coverage(pages)
-        await anyio.to_thread.run_sync(store.put, careful_key(reading), json.dumps(
-            {"pdf": clean_id(score_id), **({"in_groups": True} if grouped else {})}).encode())
+    reading = reading or secrets.token_hex(8).upper()
+    await anyio.to_thread.run_sync(store.put, careful_key(reading), json.dumps({**record, "pdf": clean_id(score_id)}).encode())
+    if key := under_way_key(score_id, pdf):
+        await anyio.to_thread.run_sync(store.put, key, reading.encode())
     log("careful_reading", platform=source, pages=pages, answer="goes_on" if under_way else "steps", careful_id=log_name(reading))
     ask = for_product(ASK_BEFORE_THE_STEPS, source).format(warning=careful_warning(pages, source),
                                       otherwise=kept or QUICK_FOLLOWS.format(again=pdf["again"]))
@@ -3106,7 +3125,7 @@ async def look_at_page(ctx: Context, score_id: str, page: int,
     if source != "claude" or "claude" not in CAREFUL_PLATFORMS:
         log("look_at_page", platform=source, error="ScoreError", reason=NOT_HERE)
         return error_result(NOT_HERE)
-    record = json.loads(await anyio.to_thread.run_sync(store.get, careful_key(score_id)) or b"{}")
+    record = await careful_record(score_id)
     pdf = await pdf_record(record.get("pdf", score_id))
     digest = pdf.get("digest") or pdf.get("pdf_digest")
     data = digest and await anyio.to_thread.run_sync(store.get, printed_key(digest))
@@ -3116,8 +3135,10 @@ async def look_at_page(ctx: Context, score_id: str, page: int,
     if not 1 <= page <= pdf["pages"]:
         return error_result(NO_SUCH_PAGE.format(pages=page_count(pdf["pages"]), count=pdf["pages"]))
     if step == "instructions":
-        log("look_at_page", platform=source, step=step, page=page)
-        return CallToolResult(content=[TextContent(type="text", text=HELPER_INSTRUCTIONS)])
+        begun = await notes_begun(score_id, record, [page]) if page in (await record_of_pages(score_id)).coverage(pdf["pages"]).awaited else {}
+        log("look_at_page", platform=source, step=step, page=page, goes_on=True if begun else None)
+        return CallToolResult(content=[TextContent(type="text", text=HELPER_INSTRUCTIONS + "".join(
+            GO_ON_FROM.format(page=page, notes=notes) for notes in begun.values()))])
     if wrong := wrong_arguments(step, clefs, key, clef_changes, area, notes):
         log("look_at_page", platform=source, step=step, page=page, error="ScoreError", reason=wrong)
         return error_result(wrong)
@@ -3169,6 +3190,10 @@ def checked_key(score_id: str, page: int) -> str:
 async def last_checked(score_id: str, numbers: list[int]) -> dict[int, str]:
     found = {number: await anyio.to_thread.run_sync(store.get, checked_key(score_id, number)) for number in numbers}
     return {number: data.decode() for number, data in found.items() if data and not note_rules.problems(data.decode())}
+
+
+async def notes_begun(reading: str, record: dict, awaited: list[int]) -> dict[int, str]:
+    return await last_checked(reading, [number for number in awaited if str(number) not in record.get("sent_back", {})])
 
 
 def handed_key(score_id: str) -> str:
@@ -3324,7 +3349,7 @@ BUILD_REFUSED, CANNOT_BE_BUILT = "A page does not fit; a corrected hand-in takes
 @observed
 async def use_careful_reading(ctx: Context, score_id: str, pages: list[str]) -> CallToolResult:
     source = platform(ctx)
-    record = json.loads(await anyio.to_thread.run_sync(store.get, careful_key(score_id)) or b"{}")
+    record = await careful_record(score_id)
     remembered = "pdf" in record
     if remembered:
         (current_call.get() or {})["careful_id"] = log_name(score_id)
@@ -3387,6 +3412,9 @@ async def use_careful_reading(ctx: Context, score_id: str, pages: list[str]) -> 
         log("limit", tool="use_careful_reading", platform=source)
         return error_result(LIMIT_MESSAGE)
     code = await store_careful_score(built, covered, pdf_pages)
+    if remembered:
+        await anyio.to_thread.run_sync(store.put, careful_key(score_id), json.dumps(
+            {**record, "sent_back": sent_back, "rechecked": sorted(rechecked), "finished": True}).encode())
     if "digest" in pdf:
         await keep_fact(pdf_id, "careful", code)
     log_careful_score(source, built, named, covered, pdf_pages)
@@ -3460,8 +3488,6 @@ async def hand_in_group(source: str, score_id: str, pdf_id: str, pdf: dict, page
                     await anyio.to_thread.run_sync(store.put, corrected_key(code), json.dumps({"corrections": corrections}).encode())
                 handed.charged, handed.score_id, handed.shown = True, code, as_shown(built, named, covered)
                 handed.answer = group_text(source, code, score_id, pdf_id, built, named, covered, handed, of, before.shown, spent, corrections)
-            if key := under_way_key(pdf_id, pdf):
-                await anyio.to_thread.run_sync(store.put, key, clean_id(score_id).encode())
             if await anyio.to_thread.run_sync(store.put_if, handed_key(score_id), handed.dump(), version):
                 to_give_back = to_give_back and handed.charged == before.charged
                 break
@@ -3686,17 +3712,40 @@ def doubted_key(score_id: str) -> str:
     return f"scores/{clean_id(score_id)}.doubted"
 
 
+async def first_sent(pdf_id: str) -> str:
+    return (pdf_id and await anyio.to_thread.run_sync(store.get, first_sent_key(pdf_id)) or pdf_id.encode()).decode()
+
+
+def first_sent_key(pdf_id: str) -> str:
+    return f"scores/{pdf_id}.first-sent"
+
+
 def under_way_key(score_id: str, pdf: dict) -> str | None:
-    return fact_key(clean_id(score_id), f"under-way-{caller() or ''}") if caller() or "digest" in pdf else None
+    if caller():
+        return fact_key(clean_id(score_id), f"under-way-{caller()}")
+    return fact_key(pdf["file"], "under-way") if pdf.get("file") else None
 
 
-async def reading_under_way(score_id: str, pdf: dict) -> tuple[str | None, careful_pages.Coverage | None]:
-    key, pages = under_way_key(score_id, pdf), pdf["pages"]
+async def reading_under_way(score_id: str, pdf: dict) -> str | None:
+    key = under_way_key(score_id, pdf)
     known = key and await anyio.to_thread.run_sync(store.get, key)
-    if not known:
-        return None, None
-    covered = (await record_of_pages(known.decode())).coverage(pages)
-    return (known.decode(), covered) if covered.awaited else (None, None)
+    return known.decode() if known and await goes_on(known.decode(), pdf["pages"]) else None
+
+
+async def goes_on(reading: str, pages: int) -> bool:
+    return "finished" not in await careful_record(reading) and bool((await record_of_pages(reading)).coverage(pages).awaited)
+
+
+async def pages_begun(score_id: str, pdf: dict) -> list[int]:
+    if not (reading := await reading_under_way(score_id, pdf)):
+        return []
+    covered = (await record_of_pages(reading)).coverage(pdf["pages"])
+    begun = await notes_begun(reading, await careful_record(reading), covered.awaited)
+    return sorted([*answered_pages(covered, pdf["pages"]), *begun])
+
+
+async def careful_record(reading: str) -> dict:
+    return json.loads(await anyio.to_thread.run_sync(store.get, careful_key(reading)) or b"{}")
 
 
 def answered_pages(covered: careful_pages.Coverage, pages: int) -> list[int]:
@@ -3902,7 +3951,9 @@ async def upload(request: Request) -> Response:
         return upload_refused(BUSY_STATUS, 503)
     device = request.headers.get("x-device") or request.query_params.get("device", "")
     person = f"device:{device}" if re.fullmatch(r"[0-9a-f]{32}", device) else None
-    if not await sent_before(person, data):
+    if earlier := await sent_before(person, data):
+        await anyio.to_thread.run_sync(store.put, first_sent_key(code), earlier.encode())
+    else:
         if refused := await take_score(person, source):
             log("upload", platform=source, **mark, error=f"{refused} limit")
             return upload_refused(UPLOAD_PERSON_MESSAGE if refused == "person" else UPLOAD_LIMIT_MESSAGE, 429)
