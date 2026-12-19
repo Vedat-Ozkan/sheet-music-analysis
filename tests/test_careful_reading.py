@@ -524,7 +524,7 @@ def test_a_careful_reading_covers_every_page_of_a_scan_longer_than_the_quick_rea
     total = pdf_reader.READ_PAGES + 4
     assert pages_read == [pdf_reader.READ_PAGES]
     steps = text_of(asyncio.run(app.mcp.call_tool("careful_reading", {"score_id": score_id})))
-    assert f"A careful reading of this piece's {total} pages" in steps and f"page N of {total}" in steps
+    assert f"Your score has {total} pages; I show you the analysis of the first 2" in steps and f"page N of {total}" in steps
     pages = [f"N1 page={bar} div=1 ts=4/4 ks=0\nm{bar} len=4\n1.1: 4 C4" for bar in range(1, total + 1)]
     result = asyncio.run(app.mcp.call_tool("use_careful_reading", {"score_id": score_id, "pages": pages}))
     assert not result.is_error and "It holds" not in text_of(result)
@@ -570,11 +570,10 @@ def test_a_pdf_longer_than_the_careful_page_limit_is_read_up_to_its_first_pages_
     total = app.CAREFUL_PAGES + 6
     app.store.put(app.reading_key("QUICK1"), json.dumps({"pages": total}).encode())
     offer = app.careful_warning(total, "other")
-    assert f"A careful reading of the first {app.CAREFUL_PAGES} pages with music of this piece's {total} pages takes about 15 to 25 minutes" in offer
+    assert f"Your score has {total} pages (a careful reading takes the first {app.CAREFUL_PAGES} with music); I show you" in offer
     steps = text_of(asyncio.run(app.mcp.call_tool("careful_reading", {"score_id": "QUICK1"})))
-    assert offer in steps and f"page N of {total} pages" in steps and app.CAREFUL_STARTING.format(minutes="15 to 25") in steps
-    assert (f"A careful reading takes the first {app.CAREFUL_PAGES} pages that have music: a helper is started for each of "
-            f"pages 1 to {app.CAREFUL_PAGES}, and for each helper that writes NO MUSIC, one more for the next page") in steps
+    assert offer in steps and f"page N of {total} pages" in steps
+    assert f"A careful reading takes the first {app.CAREFUL_PAGES} pages that have music." in steps
     pages = [f"N1 page={page} div=1 ts=4/4 ks=0\nm{page} len=4\n1.1: 4 C4" for page in range(1, total + 1)]
 
     def handed_in(numbers):
@@ -607,14 +606,13 @@ def test_a_careful_reading_id_says_what_it_is(tmp_path, monkeypatch):
         assert refused.is_error and text_of(refused) == app.A_CAREFUL_READING_ID, tool
 
 
-@pytest.mark.parametrize("pages, in_claude, in_chatgpt", [(1, "15 to 25", "5 to 10"), (3, "15 to 25", "5 to 10"),
-                                                       (4, "15 to 25", "10 to 15"), (6, "15 to 25", "10 to 15"),
-                                                       (7, "30 to 50", "10 to 15"), (10, "30 to 50", "10 to 15"),
-                                                       (13, "45 to 75", "15 to 25"), (17, "45 to 75", "15 to 25"),
-                                                       (19, "60 to 100", "15 to 25"), (26, "60 to 100", "15 to 25")])
-def test_the_time_named_for_a_careful_reading_is_the_measured_one_for_its_product_and_pages(pages, in_claude, in_chatgpt):
+@pytest.mark.parametrize("pages, in_claude", [(1, "15 to 25"), (3, "15 to 25"), (6, "15 to 25"), (7, "30 to 50"), (10, "30 to 50"),
+                                              (13, "45 to 75"), (17, "45 to 75"), (19, "60 to 100"), (26, "60 to 100")])
+def test_the_time_named_for_a_careful_reading_is_the_measured_one_for_its_product_and_pages(pages, in_claude):
     assert f"takes about {in_claude} minutes with one helper per page" in app.careful_warning(pages, "claude")
-    assert f"takes about {in_chatgpt} minutes, far longer than the quick one" in app.careful_warning(pages, "chatgpt")
+    in_chatgpt = app.careful_warning(pages, "chatgpt")
+    assert ("takes about 5 to 10 minutes, far longer" if pages <= 2 else "goes 2 pages at a time") in in_chatgpt
+    assert app.ALLOWANCE_FOR_TWO_PAGES in in_chatgpt and "Settings, then Usage" in in_chatgpt
 
 
 BAR = "N1 page=1 div=4 ts=4/4 ks=0\nm1 len=16\n"
@@ -915,6 +913,7 @@ def events_of(score):
 def test_a_page_with_fewer_unnamed_staves_is_sent_back_once_then_kept_on_the_staves_of_its_clefs_and_shaded(tmp_path, monkeypatch, caplog):
     pages = trial_pages("c0306c", 1, 2)
     monkeypatch.setattr(app, "store", app.LocalStore(tmp_path))
+    monkeypatch.setattr(app, "platform", lambda ctx: "claude")
     app.store.put(app.reading_key("QUICK1"), json.dumps({"pages": 4}).encode())
     caplog.set_level("WARNING", logger="engine.output_checks")
     reading = careful_id()
@@ -1031,6 +1030,7 @@ def parts_of(score):
 @pytest.fixture
 def scan_of_three_pages(tmp_path, monkeypatch):
     monkeypatch.setattr(app, "store", app.LocalStore(tmp_path))
+    monkeypatch.setattr(app, "platform", lambda ctx: "claude")
     app.store.put(app.reading_key("QUICK1"), json.dumps({"pages": 3}).encode())
 
 
@@ -1845,3 +1845,143 @@ def test_a_page_found_without_music_once_is_still_said_to_be_so_after_a_third_an
     hand_in(["NO MUSIC page=2", one_bar_page(7)], reading)
     whole = text_of(hand_in(["NOT READ page=2: blurred", one_bar_page(8)], reading))
     assert "measures 1 to 8." in whole and "One reading of page 2 found notes there and another found no music." in whole
+
+
+@pytest.fixture
+def chatgpt_in_parts(reading_in_groups, monkeypatch):
+    monkeypatch.setattr(app, "CAREFUL_PLATFORMS", {"chatgpt"})
+    monkeypatch.setattr(app, "platform", lambda ctx: "chatgpt")
+    return reading_in_groups
+
+
+def two_staves(number):
+    return f"N1 page={number} div=1 ts=4/4 ks=0\nm{number} len=4\n1.1: 4 C5\n2.1: clef=F 4 C3"
+
+
+def test_chatgpt_reads_two_pages_then_draws_them_and_asks_before_it_reads_more(chatgpt_in_parts):
+    reading, steps = chatgpt_in_parts(5)
+    assert "4. Only pages 1 and 2 for now, no other page" in steps and "{" not in steps.replace("${", "")
+    assert "The careful reading of pages 1 and 2 is starting." in steps
+    said = [text_of(hand_in([one_bar_page(number) for number in group], reading)) for group in ((1, 2), (3, 4), (5,))]
+    assert f"with score_id {said[0].split()[1]} for measures 1 to 2, which the user has not seen yet." in said[0]
+    assert ('Question for the user, at the end of the reply: "I have read pages 1 and 2 of your score\'s 5 pages. Reading pages 3 and 4 '
+            "takes about 5 to 10 minutes more and can again use " + app.ALLOWANCE_FOR_TWO_PAGES) in said[0]
+    assert said[0].index("Question for the user") < said[0].index("Only after the user's yes: Next: pages 3 and 4, a helper for each, as in step 4")
+    assert "go on in the same turn" not in said[0] and "has changed since" not in "".join(said)
+    assert "for measures 3 to 4, which the user" in said[1] and "Shall I go on with page 5, or stop here?" in said[1]
+    assert "The careful reading is stored: measures 1 to 5." in said[2] and "Question for the user" not in said[2]
+    assert "for measures 5 to 5, which the user has not seen yet" in said[2]
+    assert drafts_counted() == 1
+
+
+def test_a_yes_answered_with_careful_reading_goes_on_with_the_same_reading(chatgpt_in_parts, monkeypatch):
+    monkeypatch.setattr(app, "caller", lambda: "person-1")
+    reading, _ = chatgpt_in_parts(5)
+    hand_in([one_bar_page(1), one_bar_page(2)], reading)
+    again = text_of(asyncio.run(app.mcp.call_tool("careful_reading", {"score_id": "QUICK1"})))
+    assert "pages 1 and 2 are read and kept" in again and "4. Only pages 3 and 4 for now" in again and f"own score_id ({reading})" in again
+    monkeypatch.setattr(app, "caller", lambda: "person-2")
+    someone_else = text_of(asyncio.run(app.mcp.call_tool("careful_reading", {"score_id": "QUICK1"})))
+    assert "are read and kept" not in someone_else and f"({reading})" not in someone_else
+    monkeypatch.setattr(app, "caller", lambda: None)
+    assert "are read and kept" not in text_of(asyncio.run(app.mcp.call_tool("careful_reading", {"score_id": "QUICK1"})))
+
+
+@pytest.mark.parametrize("first, then, drawn, asks", [
+    (["NO MUSIC page=1", "NO MUSIC page=2"], None, None, False),
+    (["NOT READ page=1: blurred", "NOT READ page=2: blurred"], None, None, True),
+    ([one_bar_page(1), one_bar_page(2)], ["NO MUSIC page=3", "NO MUSIC page=4"], None, False),
+    ([one_bar_page(1), one_bar_page(2)], ["NOT READ page=3: blurred", "NOT READ page=4: blurred"], None, True),
+    (["NOT READ page=1: blurred", one_bar_page(2)], ["NO MUSIC page=3", "NO MUSIC page=4"], None, False),
+    ([one_bar_page(1), one_bar_page(2)], ["NO MUSIC page=3", one_bar_page(4)], "measures 3 to 3", True),
+])
+def test_chatgpt_draws_only_what_is_new_and_asks_only_after_pages_that_cost_a_reading(chatgpt_in_parts, first, then, drawn, asks):
+    reading, _ = chatgpt_in_parts(8)
+    said = text_of(hand_in(first, reading))
+    if then:
+        said = text_of(hand_in(then, reading))
+        assert ("for " + drawn + ", which the user has not seen" if drawn else app.NOTHING_NEW_TO_DRAW.strip()) in said
+    assert ("Question for the user" in said) == asks == (app.ONLY_AFTER_A_YES in said)
+    assert "Next: pages " in said
+
+
+def test_a_last_group_without_music_ends_the_reading_without_another_drawing(chatgpt_in_parts):
+    reading, _ = chatgpt_in_parts(4)
+    hand_in([one_bar_page(1), one_bar_page(2)], reading)
+    said = text_of(hand_in(["NO MUSIC page=3", "NO MUSIC page=4"], reading))
+    assert "The careful reading is stored: measures 1 to 2." in said and app.NOTHING_NEW_TO_DRAW in said and "Question for the user" not in said
+
+
+def test_pages_that_change_after_they_were_shown_are_drawn_again_and_the_user_is_told(chatgpt_in_parts):
+    reading, _ = chatgpt_in_parts(6)
+    hand_in([one_bar_page(1), one_bar_page(2)], reading)
+    assert "count the staves again" in text_of(hand_in([two_staves(3), two_staves(4)], reading))
+    said = text_of(hand_in([f"READ AGAIN page={number}\n{two_staves(number)}" for number in (1, 2)], reading))
+    assert "for measures 1 to 4, which the user has not seen yet" in said
+    assert 'Note for the user: "The music from pages 1 and 2 has changed since I showed it to you' in said
+    out_of_order, _ = chatgpt_in_parts(6)
+    hand_in([one_bar_page(1), one_bar_page(3)], out_of_order)
+    moved = text_of(hand_in([one_bar_page(2), one_bar_page(4)], out_of_order))
+    assert "for measures 2 to 4, which the user" in moved and "The music from page 3 has changed" in moved
+
+
+def test_a_group_record_with_fields_this_version_does_not_know_is_read():
+    old = json.dumps({"pages": {"1": {"notes": one_bar_page(1)}}, "given": "page 1", "score_id": "A1"}).encode()
+    assert app.careful_pages.Record.load(old).pages[1].notes == one_bar_page(1)
+
+
+def test_a_two_page_score_in_chatgpt_is_read_in_one_go(chatgpt_in_parts):
+    reading, steps = chatgpt_in_parts(2)
+    assert "One reader for each page" in steps and "A careful reading of this piece's 2 pages takes about 5 to 10 minutes" in steps
+    assert "The careful reading is stored: measures 1 to 2." in text_of(hand_in([one_bar_page(1), one_bar_page(2)], reading))
+
+
+SHARP_SCAN, NARROW_STAVES = (DATA / f"{name}.pdf" for name in ("chopin-op67-joseffy-two-mazurkas-scan", "parry-who-can-dwell-false-movement-scan"))
+
+
+def picture_pdf(*pictures):
+    out = io.BytesIO()
+    pictures[0].save(out, "PDF", resolution=72, save_all=True, append_images=pictures[1:])
+    return out.getvalue()
+
+
+def scan_page(width, area=(0, 0, 1, 1), scan=SHARP_SCAN):
+    import pypdfium2
+    page = pypdfium2.PdfDocument(scan.read_bytes())[0]
+    picture = page.render(scale=2480 / page.get_width()).to_pil().convert("L")
+    picture = picture.crop([round(side * size) for side, size in zip(area, picture.size * 2)])
+    return picture.resize((width, round(picture.height * width / picture.width)), Image.LANCZOS)
+
+
+@pytest.mark.parametrize("pages, refused", [
+    (lambda: [scan_page(340)], True),
+    (lambda: [scan_page(450, scan=NARROW_STAVES)], True),
+    (lambda: [scan_page(620)], False),
+    (lambda: [scan_page(363, (0.05, 0.13, 0.65, 0.22))], False),
+    (lambda: [Image.new("L", (300, 400), 255)] * 4 + [scan_page(1800)], False),
+    (lambda: [Image.new("L", (200, 10000), 255)], False),
+], ids=["a page shrunk to a preview", "staves closer together than usual for the page's width", "a coarse page", "one line cut out of a page",
+        "small blank pages before a sharp one", "a long strip"])
+def test_only_pages_without_one_readable_staff_are_too_small(pages, refused):
+    assert bool(pdf_reader.too_small_to_read(picture_pdf(*pages()))) == refused
+
+
+def test_a_users_preview_picture_is_too_small():
+    path = DATA / "users" / "ballade-preview-picture-too-small.pdf"
+    if not path.exists():
+        pytest.skip("the user's file is kept outside the repository")
+    assert "only 379 pixels wide" in pdf_reader.too_small_to_read(path.read_bytes())
+
+
+@pytest.mark.parametrize("platform", ["chatgpt", "claude"])
+def test_a_scan_too_small_for_any_reading_is_refused_before_a_careful_reading_is_offered(tmp_path, monkeypatch, platform):
+    monkeypatch.setattr(app, "store", app.LocalStore(tmp_path))
+    monkeypatch.setattr(app, "CAREFUL_PLATFORMS", {platform})
+    refused = text_of(asyncio.run(app.read_pdf_data(picture_pdf(scan_page(340)), platform, None, "read_pdf")))
+    assert "This picture is too small to read: it is only 340 pixels wide" in refused and "Question for the user" not in refused
+
+
+def test_no_text_names_the_work_mode_chatgpt_no_longer_has():
+    root = DATA.parent.parent
+    for path in (root / "server/app.py", root / "site/docs.html", root / "openai-plugin/plugin.json", root / "docs/listing.md"):
+        assert not re.search(r"(sets?) (it )?to Work|Work mode|Chat mode|ChatGPT Work", path.read_text()), path

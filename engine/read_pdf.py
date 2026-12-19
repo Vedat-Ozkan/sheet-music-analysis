@@ -51,6 +51,8 @@ MOST_DRAWN_PIXELS = 19_900_000
 A4_DRAWN_PIXELS = 8_700_000
 READABLE_INTERLINE = 20
 SHARP_SCAN_INTERLINE = 11
+SMALLEST_READABLE_INTERLINE = 3.5
+USUAL_INTERLINE_OF_PAGE_WIDTH = 0.008
 NOTHING_READ = "No music could be read from this PDF"
 NO_STAVES_FOUND = "No printed music was found on the first {} pages of this PDF, so none of it was read"
 NEXT_STEP = (
@@ -116,6 +118,8 @@ class PdfReading:
     passes: list[dict] = field(default_factory=list)
     low_resolution: bool = False
 
+PICTURE_TOO_SMALL = ("This picture is too small to read: it is only {} wide, so its staff lines are too close together to tell the "
+                     "notes apart. The original photo or file, not a small preview of it, should let the notes be read")
 SCAN_TOO_SMALL = ("This scan is too small to read: its staff lines are only about {} apart, and a sharp scan "
                   "has at least {}. Scanning the pages again at a higher resolution should let them be read")
 LOW_RESOLUTION_WARNING = ("This scan is too small to read well, so expect many mistakes, including in bars that are "
@@ -792,6 +796,36 @@ def _widths_and_sharpness(data: bytes, *numbers: int) -> list[tuple[float, float
             log.exception("Scan resolution of page %s not read", number)
         found.append((page.get_width(), sharpness))
     return found
+
+
+def too_small_to_read(data: bytes) -> str | None:
+    widest = _drawn_apart(_pixels_across_if_all_too_small, data)
+    return PICTURE_TOO_SMALL.format(_pixels(widest)) if widest else None
+
+
+def _pixels_across_if_all_too_small(data: bytes) -> int | None:
+    import pypdfium2
+
+    widest = 0
+    for number, page in enumerate(pypdfium2.PdfDocument(data), 1):
+        [(width, sharpness)] = _widths_and_sharpness(data, number)
+        if not sharpness or _staff_spacing_in_pixels(page, width, sharpness) >= SMALLEST_READABLE_INTERLINE:
+            return None
+        widest = max(widest, round(width * sharpness))
+    return widest
+
+
+def _staff_spacing_in_pixels(page, width: float, sharpness: float) -> float:
+    import numpy
+    from kit import notetool
+
+    height = page.get_height()
+    if notetool.PAGE_WIDTH ** 2 * height / width > MOST_DRAWN_PIXELS:
+        return math.inf
+    picture = page.render(scale=notetool.PAGE_WIDTH / width, grayscale=True).to_numpy()
+    if traced := notetool.staff_spacing(numpy.squeeze(picture), notetool.PAGE_WIDTH // 4):
+        return width * sharpness * traced / notetool.PAGE_WIDTH
+    return width * sharpness * USUAL_INTERLINE_OF_PAGE_WIDTH if height > width else math.inf
 
 
 def _read_with_every_setting(data: bytes, audiveris: str, raw, pages: int, scan: bool, leland: bool,

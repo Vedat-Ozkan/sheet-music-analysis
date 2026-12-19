@@ -1491,13 +1491,14 @@ PICTURE_NEXT_STEP = (". A new picture may work: taken straight from above in bri
                      "the frame and nothing lying on the notes. A PDF or a MusicXML file (.mxl or .musicxml) works too.")
 PICTURE_CAREFULLY = (" The careful reading is also possible, because the chat reads the picture itself: careful_reading takes the "
                      "reading id {reading} after the user's yes to it.")
-PICTURE_CAREFULLY_ELSEWHERE = (" The careful reading is also possible, because the chat reads the picture itself: for that the user opens a "
-                               "new chat, sets it to Work, attaches the picture and asks {app} for the careful reading.")
+PICTURE_CAREFULLY_ELSEWHERE = (" The careful reading is also possible, because the chat reads the picture itself: for that the user chooses "
+                               "Medium or higher in the model menu next to the message box and asks {app} for the careful reading.")
 
 
 async def read_pdf_data(data: bytes, source: str, route: str | None, tool: str, chosen: str = "") -> CallToolResult:
     result = await reading_of(data, source, route, tool, chosen)
-    if source in CAREFUL_PLATFORMS and pictures.UNREAD in result.content[-1].text:
+    if source in CAREFUL_PLATFORMS and pictures.UNREAD in result.content[-1].text \
+            and not await anyio.to_thread.run_sync(pdf_reader.too_small_to_read, data):
         reading = await anyio.to_thread.run_sync(question_id, source, caller(), chosen, hashlib.sha256(data).hexdigest())
         offer = PICTURE_CAREFULLY if asks_first(source, route) else PICTURE_CAREFULLY_ELSEWHERE
         result.content[-1].text += offer.format(reading=reading, app=CHATGPT_APP_NAME)
@@ -1924,22 +1925,39 @@ async def read_pdf_card(data: bytes, digest: str, source: str, arrived: bool, pe
             "pdf_url": pdf_url, **({"musicxml_url": musicxml_url} if musicxml_url else {}), "more_pages": more_pages, "shaded_bars": uneven_named, "page_images": [base64.b64encode(png).decode() for png in pages]}
 
 
+ALLOWANCE_FOR_TWO_PAGES = "about a fifth of a ChatGPT Plus plan's five-hour usage allowance"
+WHERE_USAGE_SHOWS = "Settings, then Usage, shows how much you have left."
 CAREFUL_COST = {"claude": "takes about {minutes} minutes with one helper per page on Sonnet at high effort, uses a lot "
                           "of your plan's usage allowance (as a guide, a 10-page piece can use most of a five-hour allowance "
                           "on a standard paid plan),",
-                "other": "takes about {minutes} minutes, far longer than the quick one, uses your own plan's usage,"}
+                "other": "takes about {minutes} minutes, far longer than the quick one, and uses a lot of your plan: 2 pages can use " + ALLOWANCE_FOR_TWO_PAGES + "."}
 CAREFUL_PAGES = careful_pages.MOST_PAGES
-CAREFUL_GROUP = 6
+CAREFUL_GROUP = {"claude": 6, "other": 2}
 CAREFUL_MINUTES = {"claude": ((6, "15 to 25"), (12, "30 to 50"), (18, "45 to 75"), (CAREFUL_PAGES, "60 to 100")),
-                   "other": ((3, "5 to 10"), (10, "10 to 15"), (CAREFUL_PAGES, "15 to 25"))}
-CAREFUL_STARTING = ("Before the first step, once the user has said yes, tell them: \"The careful reading is starting. "
-                    "For this piece it should take about {minutes} minutes, and little shows while it works; I'll come back "
-                    "with the result.\"\n")
-CAREFUL_STARTING_IN_GROUPS = (
-    "Before the first step, once the user has said yes, tell them: \"The careful reading is starting. For this piece it "
-    "should take about {minutes} minutes. I read {group} pages at a time and tell you after each group which pages are done.\"\n")
+                   "other": ((CAREFUL_PAGES, "5 to 10"),)}
+IF_THE_CHAT_GOES_QUIET = ("A faint or crowded page can take longer. If nothing has come after that time, the chat may have stopped: "
+                          "write 'continue' and I carry on from where the reading was.")
+CAREFUL_STARTING = {
+    source: ("Before the first step, once the user has said yes, tell them: \"The careful reading is starting. "
+             "For this piece it should take about {minutes} minutes, and little shows while it works; I'll come back "
+             "with the result." + quiet + "\"\n")
+    for source, quiet in (("claude", " " + IF_THE_CHAT_GOES_QUIET), ("other", ""))}
+CAREFUL_STARTING_IN_GROUPS = {
+    "claude": (
+        "Before the first step, once the user has said yes, tell them: \"The careful reading is starting. For this piece it "
+        "should take about {minutes} minutes. I read {group} pages at a time and tell you after each group which pages are done. "
+        + IF_THE_CHAT_GOES_QUIET + "\"\n"),
+    "other": (
+        "Before the first step, once the user has said yes, tell them: \"The careful reading of {now} is starting. "
+        "It should take about {minutes} minutes, and little shows while it works. I'll come back with the analysis of these "
+        "pages and ask before I read more.\"\n")}
+RUNS_A_TOOL = "It downloads and runs a small measuring tool from Sheet Music Analysis in this chat."
 CAREFUL_WARNING = {"claude": "A careful reading of {pages} {cost} and uses a small measuring tool from Sheet Music Analysis.",
-                   "other": "A careful reading of {pages} {cost} and downloads and runs a small measuring tool from Sheet Music Analysis in this chat."}
+                   "other": "A careful reading of {pages} {cost} " + WHERE_USAGE_SHOWS + " " + RUNS_A_TOOL}
+CAREFUL_WARNING_PART_BY_PART = (
+    "A careful reading goes {group} pages at a time, because it uses a lot of your plan: each {group} pages take about {minutes} "
+    "minutes, far longer than the quick one, and can use " + ALLOWANCE_FOR_TWO_PAGES + ". " + WHERE_USAGE_SHOWS + " Your score has "
+    "{pages}; I show you the analysis of the first {group} and ask before I read more. " + RUNS_A_TOOL)
 CAREFUL_QUESTION = (
     "This PDF is not read yet: it has {count}, {kind}. No score_id exists for it yet.\n"
     "Question for the user, before any reading: \"Your score can be read in two ways. The careful reading is "
@@ -1955,10 +1973,12 @@ QUICK_FIRST_PAGES = " The quick reading takes only the first {count} pages."
 READ_CAREFULLY = ("This PDF has been read carefully already: score_id {score_id} is that reading, ready for "
                   "draft_analysis.")
 READ_CAREFULLY_STATUS = "Your score has already been read carefully{only_part}."
+CHOOSE_MEDIUM = ("choose Medium or higher in the model menu next to the message box, then ask {app} here for the careful reading. "
+                 "With Instant, only the quick reading works.")
 CAREFUL_HOW_TO_START = (
     "Note for the user: \"This analysis rests on the quick reading of your score, which makes more mistakes, and not all of them are "
-    "shaded. The careful reading is more accurate: the chat reads each page itself. {warning} To start it, open a new "
-    "chat and set it to Work, attach your score and ask {app} for the careful reading.\""
+    "shaded. The careful reading is more accurate: the chat reads each page itself. {warning} To start it, "
+    + CHOOSE_MEDIUM + "\""
 )
 PDF_NOT_READ_YET = ("This id names a PDF that is not read yet, not a score: careful_reading takes it after the user's "
                     "yes to the careful reading; otherwise {again} reads it and returns a score_id.")
@@ -1975,7 +1995,8 @@ ONE_PAGE_PER_HELPER = (
     "exactly what its answer says. Your page is page N of the PDF's {pages}. Your whole answer is your page's note list.\" Where no "
     "helpers can be started, the pages are read in the chat itself, one at a time, the same way, and the user is told "
     "that no helpers were available, so it will take several times longer than the time named. Only what is printed counts: the reading uses neither a web search for the piece "
-    "nor a remembered version of it.\n"
+    "nor a remembered version of it. The chat stays in this turn until every helper has answered: helpers still at work when a "
+    "turn ends can be stopped, and their pages are lost.\n"
 )
 CAREFUL_STEPS_WITH_TOOLS = (
     "Steps for the careful reading of the user's PDF ({pages}), in order, with this app's look_at_page tool; no code "
@@ -1991,7 +2012,7 @@ CAREFUL_STEPS_WITH_TOOLS = (
 CAREFUL_STEPS_IN_GROUPS = (
     "Steps for the careful reading of the user's PDF ({pages}), in order, with this app's look_at_page tool; no code "
     "sandbox, download or script is needed.{limit}\n"
-    "1. One reader for each page, {group} pages at a time: first pages 1 to {group}, with a separate helper (a subagent) for "
+    "1. One reader for each page, {group} pages at a time: first {now}, with a separate helper (a subagent) for "
     "each page, all at the same time where possible. The next group starts after this one is handed in. "
     + ONE_PAGE_PER_HELPER +
     "2. Hand in each group: when the group's helpers have answered, use_careful_reading takes this careful reading's own score_id "
@@ -2003,7 +2024,7 @@ CAREFUL_STEPS_IN_GROUPS = (
     "3. Steps 1 and 2 are repeated for each group the server names, in the same turn. A score_id returned before the last group "
     "holds only part of the piece, so the analysis waits for the one returned when no page is left, unless the user asks to stop earlier."
 )
-CAREFUL_STEPS = (
+SANDBOX_STEPS = (
     "Steps for the careful reading of the user's PDF ({pages}), in order, in the chat's code sandbox.\n"
     "1. The file: {file}\n"
     "2. The kit: in a working folder, download the three kit files into a folder named kit:\n"
@@ -2012,26 +2033,46 @@ CAREFUL_STEPS = (
     "pip install numpy scipy opencv-python-headless pypdfium2.\n"
     "3. The pages: python3 kit/notetool.py pages THE_PDF pages   writes pages/page1.png, pages/page2.png and so "
     "on.{limit}\n"
-    "4. One reader for each page: a separate helper (a subagent) for each page, all at the same time where "
-    "possible. {helpers} Each helper's brief: \"Read kit/reader.md and do exactly what it says. Your page is "
+)
+ONE_PAGE_FILE_PER_HELPER = (
+    "{helpers} Each helper's brief: \"Read kit/reader.md and do exactly what it says. Your page is "
     "pages/pageN.png, page N of {pages}, so your first line says page=N. Write your result to pageN.n1.\" Where no helpers can be started, "
     "the pages are read in the chat itself, one at a time, following kit/reader.md for each, and the user is told "
     "that no helpers were available, so it will take several times longer than the time named. Only what is printed counts: the reading uses neither a web search for the "
     "piece nor a remembered version of it.\n"
+)
+UNTIL_THE_HAND_IN = (
+    "\nThe chat stays in this turn until every helper has answered. Until use_careful_reading has returned a score_id, it tells the user only how far the reading is and nothing about "
+    "the harmony, which would pass for the result. The quick reading takes the place of the careful one only when the "
+    "user asks for it or a step cannot be done, and the user is told so. Of several PDFs, one is read; the next waits for the "
+    "user's yes."
+)
+CAREFUL_STEPS = (
+    SANDBOX_STEPS +
+    "4. One reader for each page: a separate helper (a subagent) for each page, all at the same time where possible. "
+    + ONE_PAGE_FILE_PER_HELPER +
     "5. Hand in: when every page file exists, use_careful_reading takes this careful reading's own score_id "
     "({score_id}) and, as pages, the full text of page1.n1, page2.n1 and so on, unchanged (a NOT READ file too), "
     "without any page whose helper wrote NO MUSIC. A page whose helper stopped without writing its file is handed in "
     "as NOT READ page=N: the helper stopped. It returns a new score_id for the careful reading."
+    + UNTIL_THE_HAND_IN
+)
+CAREFUL_STEPS_PART_BY_PART = (
+    SANDBOX_STEPS +
+    "4. Only {now} for now, no other page: a separate helper (a subagent) for each page, at the same time where possible. "
+    + ONE_PAGE_FILE_PER_HELPER +
+    "5. Hand in: use_careful_reading takes this careful reading's own score_id ({score_id}) and, as pages, the full text of "
+    "each of these page files, unchanged (a NOT READ file too); for a page whose helper wrote NO MUSIC, NO MUSIC page=N; for "
+    "a helper that stopped without writing its file, NOT READ page=N: the helper stopped. The server keeps the pages and "
+    "its answer says what comes next: the analysis of these pages, then a question to the user. Further pages are read only "
+    "after the user's yes to that question, each time."
+    + UNTIL_THE_HAND_IN
 )
 ATTACHED_PDF = ("the user's PDF in the sandbox. A PDF attached to this chat is already there; if it is not, the user can attach the "
                 "same PDF to the chat.")
 PDF_OF_THE_PICTURE = ("the user's picture as the PDF this server made of it, the file every step below uses: "
                       "curl -fsSL {address} -o picture.pdf")
-FIRST_PAGES_WITH_MUSIC = (
-    " A careful reading takes the first {count} pages that have music: a helper is started for each of pages 1 to "
-    "{count}, and for each helper that writes NO MUSIC, one more for the next page, until {count} pages have music or "
-    "the PDF ends."
-)
+ONLY_THE_FIRST_PAGES = " (a careful reading takes the first {count} with music)"
 FIRST_PAGES_IN_GROUPS = " A careful reading takes the first {count} pages that have music."
 HELPER_SETTINGS = {"claude": "Each helper runs on the Sonnet model at high effort.",
                    "other": "Each helper runs at the highest thinking setting available."}
@@ -2056,14 +2097,15 @@ QUICK_AS_IT_IS = "the quick reading stays as it is"
 QUICK_ANALYSIS_GOES_AHEAD = ", and its analysis goes ahead now if it is not drawn yet"
 NOT_A_PDF_READING = ("A careful reading is possible only for a PDF that has been sent to be read here, with that PDF's "
                      "reading id or the score_id of its quick reading.")
+ALREADY_READ = ("This PDF's careful reading is under way: {kept} {are} read and kept, and these steps go on from there. "
+                "What is kept is not read again.\n")
 A_CAREFUL_READING_ID = ("This id names a careful reading in progress, not a score: use_careful_reading takes it with the "
                         "pages the helpers read and returns the careful reading's score_id for analysis.")
 CHATGPT_APP_NAME = os.environ.get("CHATGPT_APP_NAME") or "Sheet Music Analysis"
 NEEDS_THE_AGENT = (
     "This ChatGPT turn cannot run the careful reading: it needs ChatGPT's agent, whose code sandbox reaches the "
     "internet and can start helper agents, and this turn's sandbox can do neither. No steps are given.\n"
-    "Note for the user: \"I can't start the careful reading in this chat. To start it, open a new chat and set it "
-    "to Work, attach your score again and ask {app} for the careful reading.\"\n"
+    "Note for the user: \"The careful reading does not work with the Instant setting. To start it, " + CHOOSE_MEDIUM + "\"\n"
     "Meanwhile {meanwhile}."
 )
 TOLD_HOW_TO_START = "told"
@@ -2071,8 +2113,8 @@ TOLD_AFTER_THE_ANALYSIS = "told-after-the-analysis"
 NOT_IN_THIS_CHAT = (
     "This ChatGPT turn cannot run the careful reading either, and this person was already given the note on how to "
     "start it. No steps are given.\n"
-    "Note for the user: \"The careful reading runs only in ChatGPT's Work mode. If a new chat has no Chat | Work "
-    "switch at the top, which can depend on your ChatGPT plan, the quick reading is what I can give you here.\"\n"
+    "Note for the user: \"The careful reading needs Medium or higher in the model menu next to the message box. If you cannot "
+    "choose that, because your ChatGPT plan does not have it or your usage has run out, the quick reading is what I can give you here.\"\n"
     "Meanwhile {meanwhile}."
 )
 
@@ -2214,6 +2256,10 @@ async def question_first(data: bytes, digest: str, card_key: str, source: str, r
     except Exception as error:
         call["first_look"] = type(error).__name__
         return None
+    if scan and (too_small := await anyio.to_thread.run_sync(pdf_reader.too_small_to_read, data)):
+        unread = {"reason": too_small, "too_small": True, "reference": secrets.token_hex(4)}
+        log(tool, platform=source, outcome="user_error", error="ScanTooSmall", reason=unread["reason"], reference=unread["reference"], pages=pages)
+        return unread_result(unread, source)
     question = {"pages": pages, "again": CALL_AGAIN[tool], "digest": digest, "asked": time.time(), "card": card_key}
     await anyio.to_thread.run_sync(store.put, reading_key(reading), json.dumps(question).encode())
     call.update(careful="asked", pages=pages, scan=scan)
@@ -2236,7 +2282,14 @@ def page_count(pages: int) -> str:
     return "1 page" if pages == 1 else f"{pages} pages"
 
 
+def in_groups(pages: int, source: str) -> bool:
+    return pages > for_product(CAREFUL_GROUP, source)
+
+
 def careful_warning(pages: int, source: str) -> str:
+    if source != "claude" and in_groups(pages, source):
+        return CAREFUL_WARNING_PART_BY_PART.format(group=CAREFUL_GROUP["other"], minutes=careful_minutes(pages, source),
+                                                   pages=page_count(pages) + (ONLY_THE_FIRST_PAGES.format(count=CAREFUL_PAGES) if pages > CAREFUL_PAGES else ""))
     read = (f"the first {CAREFUL_PAGES} pages with music of this piece's {page_count(pages)}" if pages > CAREFUL_PAGES
             else f"this piece's {page_count(pages)}")
     return for_product(CAREFUL_WARNING, source).format(pages=read, cost=for_product(CAREFUL_COST, source).format(
@@ -2810,8 +2863,8 @@ async def correct_bars(
 @mcp.tool(
     title="Start a careful reading of a PDF",
     description=(
-        "Returns careful PDF reading steps in ChatGPT's Work mode, for after the user says yes to a careful reading. In "
-        "its code sandbox the chat runs a measuring script downloaded from this server, and it starts helper agents. "
+        "Returns careful PDF reading steps for a ChatGPT turn at Medium effort or higher, for after the user says yes to a "
+        "careful reading. In its code sandbox the chat runs a measuring script downloaded from this server, and it starts helper agents. "
         "Takes the reading id from the question returned by read_pdf or read_fetched_pdf, or a quick score_id for an "
         "explicitly requested reread. Otherwise the score_id is ready for draft_analysis. Completed pages go to "
         "use_careful_reading."
@@ -2853,23 +2906,28 @@ async def careful_reading(ctx: Context, score_id: str) -> CallToolResult:
         (current_call.get() or {})["careful"] = "yes"
         await keep_fact(clean_id(score_id), "yes")
     addresses = [f"{PUBLIC_BASE_URL}/kit", *([KIT_ELSEWHERE] if KIT_ELSEWHERE else [])]
-    reading = secrets.token_hex(8).upper()
-    in_groups = source == "claude" and pages > CAREFUL_GROUP
-    await anyio.to_thread.run_sync(store.put, careful_key(reading), json.dumps(
-        {"pdf": clean_id(score_id), **({"in_groups": True} if in_groups else {})}).encode())
-    log("careful_reading", platform=source, pages=pages, answer="steps")
+    grouped = in_groups(pages, source)
+    reading, covered = await reading_under_way(score_id, pdf) if grouped else (None, None)
+    under_way = ALREADY_READ.format(kept=careful_pages.page_runs(answered_pages(covered, pages)),
+                                    are=is_or_are(answered_pages(covered, pages))) if covered else ""
+    if not reading:
+        reading, covered = secrets.token_hex(8).upper(), careful_pages.Record().coverage(pages)
+        await anyio.to_thread.run_sync(store.put, careful_key(reading), json.dumps(
+            {"pdf": clean_id(score_id), **({"in_groups": True} if grouped else {})}).encode())
+    log("careful_reading", platform=source, pages=pages, answer="goes_on" if under_way else "steps", careful_id=log_name(reading))
     ask = for_product(ASK_BEFORE_THE_STEPS, source).format(warning=careful_warning(pages, source),
                                       otherwise=kept or QUICK_FOLLOWS.format(again=pdf["again"]))
-    steps = CAREFUL_STEPS_IN_GROUPS if in_groups else for_product({"claude": CAREFUL_STEPS_WITH_TOOLS, "other": CAREFUL_STEPS}, source)
-    first_pages = FIRST_PAGES_IN_GROUPS if in_groups else FIRST_PAGES_WITH_MUSIC
+    steps = for_product({"claude": CAREFUL_STEPS_IN_GROUPS, "other": CAREFUL_STEPS_PART_BY_PART} if grouped
+                        else {"claude": CAREFUL_STEPS_WITH_TOOLS, "other": CAREFUL_STEPS}, source)
+    group, now = for_product(CAREFUL_GROUP, source), next_pages(source, covered)
     digest = pdf.get("digest") or pdf.get("pdf_digest")
     printed = digest and await anyio.to_thread.run_sync(store.get, printed_key(digest))
     file = (PDF_OF_THE_PICTURE.format(address=await anyio.to_thread.run_sync(published_once, printed, digest))
             if source != "claude" and printed and fact_of_pdf(pictures.is_made_here, printed) else ATTACHED_PDF)
-    starting = (CAREFUL_STARTING_IN_GROUPS if in_groups else CAREFUL_STARTING).format(
-        minutes=careful_minutes(pages, source), group=CAREFUL_GROUP)
-    return CallToolResult(content=[TextContent(type="text", text=ask + starting + steps.format(
-        pages=page_count(pages), limit=first_pages.format(count=CAREFUL_PAGES) if pages > CAREFUL_PAGES else "", score_id=reading, group=CAREFUL_GROUP, file=file, files=" ".join(KIT_FILES),
+    starting = for_product(CAREFUL_STARTING_IN_GROUPS if grouped else CAREFUL_STARTING, source).format(
+        minutes=careful_minutes(pages, source), group=group, now=now)
+    return CallToolResult(content=[TextContent(type="text", text=ask + under_way + starting + steps.format(now=now,
+        pages=page_count(pages), limit=FIRST_PAGES_IN_GROUPS.format(count=CAREFUL_PAGES) if pages > CAREFUL_PAGES else "", score_id=reading, group=group, file=file, files=" ".join(KIT_FILES),
         download=" || ".join(f"curl -fsSL {address}/$f -o kit/$f" for address in addresses),
         helpers=for_product(HELPER_SETTINGS, source)))])
 
@@ -3097,7 +3155,21 @@ PART_STORED = (
     "is ready for draft_analysis."
 )
 NO_NOTES_YET = "These pages are kept; none of them gives notes, so there is no score_id yet.\n{next_group}"
-NEXT_GROUP = ("Next: {pages}, a helper for each, as in step 1; their answers are handed in with use_careful_reading and "
+PART_STORED_AND_ASK = (
+    "score_id: {code}\nThe careful reading so far is stored: measures {first} to {last}, from {given} of the PDF's {of}. It is not "
+    "the whole piece: {waiting} {are} not read yet.\n{in_doubt}{to_draw}{next_group}"
+)
+DRAW_NOW = "Now, in this turn: draft_analysis and render_analysis with score_id {code} for {drawn}, which the user has not seen yet.\n"
+NOTHING_NEW_TO_DRAW = "The analysis of these measures is drawn already, so nothing is drawn now.\n"
+SHOWN_BEFORE = ("Note for the user: \"The music from {pages} has changed since I showed it to you: its notes or its bar numbers are "
+                "different now.\"\n")
+ASK_FOR_MORE = (
+    "Question for the user, at the end of the reply: \"I have read {read} of your score's {of}.{why} Reading {pages} takes about {minutes} minutes "
+    "more and can again use " + ALLOWANCE_FOR_TWO_PAGES + ". " + WHERE_USAGE_SHOWS + " Shall I go on with {pages}, or stop here?\"\n"
+)
+ONLY_AFTER_A_YES = "No further page is read in this turn. Only after the user's yes: "
+LOST_SANDBOX = " If the kit or the page pictures are no longer in the sandbox, careful_reading with {pdf_id} gives the steps again and keeps the pages read."
+NEXT_GROUP = ("Next: {pages}, a helper for each, as in step {step}; their answers are handed in with use_careful_reading and "
               "score_id {reading}, without the pages handed in before. For a page without music, NO MUSIC page=N is handed in.")
 ONLY_PART = "Warning for the user: \"This is only part of your score: it holds {given} of {of}.{why}\"\n"
 NOT_IN_IT = " {pages} {are} not in it."
@@ -3143,19 +3215,21 @@ async def use_careful_reading(ctx: Context, score_id: str, pages: list[str]) -> 
     source = platform(ctx)
     record = json.loads(await anyio.to_thread.run_sync(store.get, careful_key(score_id)) or b"{}")
     remembered = "pdf" in record
+    if remembered:
+        (current_call.get() or {})["careful_id"] = log_name(score_id)
     pdf_id = record.get("pdf", score_id)
     pdf = await pdf_record(pdf_id)
     if not pdf:
         log("use_careful_reading", platform=source, error="ScoreError", reason=NOT_A_PDF_READING)
         return error_result(NOT_A_PDF_READING)
-    in_groups = "in_groups" in record
-    handed = await record_of_pages(score_id) if in_groups else careful_pages.Record()
+    grouped = "in_groups" in record
+    handed = await record_of_pages(score_id) if grouped else careful_pages.Record()
     if not handed.charged and not await room_left("draft"):
         log("limit", tool="use_careful_reading", platform=source)
         return error_result(LIMIT_MESSAGE)
     pdf_pages = pdf["pages"]
     answers = [careful_pages.parsed(page) for page in pages]
-    if in_groups:
+    if grouped:
         return await hand_in_group(source, score_id, pdf_id, pdf, pages, answers)
     lists = [(note_rules.page_number(page) or 0, page) for page, answer in zip(pages, answers) if not (answer and answer.kind == careful_pages.NOT_READ)]
     numbers = [number for number, _ in lists]
@@ -3238,13 +3312,14 @@ async def hand_in_group(source: str, score_id: str, pdf_id: str, pdf: dict, page
     to_give_back = False
 
     def falling_back(when: str) -> str:
-        return (PART_STAYS.format(when=when, code=before.score_id, given=before.given, of=of) if before.score_id
+        return (PART_STAYS.format(when=when, code=before.score_id, given=careful_pages.page_runs(sorted(before.shown)), of=of) if before.shown
                 else FALLING_BACK.format(when=when, kept=kept_reading))
 
     try:
         while True:
             raw, version = await anyio.to_thread.run_sync(store.get_versioned, handed_key(score_id))
             before = careful_pages.Record.load(raw)
+            spent = any(answer.kind != careful_pages.NO_MUSIC for answer in answers)
             handed = before.with_answers(answers, checked)
             if handed.answer:
                 log("use_careful_reading", platform=source, pages=len(answers), answer="same_again")
@@ -3267,8 +3342,10 @@ async def hand_in_group(source: str, score_id: str, pdf_id: str, pdf: dict, page
                         return error_result(LIMIT_MESSAGE)
                     to_give_back = True
                 code = await store_careful_score(built, covered, pdf_pages)
-                handed.charged, handed.score_id, handed.given = True, code, careful_pages.page_runs(covered.in_score)
-                handed.answer = group_text(code, score_id, built, named, covered, handed, of)
+                handed.charged, handed.score_id, handed.shown = True, code, as_shown(built, named, covered)
+                handed.answer = group_text(source, code, score_id, pdf_id, built, named, covered, handed, of, before.shown, spent)
+            if key := under_way_key(pdf_id, pdf):
+                await anyio.to_thread.run_sync(store.put, key, clean_id(score_id).encode())
             if await anyio.to_thread.run_sync(store.put_if, handed_key(score_id), handed.dump(), version):
                 to_give_back = to_give_back and handed.charged == before.charged
                 break
@@ -3279,7 +3356,8 @@ async def hand_in_group(source: str, score_id: str, pdf_id: str, pdf: dict, page
         if not covered.awaited:
             return nothing_read(source, covered, falling_back(NO_CAREFUL_READING))
         log("use_careful_reading", platform=source, pages=0, answer="no_notes_yet", not_read=covered.not_read)
-        return CallToolResult(content=[TextContent(type="text", text=NO_NOTES_YET.format(next_group=next_group(score_id, covered)))])
+        return CallToolResult(content=[TextContent(type="text", text=NO_NOTES_YET.format(
+            next_group=next_step_of_the_reading(source, score_id, pdf_id, covered, of, spent)))])
     for number, page in handed.pages.items():
         if page.second_answer == careful_pages.NOTES and before.pages[number].second_answer != careful_pages.NOTES and number in built.bars:
             for rule in page.doubted:
@@ -3296,21 +3374,61 @@ async def hand_in_group(source: str, score_id: str, pdf_id: str, pdf: dict, page
     return CallToolResult(content=[TextContent(type="text", text=handed.answer)])
 
 
-def next_group(score_id: str, covered: careful_pages.Coverage) -> str:
-    room = CAREFUL_PAGES - len(covered.in_score + covered.not_read)
-    return NEXT_GROUP.format(pages=careful_pages.page_runs(covered.awaited[:min(CAREFUL_GROUP, room or CAREFUL_GROUP)]), reading=clean_id(score_id))
+def next_pages(source: str, covered: careful_pages.Coverage) -> str:
+    group, room = for_product(CAREFUL_GROUP, source), CAREFUL_PAGES - len(covered.in_score + covered.not_read)
+    return careful_pages.page_runs(covered.awaited[:min(group, room or group)])
 
 
-def group_text(code: str, score_id: str, built: from_notes.HandIn, named: dict[int, str], covered: careful_pages.Coverage,
-               handed: careful_pages.Record, of: str) -> str:
+def next_group(source: str, score_id: str, covered: careful_pages.Coverage) -> str:
+    return NEXT_GROUP.format(pages=next_pages(source, covered), step=for_product({"claude": 1, "other": 4}, source), reading=clean_id(score_id))
+
+
+def ask_for_more(source: str, covered: careful_pages.Coverage, of: str) -> str:
+    read = careful_pages.page_runs(covered.in_score) if covered.in_score else "no page"
+    return ASK_FOR_MORE.format(read=read, of=of, why=why_absent(covered), pages=next_pages(source, covered),
+                               minutes=careful_minutes(CAREFUL_GROUP["other"], source))
+
+
+def next_step_of_the_reading(source: str, score_id: str, pdf_id: str, covered: careful_pages.Coverage, of: str, spent: bool) -> str:
+    following = next_group(source, score_id, covered)
+    if source == "claude":
+        return following
+    following += LOST_SANDBOX.format(pdf_id=clean_id(pdf_id))
+    return ask_for_more(source, covered, of) + ONLY_AFTER_A_YES + following if spent else following
+
+
+def as_shown(built: from_notes.HandIn, named: dict[int, str], covered: careful_pages.Coverage) -> dict[int, str]:
+    return {number: hashlib.sha256("\n".join([page, *(named[bar] for bar in built.bars[number])]).encode()).hexdigest()[:16]
+            for number, page in covered.lists}
+
+
+def measures_of(built: from_notes.HandIn, named: dict[int, str], pages: list[int]) -> str:
+    bars = [bar for page in pages for bar in built.bars[page]]
+    return f"measures {named[min(bars)]} to {named[max(bars)]}"
+
+
+def group_text(source: str, code: str, score_id: str, pdf_id: str, built: from_notes.HandIn, named: dict[int, str],
+               covered: careful_pages.Coverage, handed: careful_pages.Record, of: str, shown_before: dict[int, str], spent: bool) -> str:
     given, bars = careful_pages.page_runs(covered.in_score), list(named.values())
     notes = notes_for_the_user(built, named, covered, handed.second_answer)
     if both := handed.both_notes_and_no_music(covered.in_score):
         notes += NOTES_AND_NO_MUSIC.format(pages=careful_pages.page_runs(both), those="that page" if len(both) == 1 else "those pages")
+    if source != "claude":
+        unseen = [number for number, said in handed.shown.items() if shown_before.get(number) != said]
+        if changed := sorted(set(unseen) & set(shown_before)):
+            notes += SHOWN_BEFORE.format(pages=careful_pages.page_runs(changed))
+        to_draw = DRAW_NOW.format(code=code, drawn=measures_of(built, named, unseen)) if unseen else NOTHING_NEW_TO_DRAW
+        if covered.awaited:
+            return PART_STORED_AND_ASK.format(
+                code=code, first=bars[0], last=bars[-1], given=given, of=of, waiting=careful_pages.page_runs(covered.awaited),
+                are=is_or_are(covered.awaited), in_doubt=notes, to_draw=to_draw,
+                next_group=next_step_of_the_reading(source, score_id, pdf_id, covered, of, spent))
+        if shown_before:
+            notes += to_draw
     if covered.awaited:
         waiting = careful_pages.page_runs(covered.awaited)
         return PART_STORED.format(code=code, first=bars[0], last=bars[-1], given=given, of=of, waiting=waiting, waiting_first=waiting.capitalize(),
-                                  are=is_or_are(covered.awaited), why=why_absent(covered), in_doubt=notes, next_group=next_group(score_id, covered))
+                                  are=is_or_are(covered.awaited), why=why_absent(covered), in_doubt=notes, next_group=next_group(source, score_id, covered))
     part_only = NO_MUSIC_ON.format(given=given, of=of, no_music=careful_pages.page_runs(covered.no_music),
                                    have="has" if len(covered.no_music) == 1 else "have") if covered.no_music else ""
     return careful_score_text(code, built, named, part_only + beyond_the_limit(covered, given, of), notes)
@@ -3447,6 +3565,27 @@ def still_in_doubt(built: from_notes.HandIn, named: dict[int, str], second_answe
 
 def doubted_key(score_id: str) -> str:
     return f"scores/{clean_id(score_id)}.doubted"
+
+
+def under_way_key(score_id: str, pdf: dict) -> str | None:
+    return fact_key(clean_id(score_id), f"under-way-{caller() or ''}") if caller() or "digest" in pdf else None
+
+
+async def reading_under_way(score_id: str, pdf: dict) -> tuple[str | None, careful_pages.Coverage | None]:
+    key, pages = under_way_key(score_id, pdf), pdf["pages"]
+    known = key and await anyio.to_thread.run_sync(store.get, key)
+    if not known:
+        return None, None
+    covered = (await record_of_pages(known.decode())).coverage(pages)
+    return (known.decode(), covered) if covered.awaited else (None, None)
+
+
+def answered_pages(covered: careful_pages.Coverage, pages: int) -> list[int]:
+    return [number for number in range(1, pages + 1) if number not in covered.awaited and number not in covered.beyond]
+
+
+def log_name(reading: str) -> str:
+    return hashlib.sha256(clean_id(reading).encode()).hexdigest()[:8]
 
 
 def careful_key(score_id: str) -> str:

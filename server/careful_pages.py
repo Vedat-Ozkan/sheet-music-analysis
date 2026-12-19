@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import asdict, dataclass, field, replace
+from dataclasses import asdict, dataclass, field, fields, replace
 
 from engine.from_notes import Doubt
 from kit import note_rules
@@ -96,13 +96,14 @@ class Record:
     pages: dict[int, Page] = field(default_factory=dict)
     charged: bool = False
     score_id: str | None = None
-    given: str | None = None
+    shown: dict[int, str] = field(default_factory=dict)
     answer: str | None = None
 
     @classmethod
     def load(cls, raw: bytes | None) -> Record:
-        kept = json.loads(raw or b"{}")
-        return cls(**kept | {"pages": {int(number): Page(**page) for number, page in kept.get("pages", {}).items()}})
+        kept = {name: value for name, value in json.loads(raw or b"{}").items() if name in {known.name for known in fields(cls)}}
+        return cls(**kept | {"pages": {int(number): Page(**page) for number, page in kept.get("pages", {}).items()},
+                             "shown": {int(number): said for number, said in kept.get("shown", {}).items()}})
 
     def dump(self) -> bytes:
         return json.dumps(asdict(self)).encode()
