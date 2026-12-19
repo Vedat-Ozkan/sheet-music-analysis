@@ -10,7 +10,9 @@ from fractions import Fraction
 from engine import correct, notes
 from engine.errors import UserError
 from engine.printed_numbers import as_printed
+from engine.read_pdf import with_fact
 from engine.reduce import midi
+from engine.render import NUMBERED_AS_PRINTED
 from engine.score import Measure, alteration
 from kit import note_rules
 
@@ -86,8 +88,8 @@ def hand_in(pages: list[str]) -> HandIn:
         except UserError as error:
             raise notes.NotesError(f"Page {number}: {error}") from error
     joined = _join(pages)
-    return HandIn(_named_bars(_with_instruments(joined.text, joined.instruments, joined.keys, joined.printed), joined.names),
-                  joined.doubts, joined.bars, joined.notes, joined.written)
+    score = _named_bars(_with_instruments(joined.text, joined.instruments, joined.keys, joined.printed), joined.names)
+    return HandIn(with_fact(score, NUMBERED_AS_PRINTED) if joined.numbered_as_printed else score, joined.doubts, joined.bars, joined.notes, joined.written)
 
 
 def _named_bars(score: bytes, names: list[str]) -> bytes:
@@ -274,6 +276,7 @@ class _Joined:
     bars: dict[int, list[int]]
     notes: list[str]
     written: dict[int, list[int]]
+    numbered_as_printed: bool
 
 
 def join_pages(pages: list[str]) -> str:
@@ -317,7 +320,8 @@ def _join(pages: list[str]) -> _Joined:
     bars, places = _joined(read, div, meter, key)
     _sounding(bars, div)
     counted = _bar_names(bars, div, meter)
-    names = _numbered_as_printed(counted, bars, div, meter)
+    printed_names = _numbered_as_printed(counted, bars, div, meter)
+    names = printed_names or counted
     bars_left_over = any(not name.isdigit() and not bar.continues for name, bar in zip(names, bars))
     numbers = [int(name.rstrip("a")) for name in (counted if bars_left_over else names)]
     concert = any(re.match(r"i:\s*concert\b", line.strip()) for page in pages for line in page.splitlines())
@@ -328,7 +332,7 @@ def _join(pages: list[str]) -> _Joined:
     return _Joined(_bars_as_text(bars, div, meter, key), names, instruments, printed, keys, doubts,
                    {page.number: sorted({number for number, bar in zip(numbers, bars) if page.number in bar.pages}) for page in read},
                    said + [DRAWN_WITH_THE_TOP_KEY.format(name=name) for name in split],
-                   {page: [numbers[place] for place in kept] for page, kept in places.items()})
+                   {page: [numbers[place] for place in kept] for page, kept in places.items()}, printed_names is not None)
 
 
 def _disagreed(page: int, against: int, said: str) -> str:
@@ -513,10 +517,10 @@ def _bar_names(bars: list[_Bar], div: int, meter: str) -> list[str]:
     return names
 
 
-def _numbered_as_printed(names: list[str], bars: list[_Bar], div: int, meter: str) -> list[str]:
+def _numbered_as_printed(names: list[str], bars: list[_Bar], div: int, meter: str) -> list[str] | None:
     printed = {position: int(bar.changes["no"]) for position, bar in enumerate(bars) if "no" in bar.changes}
     first_line = next((position for position in printed if position), len(bars))
-    return as_printed(names, printed, first_line, bool(bars) and _short(bars[0], div, meter)) or names
+    return as_printed(names, printed, first_line, bool(bars) and _short(bars[0], div, meter))
 
 
 def _sounding(bars: list[_Bar], div: int) -> None:

@@ -64,7 +64,7 @@ add_notes, on_time, build = PartBuilder.on_notes, PartBuilder.on_time, PartBuild
 cropped_widths, out_of_level = [], []
 staffs_before_grouping = []
 metres, symbols_in, times_in = {}, defaultdict(list), {}
-printed_numbers = []
+printed_numbers, numbers_not_read = [], []
 Boundary = namedtuple("Boundary", "in_place out_of_place joined_at_the_left joined")
 
 
@@ -92,7 +92,7 @@ def open_without_busy_waiting(*args, **kwargs):
     options = onnxruntime.SessionOptions()
     options.intra_op_num_threads = threads
     options.add_session_config_entry("session.intra_op.allow_spinning", "0")
-    model = open_model(*args, sess_options=options, **kwargs)
+    model = open_model(*args, **kwargs | {"sess_options": options})
     model.io_binding = lambda: LastOutputs(model)
     return model
 
@@ -286,7 +286,10 @@ def number_printed_beside(system, image):
 
 def systems_and_their_numbers(debug, systems):
     found = systems_of_the_page(debug, systems)
-    printed_numbers[:] = [number_printed_beside(system, debug.original_image) for system in found]
+    try:
+        printed_numbers[:] = [number_printed_beside(system, debug.original_image) for system in found]
+    except Exception as error:
+        numbers_not_read.append(f"{type(error).__name__}: {error}"[-300:])
     return found
 
 
@@ -330,6 +333,7 @@ for image in images:
     symbols_in.clear()
     times_in.clear()
     printed_numbers.clear()
+    numbers_not_read.clear()
     try:
         with contextlib.redirect_stderr(printed):
             read = process_image(image, config, XmlGeneratorArguments(), meters)
@@ -338,7 +342,8 @@ for image in images:
         mark_guessed_times(score, Path(image).stem)
         score.write(read, encoding="utf-8", xml_declaration=True)
         meters = last_time_signatures(score.getroot())
-        record = {"outcome": "done", "printed_numbers": list(printed_numbers), **({"metre": "guessed"} if any(times_in.values()) else {})}
+        record = {"outcome": "done", "printed_numbers": list(printed_numbers),
+                  **({"numbers_not_read": numbers_not_read[0]} if numbers_not_read else {}), **({"metre": "guessed"} if any(times_in.values()) else {})}
     except NoStaffDetectedError:
         record = {"outcome": "no music"}
     except Exception as error:
