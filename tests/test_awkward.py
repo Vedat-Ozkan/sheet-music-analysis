@@ -404,6 +404,23 @@ def test_marks_of_neighbouring_systems_leave_a_clear_strip_between_them(name, re
 
 
 @score_ids
+def test_bracket_for_the_second_staff_stays_below_the_first_staff(request, name, monkeypatch):
+    known(request, "staff_bracket", name)
+    data, index = load(name)
+    bars = [measure.number for measure in index.measures if measure.number > 0][:4]
+    region = {"type": "region", "start": {"measure": bars[0]}, "end": {"measure": bars[-1]}, "staff": 2, "label": "pedal"}
+    drawn = []
+    to_svg = PageLayout.to_svg
+    monkeypatch.setattr(PageLayout, "to_svg", lambda layout: drawn.append(layout) or to_svg(layout))
+    render(data, AnnotationList.model_validate({"annotations": [region]}), measures=(bars[0], bars[-1]))
+    for layout in drawn:
+        brackets = [float(re.findall(r"L[-\d]+,([-\d]+)", path.get("d"))[0]) for path in layout.over if path.get("stroke-dasharray") == "110 70"]
+        for system, line in zip(layout.systems, brackets):
+            first_staff = [measure.numbered[1].bottom for measure in system.measures if {1, 2} <= measure.numbered.keys()]
+            assert line > max(first_staff, default=-1e9), (name, system.index)
+
+
+@score_ids
 def test_page_key_sits_below_every_mark_of_the_last_system(name):
     data, index = load(name)
     bars = [measure for measure in index.measures if measure.number > 0][:4]

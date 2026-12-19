@@ -1258,7 +1258,8 @@ class PageLayout:
             return piece.system.top(piece.x0, piece.x1)
         above = max(higher)
         middle = (above + line) / 2
-        own = [b.y for b in piece.system.content if b.right > piece.x0 and b.x < piece.x1 and b.cy > middle and b.y < line]
+        joins_staves = lambda box: box.y < above and box.bottom > line
+        own = [b.y for b in piece.system.content if b.right > piece.x0 and b.x < piece.x1 and b.cy > middle and b.y < line and not joins_staves(b)]
         return min([line] + own)
 
     def to_svg(self) -> str:
