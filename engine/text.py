@@ -68,7 +68,11 @@ def pretty_key(key: str) -> str:
     return key[:1] + key[1:].translate(SYMBOLS)
 
 
-SPELLED_SIGN = re.compile(r"(?<![A-Za-z])[A-G](?:bb?|##?)(?=$|[^a-z]|m|dim|aug|sus|add|alt|o\d|o$)|[b#](?=\d)|(?<![A-Za-z])[b#]{1,2}(?=[IViv])")
+NAME_GOES_ON = r"(?=$|[^a-z]|m|dim|dom|aug|sus|add|alt|no|o\d|o$)"
+NOTE_SIGN = rf"(?<![A-Za-z])(?:[A-G](?:bb?|##?){NAME_GOES_ON}|[a-g]#(?![A-Za-z\d]))"
+FIGURE_SIGN = r"(?:(?<=[\d(,])|(?<=add))(?:bb?|##?)(?=(?:[2-79]|11|13)(?!\d))"
+NUMERAL_SIGN = r"(?<![A-Za-z])(?:bb?|##?)(?=(?:[IV]+|[iv]+)(?:$|[^a-z]|maj|dim|aug|sus|o\d|o$))"
+SPELLED_SIGN = re.compile("|".join((NOTE_SIGN, FIGURE_SIGN, NUMERAL_SIGN)))
 
 
 def with_signs(words: str) -> str:
