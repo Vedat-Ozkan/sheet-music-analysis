@@ -2900,6 +2900,7 @@ async def correct_bars(
                     {key: reading[key] for key in ("pages", "pdf_digest") if key in reading}).encode())
             if partial := await partial_reading(score_id):
                 await anyio.to_thread.run_sync(store.put, partial_key(code), json.dumps(partial).encode())
+                await anyio.to_thread.run_sync(store.put, corrected_key(score_id), b"")
             if (shaded := await anyio.to_thread.run_sync(store.get, shaded_key(score_id))) is not None:
                 uneven = pdf_reader.shaded_bars(after, (await in_turn(pdf_reader.problem_spots, after))[0])
                 flagged = pdf_reader.shaded_bars(before, (await in_turn(pdf_reader.problem_spots, before))[0])
@@ -3165,6 +3166,14 @@ def partial_key(score_id: str) -> str:
     return f"scores/{clean_id(score_id)}.partial"
 
 
+def corrected_key(score_id: str) -> str:
+    return f"scores/{clean_id(score_id)}.corrected"
+
+
+async def was_corrected(score_id: str | None) -> bool:
+    return score_id is not None and await anyio.to_thread.run_sync(store.get, corrected_key(score_id)) is not None
+
+
 async def partial_reading(score_id: str) -> dict[str, str]:
     return json.loads(await anyio.to_thread.run_sync(store.get, partial_key(score_id)) or b"{}")
 
@@ -3228,6 +3237,10 @@ NO_NOTES_YET = "These pages are kept; none of them gives notes, so there is no s
 PART_STORED_AND_ASK = (
     "score_id: {code}\nThe careful reading so far is stored: measures {first} to {last}, from {given} of the PDF's {of}. It is not "
     "the whole piece: {waiting} {are} not read yet.\n{in_doubt}{to_draw}{next_group}"
+)
+CORRECT_AGAIN = (
+    "The corrections made to the pages read before are not in score_id {code}. First, correct_bars makes again each one the user "
+    "confirmed, one after the other, without asking again; the score_id it returns takes the place of {code} below.\n"
 )
 DRAW_NOW = "Now, in this turn: draft_analysis and render_analysis with score_id {code} for {drawn}, which the user has not seen yet.\n"
 NOTHING_NEW_TO_DRAW = "The analysis of these measures is drawn already, so nothing is drawn now.\n"
@@ -3412,8 +3425,10 @@ async def hand_in_group(source: str, score_id: str, pdf_id: str, pdf: dict, page
                         return error_result(LIMIT_MESSAGE)
                     to_give_back = True
                 code = await store_careful_score(built, covered, pdf_pages)
+                if corrected := await was_corrected(before.score_id):
+                    await anyio.to_thread.run_sync(store.put, corrected_key(code), b"")
                 handed.charged, handed.score_id, handed.shown = True, code, as_shown(built, named, covered)
-                handed.answer = group_text(source, code, score_id, pdf_id, built, named, covered, handed, of, before.shown, spent)
+                handed.answer = group_text(source, code, score_id, pdf_id, built, named, covered, handed, of, before.shown, spent, corrected)
             if key := under_way_key(pdf_id, pdf):
                 await anyio.to_thread.run_sync(store.put, key, clean_id(score_id).encode())
             if await anyio.to_thread.run_sync(store.put_if, handed_key(score_id), handed.dump(), version):
@@ -3478,9 +3493,12 @@ def measures_of(built: from_notes.HandIn, named: dict[int, str], pages: list[int
 
 
 def group_text(source: str, code: str, score_id: str, pdf_id: str, built: from_notes.HandIn, named: dict[int, str],
-               covered: careful_pages.Coverage, handed: careful_pages.Record, of: str, shown_before: dict[int, str], spent: bool) -> str:
+               covered: careful_pages.Coverage, handed: careful_pages.Record, of: str, shown_before: dict[int, str], spent: bool,
+               corrected: bool) -> str:
     given, bars = careful_pages.page_runs(covered.in_score), list(named.values())
     notes = notes_for_the_user(built, named, covered, handed.second_answer)
+    if corrected:
+        notes += CORRECT_AGAIN.format(code=code)
     if both := handed.both_notes_and_no_music(covered.in_score):
         notes += NOTES_AND_NO_MUSIC.format(pages=careful_pages.page_runs(both), those="that page" if len(both) == 1 else "those pages")
     if source != "claude":
