@@ -219,7 +219,6 @@ def _problem_spots(score: bytes, *, timing: bool) -> tuple[list[int], bool]:
     columns = defaultdict(list)
     empty, last_filled = [], 0
     written = defaultdict(lambda: defaultdict(list))
-    system_of, system = {}, 0
     root = ET.fromstring(score)
     for part_index, part in enumerate(root.iter("part")):
         divisions, full, staves = 1, None, 1
@@ -228,9 +227,6 @@ def _problem_spots(score: bytes, *, timing: bool) -> tuple[list[int], bool]:
             staves = int(measure.findtext("attributes/staves") or staves)
             for staff in range(1, staves + 1):
                 written[position][part_index, str(staff)]
-            if part_index == 0:
-                system += any(measure.find(f"print[@{start}='yes']") is not None for start in ("new-system", "new-page"))
-                system_of[position] = system
             if measure.find("attributes/divisions") is not None:
                 divisions = int(measure.find("attributes/divisions").text)
             full = _full_bar(measure) or full
@@ -304,7 +300,7 @@ def _problem_spots(score: bytes, *, timing: bool) -> tuple[list[int], bool]:
     uneven += [number for position, number in empty if position <= last_filled and number is not None]
     timing_errors.update(number_at[position] for position, notes in columns.items()
                          if position in number_at and _columns_disagree(notes))
-    timing_errors.update(number_at[position] for position in _bars_with_an_unfilled_staff(written, system_of) if position in number_at)
+    timing_errors.update(number_at[position] for position in _bars_with_an_unfilled_staff(written) if position in number_at)
     return sorted(set(uneven) | (timing_errors if timing else set())), inferred
 
 
@@ -315,10 +311,9 @@ class Written(NamedTuple):
     whole_bar_rest: bool
 
 
-def _bars_with_an_unfilled_staff(written: dict[int, dict[tuple[int, str], list[Written]]], system_of: dict[int, int]) -> set[int]:
-    used = {(system_of.get(position), staff) for position, staves in written.items() for staff, events in staves.items() if events}
-    return {position for position, staves in written.items() for staff in staves
-            if (system_of.get(position), staff) in used and _is_unfilled(staff, staves)}
+def _bars_with_an_unfilled_staff(written: dict[int, dict[tuple[int, str], list[Written]]]) -> set[int]:
+    used = {staff for staves in written.values() for staff, events in staves.items() if events}
+    return {position for position, staves in written.items() for staff in staves if staff in used and _is_unfilled(staff, staves)}
 
 
 def _is_unfilled(staff: tuple[int, str], staves: dict[tuple[int, str], list[Written]]) -> bool:
