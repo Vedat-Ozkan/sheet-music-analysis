@@ -6671,9 +6671,11 @@ No bar lost its shade. Of the scans' 85 new bars, 1 is right. Run on the 236 cor
 
 **Measured on users' readings** (57 from 13 to 19 December, 3,743 bars): 1,519 bars shaded before, 134 more now, 54 of them in the 12-page score. 74 of the new bars were looked at beside the print; 72 could be compared. 70 are misread, about 23 of them by a lost rest only. 2 are right: the print leaves the rest of the staff blank.
 
+277 more stored readings from November and December (11,420 bars, some of them the same score twice) gain 631. The two scores that gain most, 53 and 37 bars, were sampled: all 16 bars looked at are misread.
+
 **What got worse.** More yellow: 3 of the 57 users' readings and 25 of the 291 (mostly single lines of 3 to 7 bars) pass the half at which the chat says that much of the reading is doubtful. Prints that leave out rests get false shading; the Debussy song has most of it.
 
-**Running cost.** No benchmark or December reading that had 3 or fewer bad bars now has more, so none of them asks for the second reading for that reason.
+**Running cost.** The choice between two readings counts bad bars and lets the second reading go on when the first has more than 3. The only part of this change it sees is the bars before the first time signature. Of 666 stored readings, 1 goes from 3 or fewer to more (a single page, 3 to 8).
 
 **Tried and dropped.** Excusing a staff that is blank for one line: it hid bars 1, 2 and 37 of the 12-page score. Taking the commonest length without a majority: a score with bars of every length went from 4 to 73 bad bars. Reporting short bars in a score without any time signature when most bars agree: of 10 new bars on the benchmark 9 were right.
 
@@ -6681,7 +6683,7 @@ No bar lost its shade. Of the scans' 85 new bars, 1 is right. Run on the 236 cor
 
 In the 12-page score, bars 1, 2, 5, 6, 9, 10, 12, 16 and 19 are now shaded. Bars 11, 13, 14 and 15 are still not: each was read at half its length, with nothing in the bar that runs longer. Before the first time signature a short bar is not reported, and three of them would also pass as two halves of one bar.
 
-**Checks.** `tests/test_read_pdf.py`: 150 passed, 19 skipped (need the PDF reader). The Chopin Prelude reading in the test data gains bar 11, where the dotted half note of the melody is missing. @@REST@@
+**Checks.** `tests/test_read_pdf.py`: 150 passed, 19 skipped (need the PDF reader). The Chopin Prelude reading in the test data gains bar 11, where the dotted half note of the melody is missing. The same file's 29 tests on the Chopin, Haydn, Kinkel and engraved pages with the real reader: passed. `tests/test_awkward.py` and `tests/test_picture_check.py`: 418 passed. Correcting, triplets, tuplet rests, structured results, the ChatGPT flow and the tool's own tests: 248 passed. **NOT RUN:** the full suite, `tools/diff_check.py`, the careful-reading and user-PDF tests, real chats, staging, the outside review.
 
 ## Reproducing
 
