@@ -436,14 +436,27 @@ def test_page_key_sits_below_every_mark_of_the_last_system(name):
                "label": "PT"}]
     engraving = render(data, AnnotationList.model_validate({"annotations": marks}), measures=(bars[0].number, last.number), key=True)
     for svg in (engraving.preview.svgs[0], engraving.svgs[-1]):
-        root = ET.fromstring(svg)
-        for parent in root.iter():
-            for group in [child for child in parent if child.get("class") == "page-key"]:
-                parent.remove(group)
-        keyed, plain = (Engraving([page])._raster(1, 1400) for page in (svg, ET.tostring(root, encoding="unicode")))
-        marks_bottom = ImageChops.difference(plain, Image.new("RGB", plain.size, "#ffffff")).getbbox()[3]
-        key_box = ImageChops.difference(keyed, plain).getbbox()
-        assert key_box and key_box[1] > marks_bottom, (name, key_box, marks_bottom)
+        assert_key_below_marks(svg)
+
+
+def assert_key_below_marks(svg):
+    root = ET.fromstring(svg)
+    for parent in root.iter():
+        for group in [child for child in parent if child.get("class") == "page-key"]:
+            parent.remove(group)
+    keyed, plain = (Engraving([page])._raster(1, 1400) for page in (svg, ET.tostring(root, encoding="unicode")))
+    marks_bottom = ImageChops.difference(plain, Image.new("RGB", plain.size, "#ffffff")).getbbox()[3]
+    key_box = ImageChops.difference(keyed, plain).getbbox()
+    assert key_box and key_box[1] > marks_bottom, (key_box, marks_bottom)
+
+
+def test_key_at_the_foot_of_a_full_printed_page_sits_below_the_chord_labels():
+    data, index = load("key-change-tuplets")
+    bars = [measure.number for measure in index.measures if 0 < measure.number <= 38]
+    marks = [{"type": "harmony", "at": {"measure": bar, "beat": 1}, "key": "C", "label": "V65", "function": "D"} for bar in bars]
+    marks.append({"type": "region", "start": {"measure": bars[0]}, "end": {"measure": bars[0]}, "label": "x"})
+    engraving = render(data, AnnotationList.model_validate({"annotations": marks}), measures=(bars[0], bars[-1]), key=True)
+    assert_key_below_marks(engraving.print_pages()[-1])
 
 
 def test_every_score_in_the_test_data_has_notes():
