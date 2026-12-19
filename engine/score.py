@@ -449,7 +449,8 @@ class ScoreIndex:
         for staff in element.findall(f"{MEI}staff"):
             number = int(staff.get("n", "1"))
             for position, layer in enumerate(staff.findall(f"{MEI}layer"), start=1):
-                self._layer = int(layer.get("n")) if layer.get("n", "").isdigit() else position
+                voice = layer.get("label") or layer.get("n", "")
+                self._layer = int(voice) if voice.isdigit() else position
                 self._read_layer(layer, measure, number, Fraction(0))
         if self._meter_is_a_sum and full is not None and abs(measure.content_length - full) <= TOLERANCE:
             incomplete = False
