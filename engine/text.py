@@ -69,6 +69,7 @@ def pretty_key(key: str) -> str:
 
 
 FIGURE = 0.72
+FIGURES = re.compile(r"1[0-3]|\d")
 SUSPENSION = re.compile(r"^\d+[–-]\d+$")
 
 
@@ -103,7 +104,7 @@ def _numeral_chunks(part: str, size: float, x: float, bold: bool, inversion_lett
         quality_size = size * (0.62 if raised else 1)
         chunks.append(Chunk(symbol, x, -size * 0.34 if raised else 0, quality_size, bold))
         x += width(symbol, quality_size, bold)
-    figures = list(match["figures"]) if rows is None else list(rows)
+    figures = FIGURES.findall(match["figures"]) if rows is None else list(rows)
     if suspension:
         figures.append(suspension)
     if figures:
@@ -120,7 +121,7 @@ CONTINUATION = re.compile(r"^~\d+$")
 
 def _continuation(digits: str, size: float, bold: bool) -> tuple[list[Chunk], float]:
     dash = width("-", size * FIGURE, bold) + size * 0.12
-    figures, advance = stack(list(digits), dash, size, bold)
+    figures, advance = stack(FIGURES.findall(digits), dash, size, bold)
     dashes = [Chunk("-", 0, figure.dy, figure.size, bold) for figure in figures]
     return figures + dashes, dash + advance
 

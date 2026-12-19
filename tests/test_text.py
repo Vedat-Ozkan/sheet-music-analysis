@@ -1,3 +1,5 @@
+import pytest
+
 from engine import text
 
 
@@ -13,6 +15,13 @@ def test_two_figures_are_stacked_before_the_secondary_numeral():
     six, five = chunks[1], chunks[2]
     assert six.dx == five.dx and six.dy < five.dy
     assert chunks[4].dx > five.dx and width > chunks[4].dx
+
+
+@pytest.mark.parametrize("label,figures", [("V13", ["13"]), ("V11", ["11"]), ("V9/IV", ["9"]), ("V13/ii", ["13"]), ("V137", ["13", "7"]),
+                                           ("V43", ["4", "3"]), ("V42", ["4", "2"]), ("ii/o65", ["6", "5"])])
+def test_a_chord_number_of_two_digits_is_one_figure(label, figures):
+    chunks, _ = text.numeral(label, 400)
+    assert [chunk.text for chunk in chunks if chunk.text.isdigit()] == figures
 
 
 def test_quality_and_accidental_symbols():
