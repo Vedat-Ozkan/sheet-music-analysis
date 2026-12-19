@@ -1874,20 +1874,68 @@ def test_chatgpt_reads_two_pages_then_draws_them_and_asks_before_it_reads_more(c
     assert drafts_counted() == 1
 
 
-def test_corrections_made_between_two_parts_are_asked_for_again_on_every_later_part(chatgpt_in_parts):
-    def correct_bar_1(code):
-        bar_1 = correct.bars_from_musicxml(app.store.get(f"scores/{code}"), 1)
-        corrected = asyncio.run(app.mcp.call_tool("correct_bars", {"score_id": code, "replacement_bars": bar_1.replace("C4", "D4")}))
-        assert not corrected.is_error and corrected.structured_content["changed_bars"], text_of(corrected)
+def corrected_in_bar_1(code, before="C4", after="D4"):
+    bar_1 = correct.bars_from_musicxml(app.store.get(f"scores/{code}"), 1).replace(before, after)
+    corrected = asyncio.run(app.mcp.call_tool("correct_bars", {"score_id": code, "replacement_bars": bar_1}))
+    assert not corrected.is_error and corrected.structured_content["changed_bars"], text_of(corrected)
+    return code_of(corrected), bar_1.strip()
 
+
+def test_corrections_made_between_two_parts_are_named_word_for_word_on_every_later_part(chatgpt_in_parts):
     reading, _ = chatgpt_in_parts(7)
     said = [text_of(hand_in([one_bar_page(1), one_bar_page(2)], reading))]
-    correct_bar_1(said[0].split()[1])
+    once, first = corrected_in_bar_1(said[0].split()[1])
+    _, second = corrected_in_bar_1(once, "D4", "E4")
     said += [text_of(hand_in([one_bar_page(number) for number in group], reading)) for group in ((3, 4), (5, 6), (7,))]
     for later in said[1:]:
-        assert app.CORRECT_AGAIN.format(code=later.split()[1]) in later
-        assert later.index("correct_bars makes again") < later.index("draft_analysis and render_analysis")
+        code = later.split()[1]
+        assert f"are not in score_id {code}." in later
+        assert later.index(first) < later.index(second) < later.index("draft_analysis and render_analysis")
     assert "correct_bars makes again" not in said[0]
+
+
+def test_a_correction_made_again_is_named_once(chatgpt_in_parts):
+    reading, _ = chatgpt_in_parts(5)
+    _, correction = corrected_in_bar_1(code_of(hand_in([one_bar_page(1), one_bar_page(2)], reading)))
+    second = hand_in([one_bar_page(3), one_bar_page(4)], reading)
+    again = asyncio.run(app.mcp.call_tool("correct_bars", {"score_id": code_of(second), "replacement_bars": correction}))
+    assert again.structured_content["changed_bars"] == [1]
+    assert text_of(hand_in([one_bar_page(5)], reading)).count(correction) == 1
+
+
+def test_a_refused_part_lists_the_corrections_and_names_no_score_that_holds_a_refused_one(chatgpt_in_parts):
+    reading, _ = chatgpt_in_parts(6)
+    part = code_of(hand_in([one_bar_page(1), one_bar_page(2)], reading))
+    does_not_add_up = ["N1 page={} div=1 ts=4/4 ks=0\nm{} len=4\n1.1: 3 C4".format(number, number) for number in (3, 5)]
+    refused = text_of(hand_in([does_not_add_up[0], one_bar_page(4)], reading))
+    assert f"the part read before stays, score_id {part}, and the user" in refused and "correct_bars" not in refused
+    confirmed, first = corrected_in_bar_1(part)
+    said_no_to, second = corrected_in_bar_1(confirmed, "D4", "E4")
+
+    def names_the_part_and_both_corrections(result, code):
+        said = text_of(result)
+        assert result.is_error and f"the part read before stays, score_id {code}, and the user" in said
+        assert f"are not in score_id {code}." in said and said.index(first) < said.index(second)
+        assert confirmed not in said and said_no_to not in said
+
+    names_the_part_and_both_corrections(hand_in([does_not_add_up[0], one_bar_page(4)], reading), part)
+    later = code_of(hand_in([one_bar_page(3), one_bar_page(4)], reading))
+    names_the_part_and_both_corrections(hand_in([does_not_add_up[1], one_bar_page(6)], reading), later)
+
+
+def test_a_new_chat_hears_of_the_corrections_before_it_reads_on(chatgpt_in_parts, monkeypatch):
+    monkeypatch.setattr(app, "caller", lambda: "person-1")
+    reading, steps = chatgpt_in_parts(5)
+    part = code_of(hand_in([one_bar_page(1), one_bar_page(2)], reading))
+
+    def new_chat():
+        return text_of(asyncio.run(app.mcp.call_tool("careful_reading", {"score_id": "QUICK1"})))
+
+    assert "correction" not in new_chat()
+    _, correction = corrected_in_bar_1(part)
+    assert correction in new_chat()
+    hand_in([one_bar_page(3), one_bar_page(4)], reading)
+    assert correction in new_chat()
 
 
 def test_a_yes_answered_with_careful_reading_goes_on_with_the_same_reading(chatgpt_in_parts, monkeypatch):

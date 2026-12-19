@@ -6587,6 +6587,15 @@ A photocopied 2-page aria whose user's reading had ended without a hand-in: the 
 
 **Corrections between two parts (2026-12-19, found by the review of the combined release set).** A part handed in later is built from the helpers' notes, so a bar the user had corrected after an earlier part came back uncorrected, without a word. The server cannot know whether the user confirmed a correction; the chat can. `correct_bars` on a partly read score now marks it, and the answer to every later part tells the chat to make the confirmed corrections again before it draws. Test: seven pages in four parts with a correction after the first. NOT RUN: real ChatGPT.
 
+**The corrections are named (2026-12-19, second review of the release set).** The mark was empty, which left three faults, each reproduced: a new chat was told to make again corrections nobody named; a part refused after a correction sent the chat back to the uncorrected score; and a correction made again could be shaded as misread. Now the mark on the part holds each correction's text and part. The answer to every later part, the answer to a refused part and `careful_reading` in a new chat give the corrections word for word. The server still does not know what the user confirmed: the chat makes only the confirmed ones again, and a chat that cannot see the user's answer asks, once in each such chat. A first version named the newest corrected copy after a refused part; the review showed that after one yes and one no that copy holds the refused correction too. No corrected copy is named now: the chat gets the part's own score and the list, also when the corrections were not made again after a later part.
+The shading came from `engine/correct.py`: a voice the score does not name was numbered staff x 1000 + voice without looking at the rest of the bar, so staff 1, voice 1001 became 2001, the number of the left hand, and the two hands were added up as one voice. The new numbers of a staff now move up together until no other voice in the bar uses one of them, so its voices keep their order, by which the engraver tells the upper from the lower. Replayed on a real 4-page scan with bar 3 corrected: shaded bars 3 and 36 before, 36 after.
+
+**Checked.** Old against new correction code on every bar of 22 parts (347 bars): the same bars accepted, no other voice lost a note. NOT RUN: the whole correction corpus, real chats.
+
+**Limits.** A correction the user refused stays on the list, so each new chat asks about it again, and the result then rests on that answer; taking it off needs a sign of the user's answer from the chat. Each correction is still made again after every part, and after a refused one, at one draft and one drawing each from the shared daily limits. If a chat stops while making two corrections of the same bar again, the next list has them in the other order. A correction names its bar by number, so it can meet another bar when a page handed in late moves the numbers.
+
+**A PDF's id given to draft_analysis (Claude, 18 December, 22:28).** The answer named the right next tool, but the chat showed the file card again and the user left. The answer now says first that the file has arrived and the card is not needed again, then the next step, in this turn. Wording only. NOT RUN: a real Claude chat.
+
 **Known, not changed.** If a page already shown is handed in again with another time signature, pages after it that only assumed theirs change too, but the user is told only about the page handed in. It needs a page to be handed in twice.
 
 ### 320. Asking returning users for feedback
@@ -6598,6 +6607,14 @@ A photocopied 2-page aria whose user's reading had ended without a hand-in: the 
 **Existing users** are counted from their first analysis after the release, because the older records hold months, not analyses.
 
 **Held back until the tool is published (2026-12-19).** ChatGPT keeps the old tool list until OpenAI's checks pass, so a question asked before that would promise an answer the chat cannot pass on, and would count for 30 days. The question is asked only after a deploy with `ASK_FOR_FEEDBACK=yes`; first days are recorded either way.
+
+**After the second review (2026-12-19).** Six faults, each checked first.
+- A drawing followed by the question was logged as `feedback_asked`, and one whose record failed as `feedback_record`, so both were missing from our counts of drawings. The line now stays `render_analysis` with `feedback_asked` or `feedback_error` added; a suggestion whose record fails stays `send_suggestion`.
+- `tools/usage_report.py` counted the new `users/<code>/feedback` file as a month. It is skipped.
+- The card replaced its whole stored state at each step, so sending a suggestion forgot the thumbs or the report. It now adds to the state. That ChatGPT replaces the state was not checked in a real chat.
+- The description of `send_feedback` now names the limit of 1,000 characters.
+- A production deploy that does not set `ASK_FOR_FEEDBACK` is refused, as for the two other settings.
+- The privacy page and the terms had changed on 18 December under the date of 16 December. Both now say 19 December, and the runbook says the privacy page is published before the server.
 
 **Real ChatGPT, staging, 2026-12-19,** two Instant chats, the question due in both. A 7-page choir scan: the analysis was finished and drawn and the card opened its box, but the chat left our question out of its reply. A chorale as MusicXML: the chat asked the question at the end of its reply; an answer typed there brought ChatGPT's own permission box ("Send the user's feedback to the makers of Sheet Music Analysis"), and after the yes it reached our log with `typed_in: chat`. Real users may meet that box too.
 

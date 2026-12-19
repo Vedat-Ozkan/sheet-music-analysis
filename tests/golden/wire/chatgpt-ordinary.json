@@ -1693,7 +1693,7 @@
     "readOnlyHint": false,
     "title": "Pass on the user's feedback"
    },
-   "description": "Sends the makers of Sheet Music Analysis what the user answered when asked what it should do better, or feedback the user asks to have passed on. text is the user's own words and nothing else from the chat.",
+   "description": "Sends the makers of Sheet Music Analysis what the user answered when asked what it should do better, or feedback the user asks to have passed on. text is the user's own words and nothing else from the chat, at most 1000 characters.",
    "inputSchema": {
     "properties": {
      "text": {
