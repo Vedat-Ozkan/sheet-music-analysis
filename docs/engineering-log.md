@@ -6645,6 +6645,16 @@ These are people's transcriptions of editions, not the prints themselves. Brahms
 
 **Limit.** Claude's scores are stored before they are loaded, so they were never lost, but their log line does not name the stored copy.
 
+### 327. Legal but unusual MusicXML: a time unit that changes, notes without a type, one line for many bars (2026-12-19, branch `fix-odd-musicxml`, nothing deployed)
+
+**The time unit (`divisions`) changes inside a part.** MusicXML may do that at any bar. The engraver keeps the first unit of each staff but hands over later lengths in the new one, so after the change every note came out at the wrong length and start, and the chord names of the analysis stood in the wrong place. We already wrote one unit per part, but only for PDF readings. That step now runs for every file that is loaded (`engine/lengths.py`, called from `_importable`), and it also rescales the `offset` that places a printed chord name; without that the step itself would have moved those names.
+- A user's five-voice madrigal that goes from 4 to 2 units and back: notes whose start or length differs from the file's own durations 220 of 751 before, 0 after; bars with a wrong start 32 before, 0 after. (Counted as bars that are too short, it was 20 of 74, bars 22 to 41.)
+- Raw PDF readings in the test data, the same count: choral songs page 1 1,329 to 17 of 1,556, page 3 366 to 2 of 637; Haydn 611 to 243 of 796; Kinkel 169 to 118 of 319; Ravel 500 to 285 of 1,112. What is left was there before and was not traced. No bar got worse.
+- Of 274 score files, the people's files hold one that changes its unit.
+- The review found that a blank `<duration/>`, `<offset/>` or `<divisions/>` in such a file stopped it from loading, which it did not before; blanks are now passed over.
+- Known limit: a unit that is not a whole number (`1.5`) is cut to a whole one in a file whose unit changes, so some of its bars are wrong, as they were before. No real file has one.
+- The engraver fills a gap of a third of a beat only approximately (it starts the next note at 1/4 or 11/36 instead of 1/3), so `triplet_hensel` cannot be used to compare two units.
+
 ## Reproducing
 
 ```bash

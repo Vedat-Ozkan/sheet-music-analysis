@@ -240,6 +240,13 @@ def musicxml_meter(time: ET.Element | None) -> tuple[int, int] | None:
     return read_meter(zip((beats.text for beats in time.findall("beats")), (unit.text for unit in time.findall("beat-type"))))
 
 
+def musicxml_unit(divisions: str | None) -> Fraction | None:
+    try:
+        return Fraction(divisions) or None
+    except (TypeError, ValueError):
+        return None
+
+
 def _whole(label: str) -> bool:
     return label.lstrip("-").isdigit()
 
