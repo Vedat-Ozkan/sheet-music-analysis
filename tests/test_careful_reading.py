@@ -1874,6 +1874,22 @@ def test_chatgpt_reads_two_pages_then_draws_them_and_asks_before_it_reads_more(c
     assert drafts_counted() == 1
 
 
+def test_corrections_made_between_two_parts_are_asked_for_again_on_every_later_part(chatgpt_in_parts):
+    def correct_bar_1(code):
+        bar_1 = correct.bars_from_musicxml(app.store.get(f"scores/{code}"), 1)
+        corrected = asyncio.run(app.mcp.call_tool("correct_bars", {"score_id": code, "replacement_bars": bar_1.replace("C4", "D4")}))
+        assert not corrected.is_error and corrected.structured_content["changed_bars"], text_of(corrected)
+
+    reading, _ = chatgpt_in_parts(7)
+    said = [text_of(hand_in([one_bar_page(1), one_bar_page(2)], reading))]
+    correct_bar_1(said[0].split()[1])
+    said += [text_of(hand_in([one_bar_page(number) for number in group], reading)) for group in ((3, 4), (5, 6), (7,))]
+    for later in said[1:]:
+        assert app.CORRECT_AGAIN.format(code=later.split()[1]) in later
+        assert later.index("correct_bars makes again") < later.index("draft_analysis and render_analysis")
+    assert "correct_bars makes again" not in said[0]
+
+
 def test_a_yes_answered_with_careful_reading_goes_on_with_the_same_reading(chatgpt_in_parts, monkeypatch):
     monkeypatch.setattr(app, "caller", lambda: "person-1")
     reading, _ = chatgpt_in_parts(5)
