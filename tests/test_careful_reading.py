@@ -160,6 +160,37 @@ def test_words_are_written_under_the_notes_they_are_sung_on():
     assert len(sung) == len(words)
 
 
+def syllables_under_notes(score):
+    return [(note.findtext("pitch/step"), [tie.get("type") for tie in note.findall("tie")], note.findtext("lyric/text"))
+            for note in ET.fromstring(score).iter("note") if note.find("pitch") is not None]
+
+
+def test_a_syllable_printed_under_a_note_that_continues_a_tie_is_written_there():
+    page = ("N1 page=1 div=4 ts=4/4 ks=0\nm1 len=16\n1.1: 4 A4 B4 A4 A4~\n1.1w: me e na- _\n"
+            "m2 len=16\n1.1: 4 A4 D5~ D5~ D5\n1.1w: ~mo re- ~ ~que")
+    assert syllables_under_notes(from_notes.hand_in([page]).score) == [
+        ("A", [], "me"), ("B", [], "e"), ("A", [], "na"), ("A", ["start"], None),
+        ("A", ["stop"], "mo"), ("D", ["start"], "re"), ("D", ["stop", "start"], None), ("D", ["stop"], "que")]
+
+
+@pytest.mark.parametrize("words", ["la ~li", "~la li", "la li ~lu ~lo"])
+def test_a_syllable_for_a_tied_note_that_is_not_there_is_refused(words):
+    page = f"N1 page=1 div=4 ts=4/4 ks=0\nm1 len=16\n1.1: 4 A4 8 B4~ 4 B4\n1.1w: {words}"
+    with pytest.raises(notes.NotesError, match="Page 1: Bar 1, 1.1w: "):
+        from_notes.hand_in([page])
+
+
+@pytest.mark.parametrize("before, words, after, following, syllables", [
+    (16, "la", "m1 len=16\n1.1: 8 A4~ A4", "ti ~tus", ["la", "ti", "tus"]),
+    (16, "la", "m1 len=16\n1.1: 8 A4~ A4", "_ ~tus", ["la", None, "tus"]),
+    (8, "la", "m1 len=8\n1.1: 4 A4 B4", "ti na", ["la", "ti", "na"]),
+])
+def test_a_syllable_under_a_note_tied_in_over_the_page_turn_stays_under_it(before, words, after, following, syllables):
+    pages = [f"N1 page=1 div=4 ts=4/4 ks=0\nm1 len=16\n1.1: 16 r\nm2 len={before}\n1.1: {before} A4~\n1.1w: {words}",
+             f"N1 page=2 div=4 ts=4/4? ks=0\n{after}\n1.1w: {following}"]
+    assert [syllable for _, _, syllable in syllables_under_notes(from_notes.hand_in(pages).score)] == syllables
+
+
 def test_words_in_two_voices_keep_their_own_hyphens():
     page = "N1 page=1 div=1 ts=2/4 ks=0\nm1 len=2\n1.1: 2 C5\n1.1w: Hal-\n2.1: 2 C3\n2.1w: la\nm2 len=2\n1.1: 2 D5\n1.1w: lo\n2.1: 2 D3\n2.1w: la"
     score = ET.fromstring(from_notes.score_from_notes(page))

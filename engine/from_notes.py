@@ -476,6 +476,9 @@ def _joined(pages: list[_Page], div: int, meter: str, key: str) -> tuple[list[_B
     for page in pages:
         for position, bar in enumerate(page.bars):
             turn = position == 0 and bool(bars)
+            if turn:
+                bar = replace(bar, words={label: _words_after_the_turn(bars[-1].voices.get(label), bar.voices.get(label), words, div)
+                                          for label, words in bar.words.items()})
             if bars and (turn or _repeat_between(bars[-1], bar)) and _completes(bars[-1], bar, div, meter, key):
                 if _repeat_between(bars[-1], bar):
                     bars.append(replace(bar, continues=True))
@@ -483,9 +486,6 @@ def _joined(pages: list[_Page], div: int, meter: str, key: str) -> tuple[list[_B
                     bars[-1] = _one_bar(bars[-2] if len(bars) > 1 else None, bars[-1], bar, div)
                 places.setdefault(page.number, []).append(len(bars) - 1)
                 continue
-            if turn:
-                bar = replace(bar, words={label: _words_after_the_turn(bars[-1].voices.get(label), bar.voices.get(label), words, div)
-                                          for label, words in bar.words.items()})
             meter, key = bar.changes.get("ts", meter), bar.changes.get("ks", key)
             bars.append(bar)
             places.setdefault(page.number, []).append(len(bars) - 1)
@@ -572,10 +572,8 @@ def _one_bar(previous: _Bar | None, before: _Bar, after: _Bar, div: int) -> _Bar
     for label in [*before.words, *(label for label in after.words if label not in before.words)]:
         tied_in = bool(previous and label in previous.voices and correct.ends_tied(previous.voices[label], div, False))
         tied_across = label in before.voices and correct.ends_tied(before.voices[label], div, tied_in)
-        first = before.words.get(label) or _unsung(before.voices.get(label), div, tied_in)
-        second = (_words_after_the_turn(before.voices.get(label), after.voices.get(label), after.words[label], div)
-                  if label in after.words else _unsung(after.voices.get(label), div, tied_across))
-        words[label] = " ".join(filter(None, (first, second)))
+        words[label] = " ".join(correct.word_for_every_note(bar.voices[label], div, bar.words.get(label, ""), tied)
+                                for bar, tied in ((before, tied_in), (after, tied_across)) if label in bar.voices)
     chord_symbols = before.chord_symbols + [(symbol, before.length + at) for symbol, at in after.chord_symbols]
     sides = (before.changes.get("rep") in ("start", "both"), after.changes.get("rep") in ("end", "both"))
     changes = {name: value for name, value in before.changes.items() if name != "rep"} | (
@@ -589,11 +587,7 @@ def _words_after_the_turn(before: str | None, after: str | None, words: str, div
     tied_in = bool(before and correct.ends_tied(before, div, False))
     if not after or not tied_in or correct.sung_notes(after, div, True) == correct.sung_notes(after, div, False):
         return words
-    return " ".join(words.split()[1:])
-
-
-def _unsung(body: str | None, div: int, tied_into: bool) -> str:
-    return " ".join("_" * (correct.sung_notes(body, div, tied_into) if body else 0))
+    return "~" + words.removeprefix("_")
 
 
 def _bars_as_text(bars: list[_Bar], div: int, meter: str, key: str) -> str:

@@ -310,11 +310,8 @@ def _bar_problems(bars: list[dict], div: int) -> list[str]:
                 if voice not in voices:
                     found.append(f"Bar {name}: the words line {label} needs its voice line {label[:-1]} before it")
                     continue
-                sung = _sung(voices[voice][1], held.get(voice + ("before",), False))
-                if len(tokens) != sung:
-                    found.append(f"Bar {name}, {label}: {len(tokens)} entries for {sung} sung notes; write one entry for "
-                                 "each note that is not a rest, a grace note or the continuation of a tie, and _ where no "
-                                 "syllable is printed")
+                found += word_problems(f"Bar {name}, {label}", tokens, [group[:2] for group in voices[voice][1]],
+                                       held.get(voice + ("before",), False))
             else:
                 staff, number = map(int, VOICE_LABEL.fullmatch(label).groups())
                 if staff > MAX_STAVES or number > MAX_VOICES:
@@ -414,15 +411,39 @@ def _held_after(groups: list[tuple], held: bool) -> bool:
     return held
 
 
-def _sung(groups: list[tuple], held: bool) -> int:
-    sung = 0
-    for names, grace, _, _ in groups:
+def word_places(notes: list[tuple[str, bool]], held: bool) -> list[tuple[int, bool]]:
+    places = []
+    for position, (names, grace) in enumerate(notes):
         if grace or names == "r":
-            held = held and grace
+            held = held and bool(grace)
             continue
-        sung += not held
+        places.append((position, held))
         held = "~" in names
-    return sung
+    return places
+
+
+def placed_words(words: list[str], notes: list[tuple[str, bool]], held: bool) -> list[tuple[int, str]] | None:
+    left, placed = word_places(notes, held), []
+    for word in words:
+        under_a_tie = word.startswith("~")
+        while left and left[0][1] and not under_a_tie:
+            left.pop(0)
+        if not left or left[0][1] != under_a_tie:
+            return None
+        placed.append((left.pop(0)[0], word.removeprefix("~")))
+    return placed if all(continues for _, continues in left) else None
+
+
+def word_problems(where: str, words: list[str], notes: list[tuple[str, bool]], held: bool) -> list[str]:
+    if placed_words(words, notes, held) is not None:
+        return []
+    written = sum(not word.startswith("~") for word in words)
+    sung = sum(not continues for _, continues in word_places(notes, held))
+    if written == sung:
+        return [f"{where}: an entry that starts with ~ stands for a note that continues a tie, right after the entry of the "
+                "note that starts the tie; there is no such note here"]
+    return [f"{where}: {written} entries for {sung} sung notes; write one entry for each note that is not a rest, a grace note "
+            "or the continuation of a tie, and _ where no syllable is printed"]
 
 
 def _mark_problems(tokens: list[str]) -> list[str]:

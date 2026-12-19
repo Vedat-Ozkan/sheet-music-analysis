@@ -17,6 +17,7 @@ from engine.overlay import Box, PageLayout
 from engine.read_pdf import ASSUMED_PICKUP, GUESSED_METRE, guessed_times, has_fact, is_doubt_mark, without_fact
 from engine.render import Engraving, incoming_ties, load_toolkit, musicxml_text, score_index, shorten_ties
 from engine.score import PITCH, Mark, Measure, ScoreIndex, parse_meter, spelled
+from kit import note_rules
 
 
 class CorrectionError(UserError):
@@ -627,33 +628,31 @@ def _held_after(groups: list[Group], held: bool) -> bool:
 
 
 def sung_notes(body: str, div: int, tied_into: bool) -> int:
-    return len(_sung_positions(_read_voice(body, div, "", "")[1], tied_into))
+    groups = _read_voice(body, div, "", "")[1]
+    return sum(not continues for _, continues in note_rules.word_places(_names_and_graces(groups), tied_into))
 
 
 def ends_tied(body: str, div: int, tied_into: bool) -> bool:
     return _held_after(_read_voice(body, div, "", "")[1], tied_into)
 
 
-def _sung_positions(groups: list[Group], held: bool) -> list[int]:
-    sung = []
-    for position, group in enumerate(groups):
-        if group.grace or group.names == "r":
-            held = held and bool(group.grace)
-            continue
-        if not held:
-            sung.append(position)
-        held = "~" in group.names
-    return sung
+def word_for_every_note(body: str, div: int, words: str, tied_into: bool) -> str:
+    groups = _names_and_graces(_read_voice(body, div, "", "")[1])
+    placed = dict(note_rules.placed_words(words.split(), groups, tied_into) or [])
+    return " ".join(f"~{placed.get(position, '')}" if continues else placed.get(position, "_")
+                    for position, continues in note_rules.word_places(groups, tied_into))
+
+
+def _names_and_graces(groups: list[Group]) -> list[tuple[str, bool]]:
+    return [(group.names, bool(group.grace)) for group in groups]
 
 
 def _with_words(groups: list[Group], words: list[str], held: bool, where: str) -> list[Group]:
-    sung = _sung_positions(groups, held)
-    if len(words) != len(sung):
-        raise CorrectionError(f"{where}: {len(words)} entries for {len(sung)} sung notes; write one entry for each note "
-                              "that is not a rest, a grace note or the continuation of a tie, and _ where no syllable is printed")
+    if found := note_rules.word_problems(where, words, _names_and_graces(groups), held):
+        raise CorrectionError(found[0])
     result = list(groups)
-    for position, word in zip(sung, words):
-        if word != "_":
+    for position, word in note_rules.placed_words(words, _names_and_graces(groups), held):
+        if word not in ("_", ""):
             result[position] = replace(groups[position], word=word)
     return result
 
