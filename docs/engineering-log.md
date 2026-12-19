@@ -6599,7 +6599,7 @@ A photocopied 2-page aria whose user's reading had ended without a hand-in: the 
 
 **Held back until the tool is published (2026-12-19).** ChatGPT keeps the old tool list until OpenAI's checks pass, so a question asked before that would promise an answer the chat cannot pass on, and would count for 30 days. The question is asked only after a deploy with `ASK_FOR_FEEDBACK=yes`; first days are recorded either way.
 
-**Real ChatGPT, staging, 2026-12-19,** Instant, a 7-page choir scan: the analysis was finished and drawn, and the card opened its box. The chat left our question out of its reply. One run.
+**Real ChatGPT, staging, 2026-12-19,** two Instant chats, the question due in both. A 7-page choir scan: the analysis was finished and drawn and the card opened its box, but the chat left our question out of its reply. A chorale as MusicXML: the chat asked the question at the end of its reply; an answer typed there brought ChatGPT's own permission box ("Send the user's feedback to the makers of Sheet Music Analysis"), and after the yes it reached our log with `typed_in: chat`. Real users may meet that box too.
 
 ### 319. Beams follow the beats of the time signature, with unbroken inner beams (2026-12-18, branch `unbroken-inner-beams`, nothing deployed)
 
