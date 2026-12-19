@@ -32,7 +32,7 @@ from music21 import instrument
 from engine import text, tint, verovio_workers
 from engine.errors import UserError
 from engine.line_signs import positions_under_a_sign_of_one_line
-from engine.missing_staves import positions_without_a_staff, printed_staves, read_staves
+from engine.missing_staves import positions_before_left_out_lines, positions_without_a_staff, printed_staves, read_staves
 from engine.overlay import S, Box, PageLayout
 from engine.render import Engraving, ScoreError, load_toolkit, read_by_homr, score_index, xml_text
 from engine.score import NOTE_TYPE_LENGTH, TOLERANCE, ScoreIndex, bar_length, musicxml_meter
@@ -73,6 +73,7 @@ SLURS_LEFT_OUT = "Slurs are not read, because they are often misread from PDFs."
 MAY_BE_MISREAD = ("may be misread: the reader was not sure of the notes or their lengths there. Bars without shading can be wrong too: "
                   "in our tests on old scans, about 1 in 5 of them had a mistake.")
 STAFF_NOT_READ = "{bars} {verb} missing a staff that is printed in your copy, so that music is left out (shaded)."
+LINE_NOT_READ = "A whole line of music printed {place} in your copy was not read, so that music is left out."
 SIGN_OF_ONE_LINE = ("{bars} (shaded) may have wrong notes: the clef or the key signature (the sharps or flats at the start of the line) that I read there "
                     "is not the one I read on the lines before and after.")
 METRE_GUESSED = ("A time signature (the two numbers that say how many beats are in a bar) could not be read, so I worked it out from "
@@ -86,6 +87,7 @@ PICKUP_SPREAD = 1 / 3
 ASSUMED_PICKUP, GUESSED_METRE = "assumed-pickup", "guessed-metre"
 GUESSED_TIME = "guessed-time"
 DOUBTFUL, UNREAD_STAFF = "doubtful", "unread-staff"
+UNREAD_LINE_AFTER, UNREAD_LINE_BEFORE = "unread-line-after", "unread-line-before"
 DOUBLE_BARS = {"light-light", "light-heavy", "heavy-light", "heavy-heavy"}
 _SWITCH = "org.audiveris.omr.sheet.ProcessingSwitches."
 _BASE = ["-option", _SWITCH + "indentations=false",
@@ -140,6 +142,8 @@ def notice(score: bytes, scan: bool, skipped: list[int], spots=None, low_resolut
         index = score_index(score)
         text += " " + STAFF_NOT_READ.format(bars=_numbers([index.measure(bar).printed for bar in unread]),
                                             verb="is" if len(unread) == 1 else "are")
+    for place in places_of_unread_lines(score):
+        text += " " + LINE_NOT_READ.format(place=place)
     if misread := bars_under_a_sign_of_one_line(score):
         index = score_index(score)
         text += " " + SIGN_OF_ONE_LINE.format(bars=_numbers([index.measure(bar).printed for bar in misread]))
@@ -184,7 +188,17 @@ def marked_doubtful(score: bytes) -> list[int]:
 
 
 def bars_without_a_staff(score: bytes) -> list[int]:
-    return _marked(score, lambda element: element.tag == "bookmark" and element.get("id", "").startswith(UNREAD_STAFF))
+    return _marked(score, _is_bookmark(UNREAD_STAFF))
+
+
+def places_of_unread_lines(score: bytes) -> list[str]:
+    index = score_index(score)
+    return [f"{word} bar {index.measure(bar).printed}" for word, mark in (("before", UNREAD_LINE_BEFORE), ("after", UNREAD_LINE_AFTER))
+            for bar in _marked(score, _is_bookmark(mark))]
+
+
+def _is_bookmark(mark: str):
+    return lambda element: element.tag == "bookmark" and element.get("id", "").startswith(mark)
 
 
 def bars_under_a_sign_of_one_line(score: bytes) -> list[int]:
@@ -213,13 +227,17 @@ def with_unread_staves_marked(reading: PdfReading, data: bytes) -> PdfReading:
         return reading
     pages = [number for number in range(1, len(open_pdf(data).pages) + 1) if number not in reading.skipped]
     printed = _drawn_apart(printed_staves, data, *pages)
-    positions = positions_without_a_staff(printed, laid_out) if printed else []
-    if not positions:
+    if not printed:
+        return reading
+    positions, lines_after = positions_without_a_staff(printed, laid_out), positions_before_left_out_lines(printed, laid_out)
+    if not positions and not lines_after:
         return reading
     root = ET.fromstring(reading.musicxml)
     bars = root.find("part").findall("measure")
     for position in positions:
         ET.SubElement(bars[position - 1], "bookmark", id=f"{UNREAD_STAFF}-{position}")
+    for position in lines_after:
+        ET.SubElement(bars[max(position - 1, 0)], "bookmark", id=f"{UNREAD_LINE_AFTER if position else UNREAD_LINE_BEFORE}-{position}")
     reading.musicxml = ET.tostring(root, encoding="utf-8", xml_declaration=True)
     return reading
 

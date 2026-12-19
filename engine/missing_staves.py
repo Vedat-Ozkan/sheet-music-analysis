@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import tempfile
 import xml.etree.ElementTree as ET
+from collections import Counter, defaultdict
 from itertools import combinations
 
 import numpy as np
@@ -117,11 +118,32 @@ def _staff_tops(prints: list, staves: list[int], bottom: float) -> list[float] |
 
 
 def systems_without_a_staff(printed: dict, read: list[dict]) -> list[list[int]]:
+    matched = _matched(printed, read)
+    if matched is None:
+        return []
+    left_out, read_in = matched
+    missing = {group: system["one_line"] + left_out[group] for group, system in enumerate(printed["systems"])}
+    systems = sorted({system for group, found in read_in.items() if missing[group] for system in found})
+    return [read[system]["positions"] for system in systems]
+
+
+def bars_read_before_a_left_out_line(printed: dict, read: list[dict]) -> list[int]:
+    matched = _matched(printed, read)
+    if matched is None:
+        return []
+    _, read_in = matched
+    sizes = [len(system["tops"]) for system in printed["systems"]]
+    left_out = [group for group, size in enumerate(sizes) if group not in read_in and size in {sizes[other] for other in read_in}]
+    return sorted({max((read[system]["positions"][-1] for earlier in range(group) for system in read_in.get(earlier, ())),
+                       default=read[0]["positions"][0] - 1) for group in left_out})
+
+
+def _matched(printed: dict, read: list[dict]) -> tuple[Counter, dict[int, set[int]]] | None:
     shown = [(top, group) for group, system in enumerate(printed["systems"]) for top in system["tops"]]
     found = [(top, system) for system, laid_out in enumerate(read) for top in laid_out["tops"]]
     unread = len(shown) - len(found)
     if not 0 <= unread <= MOST_UNREAD or len(found) < FEWEST_READ:
-        return []
+        return None
     heights = np.stack([[top for top, _ in found], np.ones(len(found))], 1)
     best = None
     for left_out in combinations(range(len(shown)), unread):
@@ -131,18 +153,22 @@ def systems_without_a_staff(printed: dict, read: list[dict]) -> list[list[int]]:
         if scale > 0 and (best is None or error < best[0]):
             best = (error, left_out)
     if best is None or best[0] >= FIT_WITHIN * printed["space"]:
-        return []
-    left_out = best[1]
-    kept_groups = [group for index, (_, group) in enumerate(shown) if index not in left_out]
-    missing = {group: printed["systems"][group]["one_line"] for group in range(len(printed["systems"]))}
-    for index in left_out:
-        missing[shown[index][1]] += 1
-    systems = sorted({system for group, (_, system) in zip(kept_groups, found) if missing[group]})
-    return [read[system]["positions"] for system in systems]
+        return None
+    read_in = defaultdict(set)
+    kept_groups = [group for index, (_, group) in enumerate(shown) if index not in best[1]]
+    for group, (_, system) in zip(kept_groups, found):
+        read_in[group].add(system)
+    return Counter(shown[index][1] for index in best[1]), read_in
 
 
 def positions_without_a_staff(printed: list[dict | None], read: list[list[dict]]) -> list[int]:
-    if len(printed) != len(read):
-        return []
-    return sorted({position for page, systems in zip(printed, read) if page
+    return sorted({position for page, systems in _pages_to_compare(printed, read)
                    for positions in systems_without_a_staff(page, systems) for position in positions})
+
+
+def positions_before_left_out_lines(printed: list[dict | None], read: list[list[dict]]) -> list[int]:
+    return [position for page, systems in _pages_to_compare(printed, read) for position in bars_read_before_a_left_out_line(page, systems)]
+
+
+def _pages_to_compare(printed: list[dict | None], read: list[list[dict]]) -> list[tuple[dict, list[dict]]]:
+    return [(page, systems) for page, systems in zip(printed, read) if page] if len(printed) == len(read) else []

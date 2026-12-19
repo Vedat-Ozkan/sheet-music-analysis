@@ -20,9 +20,9 @@ from PIL import Image
 from engine import tint
 from engine.overlay import Box, PageLayout
 from engine.performance import marked_index
-from engine.missing_staves import printed_staves, read_staves, systems_without_a_staff
-from engine.read_pdf import MOST_DRAWN_PIXELS, MUSIC_LOOKAHEAD, has_staves, pages_to_read, unread_pages, drawn_pixels, enlarged_for_interline, file_facts, is_scan, page_width_height, without_oversize_pages, text_meaning, PREVIEW_OPTIONS, SETTINGS, AudiverisRun, RawReading, ReadError, ScanTooSmall, audiveris_facts, audiveris_options, audiveris_read, bars_under_a_sign_of_one_line, bars_without_a_staff, clean, join_movements, notice, number_bars, open_pdf, preview, problem_spots, _problem_spots, read_pdf, shaded_bars, uses_leland, without_slurs
-from engine.render import HOMR_READING, engrave, load_toolkit, noteless_beams
+from engine.missing_staves import bars_read_before_a_left_out_line, printed_staves, read_staves, systems_without_a_staff
+from engine.read_pdf import MOST_DRAWN_PIXELS, MUSIC_LOOKAHEAD, has_staves, pages_to_read, unread_pages, drawn_pixels, enlarged_for_interline, file_facts, is_scan, page_width_height, without_oversize_pages, text_meaning, PREVIEW_OPTIONS, SETTINGS, AudiverisRun, RawReading, ReadError, ScanTooSmall, audiveris_facts, audiveris_options, audiveris_read, bars_under_a_sign_of_one_line, bars_without_a_staff, clean, join_movements, notice, number_bars, open_pdf, preview, problem_spots, _problem_spots, read_pdf, shaded_bars, uses_leland, with_unread_staves_marked, without_slurs
+from engine.render import HOMR_READING, engrave, load_toolkit, noteless_beams, score_index
 from engine.score import ScoreIndex
 from engine.triplets import infer_triplets
 from engine.tuplet_rests import infer_tuplet_rests
@@ -901,6 +901,31 @@ def test_a_system_read_with_one_staff_less_than_printed_is_found():
     assert systems_without_a_staff(printed, systems) == []
     systems[2]["tops"] = systems[2]["tops"][:1]
     assert systems_without_a_staff(printed, systems) == [systems[2]["positions"]]
+
+
+@pytest.mark.skipif(not os.path.exists(AUDIVERIS), reason="Audiveris is not installed; set AUDIVERIS")
+def test_a_last_line_that_was_not_read_is_told():
+    whole = (Path(__file__).parent / "data/chopin-28-4-mutopia.pdf").read_bytes()
+    pdf = pikepdf.open(io.BytesIO(whole))
+    width, height = page_width_height(pdf.pages[0])
+    printed = printed_staves(whole, 1)[0]
+    last_line = height - (printed["systems"][-1]["tops"][0] - 4 * printed["space"]) * width / notetool.PAGE_WIDTH
+    pdf.pages[0].contents_add(b"q", prepend=True)
+    pdf.pages[0].contents_add(f"Q q 1 g 0 0 {width} {last_line} re f Q".encode())
+    sink = io.BytesIO()
+    pdf.save(sink)
+    reading = read_pdf(sink.getvalue(), audiveris=AUDIVERIS)
+    last_read = score_index(reading.musicxml).measures[-1].printed
+    told = notice(with_unread_staves_marked(reading, whole).musicxml, False, [])
+    assert f"A whole line of music printed after bar {last_read} in your copy was not read, so that music is left out." in told
+
+
+@pytest.mark.skipif(not os.path.exists(AUDIVERIS), reason="Audiveris is not installed; set AUDIVERIS")
+def test_the_bar_before_a_left_out_line_is_found():
+    printed = printed_staves((Path(__file__).parent / "data/chopin-28-4-mutopia.pdf").read_bytes(), 1)[0]
+    systems = read_staves(chopin_reading())[0]
+    assert bars_read_before_a_left_out_line(printed, systems) == []
+    assert bars_read_before_a_left_out_line(printed, [*systems[:2], *systems[3:]]) == [systems[1]["positions"][-1]]
 
 
 def test_a_line_read_without_its_key_signature_is_told_and_shaded():
