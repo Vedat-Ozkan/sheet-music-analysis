@@ -6645,6 +6645,37 @@ These are people's transcriptions of editions, not the prints themselves. Brahms
 
 **Limit.** Claude's scores are stored before they are loaded, so they were never lost, but their log line does not name the stored copy.
 
+### 324. A score without written signs is drawn with them (2026-12-19, branch `fix-missing-signs`, nothing deployed)
+
+**Seen.** In MusicXML the sign in front of a note (`<accidental>`) is optional, since the pitch is given separately. We drew such files without one sharp, flat or natural: the page showed F where the file says F sharp, without a warning. 9 of the 26 scores uploaded from 13 to 19 December.
+
+**Cause.** The engraver (Verovio) draws only the signs written in the file. `_write_accidentals` worked them out, but for corrected bars only.
+
+**Change, `engine/signs.py`.** Before a score is engraved, a note gets a sign where a player reading the page would play another pitch, given the key signature, the signs earlier in the bar on the same line, ties, octave marks, and clefs without signs (percussion, tablature). Corrections use the same function, now for the whole part. A sign in the file is never changed or removed. Upload, link, MIDI, .mxl, piano version and corrected scores all pass through the same place. The note list and the analysis see the same notes as before.
+
+**Files with some signs.** They are not left out, because they go wrong in the same way: one uploaded score had 8 of the 16 signs it needs, another 26 of 32. The price is that an edition can get a sign its editor left out:
+
+| Scores | Files | Get signs | Signs added |
+|---|---|---|---|
+| Users', no signs in the file | 18 | 9 | 259 |
+| Users', with signs of their own | 39 | 5 | 17 |
+| Users', read from a PDF | 71 | 11 | 59 |
+| Public editions with signs of their own | 563 | 33 | 78 |
+
+The additions in 8 of the 33 editions were read one by one: all match the pitch in the file. Most stand where two notes share a line and the edition signs one of them, or where a sign in the other voice still holds. In a PDF reading the added sign shows what we read, which can itself be a misreading; before, the page hid that.
+
+**Found by the outside review** of the first version (`522eb4b`), fixed with tests: grace notes one after the other were taken as sounding together and got needless signs; a note tied in two voices got a new sign in the second; a quarter tone got a natural.
+
+**Looked at,** before and after: 12 scores, 7 of them the users' files without signs.
+
+**Checks.** `tests/test_signs.py`, 176 passed, 16 skipped (files without signs). It takes the signs out of every score in the test data, draws it, and reads the drawn page back as a player would; pitches must equal those of the file. 15 files are named there as exceptions, 8 of them for the key fault below. On the first version, together with the voices change, two runs of 1,278 and 907 tests (some in both) of correcting, careful reading, MIDI, piano version, drawing, export and awkward files: one failed, a file with an empty note length that stopped loading; fixed, with tests for unreadable values. **NOT RUN** on the final version: those wider tests, `tools/diff_check.py`, the full suite, real chats.
+
+**Found, not changed.**
+- A key change that is not the same in every part is drawn wrongly: Verovio gives all staves the first part's new key, or none. In Dvořák's 9th, second movement, bar 46, the clarinets in A get five sharps instead of two, so their notes read wrongly. Two of the users' 128 scores have such a change. Our signs follow the key in the file, so they do not repair this.
+- Verovio moves a second voice into the octave mark of the first, also where it sounds before the mark (Chopin Ballade 1, bar 233).
+- Files written bar by bar (`score-timewise`) come out empty, as before.
+- Quarter tones without a sign get none, and key signatures given note by note (`key-step`) are not read. None of 1,022 stored scores has such a key; one has quarter tones.
+
 ## Reproducing
 
 ```bash

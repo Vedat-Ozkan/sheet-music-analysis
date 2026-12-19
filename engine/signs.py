@@ -4,7 +4,7 @@ import xml.etree.ElementTree as ET
 from collections import Counter
 from dataclasses import dataclass, field
 from itertools import groupby
-from math import isfinite
+from math import inf, isfinite
 
 SIGNS = {-3: "triple-flat", -2: "flat-flat", -1: "flat", 0: "natural", 1: "sharp", 2: "double-sharp", 3: "triple-sharp"}
 AFTER_SIGN = {"time-modification", "stem", "notehead", "notehead-text", "staff", "beam", "notations", "lyric", "play", "listen"}
@@ -23,9 +23,9 @@ class Staff:
 @dataclass(eq=False)
 class Sounding:
     note: ET.Element
-    time: tuple[float, bool]
+    time: tuple[float, float]
     line: tuple[str, str, int]
-    alter: int
+    alter: float
     in_key: int
 
     @property
@@ -33,7 +33,7 @@ class Sounding:
         return self.note.find("accidental") is not None
 
     @property
-    def pitch(self) -> tuple[str, str, int]:
+    def pitch(self) -> tuple[str, str, float]:
         return self.line[1], self.note.findtext("pitch/octave"), self.alter
 
     def tied(self, side: str) -> bool:
@@ -42,14 +42,14 @@ class Sounding:
 
 def write_signs(bars: list[ET.Element]) -> bool:
     staves: dict[str, Staff] = {}
-    tied_in_bar: dict[tuple[str, str, int], int] = {}
+    tied_in_bar: dict[tuple[str, str, float], int] = {}
     written = False
     for number, bar in enumerate(bars):
-        altered: dict[tuple[str, str, int], int] = {}
+        altered: dict[tuple[str, str, int], float] = {}
         for _, together in groupby(sorted(_sounding(bar, staves), key=lambda found: found.time), key=lambda found: found.time):
             notes = list(together)
             altered |= {found.line: found.alter for found in notes if found.printed}
-            held = [found for found in notes if found.tied("stop") and tied_in_bar.pop(found.pitch, number - 2) >= number - 1]
+            held = [found for found in notes if found.tied("stop") and tied_in_bar.get(found.pitch, number - 2) >= number - 1]
             tied_in_bar |= {found.pitch: number for found in notes if found.tied("start")}
             on_one_line = {line for line, count in Counter(line for line, _ in {(found.line, found.alter) for found in notes}).items() if count > 1}
             for found in notes:
@@ -65,6 +65,7 @@ def write_signs(bars: list[ET.Element]) -> bool:
 def _sounding(bar: ET.Element, staves: dict[str, Staff]) -> list[Sounding]:
     found = []
     cursor = onset = 0.0
+    graces = 0
     for element in bar:
         if element.tag in {"backup", "forward"}:
             cursor += _number(element, "duration") * (-1 if element.tag == "backup" else 1)
@@ -78,6 +79,7 @@ def _sounding(bar: ET.Element, staves: dict[str, Staff]) -> list[Sounding]:
             grace = element.find("grace") is not None
             if element.find("chord") is None:
                 onset = cursor
+                graces = graces + 1 if grace else 0
                 if not grace:
                     cursor += _number(element, "duration")
             number = element.findtext("staff", "1")
@@ -86,7 +88,7 @@ def _sounding(bar: ET.Element, staves: dict[str, Staff]) -> list[Sounding]:
                 continue
             step = element.findtext("pitch/step", "")
             line = number, step, int(_number(element, "pitch/octave")) - staff.octaves_up
-            found.append(Sounding(element, (onset, not grace), line, int(_number(element, "pitch/alter")),
+            found.append(Sounding(element, (onset, graces or inf), line, _number(element, "pitch/alter"),
                                   staff.signature.get(step, 0)))
     return found
 
@@ -119,6 +121,6 @@ def _number(element: ET.Element, path: str) -> float:
 
 def _write(found: Sounding) -> None:
     sign = ET.Element("accidental")
-    sign.text = SIGNS[found.alter]
+    sign.text = SIGNS[int(found.alter)]
     place = next((i for i, child in enumerate(found.note) if child.tag in AFTER_SIGN), len(found.note))
     found.note.insert(place, sign)

@@ -174,6 +174,10 @@ def octave_shift(kind):
     (piece(note("F4") + note("F#4", 2) + note("B4"), fifths=1), ["n", "s", ""]),
     (piece(note("F#4", 4, extra=TIE_START), note("F#4", 2, extra=TIE_STOP) + note("F#4", 2)), ["s", "", "s"]),
     (piece(note("F#4", before="<grace/>") + note("F#4", 2) + note("F4", 2)), ["s", "", "n"]),
+    (piece(note("G4", before="<grace/>") + note("G#4", before="<grace/>") + note("A4", 4)), ["", "s", ""]),
+    (piece(note("F4", before="<grace/>") + "<note><grace/><chord/><pitch><step>F</step><alter>1</alter><octave>4</octave></pitch><voice>1</voice><type>quarter</type></note>" + note("A4", 4)), ["n", "s", ""]),
+    (piece(note("F#4", 4, extra=TIE_START) + BACK + note("F#4", 4, 2, extra=TIE_START), note("F#4", 4, extra=TIE_STOP) + BACK + note("F#4", 4, 2, extra=TIE_STOP)), ["s", "", "", ""]),
+    (piece(note("F#4", 4).replace("<alter>1<", "<alter>0.5<"), fifths=1), [""]),
     (piece(note("F#4", 4) + BACK + note("D4", 2, 2) + note("F#4", 2, 2)), ["s", "", ""]),
     (piece(note("D5", 2) + note("F4", 2) + BACK + note("F#4", 4, 2)), ["", "n", "s"]),
     (piece(note("F#4", 4) + BACK + note("F#4", 4, 2, 2), staves=2), ["s", "s"]),
@@ -183,7 +187,7 @@ def octave_shift(kind):
     (piece(note("F#4", 4), clef="<sign>percussion</sign>"), [""]),
     (piece(note("F#4", 2, after="<accidental>sharp</accidental>") + note("F#4", 2, after="<accidental cautionary='yes'>sharp</accidental>"),
            note("F#4", 2) + note("F#4", 2)), ["s", "s", "s", ""]),
-], ids=["within a bar", "against the key", "tie over a bar line", "grace note", "two voices", "later in another voice", "two staves",
+], ids=["within a bar", "against the key", "tie over a bar line", "grace note", "grace notes one after the other", "grace notes in a chord", "tie in two voices", "quarter tone", "two voices", "later in another voice", "two staves",
         "after an octave mark", "same line after an octave mark", "two notes on one line", "percussion", "signs in one bar only"])
 def test_each_drawn_note_reads_as_it_sounds(score, signs):
     assert [sign for _, sign in drawn_signs(score)] == signs
