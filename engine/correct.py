@@ -200,6 +200,7 @@ def _written_on_bar_lines(corrected: str, index: ScoreIndex, sign: str) -> list[
 
 def _write_time_signatures(root: ET.Element, whole: ScoreIndex, wanted: dict[int, str]) -> bool:
     written, new, before = False, None, ""
+    wanted = _upbeat_with_its_first_bar(whole, wanted)
     for measure in whole.measures:
         if measure.meter != before:
             new = None
@@ -222,6 +223,13 @@ def _write_time_signatures(root: ET.Element, whole: ScoreIndex, wanted: dict[int
             if starts:
                 _write_time_signature(bars[places[0] - 1], asked)
     return written
+
+
+def _upbeat_with_its_first_bar(whole: ScoreIndex, wanted: dict[int, str]) -> dict[int, str]:
+    upbeat, *rest = whole.measures
+    if upbeat.is_pickup and rest and rest[0].index in wanted and rest[0].meter == upbeat.meter:
+        return {upbeat.index: wanted[rest[0].index], **wanted}
+    return wanted
 
 
 def _write_time_signature(bar: ET.Element, meter: str) -> None:

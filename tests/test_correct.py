@@ -351,8 +351,19 @@ def test_a_guessed_time_signature_is_told_by_the_bars_it_holds_not_by_its_name()
                                        small_bar("3", 2, more=QUARTER_REST).replace("<note>", f"<attributes>{time('3/4', GUESSED_TIME)}</attributes><note>", 1),
                                        time="3/4")
     assert not told_guessed(retimed(with_fact(printed_then_guessed, GUESSED_METRE), {"3": "6/8"}))
-    pickup = with_guessed_time(small_score(small_bar("0", 1, "implicit='yes'"), small_bar("1", 4), small_bar("2", 4)))
-    assert told_guessed(retimed(pickup, {"1": "2/2"})) and not told_guessed(retimed(pickup, {"0": "2/2"}))
+
+
+@pytest.mark.parametrize("bar", ["0", "1"])
+def test_a_guessed_time_signature_corrected_on_the_upbeat_or_the_bar_after_it_holds_for_both(bar):
+    root = ET.fromstring(HOMR_PAGE.read_bytes())
+    for sign in root.iterfind("part/measure/attributes/time"):
+        sign.find("beats").text, sign.find("beat-type").text = "3", "4"
+    score = with_guessed_time(ET.tostring(root))
+    assert meters(score) == [("0", "3/4")] and index(score).measures[0].is_pickup
+    after = retimed(score, {bar: "6/8"})
+    assert meters(after) == [("0", "6/8")] and not told_guessed(after) and sounding(after) == sounding(score)
+    later = retimed(score, {"2": "6/8"})
+    assert meters(later) == [("0", "3/4"), ("2", "6/8")] and told_guessed(later)
 
 
 @pytest.mark.parametrize("score, text", [
@@ -391,4 +402,4 @@ def test_a_time_signature_is_not_added_to_a_score_that_has_none():
 def test_short_endings_that_complete_the_pickup_are_not_named():
     score = small_score(small_bar("0", 1, "implicit='yes'"), *[small_bar(str(n), 2, more=QUARTER_REST) for n in (1, 2)],
                         small_bar("3", 2, more=REPEAT), small_bar("4", 2), small_bar("5", 2, more=QUARTER_REST), time="3/4")
-    assert correct.review_correction(score, retimed(score, {"1": "6/8"})).notes[1] == "Bar 1: the time signature is now 6/8, up to bar 5."
+    assert correct.review_correction(score, retimed(score, {"1": "6/8"})).notes[0] == "Bar 0: the time signature is now 6/8, up to bar 5."
