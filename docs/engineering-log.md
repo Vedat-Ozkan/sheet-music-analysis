@@ -6595,6 +6595,36 @@ A photocopied 2-page aria whose user's reading had ended without a hand-in: the 
 
 **NOT RUN:** real ChatGPT. Extra text in a result has stopped the Instant setting before, so this needs the staging test.
 
+### 319. Beams follow the beats of the time signature, with unbroken inner beams (2026-12-18, branch `unbroken-inner-beams`, nothing deployed)
+
+**Problem.** The owner saw it in the site's Bach picture (BWV 892, bars 1-3, 4/4): in every beat of four sixteenths the second beam was cut in the middle.
+
+**Cause.** `_beam_voice` in `engine/correct.py` took its beams from music21's `getBeams`. Its table for metres over 4 cuts each beat in two eighths, and it applies that cut to the second beam. The same table groups eighths by single beats in 4/4 and 3/4. MIDI scores had the same fault through music21's export. The piano version had its own third set of rules: inner beams were drawn whole, but the file lacked their marks and 4/4 eighths went in twos. Not affected: a user's own MusicXML, our PDF reader and homr, which keep the beams they were given or read.
+
+**Rule** (`engine/beams.py`, one function for the three paths). Plain eighths: by half bar in 4/4 and 2/2, the whole bar in 3/4, three quarters in 6/4, 9/4 and 12/4, the beat in 2/4. Anything shorter: the quarter. 3/8, 6/8, 9/8 and 12/8: three eighths; 5/8 2+3, 7/8 2+2+3, as before. Rests and longer notes end a beam, a tuplet has its own, and inner beams are never broken inside a beam. In 3/4 a lone run of three eighths is split at the beat so that it does not look like 6/8. Sources: Gould, *Behind Bars* p. 153, read only as quoted by users on musescore.org (comment 746221) and forum.noteworthycomposer.com (message 70796), not in the book; LilyPond's default table (`scm/time-signature-settings.scm`); the editions below. Neither quotation covers broken inner beams in 32nds: there the editions decide, and they print eight 32nds on a beat unbroken.
+
+**Measured.** Beams taken off, put back by us and compared note by note, all beams of the note equal:
+
+| Edition | Notes | Before | After |
+|---|---|---|---|
+| Mozart 41 | 8,634 | 72.4% | 97.2% |
+| Dvořák 9, ii | 2,697 | 75.1% | 97.2% |
+| Chopin Ballade 1 | 2,182 | 94.2% | 98.9% |
+| Haydn 104 | 1,239 | 97.6% | 99.2% |
+| Chopin Nocturne 9/2 (two files) | 732, 735 | 92.9%, 86.7% | 96.4%, 94.0% |
+| Schubert Die Stadt | 606 | 72.4% | 86.3% |
+| Ave Maria | 466 | 60.5% | 88.0% |
+| Mozart K. 458 | 106 | 94.3% | 100% |
+| Brahms 118/2 (excerpt) | 56 | 89.3% | 67.9% |
+
+These are people's transcriptions of editions, not the prints themselves. Brahms got worse: this file beams 3/4 eighths in twos or fours. The largest remaining difference is Mozart 41's habit of joining two dotted-eighth-and-sixteenth pairs across a half bar (116 bars). In the Grieg reading and the site's mazurka scan the three eighths after a dotted quarter in 3/4 are printed as one beam, against Gould's advice and our output.
+
+**Broken inner beams**, counted in the files we write: the Bach page 81 to 0, the Mozart K. 545 page 43 to 0, the Chopin Op. 10 No. 1 MIDI 238 to 0.
+
+**Checks.** `tests/test_beams.py`: the rule per metre, no broken inner beam in any score, note list, MIDI file or piano version of the test data, and a minimum agreement with ten editions. One old test expected 4/4 eighths in twos and now expects fours. 22 test files for correcting, careful reading, MIDI, piano and drawing: 2,421 passed. `tools/diff_check.py`, all areas, against the branch before this change: 0 changed; its drawn pieces carry their own beams, so it does not exercise this change. **NOT RUN:** the full suite, real chats, staging, the outside review.
+
+**Review.** A second session (Sonnet) tried 9,000 random bars and every score in the test data: no crash and no invalid beam. It found four faults on bars built by hand, none in our data. Fixed, with tests: a bar split by a repeat took its beats from the wrong place, two staves sharing a voice number could share a beam, and the end of a tuplet was beamed to a tuplet inside it. Left as it was before this change: metres written as a sum, such as 3+2/8, are grouped as 2+3.
+
 ## Reproducing
 
 ```bash
