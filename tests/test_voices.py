@@ -1,5 +1,6 @@
 import re
 import xml.etree.ElementTree as ET
+from pathlib import Path
 
 import pytest
 
@@ -7,6 +8,7 @@ from engine import correct
 from engine.render import load_toolkit, score_index
 from engine.score import MEI, XML_ID
 
+DATA = Path(__file__).parent / "data"
 BACK = "<backup><duration>4</duration></backup>"
 
 
@@ -97,6 +99,20 @@ def test_a_middle_voice_is_upper_while_the_top_voice_is_away():
     all_three = [line(1, ("C6", 4)), line(2, *low), line(3, *middle)]
     _, two = voices_on_the_page(piece(all_three, [line(2, ("C4", 2), ("", 2)), line(3, *middle)]))
     assert (two[3][0], two[2][0]) == ({"up"}, {"down"})
+
+
+@pytest.mark.parametrize("top,middle,low", [(1, 2, 3), (1, 3, 2), (3, 2, 1), (2, 1, 2001)])
+def test_the_lowest_of_three_voices_has_its_stems_down(top, middle, low):
+    bar, = voices_on_the_page(piece([line(top, ("G5", 4)), line(middle, ("", 1), ("B4", 1), ("B4", 2)), line(low, ("E4", 2), ("F4", 2))]))
+    assert bar[low][0] == {"down"}
+    assert bar[top][0] <= {"up"}
+
+
+def test_voices_of_two_staves_have_no_number_in_common():
+    score = (DATA / "chopin_ballade_op23_pdmx.mxl").read_bytes()
+    for measure in ET.fromstring(load_toolkit(score).getMEI()).iter(f"{MEI}measure"):
+        numbers = [layer.get("n") for layer in measure.iter(f"{MEI}layer")]
+        assert len(set(numbers)) == len(numbers)
 
 
 def test_the_chat_still_names_and_corrects_voices_by_the_numbers_in_the_file():

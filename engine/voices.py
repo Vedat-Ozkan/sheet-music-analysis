@@ -13,6 +13,7 @@ MEASURE = re.compile(r'<measure\b[^>]*xml:id="([^"]+)".*?</measure>', flags=re.S
 STAFF = re.compile(r'<staff\b[^>]*\bn="(\d+)"[^>]*>.*?</staff>', flags=re.S)
 LAYER = re.compile(r'<layer\b[^>]*?\bn="(\d+)"[^>]*>')
 STEM = re.compile(r'<(?:note|chord)\b(?=[^>]*\bxml:id="([^"]+)")(?=[^>]*\bstem\.dir="(up|down)")[^>]*>')
+NUMBERS_PER_STAFF = 100
 
 
 class VoiceOrder:
@@ -53,8 +54,10 @@ def number_from_the_top(mei: str) -> str:
         return STAFF.sub(lambda staff: in_staff(bar.group(1), staff), bar.group(0))
 
     def in_staff(bar: str, staff: re.Match) -> str:
-        numbers = {int(number) for number in LAYER.findall(staff.group(0))}
-        drawn = {voice: number for number, voice in enumerate(order.from_the_top(bar, int(staff.group(1)), numbers), 1)}
+        number = int(staff.group(1))
+        ranked = order.from_the_top(bar, number, {int(voice) for voice in LAYER.findall(staff.group(0))})
+        outer_then_inner = [*ranked[:1], *ranked[1:][-1:], *ranked[1:-1]]
+        drawn = {voice: place for place, voice in enumerate(outer_then_inner, NUMBERS_PER_STAFF * number + 1)}
         return LAYER.sub(lambda layer: _renumbered(layer, drawn[int(layer.group(1))]), staff.group(0))
 
     return MEASURE.sub(in_bar, mei)
@@ -62,7 +65,7 @@ def number_from_the_top(mei: str) -> str:
 
 def _renumbered(layer: re.Match, number: int) -> str:
     written = layer.group(1)
-    return layer.group(0).replace(f' n="{written}"', f' n="{number}" label="{written}"', 1) if written != str(number) else layer.group(0)
+    return layer.group(0).replace(f' n="{written}"', f' n="{number}" label="{written}"', 1)
 
 
 def _clearly_over(upper: list[Event], lower: list[Event]) -> int:
