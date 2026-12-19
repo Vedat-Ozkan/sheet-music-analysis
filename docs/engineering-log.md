@@ -6585,6 +6585,10 @@ Warned pieces: both percussion user files (every bar: 72 of 72, 15 of 15), our p
 **Claude pieces replayed** in real Claude chats (Max plan, Sonnet 5.5 medium, production): a 2-page typeset song whose user had left after 90 seconds was handed in after 14 minutes.
 A photocopied 2-page aria whose user's reading had ended without a hand-in: the chat's turn ended by itself while both helpers were still reading, the chat listed both as "Stopped" at about 32 minutes, and the user saw no message. Asked "are you done?", it resumed both helpers, had one page sent back at 43 minutes, handed in 53 bars at 64 minutes and had them drawn at 76 minutes. So a Claude reading can stop with the session, and any message from the user brings it back; nobody was told. Claude's starting sentence now says that a faint or crowded page can take longer than the time named and to write 'continue' if the chat goes quiet.
 
+**Corrections between two parts (2026-12-19, found by the review of the combined release set).** A part handed in later is built from the helpers' notes, so a bar the user had corrected after an earlier part came back uncorrected, without a word. The server cannot know whether the user confirmed a correction; the chat can. `correct_bars` on a partly read score now marks it, and the answer to every later part tells the chat to make the confirmed corrections again before it draws. Test: seven pages in four parts with a correction after the first. NOT RUN: real ChatGPT.
+
+**Known, not changed.** If a page already shown is handed in again with another time signature, pages after it that only assumed theirs change too, but the user is told only about the page handed in. It needs a page to be handed in twice.
+
 ### 320. Asking returning users for feedback
 
 **Why.** From 18 November to 18 December nobody used "Suggest something" or the thumbs. In that month 99 people in ChatGPT got a drawn score and 17 of them did so on more than one day.
@@ -6640,11 +6644,6 @@ These are people's transcriptions of editions, not the prints themselves. Brahms
 **Found by the review.** An .mxl whose compressed data is damaged, encrypted or packed with a method we do not know was answered as our error. It is now refused as a file that could not be read, like other damaged archives; a test covers the three.
 
 **Limit.** Claude's scores are stored before they are loaded, so they were never lost, but their log line does not name the stored copy.
-
-**Corrections between two parts (2026-12-19, found by the review of the combined release set).** A part handed in later is built from the helpers' notes, so a bar the user had corrected after an earlier part came back uncorrected, without a word. The server cannot know whether the user confirmed a correction; the chat can. `correct_bars` on a partly read score now marks it, and the answer to every later part tells the chat to make the confirmed corrections again before it draws. Test: seven pages in four parts with a correction after the first. NOT RUN: real ChatGPT.
-
-**Known, not changed.** If a page already shown is handed in again with another time signature, pages after it that only assumed theirs change too, but the user is told only about the page handed in. It needs a page to be handed in twice.
-
 
 ## Reproducing
 
