@@ -583,7 +583,7 @@ def musicxml_file(score: bytes) -> bytes:
                           rootfiles[0])
             path = chosen.get("full-path")
             return member(path if path in archive.namelist() else path.encode().decode("cp437"))
-    except (zipfile.BadZipFile, KeyError, IndexError, ET.ParseError) as error:
+    except (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError, RuntimeError, KeyError, IndexError, ET.ParseError) as error:
         raise ScoreError("This file is not MusicXML: its .mxl archive could not be read") from error
 
 

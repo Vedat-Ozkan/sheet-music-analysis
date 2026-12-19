@@ -6637,6 +6637,8 @@ These are people's transcriptions of editions, not the prints themselves. Brahms
 
 **Checks.** An end-to-end test sends the known crashing score through `draft_analysis` and `read_pdf` as a ChatGPT user. `tests/test_verovio_workers.py`: 18 passed, 1 skipped (needs the PDF reader).
 
+**Found by the review.** An .mxl whose compressed data is damaged, encrypted or packed with a method we do not know was answered as our error. It is now refused as a file that could not be read, like other damaged archives; a test covers the three.
+
 **Limit.** Claude's scores are stored before they are loaded, so they were never lost, but their log line does not name the stored copy.
 
 **Corrections between two parts (2026-12-19, found by the review of the combined release set).** A part handed in later is built from the helpers' notes, so a bar the user had corrected after an earlier part came back uncorrected, without a word. The server cannot know whether the user confirmed a correction; the chat can. `correct_bars` on a partly read score now marks it, and the answer to every later part tells the chat to make the confirmed corrections again before it draws. Test: seven pages in four parts with a correction after the first. NOT RUN: real ChatGPT.
