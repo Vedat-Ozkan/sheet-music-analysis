@@ -25,41 +25,34 @@ STAFF_TENTHS = 40
 
 def as_printed(names: list[str], printed: dict[int, int], first_line: int, short_opening: bool) -> list[str] | None:
     counted = [int(name) if name.isdigit() else None for name in names]
-    seen = {bar: number for bar, number in sorted(printed.items()) if counted[bar] is not None}
-    agreed = _agreeing(seen, counted)
-    if _starts_again(seen, agreed, counted):
-        return None
     opening = counted[0]
-    if opening is None:
+    moves = {bar: number - counted[bar] for bar, number in sorted(printed.items()) if counted[bar] is not None}
+    if opening is None or not moves:
         return None
-    moved = {bar: number - counted[bar] for bar, number in agreed.items()}
-    if not any(one == other for one, other in pairwise(moved.values())):
-        lone = len(seen) == 1 and {bar: number - counted[bar] for bar, number in seen.items()}
-        pickup_counted_otherwise = {-1} if opening == 1 and short_opening else {1} if opening == 0 else set()
-        if not lone or not set(lone.values()) <= pickup_counted_otherwise:
-            return None
-        moved = lone
-    first = next(iter(moved))
-    before = moved[first]
-    if first >= first_line and not (before >= first_line or _pickup_moves(opening, before, short_opening)):
+    sure = {bar for bar, move in moves.items() if list(moves.values()).count(move) > 1}
+    starts_again = next((later for earlier, later in pairwise(sorted(sure)) if printed[later] <= printed[earlier]), None)
+    if starts_again:
+        moves = {bar: move for bar, move in moves.items() if bar < starts_again}
+    if sure:
+        moves = _agreeing(moves, sure, printed)
+    elif len(moves) > 1 or not _pickup_moves(opening, *moves.values(), short_opening):
+        return None
+    first = next(iter(moves))
+    before = moves[first]
+    if first >= first_line > before and not _pickup_moves(opening, before, short_opening):
         before = 0
-    if opening + before < (0 if short_opening else 1):
+    if opening + before < (0 if short_opening else 1) or starts_again and opening + before > 1:
         return None
-    return _named(names, counted, moved, before)
+    return _named(names, counted, moves, before)
 
 
-def _agreeing(seen: dict[int, int], counted: list[int | None]) -> dict[int, int]:
+def _agreeing(moves: dict[int, int], sure: set[int], printed: dict[int, int]) -> dict[int, int]:
     best: dict[int, dict[int, int]] = {}
-    for bar, number in seen.items():
-        chains = [chain for earlier, chain in best.items() if 0 < number - seen[earlier]
-                  and abs(number - seen[earlier] - counted[bar] + counted[earlier]) <= BARS_MISCOUNTED]
-        best[bar] = {**max(chains, key=len, default={}), bar: number}
-    return max(best.values(), key=len, default={})
-
-
-def _starts_again(seen: dict[int, int], agreed: dict[int, int], counted: list[int | None]) -> bool:
-    others = [(number, number - counted[bar]) for bar, number in seen.items() if bar not in agreed]
-    return any(one[1] == other[1] for one, other in pairwise(others))
+    for bar, move in moves.items():
+        chains = [chain for earlier, chain in best.items() if printed[earlier] < printed[bar]
+                  and (abs(move - moves[earlier]) <= BARS_MISCOUNTED or {earlier, bar} <= sure)]
+        best[bar] = {**max(chains, key=len, default={}), bar: move}
+    return max(best.values(), key=len)
 
 
 def _pickup_moves(opening: int, move: int, short_opening: bool) -> bool:
@@ -90,19 +83,24 @@ class System:
     space: float
 
 
-def systems_of(score: ET.Element, spaces: dict[int, float], bars_before: int = 0) -> list[System]:
+def systems_of(score: ET.Element, interlines: dict[int, float], page_widths: dict[int, int], bars_before: int = 0) -> list[System]:
     parts = score.findall("part")
     staves = [int(part.findtext("measure/attributes/staves", "1")) for part in parts]
     pages = [int(field.get("name").rpartition("-")[2]) for field in score.iter("miscellaneous-field")
              if field.get("name", "").startswith("source-sheet-")]
+    if not pages or pages[0] not in interlines or pages[0] not in page_widths:
+        return []
+    layout = score.find("defaults/page-layout")
+    width = float(layout.findtext("page-width")) - sum(float(layout.findtext(f"page-margins/{side}-margin")) for side in ("left", "right"))
+    enlarged = interlines[pages[0]] * width / 10 / page_widths[pages[0]]
     found, turned, bottom = [], 0, 0.0
     for bar, measures in enumerate(zip(*(part.findall("measure") for part in parts))):
         prints = [measure.find("print") for measure in measures]
         turned += any(shown is not None and shown.get("new-page") == "yes" for shown in prints)
         shown = [(shown, count) for shown, count in zip(prints, staves) if shown is not None and shown.find("system-layout") is not None]
-        if not shown or turned >= len(pages) or pages[turned] not in spaces:
+        if not shown or turned >= len(pages) or pages[turned] not in interlines:
             continue
-        space = spaces[pages[turned]]
+        space = interlines[pages[turned]] / enlarged
         from_top = shown[0][0].findtext("system-layout/top-system-distance")
         top = float(from_top) if from_top else bottom + float(shown[0][0].findtext("system-layout/system-distance", "0"))
         gaps = sum(float(gap.text) for layout, _ in shown for gap in layout.findall("staff-layout/staff-distance"))

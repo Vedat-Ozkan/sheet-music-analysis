@@ -993,14 +993,15 @@ def audiveris_read(data: bytes, audiveris: str, setting: int, leland: bool, dead
         skipped = sorted({int(page) for page in re.findall(r"Sheet \S+#(\d+) flagged as invalid", run_.output)})
         facts["movements"] = len(scores)
         movements = [score.read_bytes() for score in scores]
-        return RawReading(join_movements(movements), skipped, facts, _systems(movements, facts["interlines"]))
+        return RawReading(join_movements(movements), skipped, facts, _systems(movements, facts))
 
 
-def _systems(movements: list[bytes], interlines: dict[int, list[int]]) -> list[printed_numbers.System]:
-    spaces = {page: statistics.median(found) for page, found in interlines.items()}
+def _systems(movements: list[bytes], facts: dict) -> list[printed_numbers.System]:
+    interlines = {page: statistics.median(found) for page, found in facts["interlines"].items()}
+    widths = {page: int(size.split("x")[0]) for page, size in enumerate(facts["images"], 1)}
     systems, bars_before = [], 0
     for movement in map(_archived_score, movements):
-        systems += printed_numbers.systems_of(movement, spaces, bars_before)
+        systems += printed_numbers.systems_of(movement, interlines, widths, bars_before)
         bars_before += len(_longest_part(movement))
     return systems
 

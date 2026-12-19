@@ -58,9 +58,12 @@ def as_an_archive(musicxml: bytes) -> bytes:
     ({4: 6, 8: 10}, numbers(1, 4) + numbers(6, 13)),
     ({0: 21, 4: 25, 8: 28}, [*numbers(21, 27), "27a", *numbers(28, 31)]),
     ({0: 105, 4: 3, 8: 113}, numbers(105, 116)),
+    ({0: 1, 4: 5, 8: 1, 12: 5}, numbers(1, 16)),
+    ({4: 4, 8: 1, 12: 5}, numbers(1, 16)),
+    ({0: 293, 4: 297, 8: 299, 12: 303}, [*numbers(293, 298), "298a", "298b", *numbers(299, 306)]),
 ])
 def test_bars_take_the_numbers_printed_at_the_start_of_their_lines(printed, expected):
-    numbered = pdf_reader.numbered_as_printed(reading(lines_of_four(3)), printed)
+    numbered = pdf_reader.numbered_as_printed(reading(lines_of_four(4 if 12 in printed else 3)), printed)
     assert names(numbered) == expected
 
 
