@@ -100,6 +100,25 @@ def test_a_reading_that_crashes_the_drawing_is_a_server_error_and_keeps_the_pdf(
     assert len(pool.free) == 2
 
 
+@pytest.mark.parametrize("tool, given", [("draft_analysis", "score_file"), ("read_pdf", "pdf_file")])
+def test_a_score_that_crashes_the_drawing_is_kept_and_named_in_the_log(pool, store, monkeypatch, capsys, tool, given):
+    async def download(url):
+        return CRASH
+
+    async def from_chatgpt():
+        async with Client(app.mcp) as client:
+            attached = {given: {"download_url": "https://example.com/score.musicxml", "file_id": "file-1"}}
+            return await client.call_tool(tool, attached, meta={"openai/subject": "a-person"})
+
+    monkeypatch.setattr(app, "download", download)
+    result = anyio.run(from_chatgpt)
+    digest = hashlib.sha256(CRASH).hexdigest()
+    assert store.get(f"failed/{digest}") == CRASH
+    line = [line for line in logged(capsys) if line.get("tool") == tool][-1]
+    assert line["outcome"] == "server_error" and line["digest"] == digest and "VerovioFailed" in line["stack_trace"]
+    assert line["reference"] in text_of(result)
+
+
 def test_a_reading_the_drawing_cannot_load_is_a_server_error_not_the_users_mistake(pool, store, monkeypatch, capsys):
     monkeypatch.setattr(app.pdf_reader, "read_pdf", lambda data: pdf_reader.PdfReading(b"<music/>", 1, True))
     result = call("read_pdf", ATTACHED)

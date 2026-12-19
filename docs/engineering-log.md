@@ -6566,6 +6566,18 @@ Warned pieces: both percussion user files (every bar: 72 of 72, 15 of 15), our p
 
 **Repo.** `Dockerfile.base`, `.github/workflows/test.yml` (URL, checksum, cache key), `READER` in `engine/read_pdf.py` (so stored readings are read again), `README.md`, `site/terms.html`; `tests/test_read_user_pdfs.py` expects 72 bars from the quartet user file.
 
+### 321. A score that crashes the engraver is kept, so the crash can be traced (2026-12-19, branch `keep-crashing-scores`, nothing deployed)
+
+**Seen.** 2026-12-19 10:47 UTC, production: a ChatGPT user's MusicXML file crashed Verovio twice in `loadData` (references 43021c1c, a4602592). The chat then rewrote the file itself, and that version (a Noteflight export, 38 bars) was analysed at 10:50. The file that crashed is lost: `counted_score` loads a score before storing it, and only PDFs were copied to `failed/`.
+
+**Cause of the crash: not known.** The last engraver message was about a tie that starts and ends on one note. Writing such ties into the repaired file brings the message back but not the crash. 1,664 altered copies of the repaired file gave 5 that crash every time, of three kinds: a clef for a second staff in a one-staff part, a score with neither divisions nor note types, and a tremolo start on a rest. Nothing links any of them to the user's file, so none is patched.
+
+**Change.** When loading a sent score fails through our fault, the score is stored as `failed/<sha256>` and the digest is in the log line of the call. The privacy page already states this copy and its 90 days. A mistake in the file itself (`UserError`) and a busy server store nothing, as before.
+
+**Checks.** An end-to-end test sends the known crashing score through `draft_analysis` and `read_pdf` as a ChatGPT user. `tests/test_verovio_workers.py`: 18 passed, 1 skipped (needs the PDF reader).
+
+**Limit.** Claude's scores are stored before they are loaded, so they were never lost, but their log line does not name the stored copy.
+
 ## Reproducing
 
 ```bash
