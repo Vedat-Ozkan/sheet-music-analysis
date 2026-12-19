@@ -6662,6 +6662,27 @@ These are people's transcriptions of editions, not the prints themselves. Brahms
 
 **Limit.** Claude's scores are stored before they are loaded, so they were never lost, but their log line does not name the stored copy.
 
+### 331. What stands around the notes in a careful reading (2026-12-19, branch `fix-careful-kit`, nothing deployed)
+
+**Why.** On six users' pages the careful reading had 179 of 180 bars right in their notes. What was lost stood around the notes: chord names in the wrong place (13 bars), words under tied notes (8 lost, 2 moved), endings marked "1.2." (2), bars split over the end of a line and numbered as two (3 pairs), trills (4) and pause signs (2 bars).
+
+**Cause.** Only the chord names were a reading fault. For the rest, the note format had no way to write the sign, or the reader was never asked for it.
+
+**Change.**
+- *Endings.* `ending=1,2` is a bracket marked "1.2."; the passage under it is played both times.
+- *Words.* A syllable under a note that continues a tie is written with `~` before it, `~la`. At a page turn, a syllable the reader had put under a note tied in from the page before was thrown away; it now stays on its note.
+- *Split bars.* The two parts of a bar split by the end of a line or a double bar line are written with the same bar number and become one bar, as at a page turn. Two parts that do not add up to a full bar are refused. Two short bars with different numbers stay two bars, as before. The printed-number work (entry 323) does not cover this: it needs numbers on the page, and the hymn prints none.
+- *Chord names.* The reader is told how to find the place: the note or rest under the left edge of the name, or else the first one to its right, not the nearest beat.
+- *Trills and pauses.* `tr` and `fm` are written on the note, like the staccato dot, and `fm` also on a rest. The marks line the builder already took (`x: tr@2:F#5`) was not used for this: it counts in quarter notes where the rest of the format counts in units, it reaches only the first instrument of a score, and a pause written there was accepted and then dropped without a word.
+
+**Length of the reader's instructions.** `kit/reader.md` goes from 13,773 to 14,232 bytes. The list of signs to read, which the format section repeats, was cut to one sentence.
+
+**Checks.** The bass page's corrections written by hand into the stored answer (7 bars), and the hymn's answer with its split bars given one number, were built, drawn and looked at: "cono", "mo", "tus", "yo" and "la" stand under their notes, the bracket says "1.2.", and the hymn has bars 0 to 16 (before: 0 to 19). The chord rule was tried by eye on two lines of the bass page: it gives the printed place for all six names that had been moved. RESULTS
+
+**Limits.** When one part of a split bar has a second voice and the other has not, the missing part is drawn with a rest that is not printed, as already happens at a page turn. Verses 2 to 5 of a hymn, double and final bar lines, and one note head with two stems are still not asked for.
+
+**NOT RUN.** No reader has read a page with the new instructions, so whether Sonnet now places the chord names and writes the new signs is not known.
+
 ## Reproducing
 
 ```bash
