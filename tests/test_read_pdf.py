@@ -393,9 +393,14 @@ def test_a_bar_where_one_staff_is_not_filled_is_shaded(misread):
     assert problem_spots(piano([BOTH_HANDS, misread, BOTH_HANDS])) == ([2], False)
 
 
-def test_a_staff_the_print_leaves_empty_for_a_whole_line_is_not_shaded():
+def test_a_staff_the_print_leaves_empty_throughout_is_not_shaded():
     upper_only = (sounding(HALF, HALF), [])
-    assert problem_spots(piano([BOTH_HANDS, BOTH_HANDS, upper_only, upper_only], new_lines=(3,))) == ([], False)
+    assert problem_spots(piano([upper_only] * 4)) == ([], False)
+
+
+def test_a_staff_lost_for_a_whole_line_is_shaded():
+    upper_only = (sounding(HALF, HALF), [])
+    assert problem_spots(piano([BOTH_HANDS, BOTH_HANDS, upper_only, upper_only], new_lines=(3,))) == ([3, 4], False)
 
 
 def test_a_bar_with_both_hands_written_on_one_staff_is_not_shaded():
