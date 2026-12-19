@@ -894,6 +894,23 @@ def test_the_kit_check_notes_a_clef_that_gains_an_8_on_the_same_staff(tmp_path):
     assert noted(["clef=G^8 1 C5", "clef=G^8 1 C5"]) == noted(["clef=G 1 C5", "clef=F 1 C3"]) == []
 
 
+@pytest.mark.parametrize("bars, reminders", [
+    ("m1 len=16\n1.1: 8 F4+Ab4~ F4+Ab4", ["m1 1.1: F4+Ab4~ ties only Ab4; the next chord has F4 again"]),
+    ("m1 len=16\n1.1: 16 C4+F4+Ab4~\nm2 len=16\n1.1: 16 C4+F4+Ab4", ["m1 1.1: C4+F4+Ab4~ ties only Ab4; the next chord has C4 and F4 again"]),
+    ("m1 len=16\n1.1: 8 F4~+Ab4~ F4+Ab4\nm2 len=16\n1.1: 8 F4+Ab4~ E4+Ab4", []),
+    ("m1 len=16\n1.1: 4 Bb4 C5 B4 B4", ["m1 1.1: B4 comes after Bb4 in this bar"]),
+    ("m1 len=16\nt: 1 ks=1s\n1.1: 4 F4 C5 F#4 G4", ["m1 1.1: F#4 comes after F4 in this bar"]),
+    ("m1 len=16\n1.1: 8 r 8 B4\n1.2: 4 Bb4 12 r", ["m1 1.1: B4 comes after Bb4 in this bar"]),
+    ("m1 len=16\n1.1: 4 Bb4 C5 B5 Bb4~\nm2 len=16\n1.1: 8 Bb4 B4", []),
+])
+def test_the_kit_check_asks_about_a_chord_tied_in_part_and_a_note_that_goes_back_to_the_key(tmp_path, bars, reminders):
+    (tmp_path / "page.n1").write_text(f"N1 page=1 div=4 ts=4/4 ks=0\n{bars}\n")
+    said = run_kit("check", tmp_path / "page.n1").splitlines()
+    asked = [line for line in said if "ties only" in line or "comes after" in line]
+    assert len(asked) == len(reminders) and all(map(str.startswith, asked, reminders))
+    assert said[-1].startswith("0 errors")
+
+
 def test_parts_written_as_voices_of_one_staff_are_named_for_the_helper(tmp_path):
     page = tmp_path / "page1.n1"
     page.write_text("N1 page=1 div=1 ts=1/4 ks=0\nm1 len=1\n1.1: clef=G 1 C5\n1.2: clef=C 1 C4\n1.3: clef=F 1 C3\n"
