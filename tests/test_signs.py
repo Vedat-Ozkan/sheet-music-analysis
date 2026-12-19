@@ -47,7 +47,6 @@ def signature(sig):
 
 def notes_a_player_would_misread(mei: str) -> list[str]:
     root = ET.fromstring(mei)
-    notes = {note.get(XML_ID): note for note in root.iter(f"{MEI}note")}
     held = {tie.get("endid", "").lstrip("#") for tie in root.iter(f"{MEI}tie")}
     keys, unsigned, misread = {}, set(), []
     bars = iter(ScoreIndex(mei).measures)
