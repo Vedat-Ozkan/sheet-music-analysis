@@ -148,7 +148,7 @@ def test_our_beams_agree_with_the_editions_own(name, least):
     assert sum(pairs) / len(pairs) >= least
 
 
-def bar(notes, number="1", implicit=False, time=""):
+def bar(notes, number="1", implicit="no", time=""):
     def written(note):
         if note == "back":
             return "<backup><duration>84</duration></backup>"
@@ -158,7 +158,7 @@ def bar(notes, number="1", implicit=False, time=""):
         return (f"<note><pitch><step>C</step><octave>5</octave></pitch><duration>{LENGTHS[kind]}</duration><voice>1</voice><type>{kind}</type>"
                 + (f"<time-modification>{ratio}</time-modification>" if rest else "")
                 + f"<notations>{tuplet}</notations></note>")
-    return (f'<measure number="{number}" implicit="{'yes' if implicit else 'no'}"><attributes><divisions>24</divisions>{time}</attributes>'
+    return (f'<measure number="{number}" implicit="{implicit}"><attributes><divisions>24</divisions>{time}</attributes>'
             + "".join(map(written, notes)) + "</measure>")
 
 
@@ -172,9 +172,9 @@ def outer_beams(*bars):
 
 
 def test_a_bar_split_by_a_repeat_goes_on_where_its_first_half_stopped():
-    halves = [bar(["half", "half"]), bar(["quarter"] + ["eighth"] * 2, "2"), bar(["eighth"] * 4, "X1", implicit=True)]
+    halves = [bar(["half", "half"]), bar(["quarter"] + ["eighth"] * 2, "2"), bar(["eighth"] * 4, "X1", implicit="yes")]
     assert outer_beams(*halves) == ["", "()", "(--)"]
-    assert outer_beams(bar(["quarter"]), bar(["half", "half"]), bar(["eighth"] * 6, "X1", implicit=True))[2] == "(--)()"
+    assert outer_beams(bar(["quarter"]), bar(["half", "half"]), bar(["eighth"] * 6, "X1", implicit="yes"))[2] == "(--)()"
 
 
 def test_staves_that_share_a_voice_number_are_not_beamed_together():
