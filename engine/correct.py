@@ -10,9 +10,9 @@ from fractions import Fraction
 from music21.duration import Duration
 
 from engine import notes, tint
-from engine.beams import write_beams
+from engine.beams import beam_anew, write_beams
 from engine.errors import UserError
-from engine.midi_score import without_assumed_meter
+from engine.midi_score import MADE_FROM_MIDI, without_assumed_meter
 from engine.overlay import Box, PageLayout
 from engine.read_pdf import ASSUMED_PICKUP, GUESSED_METRE, guessed_times, has_fact, is_doubt_mark, without_fact
 from engine.render import Engraving, incoming_ties, load_toolkit, musicxml_text, score_index, shorten_ties
@@ -31,6 +31,7 @@ class CorrectionFault(Exception):
     pass
 
 
+MADE_FROM_NOTES = "built-from-note-lists"
 ACCIDENTALS = {-3: "triple-flat", -2: "flat-flat", -1: "flat", 0: "natural", 1: "sharp", 2: "double-sharp", 3: "triple-sharp"}
 BEFORE_TIME = {"footnote", "level", "divisions", "key"}
 AFTER_ACCIDENTAL = {"time-modification", "stem", "notehead", "staff", "beam", "notations", "lyric"}
@@ -330,6 +331,8 @@ def replace_bars(score: bytes, corrected: str, *, part: str | None = None) -> by
                 if guessed and not guessed_times(root):
                     without_fact(root, GUESSED_METRE)
                     without_assumed_meter(root)
+                if has_fact(root, MADE_FROM_NOTES) or has_fact(root, MADE_FROM_MIDI):
+                    beam_anew(root)
                 root, selected, index = _read(ET.tostring(root), part)
         replacements = {}
         current = None

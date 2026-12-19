@@ -5,12 +5,13 @@ from pathlib import Path
 import xml.etree.ElementTree as ET
 
 import pytest
+from music21 import converter, midi
 
-from engine import correct, from_notes, notes
+from engine import correct, from_notes, midi_score, notes
 from engine.performance import marked_index
 from engine.read_homr import joined_pages
 from engine.read_pdf import GUESSED_METRE, GUESSED_TIME, clean, has_fact, mark_doubtful, problem_spots, with_fact, without_slurs
-from engine.render import HOMR_READING, engrave, load_toolkit
+from engine.render import HOMR_READING, engrave, load_toolkit, musicxml_text
 from engine.score import ScoreIndex
 from kit import note_rules
 from tests.test_careful_reading import PAGES
@@ -257,6 +258,36 @@ def test_a_time_signature_corrected_in_mid_piece_holds_until_the_next_one_in_eve
     assert meters(after) == [(index(score).measures[0].name, "6/8"), (name, "3/4"), (back, "6/8")]
     assert all(len(part.findall("measure/attributes/time")) == 3 for part in ET.fromstring(after).findall("part"))
     assert sounding(after) == sounding(score)
+
+
+def beams(score: bytes) -> list[list[tuple]]:
+    return [[(beam.get("number"), beam.text) for beam in note.findall("beam")] for note in ET.fromstring(score).iter("note")]
+
+
+def test_notes_of_a_careful_reading_are_beamed_anew_for_a_corrected_time_signature():
+    page = (DATA.parent / "careful/dvorak-silhouette-1-page3.n1").read_text()
+    right, misread = (from_notes.score_from_pages([re.sub(r"^N1 (page=\d+ )?", "N1 page=1 ", text)]) for text in (page, page.replace("ts=6/8", "ts=3/4")))
+    first = index(misread).measures[0].name
+    assert beams(misread) != beams(right) and beams(retimed(misread, {first: "6/8"})) == beams(right)
+
+
+def test_notes_of_a_midi_file_are_beamed_anew_for_a_corrected_time_signature():
+    played = midi.translate.streamToMidiFile(converter.parse(HOMR_PAGE)).writestr()
+    score = midi_score.rebuild(played)
+    assert index(score).meter == "6/8"
+    there = retimed(score, {index(score).measures[0].name: "3/4"})
+    assert beams(there) != beams(score) and beams(retimed(there, {index(score).measures[0].name: "6/8"})) == beams(score)
+
+
+@pytest.mark.parametrize("path", [HOMR_PAGE, DATA.with_name("chopin_nocturne_op9_no2.mxl")], ids=["print", "own-file"])
+def test_beams_of_a_print_or_the_users_own_file_stay_after_a_corrected_time_signature(path):
+    score = path.read_bytes() if path.suffix == ".mxl" else joined_page(path)
+    first = index(score).measures[0]
+    other = {"6/8": "3/4", "12/8": "6/4"}[first.meter]
+    after = retimed(score, {first.name: other})
+    assert index(after).meter == other and any(beams(after))
+    before = ET.fromstring(musicxml_text(score))
+    assert beams(after) == beams(ET.tostring(before))
 
 
 def test_a_time_signature_repeated_where_a_page_begins_does_not_end_a_corrected_one():

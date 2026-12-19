@@ -65,6 +65,13 @@ def beam_score(root: ET.Element) -> None:
             reached = (begins + end) % whole
 
 
+def beam_anew(root: ET.Element) -> None:
+    for note in root.iter("note"):
+        for beam in note.findall("beam"):
+            note.remove(beam)
+    beam_score(root)
+
+
 def _runs(notes: list[ET.Element], onset: Fraction, divisions: Fraction) -> Iterator[list[Beamed]]:
     run: list[Beamed] = []
     tuplets, inside = 0, []
