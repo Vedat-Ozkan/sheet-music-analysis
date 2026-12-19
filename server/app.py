@@ -2969,6 +2969,8 @@ async def correct_bars(
 @observed
 async def careful_reading(ctx: Context, score_id: str) -> CallToolResult:
     source = platform(ctx)
+    started = await careful_record(score_id)
+    own, score_id = clean_id(score_id), started.get("pdf", score_id)
     pdf = await pdf_record(score_id)
     if not pdf:
         try:
@@ -3001,7 +3003,7 @@ async def careful_reading(ctx: Context, score_id: str) -> CallToolResult:
         (current_call.get() or {})["careful"] = "yes"
         await keep_fact(clean_id(score_id), "yes")
     addresses = [f"{PUBLIC_BASE_URL}/kit", *([KIT_ELSEWHERE] if KIT_ELSEWHERE else [])]
-    reading = await reading_under_way(score_id, pdf)
+    reading = own if started and await goes_on(own, pages) else await reading_under_way(score_id, pdf)
     record = await careful_record(reading) if reading else {"pdf": clean_id(score_id), **({"in_groups": True} if in_groups(pages, source) else {})}
     grouped = "in_groups" in record
     covered = (await record_of_pages(reading)).coverage(pages) if reading else careful_pages.Record().coverage(pages)

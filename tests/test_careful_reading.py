@@ -600,7 +600,7 @@ def test_a_careful_reading_id_says_what_it_is(tmp_path, monkeypatch):
     app.store.put(app.reading_key("QUICK1"), json.dumps({"pages": 3}).encode())
     steps = text_of(asyncio.run(app.mcp.call_tool("careful_reading", {"score_id": "QUICK1"})))
     reading_id = re.search(r"careful reading's own score_id \((\w+)\)", steps)[1]
-    for tool, arguments in (("draft_analysis", {}), ("careful_reading", {}),
+    for tool, arguments in (("draft_analysis", {}),
                             ("render_analysis", {"annotations": {"annotations": [{"type": "harmony", "at": {"measure": 1, "beat": 1}, "label": "i", "key": "e"}]}})):
         refused = asyncio.run(app.mcp.call_tool(tool, {"score_id": reading_id, **arguments}))
         assert refused.is_error and text_of(refused) == app.A_CAREFUL_READING_ID, tool
@@ -1940,6 +1940,21 @@ def test_a_yes_answered_with_careful_reading_goes_on_with_the_same_reading(chatg
     assert "are read and kept" not in someone_else and f"({reading})" not in someone_else
     monkeypatch.setattr(app, "caller", lambda: None)
     assert "are read and kept" not in text_of(asyncio.run(app.mcp.call_tool("careful_reading", {"score_id": "QUICK1"})))
+
+
+@pytest.mark.parametrize("pages", [2, 5])
+def test_careful_reading_with_the_running_readings_own_id_goes_on_with_that_reading(chatgpt_in_parts, pages):
+    reading, first = chatgpt_in_parts(pages)
+
+    def asked_with_its_own_id():
+        return text_of(asyncio.run(app.mcp.call_tool("careful_reading", {"score_id": reading})))
+
+    again = asked_with_its_own_id()
+    assert f"own score_id ({reading})" in again and "Where the sandbox still holds a page file" in again
+    assert again.replace(app.BEGUN["other"], "") == first
+    hand_in([one_bar_page(1), one_bar_page(2)], reading)
+    after = asked_with_its_own_id()
+    assert ("pages 1 and 2 are read and kept" in after) == (f"({reading})" in after) == (pages == 5)
 
 
 @pytest.mark.parametrize("first, then, drawn, asks", [
