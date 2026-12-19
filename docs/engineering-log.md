@@ -6591,7 +6591,9 @@ A photocopied 2-page aria whose user's reading had ended without a hand-in: the 
 
 **Existing users** are counted from their first analysis after the release, because the older records hold months, not analyses.
 
-**NOT RUN:** real ChatGPT. Extra text in a result has stopped the Instant setting before, so this needs the staging test.
+**Held back until the tool is published (2026-12-19).** ChatGPT keeps the old tool list until OpenAI's checks pass, so a question asked before that would promise an answer the chat cannot pass on, and would count for 30 days. The question is asked only after a deploy with `ASK_FOR_FEEDBACK=yes`; first days are recorded either way.
+
+**Real ChatGPT, staging, 2026-12-19,** Instant, a 7-page choir scan: the analysis was finished and drawn, and the card opened its box. The chat left our question out of its reply. One run.
 
 ## Reproducing
 
