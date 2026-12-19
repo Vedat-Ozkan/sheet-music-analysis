@@ -1455,6 +1455,19 @@ def test_a_trill_on_a_pages_marks_line_is_drawn_on_its_note():
     assert [(mark.offset, mark.value, mark.pitch) for mark in bar.marks if mark.kind == "ornament"] == [(0, "tr", "E5")]
 
 
+def test_trills_and_pauses_are_written_on_their_notes_and_rests_in_every_part():
+    page = ("N1 page=1 div=4 ts=4/4 ks=2s\ni: 1=Violin 2=Piano right hand 3=Piano left hand\n"
+            "m1 len=16\n1.1: clef=G 8 (D5 8va( E5tr) )8va\n2.1: clef=G 12 F#4+A4tr 2 gG4 E4 F#4\n3.1: clef=F 16 D3\n"
+            "m2 len=16\n1.1: 8 D5.>fm rfm\n2.1: 16 D4+F#4fm\n3.1: 16 D3fm\nm3 len=16\n1.1: 16 rfm\n2.1: 16 r\n3.1: 16 r")
+    score = from_notes.hand_in([page]).score
+    marked = [(part.get("id"), measure.get("number"), note.findtext("pitch/step") or "rest", sign.tag) for part in ET.fromstring(score).iter("part")
+              for measure in part for note in measure.findall("note") for sign in note.iter() if sign.tag in ("trill-mark", "fermata")]
+    assert marked == [("P1", "1", "E", "trill-mark"), ("P1", "2", "D", "fermata"), ("P1", "2", "rest", "fermata"), ("P1", "3", "rest", "fermata"),
+                      ("P2", "1", "F", "trill-mark"), ("P2", "2", "D", "fermata"), ("P2", "2", "D", "fermata")]
+    drawn = ET.fromstring(load_toolkit(score).getMEI())
+    assert [len(list(drawn.iter("{http://www.music-encoding.org/ns/mei}" + sign))) for sign in ("trill", "fermata")] == [2, 5]
+
+
 def one_bar_page(number, pitch="C4"):
     return f"N1 page={number} div=1 ts=4/4 ks=0\nm{number} len=4\n1.1: 4 {pitch}"
 

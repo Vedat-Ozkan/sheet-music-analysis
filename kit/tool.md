@@ -39,7 +39,7 @@ If the tool prints `system N: SKIPPED`, it made no crops for that system: it tra
 - Red labels (`?` in the list). `off`: the head is not centred on a line or space. `ledger`: the ledger lines could not be counted. `touching`: heads touch, as in stacked chords and seconds; such heads can also be mislabelled, doubled or missing. Zoom on every one.
 - Heads without a label. The tool does not label hollow heads (half and whole notes), grace notes, and now and then a filled head. Read them in a zoom. The first grace note of a group may be a chord.
 - Labels on things that are not notes: clefs, key and time signatures, text. Ignore them.
-- Accidentals, dots, ties, slurs, staccato dots, accents, words, chord symbols, rests, beams, flags, the triplet 3, clef changes: the tool sees none of these. Read them by eye, and zoom when a sign is small or crowded.
+- Accidentals, dots, ties, slurs, staccato dots, accents, trills, pauses, words, chord symbols, rests, beams, flags, the triplet 3, clef changes: the tool sees none of these. Read them by eye, and zoom when a sign is small or crowded.
 - A note printed between the staves is listed under the nearer staff, in that staff's clef.
 
 ## 5. Zoom

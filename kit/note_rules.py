@@ -23,7 +23,7 @@ CLEF = re.compile(r"clef=(G|F|C|T)(?:([_^])(8|15))?")
 OCTAVE_LINE = re.compile(r"(8va|8vb|15ma|15mb)\(|\)(8va|8vb|15ma|15mb)")
 LINE_OCTAVES = {"8va": 1, "8vb": -1, "15ma": 2, "15mb": -2}
 NAMED_PITCH = re.compile(r"([A-G](?:#+|b+)?)([0-9])")
-MARKED = re.compile(r"(\(*)(.+?)([.>]*)(\)*)")
+MARKED = re.compile(r"(\(*)(.+?)((?:[.>]|tr|fm)*)(\)*)")
 PITCH = re.compile(r"[A-G](?:#+|b+)?[0-9]~?")
 MARK = re.compile(
     r"(?P<pedal>P[du])@(?P<at1>[\d.]+)"

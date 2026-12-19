@@ -23,7 +23,7 @@ CLEFS = {name + mark: (sign, line, octave) for name, (sign, line) in {"G": ("G",
 CLEF = re.compile(r"clef=(" + "|".join(re.escape(name) for name in CLEFS) + ")")
 WORDS_LABEL = re.compile(r"\d+\.\d+w")
 CHORD_ENTRY = re.compile(r"(?P<symbol>[^@\s]+)@(?P<at>\d+)")
-MARKED = re.compile(r"(?P<opened>\(*)(?P<sounding>.+?)(?P<signs>[.>]*)(?P<closed>\)*)")
+MARKED = re.compile(r"(?P<opened>\(*)(?P<sounding>.+?)(?P<signs>(?:[.>]|tr|fm)*)(?P<closed>\)*)")
 METER = re.compile(r"(?:[1-9]\d*/[1-9]\d*)?")
 KEY = re.compile(r"0|[1-7][sf]")
 BAR_NAME = re.compile(r"\d+[a-zA-Z]*")
@@ -72,11 +72,14 @@ class Token:
     slurs_closed: int = 0
     staccato: bool = False
     accent: bool = False
+    trill: bool = False
+    pause: bool = False
 
 
 def token(text: str) -> Token:
     parts = MARKED.fullmatch(text)
-    return Token(parts["sounding"], len(parts["opened"]), len(parts["closed"]), "." in parts["signs"], ">" in parts["signs"])
+    return Token(parts["sounding"], len(parts["opened"]), len(parts["closed"]), "." in parts["signs"], ">" in parts["signs"],
+                 "tr" in parts["signs"], "fm" in parts["signs"])
 
 
 def encode(index: ScoreIndex, first: int | None = None, last: int | None = None, *, include_pickup: bool = True) -> str:

@@ -656,7 +656,7 @@ def check(a):
                     if acc != staff_sig.get(letter, '') and (grace or name not in tied.get(m[1], ())):
                         print(f'{bar} {m[1]}: {name} departs from the key signature: find its printed accidental')
                         notes += 1
-                if t.strip('().>') == 'r':
+                if (sign := note_rules.MARKED.fullmatch(t)) and sign[2] == 'r':
                     tied[m[1]] = set()
                 elif pitches and not grace:
                     tied[m[1]] = {name for name, _, _, held in pitches if held}

@@ -51,10 +51,13 @@ class Group:
     accent: bool = False
     clef: str = ""
     word: str = ""
+    trill: bool = False
+    pause: bool = False
 
     def piece(self, names: str, duration: Fraction, first: bool, last: bool) -> Group:
         return Group(names, duration, False, self.slurs_opened if first else 0, self.slurs_closed if last else 0,
-                     self.staccato and first, self.accent and first, self.clef if first else "", self.word if first else "")
+                     self.staccato and first, self.accent and first, self.clef if first else "", self.word if first else "",
+                     self.trill and first, self.pause and last)
 
 
 def _read(score: bytes, part: str | None):
@@ -184,7 +187,7 @@ def _read_voice(body: str, div: int, name: str, label: str) -> tuple[Fraction, l
         if grace and names == "r":
             raise CorrectionError("Grace rests are not supported")
         groups.append(Group(names, Fraction(0) if grace else duration, grace, token.slurs_opened, token.slurs_closed,
-                            token.staccato, token.accent, clef))
+                            token.staccato, token.accent, clef, trill=token.trill, pause=token.pause))
         clef = ""
         if not grace:
             total += duration
@@ -261,7 +264,8 @@ def _same_notes(selected: ET.Element, index: ScoreIndex, supplied: Measure) -> b
 def _is_more_than_notes(line: str) -> bool:
     label, body = line.split(":", 1)
     return bool(notes.WORDS_LABEL.fullmatch(label)) or label != "x" and any(
-        token.slurs_opened or token.slurs_closed or token.staccato or token.accent for token in map(notes.token, body.split()))
+        token.slurs_opened or token.slurs_closed or token.staccato or token.accent or token.trill or token.pause and token.sounding != "r"
+        for token in map(notes.token, body.split()))
 
 
 def not_applied(score: bytes, corrected: str, *, part: str | None = None) -> list[str]:
@@ -376,7 +380,7 @@ def replace_bars(score: bytes, corrected: str, *, part: str | None = None) -> by
             canonical_voices = {line.split(":", 1)[0] for line in canonical.splitlines() if ":" in line}
             if (_same_notes(selected, index, supplied)
                     and {f"{staff}.{voice}" for staff, voice in voices} == canonical_voices
-                    and not any(group.clef for _, groups in voices.values() for group in groups)):
+                    and not any(group.clef or group.pause and group.names == "r" for _, groups in voices.values() for group in groups)):
                 unchanged.add(number)
                 continue
             for segment in original.segments:
@@ -564,8 +568,10 @@ def replace_bars(score: bytes, corrected: str, *, part: str | None = None) -> by
                         ET.SubElement(mod, "normal-notes").text = str(t.numberNotesNormal)
                         ET.SubElement(mod, "normal-type").text = t.durationNormal.type
                     ET.SubElement(note, "staff").text = str(staff)
-                    marked = not chord and (group.slurs_opened or group.slurs_closed or group.staccato or group.accent)
+                    marked = not chord and (group.slurs_opened or group.slurs_closed or group.staccato or group.accent or group.pause)
                     ornament = None if grace else _taken(printed, staff, voice, at, pitch)
+                    if ornament is None and group.trill and not chord:
+                        ornament = _ornament(Mark("ornament", at, "tr"))
                     if ties or marked or ornament is not None:
                         notations = ET.SubElement(note, "notations")
                         for kind in ties:
@@ -680,6 +686,8 @@ def _write_marks(notations: ET.Element, group: Group, open_numbers: list[int], t
         for wanted, tag in ((group.accent, "accent"), (group.staccato, "staccato")):
             if wanted:
                 ET.SubElement(articulations, tag)
+    if group.pause:
+        ET.SubElement(notations, "fermata")
     for _ in range(group.slurs_closed):
         if not open_numbers:
             raise CorrectionError(f"{where}: a slur ends here that was never started; write ( before its first note")
