@@ -544,7 +544,15 @@ async def remember_sent(person: str | None, data: bytes, code: str) -> None:
 
 
 async def counted_score(score: bytes, person: str | None, source: str) -> tuple[str, str | None]:
-    music = await in_turn(music_of, score) if person else b""
+    try:
+        music = await in_turn(music_of, score) if person else b""
+    except (UserError, verovio_workers.WorkersBusy):
+        raise
+    except Exception:
+        digest = hashlib.sha256(score).hexdigest()
+        current_call.get()["digest"] = digest
+        await anyio.to_thread.run_sync(store.put, f"failed/{digest}", score)
+        raise
     if not (code := await sent_before(person, music)):
         if refused := await take_score(person, source):
             return "", refused
