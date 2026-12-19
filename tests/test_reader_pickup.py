@@ -227,11 +227,26 @@ def test_a_pickup_the_rule_made_is_doubtful_until_it_is_corrected_to_a_full_bar(
     assert 0 not in shaded
 
 
-def test_notes_in_almost_one_column_are_not_taken_for_a_pickup():
+def opening_in_one_column(width: str | None) -> bytes:
     root = ET.fromstring(musicxml(SCAN))
-    for element in root.find("part/measure").findall("note"):
+    first = root.find("part/measure")
+    for element in first.findall("note"):
         element.set("default-x", "118" if element.findtext("pitch/octave") == "3" else "140")
-    assert number_packed_pickup(ET.tostring(root)) is None
+    del first.attrib["width"]
+    if width:
+        first.set("width", width)
+    return ET.tostring(root)
+
+
+def test_an_opening_bar_of_one_column_is_bar_0_when_the_bar_is_narrow(server):
+    _, given = server
+    given["reading"] = opening_in_one_column("185")
+    assert bar_names(read_the_pdf()) == [str(number) for number in range(25)]
+
+
+@pytest.mark.parametrize("width", ["300", "0", None])
+def test_an_opening_bar_of_one_column_stays_bar_1_when_the_bar_is_wide_or_its_width_unknown(width):
+    assert number_packed_pickup(opening_in_one_column(width)) is None
 
 
 def test_a_card_stored_before_the_rule_comes_back_with_its_old_numbers(server, monkeypatch, tmp_path):

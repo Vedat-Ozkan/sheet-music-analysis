@@ -1390,8 +1390,9 @@ def number_packed_pickup(score: bytes) -> bytes | None:
             return None
         missing.append(full - max(Fraction(_bar_length(bar), each) for bar, each in zip(bars, divisions)))
     short_then_full = TOLERANCE < missing[0] < full and all(abs(length) <= TOLERANCE for length in missing[1:])
-    spread, *next_spreads = map(_notes_spread, opening)
-    if not short_then_full or not SAME_TIME_APART < spread < PICKUP_SPREAD * min(next_spreads):
+    room = _notes_spread if _notes_spread(opening[0]) > SAME_TIME_APART else _room_from_first_note
+    taken, *next_taken = map(room, opening)
+    if not short_then_full or not 0 < taken < PICKUP_SPREAD * min(next_taken):
         return None
     for part in parts:
         for bar in part.findall("measure"):
@@ -1424,10 +1425,19 @@ def has_fact(root: ET.Element, fact: str) -> bool:
     return root.find(f"identification/miscellaneous/miscellaneous-field[@name='{fact}']") is not None
 
 
+def _note_places(bars: tuple[ET.Element, ...]) -> list[float]:
+    return [float(note.get("default-x")) for bar in bars for note in bar.findall("note")
+            if note.find("pitch") is not None and note.find("grace") is None and note.get("default-x")]
+
+
 def _notes_spread(bars: tuple[ET.Element, ...]) -> float:
-    places = [float(note.get("default-x")) for bar in bars for note in bar.findall("note")
-              if note.find("pitch") is not None and note.find("grace") is None and note.get("default-x")]
+    places = _note_places(bars)
     return max(places) - min(places) if places else 0
+
+
+def _room_from_first_note(bars: tuple[ET.Element, ...]) -> float:
+    places = _note_places(bars)
+    return float(bars[0].get("width") or 0) - min(places) if places else 0
 
 
 def _second_half(before: tuple, after: tuple) -> bool:
