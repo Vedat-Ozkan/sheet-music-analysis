@@ -15,7 +15,7 @@ class Line:
     ends_a_section: bool = False
 
 
-def positions_under_a_sign_of_one_line(root: ET.Element) -> list[int]:
+def positions_under_a_sign_of_one_line(root: ET.Element, judged: set[str]) -> list[int]:
     starts, section_ends = {1}, set()
     for part in root.iter("part"):
         for position, bar in enumerate(part.iter("measure"), start=1):
@@ -29,14 +29,14 @@ def positions_under_a_sign_of_one_line(root: ET.Element) -> list[int]:
         lines = _lines(part, starts, section_ends)
         usual = Counter(item for line in lines for item in line.opening.items())
         for before, line, after in zip(lines, lines[1:], lines[2:]):
-            if _has_a_sign_of_its_own(before, line, after, usual):
+            if _has_a_sign_of_its_own(before, line, after, usual, judged):
                 found.update(line.positions)
     return sorted(found)
 
 
-def _has_a_sign_of_its_own(before: Line, line: Line, after: Line, usual: Counter) -> bool:
+def _has_a_sign_of_its_own(before: Line, line: Line, after: Line, usual: Counter, judged: set[str]) -> bool:
     between_sections = before.ends_a_section or line.ends_a_section
-    return any(sign in before.closing and line.closing[sign] == read
+    return any(sign[0] in judged and sign in before.closing and line.closing[sign] == read
                and before.closing[sign] == after.opening.get(sign) != read
                and usual[sign, read] <= usual[sign, after.opening[sign]]
                and not (sign[0] == "key" and between_sections)

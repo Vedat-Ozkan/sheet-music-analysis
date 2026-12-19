@@ -21,8 +21,8 @@ from engine import tint
 from engine.overlay import Box, PageLayout
 from engine.performance import marked_index
 from engine.missing_staves import printed_staves, read_staves, systems_without_a_staff
-from engine.read_pdf import MOST_DRAWN_PIXELS, MUSIC_LOOKAHEAD, has_staves, pages_to_read, unread_pages, drawn_pixels, enlarged_for_interline, file_facts, is_scan, page_width_height, without_oversize_pages, text_meaning, PREVIEW_OPTIONS, SETTINGS, AudiverisRun, RawReading, ReadError, ScanTooSmall, audiveris_facts, audiveris_options, audiveris_read, bars_without_a_staff, clean, join_movements, notice, number_bars, open_pdf, preview, problem_spots, _problem_spots, read_pdf, uses_leland, without_slurs
-from engine.render import engrave, load_toolkit, noteless_beams
+from engine.read_pdf import MOST_DRAWN_PIXELS, MUSIC_LOOKAHEAD, has_staves, pages_to_read, unread_pages, drawn_pixels, enlarged_for_interline, file_facts, is_scan, page_width_height, without_oversize_pages, text_meaning, PREVIEW_OPTIONS, SETTINGS, AudiverisRun, RawReading, ReadError, ScanTooSmall, audiveris_facts, audiveris_options, audiveris_read, bars_under_a_sign_of_one_line, bars_without_a_staff, clean, join_movements, notice, number_bars, open_pdf, preview, problem_spots, _problem_spots, read_pdf, shaded_bars, uses_leland, without_slurs
+from engine.render import HOMR_READING, engrave, load_toolkit, noteless_beams
 from engine.score import ScoreIndex
 from engine.triplets import infer_triplets
 from engine.tuplet_rests import infer_tuplet_rests
@@ -896,6 +896,52 @@ def test_a_system_read_with_one_staff_less_than_printed_is_found():
     assert systems_without_a_staff(printed, systems) == []
     systems[2]["tops"] = systems[2]["tops"][:1]
     assert systems_without_a_staff(printed, systems) == [systems[2]["positions"]]
+
+
+def test_a_line_read_without_its_key_signature_is_told_and_shaded():
+    score = (Path(__file__).parent / "data/mozart-quartet-k155-reading.musicxml").read_bytes()
+    assert bars_under_a_sign_of_one_line(score) == [7, 8, 9, 10, 11, 12]
+    assert ("Bars 7, 8, 9, 10 and 2 more (shaded) may have wrong notes: the clef or the key signature (the sharps or flats at the "
+            "start of the line) that I read there is not the one I read on the lines before and after.") in notice(score, False, [])
+    assert set(shaded_bars(score, [])) >= {7, 8, 9, 10, 11, 12}
+
+
+LOWER_CLEF = '<clef number="2"><sign>{}</sign><line>{}</line></clef>'
+
+
+def lines_of_two_bars(changes: dict[int, str]) -> bytes:
+    score = ET.fromstring(piano([BOTH_HANDS] * 8, new_lines=(3, 5, 7)))
+    for number, signs in changes.items():
+        attributes = score.find(f"part/measure[@number='{number}']/attributes")
+        attributes.extend(ET.fromstring(f"<signs>{signs}</signs>"))
+    return ET.tostring(score)
+
+
+def test_a_clef_that_differs_for_one_line_is_doubted():
+    score = lines_of_two_bars({3: LOWER_CLEF.format("G", 2), 5: LOWER_CLEF.format("F", 4)})
+    assert bars_under_a_sign_of_one_line(score) == [3, 4]
+
+
+def test_a_clef_that_differs_for_one_line_is_not_doubted_in_a_homr_reading_which_never_holds_a_clef_at_a_line_end():
+    score = lines_of_two_bars({3: LOWER_CLEF.format("G", 2), 5: LOWER_CLEF.format("F", 4)})
+    by_homr = score.replace(b"<part-list>", f"<identification><encoding><software>{HOMR_READING}</software></encoding></identification><part-list>".encode())
+    assert by_homr != score and bars_under_a_sign_of_one_line(by_homr) == []
+
+
+def test_a_clef_that_is_printed_again_at_the_end_of_the_line_is_not_doubted():
+    score = ET.fromstring(lines_of_two_bars({3: LOWER_CLEF.format("G", 2)}))
+    ET.SubElement(score.find("part/measure[@number='4']"), "attributes").append(ET.fromstring(LOWER_CLEF.format("F", 4)))
+    assert bars_under_a_sign_of_one_line(ET.tostring(score)) == []
+
+
+@pytest.mark.parametrize("double_bars, doubted", [((), [3, 4]), ((2, 4), [])], ids=["no-double-bar", "a-section-of-its-own"])
+def test_a_key_signature_of_one_line_is_doubted_unless_double_bars_set_the_line_apart(double_bars, doubted):
+    flats = "<key><fifths>-4</fifths></key>"
+    score = ET.fromstring(lines_of_two_bars({1: flats, 3: "<key><fifths>0</fifths></key>", 5: flats}))
+    for number in double_bars:
+        score.find(f"part/measure[@number='{number}']").append(
+            ET.fromstring('<barline location="right"><bar-style>light-light</bar-style></barline>'))
+    assert bars_under_a_sign_of_one_line(ET.tostring(score)) == doubted
 
 
 def test_bars_missing_a_staff_are_told_and_shaded():

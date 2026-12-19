@@ -31,6 +31,7 @@ from music21 import instrument
 
 from engine import text, tint, verovio_workers
 from engine.errors import UserError
+from engine.line_signs import positions_under_a_sign_of_one_line
 from engine.missing_staves import positions_without_a_staff, printed_staves, read_staves
 from engine.overlay import S, Box, PageLayout
 from engine.render import Engraving, ScoreError, load_toolkit, read_by_homr, score_index, xml_text
@@ -72,6 +73,8 @@ SLURS_LEFT_OUT = "Slurs are not read, because they are often misread from PDFs."
 MAY_BE_MISREAD = ("may be misread: the reader was not sure of the notes or their lengths there. Bars without shading can be wrong too: "
                   "in our tests on old scans, about 1 in 5 of them had a mistake.")
 STAFF_NOT_READ = "{bars} {verb} missing a staff that is printed in your copy, so that music is left out (shaded)."
+SIGN_OF_ONE_LINE = ("{bars} (shaded) may have wrong notes: the clef or the key signature (the sharps or flats at the start of the line) that I read there "
+                    "is not the one I read on the lines before and after.")
 METRE_GUESSED = ("A time signature (the two numbers that say how many beats are in a bar) could not be read, so I worked it out from "
                  "the length of the bars. Please compare it with your score: if it is wrong, the beat numbers in the analysis are wrong too.")
 SHOWN = 4
@@ -137,6 +140,9 @@ def notice(score: bytes, scan: bool, skipped: list[int], spots=None, low_resolut
         index = score_index(score)
         text += " " + STAFF_NOT_READ.format(bars=_numbers([index.measure(bar).printed for bar in unread]),
                                             verb="is" if len(unread) == 1 else "are")
+    if misread := bars_under_a_sign_of_one_line(score):
+        index = score_index(score)
+        text += " " + SIGN_OF_ONE_LINE.format(bars=_numbers([index.measure(bar).printed for bar in misread]))
     uneven, guessed = spots or problem_spots(score)
     by_homr = read_by_homr(xml_text(score))
     if guessed:
@@ -181,16 +187,24 @@ def bars_without_a_staff(score: bytes) -> list[int]:
     return _marked(score, lambda element: element.tag == "bookmark" and element.get("id", "").startswith(UNREAD_STAFF))
 
 
+def bars_under_a_sign_of_one_line(score: bytes) -> list[int]:
+    signs = {"key"} if read_by_homr(xml_text(score)) else {"key", "clef"}
+    return _bars_at(score, set(positions_under_a_sign_of_one_line(ET.fromstring(score), signs)))
+
+
 def _marked(score: bytes, is_mark) -> list[int]:
-    marked = {position for part in ET.fromstring(score).iter("part") for position, bar in enumerate(part.iter("measure"), start=1)
-              if any(map(is_mark, bar))}
-    if not marked:
+    return _bars_at(score, {position for part in ET.fromstring(score).iter("part")
+                            for position, bar in enumerate(part.iter("measure"), start=1) if any(map(is_mark, bar))})
+
+
+def _bars_at(score: bytes, positions: set[int]) -> list[int]:
+    if not positions:
         return []
-    return [measure.number for measure in score_index(score).measures if any(segment.index in marked for segment in measure.segments)]
+    return [measure.number for measure in score_index(score).measures if any(segment.index in positions for segment in measure.segments)]
 
 
-def shaded_bars(score: bytes, uneven: list[int]) -> list[int]:
-    return sorted(set(uneven) | set(bars_without_a_staff(score)))
+def shaded_bars(score: bytes, uneven: list[int], replaced: set[int] = frozenset()) -> list[int]:
+    return sorted(set(uneven) | set(bars_without_a_staff(score)) | (set(bars_under_a_sign_of_one_line(score)) - replaced))
 
 
 def with_unread_staves_marked(reading: PdfReading, data: bytes) -> PdfReading:
