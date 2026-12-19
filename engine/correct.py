@@ -122,7 +122,7 @@ def _drop_absent_parts(part_list: ET.Element | None, kept: str) -> None:
 
 def bars_from_musicxml(score: bytes, first: int, last: int | None = None, *, part: str | None = None) -> str:
     _, selected, index = _read(score, part)
-    return _bars_from_index(selected, index, first, last)
+    return _bars_from_index([selected], index, first, last)
 
 
 def _durations(note_list: str) -> set[Fraction]:
@@ -132,8 +132,12 @@ def _durations(note_list: str) -> set[Fraction]:
             for token in line.split(":", 1)[1].split() if token.isdigit()}
 
 
-def _bars_from_index(selected, index, first, last=None, *, include_pickup=True):
-    staves = max([int(e.text) for e in selected.findall("measure/attributes/staves")] or [1])
+def bars_to_edit(score: bytes, index: ScoreIndex, first: int, last: int) -> str:
+    return _bars_from_index(ET.fromstring(musicxml_text(score)).findall("part"), index, first, last)
+
+
+def _bars_from_index(parts, index, first, last=None, *, include_pickup=True):
+    staves = sum(max([int(e.text) for e in part.findall("measure/attributes/staves")] or [1]) for part in parts)
     text = notes.encode(index, first, last if last is not None else first, include_pickup=include_pickup)
     div = index.ppq
     lines = []
@@ -151,7 +155,7 @@ def _bars_from_index(selected, index, first, last=None, *, include_pickup=True):
             finish()
             measure = index.bar(notes.bar_line_name(line))
             seen = set()
-        elif ":" in line:
+        elif ":" in line and not line.startswith("x:"):
             staff, voice = notes.voice_label(line.split(":")[0])
             seen.add(staff)
             events = [e for e in measure.events if e.staff == staff and e.layer == voice and e.pitch]
@@ -258,7 +262,7 @@ def _refuse_another_bar_length(wanted: list[tuple[Measure, str]]) -> None:
 
 
 def _same_notes(selected: ET.Element, index: ScoreIndex, supplied: Measure) -> bool:
-    reference = notes.decode(_bars_from_index(selected, index, index.bar(supplied.name).number)).bar(supplied.name)
+    reference = notes.decode(_bars_from_index([selected], index, index.bar(supplied.name).number)).bar(supplied.name)
 
     def sounding(bar: Measure) -> list[tuple]:
         return [(e.staff, e.layer, e.onset, e.duration, e.pitch, e.grace, e.tied, e.attack) for e in bar.events]
@@ -370,7 +374,7 @@ def replace_bars(score: bytes, corrected: str, *, part: str | None = None) -> by
         for number, voices in replacements.items():
             original = index.measure(number)
             name = original.name
-            canonical = _bars_from_index(selected, index, number, include_pickup=False)
+            canonical = _bars_from_index([selected], index, number, include_pickup=False)
             supplied = decoded.bar(name)
             canonical_voices = {line.split(":", 1)[0] for line in canonical.splitlines() if ":" in line}
             if (_same_notes(selected, index, supplied)

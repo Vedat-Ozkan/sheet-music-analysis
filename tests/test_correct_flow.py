@@ -275,3 +275,23 @@ def test_a_draft_says_how_long_a_beat_is_in_each_time_signature():
     assert app.beats_in_words({'': 1, '3/4': 1}) == '1 quarter note in the bars without a time signature and 1 in 3/4'
     assert app.beats_in_words({'': 1}) == '1 quarter note'
     assert 'One beat = 2 quarter notes in 2/2.' in app.make_draft(after, 'MIXED', ('1', '4'))
+
+
+@pytest.mark.parametrize('name, bar, printed, corrected', [
+    ('mozart-k545-1-simulated-scan-reading.musicxml', 9, '12 D4 ', '12 E4 '),
+    ('mozart-k545-1-simulated-scan-reading.musicxml', 2, '36 B4 ', '36 C5 '),
+    ('homr/dvorak-op8-1-p1.musicxml', 0, 'G#4+G#3', 'F#4+F#3'),
+    ('homr/dvorak-op8-1-p1.musicxml', 10, '2 Ab5', '2 Gb5'),
+    ('chopin_prelude_op28_no4_reading.musicxml', 23, '48 E4', '48 F#4'),
+])
+def test_bars_handed_out_for_editing_are_taken_back(tmp_path, monkeypatch, name, bar, printed, corrected):
+    score = (ROOT / 'tests/data' / name).read_bytes()
+    refused = call(tmp_path, monkeypatch, score, replacement_bars=f'N1 div=24 ts=4/4 ks=0\nm{bar} len=1\n1.1: 1 C4')
+    handed_out = refused.content[0].text.split('to edit:\n')[1]
+    lines = handed_out.splitlines()
+    asked = next(place for place, line in enumerate(lines) if line.startswith(f'm{bar} '))
+    edited = '\n'.join([lines[0], *lines[asked:]]).replace(printed, corrected, 1)
+    assert edited != handed_out
+    result = call(tmp_path, monkeypatch, score, replacement_bars=edited)
+    assert not result.is_error, result.content[0].text
+    assert result.structured_content['changed_bars'] == [bar]
