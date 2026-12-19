@@ -35,6 +35,10 @@ else
     echo "production deploys name the reader of scans: SCAN_READER=homr, or SCAN_READER= for our reader" >&2
     exit 1
   fi
+  if [ -z "${ASK_FOR_FEEDBACK+set}" ]; then
+    echo "production deploys say whether returning users are asked for feedback: ASK_FOR_FEEDBACK=yes, or ASK_FOR_FEEDBACK= for no question" >&2
+    exit 1
+  fi
   git fetch -q origin main
   if [ -n "$(git status --porcelain -- Dockerfile Dockerfile.base cloudbuild.yaml pyproject.toml uv.lock engine server skill kit)" ] \
     || [ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ]; then

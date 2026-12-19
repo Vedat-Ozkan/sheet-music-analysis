@@ -392,3 +392,13 @@ def test_short_endings_that_complete_the_pickup_are_not_named():
     score = small_score(small_bar("0", 1, "implicit='yes'"), *[small_bar(str(n), 2, more=QUARTER_REST) for n in (1, 2)],
                         small_bar("3", 2, more=REPEAT), small_bar("4", 2), small_bar("5", 2, more=QUARTER_REST), time="3/4")
     assert correct.review_correction(score, retimed(score, {"1": "6/8"})).notes[1] == "Bar 1: the time signature is now 6/8, up to bar 5."
+
+
+@pytest.mark.parametrize("upper, lower", [("1.1001", "2.2001"), ("1.1001", "2.1001"), ("1.2001", "2.1001")])
+def test_a_voice_the_score_does_not_name_gets_a_number_no_other_staff_of_the_bar_uses(upper, lower):
+    read = from_notes.score_from_pages(["N1 page=1 div=1 ts=4/4 ks=0\nm1 len=4\n1.1: clef=G 4 E5\n2.1: clef=F 4 C3"])
+    score = read.replace(b"<voice>1001</voice>", b"<voice>1</voice>")
+    assert "1.1: 4 E5\n2.2001: 4 C3" in correct.bars_from_musicxml(score, 1)
+    again = correct.replace_bars(score, f"N1 div=1 ts=4/4 ks=0\nm1 len=4\n{upper}: 4 D5\n{lower}: 4 C3")
+    assert len({note.findtext("voice") for note in ET.fromstring(again).iter("note")}) == 2
+    assert problem_spots(again)[0] == []

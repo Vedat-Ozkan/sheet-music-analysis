@@ -304,6 +304,16 @@ def _handed_out_voices(canonical: str, div: int, name: str) -> dict[tuple[int, i
     return voices
 
 
+def _voice_numbers(labels, written: set[tuple[int, int]]) -> dict[tuple[int, int], int]:
+    numbers = {label: label[1] for label in labels if label in written}
+    for staff, voice in sorted(set(labels) - written):
+        number = staff * 1000 + voice
+        while number in numbers.values():
+            number += 1000
+        numbers[staff, voice] = number
+    return numbers
+
+
 def replace_bars(score: bytes, corrected: str, *, part: str | None = None) -> bytes:
     root, selected, index = _read(score, part)
     corrected = corrected.strip()
@@ -483,6 +493,7 @@ def replace_bars(score: bytes, corrected: str, *, part: str | None = None) -> by
             insertion -= 1
         content = []
         previous_length = None
+        numbers = _voice_numbers(replacements[number], written_voices)
         for (staff, voice), (length, groups) in sorted(replacements[number].items()):
             if previous_length is not None:
                 backup = ET.Element("backup")
@@ -490,7 +501,7 @@ def replace_bars(score: bytes, corrected: str, *, part: str | None = None) -> by
                 content.append(backup)
             previous_length = length
             pending = pending_voices.setdefault((owners[number].number, staff, voice), {})
-            written_voice = voice if (staff, voice) in written_voices else staff * 1000 + voice
+            written_voice = numbers[staff, voice]
             at = segment_start
             voice_notes = []
             expanded = []
