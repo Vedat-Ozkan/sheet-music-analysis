@@ -1903,15 +1903,24 @@ def test_a_correction_made_again_is_named_once(chatgpt_in_parts):
     assert text_of(hand_in([one_bar_page(5)], reading)).count(correction) == 1
 
 
-def test_a_refused_part_leaves_the_chat_with_the_corrected_score(chatgpt_in_parts):
+def test_a_refused_part_lists_the_corrections_and_names_no_score_that_holds_a_refused_one(chatgpt_in_parts):
     reading, _ = chatgpt_in_parts(6)
     part = code_of(hand_in([one_bar_page(1), one_bar_page(2)], reading))
-    does_not_add_up = ["N1 page=3 div=1 ts=4/4 ks=0\nm3 len=4\n1.1: 3 C4", one_bar_page(4)]
-    assert f"the part read before stays, score_id {part}, and the user" in text_of(hand_in(does_not_add_up, reading))
-    once, _ = corrected_in_bar_1(part)
-    newest, _ = corrected_in_bar_1(once, "D4", "E4")
-    refused = hand_in(does_not_add_up, reading)
-    assert refused.is_error and f"the part read before stays, score_id {newest}, " in text_of(refused)
+    does_not_add_up = ["N1 page={} div=1 ts=4/4 ks=0\nm{} len=4\n1.1: 3 C4".format(number, number) for number in (3, 5)]
+    refused = text_of(hand_in([does_not_add_up[0], one_bar_page(4)], reading))
+    assert f"the part read before stays, score_id {part}, and the user" in refused and "correct_bars" not in refused
+    confirmed, first = corrected_in_bar_1(part)
+    said_no_to, second = corrected_in_bar_1(confirmed, "D4", "E4")
+
+    def names_the_part_and_both_corrections(result, code):
+        said = text_of(result)
+        assert result.is_error and f"the part read before stays, score_id {code}, and the user" in said
+        assert f"are not in score_id {code}." in said and said.index(first) < said.index(second)
+        assert confirmed not in said and said_no_to not in said
+
+    names_the_part_and_both_corrections(hand_in([does_not_add_up[0], one_bar_page(4)], reading), part)
+    later = code_of(hand_in([one_bar_page(3), one_bar_page(4)], reading))
+    names_the_part_and_both_corrections(hand_in([does_not_add_up[1], one_bar_page(6)], reading), later)
 
 
 def test_a_new_chat_hears_of_the_corrections_before_it_reads_on(chatgpt_in_parts, monkeypatch):

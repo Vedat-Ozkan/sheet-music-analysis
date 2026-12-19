@@ -2911,7 +2911,7 @@ async def correct_bars(
             if partial := await partial_reading(score_id):
                 part_read = partial.get("part_read", clean_id(score_id))
                 await anyio.to_thread.run_sync(store.put, partial_key(code), json.dumps({**partial, "part_read": part_read}).encode())
-                await anyio.to_thread.run_sync(remember_correction, part_read, code, {"part": part, "bars": replacement_bars.strip()})
+                await anyio.to_thread.run_sync(remember_correction, part_read, {"part": part, "bars": replacement_bars.strip()})
             if (shaded := await anyio.to_thread.run_sync(store.get, shaded_key(score_id))) is not None:
                 uneven = pdf_reader.shaded_bars(after, (await in_turn(pdf_reader.problem_spots, after))[0])
                 flagged = pdf_reader.shaded_bars(before, (await in_turn(pdf_reader.problem_spots, before))[0])
@@ -2992,7 +2992,7 @@ async def careful_reading(ctx: Context, score_id: str) -> CallToolResult:
     reading, covered = await reading_under_way(score_id, pdf) if grouped else (None, None)
     under_way = ALREADY_READ.format(kept=careful_pages.page_runs(answered_pages(covered, pages)),
                                     are=is_or_are(answered_pages(covered, pages))) if covered else ""
-    if reading and (corrections := (await corrected((await record_of_pages(reading)).score_id)).get("corrections")):
+    if reading and (corrections := await corrections_of((await record_of_pages(reading)).score_id)):
         under_way += CORRECTED_SO_FAR.format(corrections=word_for_word(corrections))
     if not reading:
         reading, covered = secrets.token_hex(8).upper(), careful_pages.Record().coverage(pages)
@@ -3183,15 +3183,15 @@ def corrected_key(score_id: str) -> str:
     return f"scores/{clean_id(score_id)}.corrected"
 
 
-async def corrected(score_id: str | None) -> dict:
-    return json.loads(score_id and await anyio.to_thread.run_sync(store.get, corrected_key(score_id)) or b"{}")
+async def corrections_of(score_id: str | None) -> list[dict]:
+    return json.loads(score_id and await anyio.to_thread.run_sync(store.get, corrected_key(score_id)) or b"[]")
 
 
-def remember_correction(part_read: str, newest: str, correction: dict) -> None:
+def remember_correction(part_read: str, correction: dict) -> None:
     while True:
         raw, version = store.get_versioned(corrected_key(part_read))
-        earlier = [made for made in json.loads(raw or b"{}").get("corrections", []) if made != correction]
-        if store.put_if(corrected_key(part_read), json.dumps({"newest": newest, "corrections": [*earlier, correction]}).encode(), version):
+        earlier = [made for made in json.loads(raw or b"[]") if made != correction]
+        if store.put_if(corrected_key(part_read), json.dumps([*earlier, correction]).encode(), version):
             return
 
 
@@ -3202,6 +3202,10 @@ def word_for_word(corrections: list[dict]) -> str:
 
 async def partial_reading(score_id: str) -> dict[str, str]:
     return json.loads(await anyio.to_thread.run_sync(store.get, partial_key(score_id)) or b"{}")
+
+
+def correct_again(code: str, corrections: list[dict]) -> str:
+    return CORRECT_AGAIN.format(code=code, corrections=word_for_word(corrections))
 
 
 def remember_looked(key: str, area: list[int]) -> None:
@@ -3265,8 +3269,8 @@ PART_STORED_AND_ASK = (
     "the whole piece: {waiting} {are} not read yet.\n{in_doubt}{to_draw}{next_group}"
 )
 CORRECT_AGAIN = (
-    "The corrections made to the pages read before are not in score_id {code}. First, correct_bars makes again each one named here that "
-    "the user confirmed, one after the other, without asking again; the score_id it returns takes the place of {code} below. Only if "
+    "The corrections made to the pages read before are not in score_id {code}. Before {code} is used, correct_bars makes again each one "
+    "named here that the user confirmed, one after the other, without asking again; the score_id it returns is then used in its place. Only if "
     "this chat does not show what the user said about them, the user is asked once which of them are right.\n{corrections}\n"
 )
 DRAW_NOW = "Now, in this turn: draft_analysis and render_analysis with score_id {code} for {drawn}, which the user has not seen yet.\n"
@@ -3288,7 +3292,6 @@ TAKEN_FOR_NO_MUSIC = " {pages} {were} taken to have no music."
 OVER_THE_LIMIT = " A careful reading takes at most {count} pages with music, so {pages} {are} not in it."
 NUMBERS_AFTER_A_GAP = " Bar numbers after a missing page may be too low."
 ONLY_PART_CAPTION = ", only {given} of {of}"
-AS_CORRECTED = "{newest}, with the corrections made to it ({code} without them, if the user said no to them)"
 PART_STAYS = ("\n{when}, the part read before stays, score_id {code}, and the user is told: \"I could not add these pages to "
               "the careful reading. It holds {given} of your score's {of}.\"")
 STILL_IN_DOUBT = "Note for the user: \"{said}, and {checked}. {shaded}\"\n"
@@ -3423,16 +3426,16 @@ async def hand_in_group(source: str, score_id: str, pdf_id: str, pdf: dict, page
     to_give_back = False
 
     def falling_back(when: str) -> str:
-        part = AS_CORRECTED.format(newest=made["newest"], code=before.score_id) if "newest" in made else before.score_id
-        return (PART_STAYS.format(when=when, code=part, given=careful_pages.page_runs(sorted(before.shown)), of=of) if before.shown
-                else FALLING_BACK.format(when=when, kept=kept_reading))
+        if not before.shown:
+            return FALLING_BACK.format(when=when, kept=kept_reading)
+        return (PART_STAYS.format(when=when, code=before.score_id, given=careful_pages.page_runs(sorted(before.shown)), of=of)
+                + ("\n" + correct_again(before.score_id, corrections) if corrections else ""))
 
     try:
         while True:
             raw, version = await anyio.to_thread.run_sync(store.get_versioned, handed_key(score_id))
             before = careful_pages.Record.load(raw)
-            made = await corrected(before.score_id)
-            corrections = made.get("corrections", [])
+            corrections = await corrections_of(before.score_id)
             spent = any(answer.kind != careful_pages.NO_MUSIC for answer in answers)
             handed = before.with_answers(answers, checked)
             if handed.answer:
@@ -3457,7 +3460,7 @@ async def hand_in_group(source: str, score_id: str, pdf_id: str, pdf: dict, page
                     to_give_back = True
                 code = await store_careful_score(built, covered, pdf_pages)
                 if corrections:
-                    await anyio.to_thread.run_sync(store.put, corrected_key(code), json.dumps({"corrections": corrections}).encode())
+                    await anyio.to_thread.run_sync(store.put, corrected_key(code), json.dumps(corrections).encode())
                 handed.charged, handed.score_id, handed.shown = True, code, as_shown(built, named, covered)
                 handed.answer = group_text(source, code, score_id, pdf_id, built, named, covered, handed, of, before.shown, spent, corrections)
             if key := under_way_key(pdf_id, pdf):
@@ -3529,7 +3532,7 @@ def group_text(source: str, code: str, score_id: str, pdf_id: str, built: from_n
     given, bars = careful_pages.page_runs(covered.in_score), list(named.values())
     notes = notes_for_the_user(built, named, covered, handed.second_answer)
     if corrections:
-        notes += CORRECT_AGAIN.format(code=code, corrections=word_for_word(corrections))
+        notes += correct_again(code, corrections)
     if both := handed.both_notes_and_no_music(covered.in_score):
         notes += NOTES_AND_NO_MUSIC.format(pages=careful_pages.page_runs(both), those="that page" if len(both) == 1 else "those pages")
     if source != "claude":
