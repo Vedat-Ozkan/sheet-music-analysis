@@ -274,10 +274,14 @@ def _problem_spots(score: bytes, *, timing: bool) -> tuple[list[int], bool]:
                 last_filled = max(last_filled, position)
             else:
                 empty.append((position, number_at.get(position)))
-        common = Counter(length for *_, full, voices in part_bars if not full and (length := max(voices.values())) > 0).most_common(1)
-        if common and not any(full for _, _, full, _ in part_bars):
+        unmetred = [length for *_, full, voices in part_bars if not full and (length := max(voices.values())) > 0]
+        never_metred = not any(full for _, _, full, _ in part_bars)
+        common, count = Counter(unmetred).most_common(1)[0] if unmetred else (None, 0)
+        if common and never_metred:
             inferred = True
-        bars.extend((position, number, full or common[0][0], voices, not full) for position, number, full, voices in part_bars if full or common)
+        elif 2 * count <= len(unmetred):
+            common = None
+        bars.extend((position, number, full or common, voices, not full) for position, number, full, voices in part_bars if full or common)
     sure_pickup = bool(measures) and measures[0].is_pickup and not has_fact(root, ASSUMED_PICKUP)
     uneven = []
     for i, (position, number, full, voices, guessed) in enumerate(bars):
