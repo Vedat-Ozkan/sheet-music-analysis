@@ -25,6 +25,7 @@ from PIL import Image, ImageChops
 
 from engine.errors import UserError
 from engine.score import TOLERANCE, Measure, PositionError, ScoreIndex, midi
+from engine.signs import write_signs
 from engine.text import FONT_DIR, FONT_FILES, MAIN as TEXT_FONT
 
 if TYPE_CHECKING:
@@ -607,6 +608,7 @@ def _importable(text: str) -> str:
         return text
     segments = [segment for segment in root.iter() if segment.find("note") is not None]
     changed = [_start_orphan_chords_in(segment) | _separate_voices_in(segment) | _printed_harmonies_in(segment) for segment in segments]
+    changed += [write_signs(part.findall("measure")) for part in root.findall("part")]
     return ET.tostring(root, encoding="unicode") if any(changed) else text
 
 

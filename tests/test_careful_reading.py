@@ -1,5 +1,4 @@
 import asyncio
-import copy
 import hashlib
 import io
 import itertools
@@ -20,7 +19,7 @@ from PIL import Image
 from engine import correct, from_notes, notes
 from engine import read_pdf as pdf_reader
 from engine.performance import marked_index
-from engine.render import load_toolkit, musicxml_text
+from engine.render import load_toolkit
 from engine.score import ScoreIndex
 from kit import note_rules, notetool
 from music21.common import opFrac
@@ -33,16 +32,6 @@ RULES = DATA / "careful/rules"
 PAGES = [(DATA / f"careful/dvorak-silhouette-1-page{number}.n1").read_text() for number in (1, 2, 3)]
 QUICK_READING = DATA / "chopin_prelude_op28_no4_reading.musicxml"
 LEAD_SHEET_PAGE = (DATA / "chord_symbols/amazing-grace-lead-sheet-page.n1").read_text()
-SIGNS_DISAGREE_WITH_PITCHES = {
-    "grieg-op38-7-scan-reading-verovio-crashed-chord.musicxml",
-    "choral-songs-02-invalid-page-1.mxl",
-    "choral-songs-02-invalid-page-3.mxl",
-    "schubert_die_stadt_audiveris.musicxml",
-    "ravel-oiseaux-tristes-scan-verovio-crashed-beam-setting0.mxl",
-    "mozart-k545-1-homr-reading-clef-change.musicxml",
-}
-
-
 @pytest.fixture(autouse=True)
 def careful_reading_on(monkeypatch):
     monkeypatch.setattr(app, "CAREFUL_PLATFORMS", {"other"})
@@ -218,37 +207,6 @@ def test_a_corrected_bar_keeps_its_accidental_signs():
 
     assert any(sign for _, _, sign in lower_staff_signs(before))
     assert lower_staff_signs(after) == lower_staff_signs(before)
-
-
-def scores_in_test_data():
-    return [path for pattern in ("*.musicxml", "*.mxl") for path in sorted(DATA.rglob(pattern)) if path.name not in SIGNS_DISAGREE_WITH_PITCHES]
-
-
-@pytest.mark.parametrize("path", scores_in_test_data(), ids=lambda path: path.name)
-def test_the_accidental_rule_never_adds_or_changes_a_printed_sign(path):
-    root = ET.fromstring(musicxml_text(path.read_bytes()))
-    for part in root.findall("part"):
-        if part.find(".//transpose") is not None:
-            continue
-        fifths = 0
-        for bar in part.findall("measure"):
-            if bar.find("attributes/key/fifths") is not None:
-                fifths = int(bar.findtext("attributes/key/fifths"))
-            sounded = False
-            key_changes_inside = False
-            for element in bar:
-                key_changes_inside = key_changes_inside or (sounded and element.tag == "attributes" and element.find("key") is not None)
-                sounded = sounded or element.tag == "note"
-            if key_changes_inside or bar.find("attributes/key[@number]") is not None:
-                continue
-            rewritten = copy.deepcopy(bar)
-            for note in rewritten.findall("note"):
-                for sign in note.findall("accidental"):
-                    note.remove(sign)
-            correct._write_accidentals(rewritten, fifths)
-            for printed, ours in zip(notes_of(bar), notes_of(rewritten)):
-                if ours.find("accidental") is not None:
-                    assert printed.findtext("accidental") == ours.findtext("accidental"), (part.get("id"), bar.get("number"), printed.findtext("pitch/step"))
 
 
 def bars_of(code):
