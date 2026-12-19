@@ -402,3 +402,11 @@ def test_a_voice_the_score_does_not_name_gets_a_number_no_other_staff_of_the_bar
     again = correct.replace_bars(score, f"N1 div=1 ts=4/4 ks=0\nm1 len=4\n{upper}: 4 D5\n{lower}: 4 C3")
     assert len({note.findtext("voice") for note in ET.fromstring(again).iter("note")}) == 2
     assert problem_spots(again)[0] == []
+
+
+def test_two_voices_of_a_staff_that_get_new_numbers_stay_in_their_order():
+    read = from_notes.score_from_pages(["N1 page=1 div=1 ts=4/4 ks=0\nm1 len=4\n1.1: clef=G 4 E5\n2.1: clef=F 4 C3"])
+    score = read.replace(b"<voice>1001</voice>", b"<voice>1</voice>")
+    again = correct.replace_bars(score, "N1 div=1 ts=4/4 ks=0\nm1 len=4\n1.1001: 4 C5\n1.1002: 4 E4\n2.2001: 4 C3")
+    upper, lower, left_hand = (int(note.findtext("voice")) for note in ET.fromstring(again).iter("note"))
+    assert upper < lower and left_hand not in (upper, lower)

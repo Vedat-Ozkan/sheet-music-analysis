@@ -306,11 +306,12 @@ def _handed_out_voices(canonical: str, div: int, name: str) -> dict[tuple[int, i
 
 def _voice_numbers(labels, written: set[tuple[int, int]]) -> dict[tuple[int, int], int]:
     numbers = {label: label[1] for label in labels if label in written}
-    for staff, voice in sorted(set(labels) - written):
-        number = staff * 1000 + voice
-        while number in numbers.values():
-            number += 1000
-        numbers[staff, voice] = number
+    for staff in sorted({staff for staff, _ in set(labels) - written}):
+        unnamed = [label for label in labels if label[0] == staff and label not in written]
+        shift = staff * 1000
+        while {voice + shift for _, voice in unnamed} & set(numbers.values()):
+            shift += 1000
+        numbers |= {label: label[1] + shift for label in unnamed}
     return numbers
 
 
