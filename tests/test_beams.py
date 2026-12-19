@@ -146,3 +146,42 @@ def test_our_beams_agree_with_the_editions_own(name, least):
     ours = beamed_by_us(edition)
     pairs = [beams_of(theirs) == beams_of(our) for theirs, our in zip(beamable(edition), beamable(ours))]
     assert sum(pairs) / len(pairs) >= least
+
+
+def bar(notes, number="1", implicit=False, time=""):
+    def written(note):
+        if note == "back":
+            return "<backup><duration>84</duration></backup>"
+        kind, *rest = note.split()
+        ratio = "".join(f"<{tag}>{value}</{tag}>" for tag, value in (("actual-notes", 3), ("normal-notes", 2)))
+        tuplet = "".join(f'<tuplet type="{sign}"/>' for sign in rest if sign in ("start", "stop"))
+        return (f"<note><pitch><step>C</step><octave>5</octave></pitch><duration>{LENGTHS[kind]}</duration><voice>1</voice><type>{kind}</type>"
+                + (f"<time-modification>{ratio}</time-modification>" if rest else "")
+                + f"<notations>{tuplet}</notations></note>")
+    return (f'<measure number="{number}" implicit="{'yes' if implicit else 'no'}"><attributes><divisions>24</divisions>{time}</attributes>'
+            + "".join(map(written, notes)) + "</measure>")
+
+
+LENGTHS = {"half": 48, "quarter": 24, "eighth": 12, "16th": 6}
+
+
+def outer_beams(*bars):
+    root = ET.fromstring(f"<score-partwise><part>{''.join(bars)}</part></score-partwise>")
+    beam_score(root)
+    return ["".join(SIGNS[beams_of(note).get(1)] for note in beamable(measure)) for measure in root.iter("measure")]
+
+
+def test_a_bar_split_by_a_repeat_goes_on_where_its_first_half_stopped():
+    halves = [bar(["half", "half"]), bar(["quarter"] + ["eighth"] * 2, "2"), bar(["eighth"] * 4, "X1", implicit=True)]
+    assert outer_beams(*halves) == ["", "()", "(--)"]
+    assert outer_beams(bar(["quarter"]), bar(["half", "half"]), bar(["eighth"] * 6, "X1", implicit=True))[2] == "(--)()"
+
+
+def test_staves_that_share_a_voice_number_are_not_beamed_together():
+    seven = "<time><beats>7</beats><beat-type>8</beat-type></time>"
+    one_staff = outer_beams(bar(["eighth"] * 7, time=seven))[0]
+    assert outer_beams(bar([*["eighth"] * 7, "back", *["eighth"] * 7], time=seven)) == [2 * one_staff]
+
+
+def test_the_end_of_a_tuplet_is_not_beamed_to_the_tuplet_inside_it():
+    assert outer_beams(bar(["eighth start", "16th start", "16th in", "16th stop", "eighth stop"])) == [".(-)."]

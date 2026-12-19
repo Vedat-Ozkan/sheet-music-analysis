@@ -6594,6 +6594,8 @@ These are people's transcriptions of editions, not the prints themselves. Brahms
 
 **Checks.** `tests/test_beams.py`: the rule per metre, no broken inner beam in any score, note list, MIDI file or piano version of the test data, and a minimum agreement with ten editions. One old test expected 4/4 eighths in twos and now expects fours. 22 test files for correcting, careful reading, MIDI, piano and drawing: 2,421 passed. `tools/diff_check.py`, all areas, against the branch before this change: 0 changed; its drawn pieces carry their own beams, so it does not exercise this change. **NOT RUN:** the full suite, real chats, staging, the outside review.
 
+**Review.** A second session (Sonnet) tried 9,000 random bars and every score in the test data: no crash and no invalid beam. It found four faults on bars built by hand, none in our data. Fixed, with tests: a bar split by a repeat took its beats from the wrong place, two staves sharing a voice number could share a beam, and the end of a tuplet was beamed to a tuplet inside it. Left as it was before this change: metres written as a sum, such as 3+2/8, are grouped as 2+3.
+
 ## Reproducing
 
 ```bash

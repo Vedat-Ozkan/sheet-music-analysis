@@ -35,11 +35,12 @@ def write_beams(notes: list[ET.Element], meter: tuple[int, int], onset: Fraction
 
 def beam_score(root: ET.Element) -> None:
     for part in root.findall("part"):
-        divisions, meter = Fraction(1), (4, 4)
+        divisions, meter, reached = Fraction(1), (4, 4), Fraction(0)
         for number, bar in enumerate(part.findall("measure")):
             divisions = Fraction(bar.findtext("attributes/divisions") or divisions)
             meter = musicxml_meter(bar.find("attributes/time")) or meter
-            voices: dict[str, tuple[Fraction, list[ET.Element]]] = {}
+            stretches: list[tuple[Fraction, list[ET.Element]]] = []
+            latest: dict[str, tuple[Fraction, list[ET.Element]]] = {}
             cursor = end = Fraction(0)
             for element in bar:
                 length = Fraction(element.findtext("duration") or 0) / divisions
@@ -48,24 +49,33 @@ def beam_score(root: ET.Element) -> None:
                 elif element.tag == "forward":
                     cursor += length
                 elif element.tag == "note" and element.find("chord") is None:
-                    voices.setdefault(element.findtext("voice", "1"), (cursor, []))[1].append(element)
+                    voice = element.findtext("voice", "1")
+                    ends, notes = latest.get(voice, (None, []))
+                    if ends != cursor:
+                        notes = []
+                        stretches.append((cursor, notes))
+                    notes.append(element)
                     cursor += length
+                    latest[voice] = cursor, notes
                 end = max(end, cursor)
-            pickup = number == 0 or bar.get("implicit") == "yes"
-            missing = max(Fraction(4 * meter[0], meter[1]) - end, 0) if pickup else 0
-            for start, notes in voices.values():
-                write_beams(notes, meter, missing + start, divisions)
+            whole = Fraction(4 * meter[0], meter[1])
+            begins = max(whole - end, 0) if number == 0 else reached if bar.get("implicit") == "yes" else 0
+            for start, notes in stretches:
+                write_beams(notes, meter, begins + start, divisions)
+            reached = (begins + end) % whole
 
 
 def _runs(notes: list[ET.Element], onset: Fraction, divisions: Fraction) -> Iterator[list[Beamed]]:
     run: list[Beamed] = []
-    tuplets = 0
+    tuplets, inside = 0, []
     for note in notes:
         if note.find("chord") is not None or note.find("grace") is not None:
             continue
         length = Fraction(note.findtext("duration")) / divisions
-        tuplets += note.find("notations/tuplet[@type='start']") is not None
-        tuplet = tuplets if note.find("time-modification") is not None else None
+        for _ in note.findall("notations/tuplet[@type='start']"):
+            tuplets += 1
+            inside.append(tuplets)
+        tuplet = (inside[-1] if inside else 0) if note.find("time-modification") is not None else None
         flags = FLAGS.get(note.findtext("type"), 0)
         beamable = flags and note.find("rest") is None and note.find("beam") is None
         if run and (not beamable or tuplet != run[-1].tuplet):
@@ -74,6 +84,8 @@ def _runs(notes: list[ET.Element], onset: Fraction, divisions: Fraction) -> Iter
         if beamable:
             run.append(Beamed(note, onset, length, flags, tuplet))
         onset += length
+        for _ in note.findall("notations/tuplet[@type='stop']"):
+            inside = inside[:-1]
     if run:
         yield run
 
