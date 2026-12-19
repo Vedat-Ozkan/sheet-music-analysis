@@ -205,10 +205,12 @@ NOTE_TYPE_LENGTH = {"whole": 4, "half": 2, "quarter": 1, "eighth": Fraction(1, 2
                     "16th": Fraction(1, 4), "32nd": Fraction(1, 8), "64th": Fraction(1, 16)}
 
 
+def is_compound(count: int, unit: int) -> bool:
+    return unit >= 8 and count > 3 and count % 3 == 0
+
+
 def beat_length(count: int, unit: int) -> Fraction:
-    if unit == 8 and count > 3 and count % 3 == 0:
-        return Fraction(3, 2)
-    return Fraction(4, unit)
+    return Fraction(12 if is_compound(count, unit) else 4, unit)
 
 
 def bar_length(count: int, unit: int) -> Fraction:
