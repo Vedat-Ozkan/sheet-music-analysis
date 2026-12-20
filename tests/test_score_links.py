@@ -313,3 +313,23 @@ def test_a_link_counts_towards_the_callers_own_daily_limit_of_new_scores(server,
     second = call("fetch_score", {"url": f"{site}/public/nocturne.mxl"})
     assert not first.is_error and second.is_error and app.with_reset(app.PERSON_LIMIT_MESSAGE) in text_of(second)
     assert charged(server, "score") == 1
+
+
+def test_a_pdf_chosen_in_claude_from_which_nothing_is_read_gives_the_score_back_once(server, site, monkeypatch):
+    device = {"x-device": "a" * 32}
+    server.put("scores/CARD1.waiting", b"")
+
+    async def choose():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app.mcp.streamable_http_app()), base_url="http://test") as client:
+            return await client.post("/upload?id=CARD1", content=(DATA / "chopin-28-4-mutopia.pdf").read_bytes(),
+                                     headers={"Origin": "https://abc.claudemcpcontent.com", **device})
+
+    def unreadable(data):
+        raise app.pdf_reader.ReadError("No music was found on the page")
+
+    assert anyio.run(choose).status_code == 200 and charged(server, "score") == 1
+    monkeypatch.setattr(app.pdf_reader, "read_pdf", unreadable)
+    for _ in range(2):
+        assert "No music was found" in text_of(call("read_fetched_pdf", {"pdf_id": "CARD1"}))
+        assert charged(server, "score") == 0
+    assert json.loads(server.get(f"limits/{app.today()}.json")) == {f"device:{'a' * 32}": 0}

@@ -112,7 +112,8 @@ class Measure:
 
     @property
     def sounding_length(self) -> Fraction:
-        return max(self.length, self.content_length)
+        starts_past_the_end = any(event.onset >= self.length for event in self.events)
+        return self.content_length if starts_past_the_end else self.length
 
     @property
     def is_short(self) -> bool:

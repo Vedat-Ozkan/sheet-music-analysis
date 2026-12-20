@@ -754,3 +754,36 @@ def test_a_chant_is_read_line_by_line_without_a_time_signature():
     uneven, guessed = problem_spots(reading.musicxml)
     assert {2, 22, 23} <= set(uneven) and len(uneven) <= 5 and not guessed
     assert pdf_reader.NO_METRE in pdf_reader.notice(reading.musicxml, True, [])
+
+
+def drawn_as_pdf(*pictures) -> bytes:
+    out = io.BytesIO()
+    pictures[0].save(out, "PDF", save_all=True, append_images=pictures[1:], resolution=200)
+    return out.getvalue()
+
+
+def pictures_of(pdf: Path) -> list:
+    import pypdfium2
+
+    return [page.render(scale=1800 / page.get_width()).to_pil().convert("L") for page in pypdfium2.PdfDocument(pdf.read_bytes())]
+
+
+@with_homr
+@pytest.mark.parametrize("bars", [1, 2])
+def test_a_short_choir_excerpt_without_its_left_edge_is_not_one_long_melody(bars):
+    with pytest.raises(read_homr.HomrFailed, match="GroupingNotKnown"):
+        read_homr._read_scan((PAGES / f"bach-bwv269-{bars}-bars-left-edge-cut.pdf").read_bytes(), HOMR, [])
+
+
+@with_homr
+@pytest.mark.parametrize("short_page_first", [False, True])
+def test_a_short_page_of_a_chant_brings_no_time_signature_back(short_page_first):
+    chant = DATA / "users/chatgpt-2026-12-19-christmas-chant.pdf"
+    if not chant.exists():
+        pytest.skip("users' files are kept out of the repository")
+    full, second = pictures_of(chant)
+    pages = [full, second.crop((0, 0, second.width, int(0.45 * second.height)))]
+    reading = read_homr._read_scan(drawn_as_pdf(*(reversed(pages) if short_page_first else pages)), HOMR, [])
+    score = ET.fromstring(reading.musicxml)
+    assert len(score.findall("part/measure")) > 20 and score.find(".//time") is None
+    assert 3 * len(problem_spots(reading.musicxml)[0]) < len(score.findall("part/measure"))

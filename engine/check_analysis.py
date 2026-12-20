@@ -86,7 +86,7 @@ def _placed(index: ScoreIndex, label: Label) -> Label:
     try:
         return replace(label, beat=measure.beat_of(measure.offset_of(label.beat)))
     except PositionError as error:
-        beats = round(float(measure.length / measure.beat_length), 2)
+        beats = round(float(measure.sounding_length / measure.beat_length), 2)
         meter = f' ({measure.meter} time)' if measure.meter else ''
         raise ClarificationNeeded(str(error), f'Bar {measure.name} has {beats:g} beat{"" if beats == 1 else "s"}{meter}, so there is no beat {label.beat:g}. Which beat did you mean for {label.figure}?') from error
 

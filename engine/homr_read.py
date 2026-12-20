@@ -11,6 +11,7 @@ from collections import defaultdict, namedtuple
 from itertools import pairwise, zip_longest
 from pathlib import Path
 from statistics import median
+from types import SimpleNamespace
 
 import cv2
 import homr.main
@@ -30,7 +31,7 @@ from homr.staff_parsing import _assign_parts
 from homr.transformer.vocabulary import EncodedSymbol, _flatten_chords, _group_into_chords
 
 sys.path.append(os.path.dirname(__file__))
-from homr_lengths import in_the_metre, is_unmeasured, with_tuplets_doubted
+from homr_lengths import SIGN, has, in_the_metre, is_unmeasured, with_tuplets_doubted
 from number_places import number_in_picture
 
 LEVEL_ENOUGH = 1
@@ -65,8 +66,9 @@ add_notes, on_time, build = PartBuilder.on_notes, PartBuilder.on_time, PartBuild
 cropped_widths, out_of_level = [], []
 staffs_before_grouping = []
 metres, symbols_in, times_in = {}, defaultdict(list), {}
+time_signs = SimpleNamespace(page=False, printed=False, none=False, unmeasured=False)
 printed_numbers, numbers_not_read = [], []
-unmeasured = []
+apart_by_spacing = []
 Boundary = namedtuple("Boundary", "in_place out_of_place joined_at_the_left joined")
 
 
@@ -103,11 +105,20 @@ def as_read(symbols):
     return symbols
 
 
+def clefs_in(chords):
+    return {symbol.rhythm for chord in chords for symbol in chord if symbol.rhythm.startswith("clef")}
+
+
 def parts_in_their_metre(*args, **kwargs):
     parts = [_group_into_chords(symbols) for symbols in parse_staffs(*args, **kwargs)]
-    unmeasured.clear()
-    if not any(metres.values()) and is_unmeasured(parts):
-        unmeasured.append(True)
+    if any(apart_by_spacing) and any(len(clefs_in(chords)) > 1 for chords in parts):
+        raise GroupingNotKnown("evenly spaced staves with different clefs")
+    time_signs.page = any(has(chords, SIGN) for chords in parts)
+    time_signs.unmeasured = not (time_signs.page or time_signs.printed) and (time_signs.none or is_unmeasured(parts))
+    time_signs.printed |= time_signs.page
+    if time_signs.unmeasured:
+        time_signs.none = True
+        metres.clear()
         return [_flatten_chords(with_tuplets_doubted(chords)) for chords in parts]
     for number, chords in enumerate(parts):
         parts[number], metres[number] = in_the_metre(chords, metres.get(number))
@@ -318,8 +329,13 @@ def systems_of_the_page(debug, systems):
     lean = lean_of_upright_lines(staffs)
     page = [boundary_between(upper, lower, lean, ink) for upper, lower in pairwise(staffs)]
     any_joined = any(boundary.joined for boundary in page)
-    lines_would_show = any(boundary.joined_at_the_left for boundary in page) or (not any_joined and are_evenly_spaced(staffs))
-    if all_are(APART, [pool for pool in (page[::2], page[1::2]) if pool], lines_would_show):
+    lines_would_show = any(boundary.joined_at_the_left for boundary in page)
+    pools = [pool for pool in (page[::2], page[1::2]) if pool]
+    apart = all_are(APART, pools, lines_would_show)
+    agreeing_bar_lines = sum(boundary.in_place - boundary.out_of_place for boundary in page) > 0
+    apart_by_spacing[:] = [not apart and not any_joined and not agreeing_bar_lines and are_evenly_spaced(staffs)
+                           and all_are(APART, pools, True)]
+    if apart or any(apart_by_spacing):
         return [MultiStaff([staff], []) for staff in staffs]
     repaired = repair_systems(debug, systems)
     by_place = any_joined and boundaries_by_place(repaired, staffs, page)
@@ -347,25 +363,32 @@ config = ProcessingConfig(enable_debug=False, enable_cache=False, write_staff_po
                           selected_staff=-1, transformer_use_gpu=False, segnet_use_gpu=False, coreml_encoder=False,
                           title_detection=False)
 meters = None
-for image in images:
+pages_without_a_sign = []
+waiting = list(images)
+for place, image in enumerate(waiting, start=1):
     started = time.monotonic()
     printed = io.StringIO()
     symbols_in.clear()
     times_in.clear()
     printed_numbers.clear()
     numbers_not_read.clear()
+    time_signs.unmeasured = False
     try:
         with contextlib.redirect_stderr(printed):
             read = process_image(image, config, XmlGeneratorArguments(), meters)
         score = ET.parse(read, parser=ET.XMLParser(target=ET.TreeBuilder(insert_comments=True)))
         write_certainty(score)
-        if unmeasured:
+        if time_signs.unmeasured:
             without_times(score)
+            waiting[place:place] = pages_without_a_sign
+            pages_without_a_sign.clear()
         mark_guessed_times(score, Path(image).stem)
         score.write(read, encoding="utf-8", xml_declaration=True)
         meters = last_time_signatures(score.getroot())
         record = {"outcome": "done", "printed_numbers": list(printed_numbers),
-                  **({"numbers_not_read": numbers_not_read[0]} if numbers_not_read else {}), **({"metre": "none"} if unmeasured else {"metre": "guessed"} if any(times_in.values()) else {})}
+                  **({"numbers_not_read": numbers_not_read[0]} if numbers_not_read else {}), **({"metre": "none"} if time_signs.unmeasured else {"metre": "guessed"} if any(times_in.values()) else {})}
+        if not (time_signs.printed or time_signs.unmeasured):
+            pages_without_a_sign.append(image)
     except NoStaffDetectedError:
         record = {"outcome": "no music"}
     except Exception as error:

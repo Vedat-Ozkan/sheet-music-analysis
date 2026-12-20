@@ -1970,10 +1970,10 @@ async def read_pdf_card(data: bytes, digest: str, source: str, arrived: bool, pe
             if refused:
                 log("read_pdf_work", limit=refused, pages=len(read))
                 return error_result(with_reset(PERSON_LIMIT_MESSAGE if refused == "person" else LIMIT_MESSAGE))
-            if len(read) < pages:
-                data = await anyio.to_thread.run_sync(pdf_reader.only_pages, data, read)
-            log("read_pdf_work", **await anyio.to_thread.run_sync(pdf_reader.file_facts, data))
             try:
+                if len(read) < pages:
+                    data = await anyio.to_thread.run_sync(pdf_reader.only_pages, data, read)
+                log("read_pdf_work", **await anyio.to_thread.run_sync(pdf_reader.file_facts, data))
                 async with heavy_work:
                     with stage("omr"):
                         result = await anyio.to_thread.run_sync(
@@ -2492,7 +2492,26 @@ async def read_fetched_pdf(ctx: Context, pdf_id: str) -> CallToolResult:
             no_pdf = "No PDF has that pdf_id; PDFs are kept for 90 days. choose_score lets the user choose the PDF again."
         log("read_fetched_pdf", platform=source, error="ScoreError", reason=no_pdf)
         return error_result(no_pdf)
-    return await read_pdf_data(data, source, chatgpt_route(*request_parts(ctx)), "read_fetched_pdf", code)
+    result = await read_pdf_data(data, source, chatgpt_route(*request_parts(ctx)), "read_fetched_pdf", code)
+    call = current_call.get() or {}
+    if call.get("outcome") == "server_error" or call.get("error") == "ReadError":
+        await give_back_paid(code, source)
+    return result
+
+
+def paid_key(code: str) -> str:
+    return f"scores/{code}.paid"
+
+
+async def keep_paid(code: str, person: str | None) -> None:
+    await anyio.to_thread.run_sync(store.put, paid_key(code), json.dumps({"day": today(), "person": person}).encode())
+
+
+async def give_back_paid(code: str, source: str) -> None:
+    paid = json.loads(await anyio.to_thread.run_sync(store.get, paid_key(code)) or b"{}")
+    if paid.get("day") == today():
+        await anyio.to_thread.run_sync(store.delete, paid_key(code))
+        await give_back_score(paid["person"], source)
 
 
 CLAUDE_TOOLS = {"choose_score", "fetch_score", "read_fetched_pdf", "draft_analysis", "correct_bars", "render_analysis", "play",
@@ -3892,6 +3911,7 @@ async def fetch_score(ctx: Context, url: str) -> CallToolResult:
         log("limit", tool="fetch_score", platform=source, per=refused)
         return error_result(with_reset(PERSON_LIMIT_MESSAGE if refused == "person" else LIMIT_MESSAGE))
     code = await keep_score(arrival)
+    await keep_paid(code, caller())
     log("fetch_score", platform=source, host=host, kind=arrival.kind, score_bytes=len(data))
     return CallToolResult(content=[TextContent(type="text", text=next_step(arrival, code))])
 
@@ -4032,6 +4052,7 @@ async def upload(request: Request) -> Response:
             log("upload", platform=source, **mark, error=f"{refused} limit")
             return upload_refused(with_reset(UPLOAD_PERSON_MESSAGE if refused == "person" else UPLOAD_LIMIT_MESSAGE), 429)
         await remember_sent(person, data, code)
+        await keep_paid(code, person)
     await keep_score(arrival, code)
     log("upload", platform=source, **mark, kind=arrival.kind, score_bytes=len(data))
     return JSONResponse({"kind": "picture" if arrival.kind in PICTURES else arrival.kind}, headers=UPLOAD_HEADERS)
