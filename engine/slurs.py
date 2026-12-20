@@ -37,8 +37,7 @@ STEEP = 2
 def untangle(toolkit, relayout: Callable[[str], None]) -> dict[str, tuple[str, str]]:
     mei = toolkit.getMEI()
     sides, between_staves = _sides(mei, [toolkit.renderToSVG(page) for page in range(1, toolkit.getPageCount() + 1)])
-    for slur, side in sides.items():
-        mei = _set(mei, slur, "curvedir", side)
+    mei = _set(mei, "curvedir", sides)
     if sides:
         relayout(mei)
     lifted: dict[str, int] = {}
@@ -52,7 +51,7 @@ def untangle(toolkit, relayout: Callable[[str], None]) -> dict[str, tuple[str, s
         for slur, (height, need) in _heights(toolkit, lift).items():
             step = math.ceil(need / UNIT)
             lifted[slur] = lifted[slur] + step if slur in lifted else math.ceil((height + need) / UNIT)
-            mei = _set(mei, slur, "bulge", f"{lifted[slur]} 50")
+        mei = _set(mei, "bulge", {slur: f"{lifted[slur]} 50" for slur in lift})
         relayout(mei)
     return between_staves
 
@@ -304,12 +303,14 @@ def _rect(group: ET.Element, kind: str) -> tuple[float, float, float, float] | N
     return None
 
 
-def _set(mei: str, slur: str, attribute: str, value: str) -> str:
+def _set(mei: str, attribute: str, values: dict[str, str]) -> str:
     def replace(match: re.Match) -> str:
+        if match.group(1) not in values:
+            return match.group(0)
         tag = re.sub(rf'\s+{attribute}="[^"]*"', "", match.group(0))
-        return tag.replace("<slur ", f'<slur {attribute}="{value}" ', 1)
+        return tag.replace("<slur ", f'<slur {attribute}="{values[match.group(1)]}" ', 1)
 
-    return re.sub(rf'<slur\b[^>]*xml:id="{re.escape(slur)}"[^>]*/>', replace, mei, count=1)
+    return re.sub(r'<slur\b[^>]*xml:id="([^"]+)"[^>]*/>', replace, mei)
 
 
 def _obstacles(svg: str) -> tuple[list, list]:
