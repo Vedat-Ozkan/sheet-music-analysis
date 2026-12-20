@@ -21,8 +21,9 @@ TRANSPOSING_NAME = re.compile(r"\bin [a-g](?:[b#♭♯]|[- ](?:flat|sharp))?\b|\
                               re.IGNORECASE)
 REGISTER_JUMP = 11
 PITCH_NAMES = ("C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B")
-STAVES, REGISTER, TIME = (
-    "pages agree on their staves", "a staff keeps its register over a page turn", "an assumed time signature fits the page before")
+STAVES, REGISTER, TIME, KEY = (
+    "pages agree on their staves", "a staff keeps its register over a page turn", "an assumed time signature fits the page before",
+    "a page's key signature follows from the page before")
 
 
 class WholePieceError(notes.NotesError):
@@ -285,8 +286,14 @@ def _join(pages: list[str]) -> _Joined:
     read = [_page_heading(text) for text in pages]
     div = math.lcm(*(page.div for page in read))
     meter, key = read[0].meter, read[0].key
-    doubts, in_force, before = [], meter, None
+    doubts, in_force, key_in_force, before = [], meter, key, None
     for page in read:
+        if before and page.assumed and note_rules.fifths(page.key) != note_rules.fifths(key_in_force):
+            doubts.append(Doubt(KEY, page.number,
+                                f"Page {page.number} opens with the key signature {page.key}, but page {before.number} ends in "
+                                f"{key_in_force}, with no key change written: count the sharps or flats at the start of each "
+                                f"system of page {page.number} again.",
+                                _disagreed(page.number, before.number, f"its key signature does not follow from page {before.number}")))
         page_meter = page.meter
         if page.assumed and before and page_meter != in_force:
             if _units_in_bar(page_meter, div) == _units_in_bar(in_force, div):
@@ -300,6 +307,7 @@ def _join(pages: list[str]) -> _Joined:
         page.bars = _page_bars(page.number, page.lines, div // page.div, page_meter, page.key)
         for bar in page.bars:
             in_force = bar.changes.get("ts", in_force)
+            key_in_force = bar.changes.get("ks", key_in_force)
         before = page
     reference = max(read, key=lambda page: (page.staves, -page.number))
     instruments = reference.named or next((page.named for page in read if page.staves == reference.staves and page.named), {})
