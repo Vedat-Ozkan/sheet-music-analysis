@@ -6676,6 +6676,39 @@ The additions in 8 of the 33 editions were read one by one: all match the pitch 
 - Files written bar by bar (`score-timewise`) come out empty, as before.
 - Quarter tones without a sign get none, and key signatures given note by note (`key-step`) are not read. None of 1,022 stored scores has such a key; one has quarter tones.
 
+#### 324, second part: the higher voice of a staff is drawn as the upper one (same branch, not in the release with the signs)
+
+**Seen.** In staves with two voices, rests hung under the low notes and above the high ones, in nearly every bar of three Claude conversations.
+
+**Cause.** Verovio takes the lowest voice number in a bar as the upper voice when it places rests, and draws odd numbers with stems up and even ones with stems down. One user's file numbers the low voice first. Our own careful readings number the left hand 2001 (upper) and 2 (lower): stems right, rests wrong.
+
+**Change, `engine/voices.py`.** For the engraver only, the top voice of a staff gets number 1, the lowest 2, inner ones 3 and up, in every bar, with a hundred of its own for each staff. Which voice is higher is decided by the stems in the file if the two voices point opposite ways in that bar; else by height, if one is above the other wherever both sound; else by height over the whole staff; else by the number. The number of the file stays beside it (`label`), and the chat's voice names and corrections go by that.
+
+**How the order was chosen.** One order for the whole staff, the first version, made bars worse in PDF readings, where the numbers start again in every bar. The rules were then compared on 5,627 two-voice bars of public scores that give opposite stems, with the stems hidden from the rule:
+
+| Upper voice decided by | Right |
+|---|---|
+| lowest number (before) | 94.6% |
+| height over the whole staff | 96.0% |
+| height in the bar if clear, else the staff | 97.8% |
+
+The last rule puts 224 bars right and 44 wrong against the number. Files that give stems do not run that risk.
+
+**Measured** on the users' 128 scores, 2,722 staff-bars with more than one voice: another voice is drawn on top in 701 of them, in 52 scores.
+
+| Staff-bars | Before | After |
+|---|---|---|
+| Upper voice lies below the others all the time | 416 | 87 |
+| Upper voice has its stems down while another has them up | 233 | 6 |
+
+17 staff-bars in 10 scores are worse by height than before. 9 of the 10 are PDF readings.
+
+**Found by the outside review,** fixed with tests: the lowest of three voices got its stems up (a guitar piece of a user), and a slur across two staves grew into an arch over the whole system, because both staves used the numbers 1 and 2.
+
+**Looked at,** before and after: 20 scores. In an export without stems (bars 7 and 8) the melody now has its stems down because a single higher note stands in the other voice: neither better nor worse.
+
+**Checks.** `tests/test_voices.py`, 21 passed. With both changes: correcting, reading, drawing and awkward files, no failure, but the run was cut off by its time limit at 88%; the five files it had not finished were run again, 207 passed; careful reading and MIDI, 803 passed. `tools/diff_check.py` against `867fc99`: part-writing (40) and export (6) unchanged; of 28 drawings 6 changed, all of Brahms 118/2 and Clair de lune, where a tie now bends to the side of its voice. **NOT RUN:** the full suite, real chats.
+
 ## Reproducing
 
 ```bash
