@@ -6,29 +6,38 @@ from dataclasses import dataclass
 from fractions import Fraction
 from itertools import count
 
-from engine.broken_marks import advance
+from engine.broken_marks import advance, number
 from engine.score import TOLERANCE, XML_ID, duration_of
 
 TIMED = {"note", "chord", "rest", "space", "mRest", "mSpace"}
 BAR_END = Fraction(10**9)
-TIMED_CLEF = re.compile(r"clef-(\d+)-at-(\d+)-(\d+)")
+TIMED_CLEF = re.compile(r"clef-(\d+)-at-(\d+)-(\d+)-per-(\d+)")
 
 
 def time_clefs(root: ET.Element) -> bool:
     serial = count(1)
     timed = False
     for part in root.findall("part"):
-        divisions = Fraction(1)
-        for number, bar in enumerate(part.findall("measure")):
-            time = Fraction(0)
-            for element in bar:
-                divisions = Fraction(element.findtext("divisions") or divisions) or Fraction(1)
-                for clef in element.findall("clef") if number or time > 0 else []:
-                    at = max(time, Fraction(0))
-                    clef.set("id", f"clef-{next(serial)}-at-{at.numerator}-{at.denominator}")
-                    timed = True
-                time += advance(element) / divisions
+        try:
+            clefs = _clef_times(part)
+        except ValueError:
+            continue
+        for clef, at, divisions in clefs:
+            clef.set("id", f"clef-{next(serial)}-at-{at.numerator}-{at.denominator}-per-{max(1, round(divisions))}")
+            timed = True
     return timed
+
+
+def _clef_times(part: ET.Element) -> list[tuple[ET.Element, Fraction, Fraction]]:
+    clefs, divisions = [], Fraction(1)
+    for place, bar in enumerate(part.findall("measure")):
+        time = Fraction(0)
+        for element in bar:
+            divisions = number(element.findtext("divisions")) or divisions
+            if place or time > 0:
+                clefs += [(clef, max(time, Fraction(0)), divisions) for clef in element.findall("clef")]
+            time += advance(element) / divisions
+    return clefs
 
 
 @dataclass(eq=False)
@@ -54,15 +63,14 @@ class Layer:
 
 
 def place_clefs(mei: str) -> str:
-    ppq = {staff: int(ticks) for tag in re.findall(r"<staffDef\b[^>]*>", mei)
-           for staff, ticks in zip(re.findall(r'\sn="(\d+)"', tag), re.findall(r'\sppq="(\d+)"', tag))}
-
     def place(staff: re.Match) -> str:
         text = staff.group(0)
-        if not TIMED_CLEF.search(text):
+        clefs = [tuple(map(int, clef)) for clef in TIMED_CLEF.findall(text)]
+        if not clefs:
             return text
         element = ET.fromstring(text)
-        return ET.tostring(element, encoding="unicode") if _place_in_staff(element, ppq.get(element.get("n"), 1)) else text
+        _, _, _, divisions = max(clefs, key=lambda clef: clef[1] > 0)
+        return ET.tostring(element, encoding="unicode") if _place_in_staff(element, divisions) else text
 
     return re.sub(r"<staff\b[^>]*[^/]>.*?</staff>", place, mei, flags=re.S)
 
@@ -98,7 +106,7 @@ def _place_in_staff(staff: ET.Element, ppq: int) -> bool:
 
 
 def _time(name: str, opening: bool) -> Fraction:
-    _, above, below = map(int, TIMED_CLEF.fullmatch(name).groups())
+    _, above, below, _ = map(int, TIMED_CLEF.fullmatch(name).groups())
     return Fraction(above, below) if above or opening else BAR_END
 
 
