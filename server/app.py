@@ -1304,7 +1304,7 @@ async def render_analysis(
 
 
 def proof_of_drawing(drawn_on: str, analysis: str) -> str:
-    return pseudonym(f"drawn/{drawn_on}/{analysis}")
+    return pseudonym(f"drawing {analysis} of {drawn_on}")
 
 
 async def this_drawing() -> dict[str, str]:
