@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 from itertools import groupby
 
-from engine.score import musicxml_meter
+from engine.score import is_compound, musicxml_meter
 
 FLAGS = {"eighth": 1, "16th": 2, "32nd": 3, "64th": 4, "128th": 5}
 AFTER_BEAM = {"notations", "lyric", "play", "listen"}
@@ -65,6 +65,13 @@ def beam_score(root: ET.Element) -> None:
             reached = (begins + end) % whole
 
 
+def beam_anew(root: ET.Element) -> None:
+    for note in root.iter("note"):
+        for beam in note.findall("beam"):
+            note.remove(beam)
+    beam_score(root)
+
+
 def _runs(notes: list[ET.Element], onset: Fraction, divisions: Fraction) -> Iterator[list[Beamed]]:
     run: list[Beamed] = []
     tuplets, inside = 0, []
@@ -96,7 +103,7 @@ def _groups(run: list[Beamed], meter: tuple[int, int]) -> Iterator[list[Beamed]]
         return
     count, unit = meter
     if unit >= 8:
-        yield from _by_units(run, count, Fraction(4, unit))
+        yield from _by_units(run, count, unit)
         return
     for group in _split(run, _eighths_together(meter)):
         looks_like_six_eight = meter == (3, 4) and len(group) == 3
@@ -113,10 +120,10 @@ def _eighths_together(meter: tuple[int, int]) -> Fraction:
     return 2 * BEAT if unit == 2 or meter == (4, 4) else BEAT
 
 
-def _by_units(run: list[Beamed], count: int, unit: Fraction) -> Iterator[list[Beamed]]:
-    size = 3 if count % 3 == 0 else 2
+def _by_units(run: list[Beamed], count: int, unit: int) -> Iterator[list[Beamed]]:
+    size = 3 if count == 3 or is_compound(count, unit) else 2
     last = max(count // size - 1, 0)
-    for _, group in groupby(run, lambda note: min(note.onset // (size * unit), last)):
+    for _, group in groupby(run, lambda note: min(note.onset // Fraction(4 * size, unit), last)):
         yield list(group)
 
 

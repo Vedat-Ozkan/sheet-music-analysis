@@ -2859,7 +2859,7 @@ async def current_bars(score: bytes | None, replacement_bars: str, part: str | N
         index = marked_index(score)
         given = sorted({index.measures.index(index.bar(name)) for name in names})
         first, last = index.measures[given[0]], index.measures[min(given[-1], given[0] + 3)]
-        return first.name, last.name, note_list.encode(index, first.number, last.number)
+        return first.name, last.name, correct.bars_to_edit(score, index, first.number, last.number)
 
     try:
         first, last, text = await in_turn(bars)

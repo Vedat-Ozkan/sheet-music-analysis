@@ -175,13 +175,14 @@ def pitch_class(name: str) -> int:
 
 KEY_LETTER = re.compile(r"(?P<letter>[A-Ga-g])(?P<signs>[#♯]{0,2}|[b♭]{0,2}|-{0,2})")
 KEY_IN_WORDS = re.compile(r"(?P<letter>[A-Ga-g])(?P<signs>[#♯]{0,2}|[b♭]{0,2}|-{1,2}(?=\s))(?:\s*(?P<mode>(?i:major|minor|maj|min))|(?P<m>m))")
+SIGN_IN_WORDS = re.compile(r"(?<=^[A-Ga-g])[ -]?(flat|sharp)\b", re.IGNORECASE)
 GERMAN_KEY = re.compile(r"(?P<letter>[A-Ha-h])(?P<signs>is|es|(?<=[AEae])s|[#♯b♭])?[- ]?(?P<mode>(?i:dur|moll))")
 GERMAN_SIGNS = {"is": "#", "es": "b", "s": "b", "#": "#", "♯": "#", "b": "b", "♭": "b"}
 PLAIN_SIGNS = str.maketrans("♭♯-", "b#b")
 
 
 def read_key(written: str | None) -> str | None:
-    text = (written or "").strip().removesuffix(":").strip()
+    text = SIGN_IN_WORDS.sub(lambda sign: "b" if sign[1].lower() == "flat" else "#", (written or "").strip().removesuffix(":").strip())
     if letters := KEY_LETTER.fullmatch(text):
         return letters["letter"] + letters["signs"].translate(PLAIN_SIGNS)
     if words := KEY_IN_WORDS.fullmatch(text):
@@ -205,10 +206,12 @@ NOTE_TYPE_LENGTH = {"whole": 4, "half": 2, "quarter": 1, "eighth": Fraction(1, 2
                     "16th": Fraction(1, 4), "32nd": Fraction(1, 8), "64th": Fraction(1, 16)}
 
 
+def is_compound(count: int, unit: int) -> bool:
+    return unit >= 8 and count > 3 and count % 3 == 0
+
+
 def beat_length(count: int, unit: int) -> Fraction:
-    if unit == 8 and count > 3 and count % 3 == 0:
-        return Fraction(3, 2)
-    return Fraction(4, unit)
+    return Fraction(12 if is_compound(count, unit) else 4, unit)
 
 
 def bar_length(count: int, unit: int) -> Fraction:

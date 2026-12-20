@@ -617,6 +617,8 @@ def _bars_as_text(bars: list[_Bar], div: int, meter: str, key: str) -> str:
 
 def _empty_score(measures: list[Measure], marks: list[dict[str, str]], staves: int, clefs: dict[int, str]) -> bytes:
     root = ET.Element("score-partwise", version="4.0")
+    facts = ET.SubElement(ET.SubElement(root, "identification"), "miscellaneous")
+    ET.SubElement(facts, "miscellaneous-field", name=correct.MADE_FROM_NOTES)
     ET.SubElement(ET.SubElement(ET.SubElement(root, "part-list"), "score-part", id="P1"), "part-name")
     part = ET.SubElement(root, "part", id="P1")
     meter = key = None

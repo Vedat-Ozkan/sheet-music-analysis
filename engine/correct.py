@@ -10,9 +10,9 @@ from fractions import Fraction
 from music21.duration import Duration
 
 from engine import notes, tint
-from engine.beams import write_beams
+from engine.beams import beam_anew, write_beams
 from engine.errors import UserError
-from engine.midi_score import without_assumed_meter
+from engine.midi_score import MADE_FROM_MIDI, without_assumed_meter
 from engine.overlay import Box, PageLayout
 from engine.read_pdf import ASSUMED_PICKUP, GUESSED_METRE, guessed_times, has_fact, is_doubt_mark, without_fact
 from engine.render import Engraving, incoming_ties, load_toolkit, musicxml_text, score_index, shorten_ties
@@ -33,6 +33,7 @@ class CorrectionFault(Exception):
     pass
 
 
+MADE_FROM_NOTES = "built-from-note-lists"
 BEFORE_TIME = {"footnote", "level", "divisions", "key"}
 SLUR_NUMBERS = range(1, 17)
 ORNAMENT_TAGS = {"tr": "trill-mark", "mu": "inverted-mordent", "ml": "mordent", "tu": "turn", "tl": "inverted-turn"}
@@ -124,7 +125,7 @@ def _drop_absent_parts(part_list: ET.Element | None, kept: str) -> None:
 
 def bars_from_musicxml(score: bytes, first: int, last: int | None = None, *, part: str | None = None) -> str:
     _, selected, index = _read(score, part)
-    return _bars_from_index(selected, index, first, last)
+    return _bars_from_index([selected], index, first, last)
 
 
 def _durations(note_list: str) -> set[Fraction]:
@@ -134,8 +135,12 @@ def _durations(note_list: str) -> set[Fraction]:
             for token in line.split(":", 1)[1].split() if token.isdigit()}
 
 
-def _bars_from_index(selected, index, first, last=None, *, include_pickup=True):
-    staves = max([int(e.text) for e in selected.findall("measure/attributes/staves")] or [1])
+def bars_to_edit(score: bytes, index: ScoreIndex, first: int, last: int) -> str:
+    return _bars_from_index(ET.fromstring(musicxml_text(score)).findall("part"), index, first, last)
+
+
+def _bars_from_index(parts, index, first, last=None, *, include_pickup=True):
+    staves = sum(max([int(e.text) for e in part.findall("measure/attributes/staves")] or [1]) for part in parts)
     text = notes.encode(index, first, last if last is not None else first, include_pickup=include_pickup)
     div = index.ppq
     lines = []
@@ -153,7 +158,7 @@ def _bars_from_index(selected, index, first, last=None, *, include_pickup=True):
             finish()
             measure = index.bar(notes.bar_line_name(line))
             seen = set()
-        elif ":" in line:
+        elif ":" in line and not line.startswith("x:"):
             staff, voice = notes.voice_label(line.split(":")[0])
             seen.add(staff)
             events = [e for e in measure.events if e.staff == staff and e.layer == voice and e.pitch]
@@ -203,6 +208,7 @@ def _written_on_bar_lines(corrected: str, index: ScoreIndex, sign: str) -> list[
 
 def _write_time_signatures(root: ET.Element, whole: ScoreIndex, wanted: dict[int, str]) -> bool:
     written, new, before = False, None, ""
+    wanted = _upbeat_with_its_first_bar(whole, wanted)
     for measure in whole.measures:
         if measure.meter != before:
             new = None
@@ -225,6 +231,13 @@ def _write_time_signatures(root: ET.Element, whole: ScoreIndex, wanted: dict[int
             if starts:
                 _write_time_signature(bars[places[0] - 1], asked)
     return written
+
+
+def _upbeat_with_its_first_bar(whole: ScoreIndex, wanted: dict[int, str]) -> dict[int, str]:
+    upbeat, *rest = whole.measures
+    if upbeat.is_pickup and rest and rest[0].index in wanted and rest[0].meter == upbeat.meter:
+        return {upbeat.index: wanted[rest[0].index], **wanted}
+    return wanted
 
 
 def _write_time_signature(bar: ET.Element, meter: str) -> None:
@@ -252,7 +265,7 @@ def _refuse_another_bar_length(wanted: list[tuple[Measure, str]]) -> None:
 
 
 def _same_notes(selected: ET.Element, index: ScoreIndex, supplied: Measure) -> bool:
-    reference = notes.decode(_bars_from_index(selected, index, index.bar(supplied.name).number)).bar(supplied.name)
+    reference = notes.decode(_bars_from_index([selected], index, index.bar(supplied.name).number)).bar(supplied.name)
 
     def sounding(bar: Measure) -> list[tuple]:
         return [(e.staff, e.layer, e.onset, e.duration, e.pitch, e.grace, e.tied, e.attack) for e in bar.events]
@@ -337,6 +350,8 @@ def replace_bars(score: bytes, corrected: str, *, part: str | None = None) -> by
                 if guessed and not guessed_times(root):
                     without_fact(root, GUESSED_METRE)
                     without_assumed_meter(root)
+                if has_fact(root, MADE_FROM_NOTES) or has_fact(root, MADE_FROM_MIDI):
+                    beam_anew(root)
                 root, selected, index = _read(ET.tostring(root), part)
         replacements = {}
         current = None
@@ -374,7 +389,7 @@ def replace_bars(score: bytes, corrected: str, *, part: str | None = None) -> by
         for number, voices in replacements.items():
             original = index.measure(number)
             name = original.name
-            canonical = _bars_from_index(selected, index, number, include_pickup=False)
+            canonical = _bars_from_index([selected], index, number, include_pickup=False)
             supplied = decoded.bar(name)
             canonical_voices = {line.split(":", 1)[0] for line in canonical.splitlines() if ":" in line}
             if (_same_notes(selected, index, supplied)
@@ -771,12 +786,17 @@ def review_correction(before: bytes, after: bytes, *, part: str | None = None) -
         marked |= {(corrected.number, e.staff + above, e.onset, e.duration, e.pitch, e.tied, e.grace)
                    for e in _changed_events(original, corrected)}
     ranges = []
-    for number in changed:
+    for number in sorted({*changed, *_bar_after_a_retimed_upbeat(new, retimed)}):
         if ranges and number == ranges[-1][1] + 1:
             ranges[-1] = (ranges[-1][0], number)
         else:
             ranges.append((number, number))
     return CorrectionReview(printed, ranges, [_engrave_marked(after, bounds, marked) for bounds in ranges], descriptions)
+
+
+def _bar_after_a_retimed_upbeat(index: ScoreIndex, retimed: dict[int, list[str]]) -> list[int]:
+    upbeat, *rest = index.measures
+    return [bar.number for bar in rest[:1] if upbeat.is_pickup and upbeat.number in retimed]
 
 
 def _time_signature_notes(old: ScoreIndex, new: ScoreIndex) -> dict[int, list[str]]:

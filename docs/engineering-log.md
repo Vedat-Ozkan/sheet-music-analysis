@@ -6768,6 +6768,28 @@ No tool description changed, so the golden wire files are as they were.
 **Limits.** When one part of a split bar has a second voice and the other has not, the missing part is drawn with a rest that is not printed, as already happens at a page turn. A split bar whose second part starts a new key signature, time signature or ending bracket still becomes two bars, so the bars after it are numbered one too high, and nobody is told. Correcting a bar in the chat drops its pause signs, because the notes the chat is given do not show them. Verses 2 to 5 of a hymn, double and final bar lines, and one note head with two stems are still not asked for.
 
 **NOT RUN.** No reader has read a page with the new instructions, so whether Sonnet now places the chord names, writes the new signs and corrects a bar after a reminder is not known. The full suite (left to GitHub).
+### 326. Time signatures, upbeats, beams and keys: six faults from the cold reviews (2026-12-19, branch `fix-time-signatures`, nothing deployed)
+
+**Upbeat left in the wrong time signature.** A time signature corrected on bar 1 was written from bar 1 on, so an upbeat before it kept the wrong one and the "worked out" sentence stayed. When the bar after an upbeat is corrected and both stood under the same time signature, the upbeat now changes too. The Dvořák Op. 8 No. 1 scan reading with a guessed 3/4, corrected to 6/8 on bar 1: before, bar 0 in 3/4 and bars 1 to 16 in 6/8; now all in 6/8 and the sentence is gone. The picture to check shows the upbeat with the bar after it; the review found it showed the upbeat alone.
+
+**A MIDI file's upbeat lost without a word.** When most of the length fell on the file's own beat 1, the bar lines were taken as certain, however close another beat came. They are now certain only when beat 1 has 1.5 times the length of every other point, the measure already used for moving them. No bar line moves differently. 217 scores written as MIDI by music21 (150 first files of its Bach collection and our test data, those that could be used):
+
+| | Scores | Before: right / wrong and told / wrong and silent | Now |
+|---|---|---|---|
+| with an upbeat | 143 | 42 / 90 / 11 | 42 / 99 / 2 |
+| no upbeat | 74 | 72 / 2 / 0 | 72 / 2 / 0 |
+
+**What got worse:** pieces without an upbeat whose right bar lines carry the "may start with a few notes" note rose from 34 to 46 of 74. A limit of 1.2 would add about 5 instead of 12, but leave two more lost upbeats silent.
+
+**Beams of the old time signature.** Only rewritten bars were beamed anew. Scores built from a careful reading now carry the mark `built-from-note-lists`, MIDI scores already carried one, and after a corrected time signature all beams of such a score are written again. Dvořák's Silhouette No. 1, page 3, misread as 3/4 and corrected to 6/8, now has the same beams as when read as 6/8 at once. Beams from a print or the user's own file stay. A score of ours that the user changes in another program and sends back may still hold our mark; its beams are then written again too. An upbeat to a later section is not changed with the bar after it. Careful readings stored before this change have no mark and keep their old beams.
+
+**6/16, 9/16 and 12/16.** `is_compound` in `engine/score.py` is now the only rule for beat lengths, beams and missed triplets. The Medtner page in 12/16 is counted in dotted eighths, not sixteenths, so beat numbers and the speed of tempo words change there. `eval/audio.py` keeps its own line, which writes out "/8" time signatures only.
+
+**Keys in words.** "E flat major", "F sharp minor", "A-flat major" and "B flat" are read, also in a student's own analysis, which had a second description of a key; before, they were not.
+
+**Bars refused when sent back.** After a refused correction the chat gets the bars "to edit", but that list left out empty staves, and also the rests at the end of a voice. Either made the next try fail. The list now holds both. One note changed in each bar handed out, refused before and after: Mozart K. 545 scan reading 24 and 7 of 40, Dvořák 2 and 0 of 17, Chopin 4 and 0 of 25. The 7 are bars with a clef or key change inside, a separate limit. A list the chat writes itself without an empty staff is still refused, and the answer then shows the whole bar. **Limit, as before:** for a score with several parts the list counts staves through the whole score, so it is still refused; with a part named, no list is shown.
+
+**Checks.** About 2,000 tests in 19 files for corrections, reading by note list, MIDI, beams, piano version, export, playing, part writing and awkward files pass; one is skipped (40 minutes long). New tests use the Dvořák, Mozart, Chopin, Medtner and Bach files of the test data. `tools/diff_check.py`, four areas, against the release set: 305 inputs, 0 changed. After the review: 318 tests for corrections, reviews of corrections and key reading pass. **NOT RUN:** the full suite, the PDF reader, homr, real chats.
 
 ## Reproducing
 

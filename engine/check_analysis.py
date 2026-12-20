@@ -13,7 +13,7 @@ from engine.comparison import Label, from_annotations, matches, sounding
 from engine.score import midi
 from engine.score import Measure, PositionError, ScoreIndex, beat_length, fifths_of_signature, musicxml_meter, read_key
 
-KEY_NAME = r"[A-Ga-g][#b♯♭-]*(?:\s+(?:major|minor|maj|min))?"
+KEY_NAME = r"[A-Ga-g](?:[ -]?(?:flat|sharp)\b|[#b♯♭-]*)(?:\s+(?:major|minor|maj|min))?"
 ROMAN = re.compile(r"[#b-]*(?:VII|III|VI|IV|II|V|I|vii|iii|vi|iv|ii|v|i)(?:o|ø|\+)?M?(?:753|53|65|64|43|42|13|11|9|7|6|2)?")
 TOKEN = re.compile(
     rf"(?P<bar>\b(?:bar|measure|m\.?)\s*(\d+(?:[a-z]\b)?)(?:\.(\d+(?:\.\d+)?))?)"
