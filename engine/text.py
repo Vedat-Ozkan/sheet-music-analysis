@@ -68,7 +68,19 @@ def pretty_key(key: str) -> str:
     return key[:1] + key[1:].translate(SYMBOLS)
 
 
+NAME_GOES_ON = r"(?=$|[^a-z]|m|dim|dom|aug|sus|add|alt|no\d|o\d|o$)"
+NOTE_SIGN = rf"(?<![A-Za-z])(?:[A-G](?:bb?|##?){NAME_GOES_ON}|[a-g]#(?![A-Za-z\d]))"
+FIGURE_SIGN = r"(?:(?<=[\d(,])|(?<=add))(?:bb?|##?)(?=(?:[2-79]|11|13)(?!\d|[-–]\d))"
+NUMERAL_SIGN = r"(?<![A-Za-z])(?:bb?|##?)(?=(?:[IV]+|[iv]+)(?:$|(?!-[a-z])[^a-z]|maj|dim|aug|sus|o\d|o$))"
+SPELLED_SIGN = re.compile("|".join((NOTE_SIGN, FIGURE_SIGN, NUMERAL_SIGN)))
+
+
+def with_signs(words: str) -> str:
+    return SPELLED_SIGN.sub(lambda found: found[0].translate(SYMBOLS), words)
+
+
 FIGURE = 0.72
+FIGURES = re.compile(r"1[0-3]|\d")
 SUSPENSION = re.compile(r"^\d+[–-]\d+$")
 
 
@@ -92,6 +104,7 @@ def _numeral_chunks(part: str, size: float, x: float, bold: bool, inversion_lett
         part, letter = part[:-1], part[-1]
     match = NUMERAL.match(part)
     if not match:
+        part = with_signs(part)
         return [Chunk(part, x, 0, size, bold)], x + width(part, size, bold)
     chunks: list[Chunk] = []
     base = match["accidental"].translate(SYMBOLS) + ("V" if match["root"] == "Cad" else match["root"])
@@ -103,7 +116,7 @@ def _numeral_chunks(part: str, size: float, x: float, bold: bool, inversion_lett
         quality_size = size * (0.62 if raised else 1)
         chunks.append(Chunk(symbol, x, -size * 0.34 if raised else 0, quality_size, bold))
         x += width(symbol, quality_size, bold)
-    figures = list(match["figures"]) if rows is None else list(rows)
+    figures = FIGURES.findall(match["figures"]) if rows is None else list(rows)
     if suspension:
         figures.append(suspension)
     if figures:
@@ -120,7 +133,7 @@ CONTINUATION = re.compile(r"^~\d+$")
 
 def _continuation(digits: str, size: float, bold: bool) -> tuple[list[Chunk], float]:
     dash = width("-", size * FIGURE, bold) + size * 0.12
-    figures, advance = stack(list(digits), dash, size, bold)
+    figures, advance = stack(FIGURES.findall(digits), dash, size, bold)
     dashes = [Chunk("-", 0, figure.dy, figure.size, bold) for figure in figures]
     return figures + dashes, dash + advance
 
@@ -147,6 +160,7 @@ def numeral(label: str, size: float, bold: bool = False, *, inversion_letters: b
                                          suspension if last else None)
         chunks.extend(part_chunks)
     if note:
+        note = with_signs(note)
         note_size = size * 0.7
         x += size * 0.25
         chunks.append(Chunk(note, x, 0, note_size, bold))

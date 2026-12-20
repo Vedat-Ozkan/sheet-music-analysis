@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 from PIL import Image
+from pypdf import PdfReader
 
 from engine import overlay, page_key, part_writing, text
 from engine.annotate import render
@@ -527,6 +528,13 @@ def test_page_key_names_exactly_the_marks_on_the_page(chopin, chopin_annotations
         assert unused not in key, unused
     for left_out in ("the key", "the chord’s job", "tonic", "a phrase", "where a note moves", "not part of the chord"):
         assert left_out not in key, left_out
+
+
+def test_the_pdf_says_its_callouts_are_explained_in_the_chat_and_the_card_says_below(chopin, chopin_annotations):
+    engraving = render(chopin, chopin_annotations, measures=(1, 8), key=True)
+    printed = " ".join(page.extract_text() for page in PdfReader(io.BytesIO(engraving.pdf())).pages)
+    assert "explained in the chat" in printed and "see below" not in printed
+    assert "see below" in _key_text(engraving.preview.svgs[-1])
 
 
 def test_page_key_names_exactly_the_part_writing_codes_drawn():

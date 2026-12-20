@@ -6854,6 +6854,35 @@ The last rule puts 224 bars right and 44 wrong against the number. Files that gi
 - Why the engraver misjudges the width was not traced; it happens inside the engraver.
 
 **What else changed.** Old and new code over 41 test scores (whole and two excerpts, card and PDF) and 189 people's files (notes only). Notes: only the scores above, the Ravel reading (time unit) and two bars of a nocturne whose rest without a type is now read. Lines: 4 scores. The ballade excerpt and a correction test score lose bars that stood alone on a line; another copy of the nocturne and the Ravel reading, which were close to crushed, are spread out (smallest note spacing 1.02 to 1.65 and 1.04 to 1.5).
+### 325. Five small faults on the drawn page (2026-12-19, branch `fix-page-wording`, nothing deployed)
+
+All five were seen on pages real users got this week.
+
+**1. "See below" with nothing below it.** The key at the foot of the PDF said "see below" beside the numbered circle, but the explanations are only in the chat (3 people in one group of ten, 6 more in another). The PDF now says "explained in the chat". The card keeps "see below", the owner's choice in entry 183: there the chat's text does stand below. The PNG download is the card's picture, so it still says "see below".
+
+**2. 13 and 11 as stacked digits.** `_numeral_chunks` split the figures into single digits, so a 13th chord read like a figured-bass 1 over 3. The figures 10 to 13 are now one number; 65, 43, 42 and the like are stacked as before.
+
+**3. "Bbm" with a letter b.** Keys and numerals had real signs, chord names did not. `text.with_signs` now sets them after a note letter, before a figure inside a chord name (♭9, ♯11) and before a whole numeral (♭VImaj7). The same holds for the words on brackets, arrows and cadence boxes ("B♭ pedal"). The first version took any b or # before a digit or an i, and the review showed it turning "bitonal" into "♭itonal" and a phrase "b1" into "♭1"; ordinary words are now left alone and pinned in a test. The second review found a few more ("bi-tonal", "Theme A (bb2-5)", "Abnormal"), now left alone too. Still changed: "Cb. pedal" for double basses, which looks like C flat, and "a1,b2" without a space. Left plain: lower-case "bb minor", because "bb" also means bars, and a figure standing alone after a space ("V7 b9"). All 119 different labels with a b or # in this week's users' analyses come out without a letter b or # left. The text, MusicXML and log keep the label as the chat wrote it.
+
+**4. The PDF of a reading had no shading.** Not a decision: neither this log nor the changelog mentions it, and the code has made the PDF from the unshaded drawing since the first version. The PDF now shades the bars the card shades, with the line "may be misread from the PDF; check it against the original" at its foot. A reading stored before this keeps its old PDF.
+
+**5. A one-note pickup was bar 1.** `number_packed_pickup` (entry 298) compares how far the first and last notes of the bars lie apart. One note has no such distance, and the rule left those bars alone on purpose: a whole bar with one chord, misread as short, looks the same. The width of the bar tells them apart. When the opening notes stand in one column, the rule now compares the room from the first printed note or rest to the bar line, with the same limit of a third of the next two bars. No known width, no change.
+
+Measured on 375 stored readings with a correct score:
+
+| Bars whose notes stand in one column, two full bars after them | Number | Room against the next bars | Under the limit |
+|---|---|---|---|
+| real pickups (all marked by the reader itself) | 48 | 0.09 to 0.51 | 43 |
+| whole bars that open a piece | 10 | 0.46 to 1.0 | 0 |
+| whole bars anywhere | 178 | from 0.27 | 2, none of them misread as short |
+
+Over 1,128 stored readings (the test data, this week's users and older runs, several of one piece) the only change from `main` is Bach's Allemande from a user. Its first page, compared with the original, is now numbered as printed (bars 1 to 10).
+
+**What the second review found.** The first version measured from the first note and ignored rests before it. A user's choir score (12/8) opens with a full bar of rests and one upbeat note; the reader laid the rests over each other, so the bar is short and its note stands just before the bar line. With its 12/8 read, that version made it bar 0 and every number one too low. It stayed right only because the reader had missed the 12/8. Counting the rest keeps it bar 1. The shape is pinned in a test on our own scan, as users' files stay out of the repository.
+
+**Limits.** The older rule for several notes (entry 298) is unchanged and still ignores rests: a full bar of rests that ends in two or more upbeat notes, misread as short, can become bar 0. Counting rests there lost a real pickup (Tchaikovsky Op. 37 No. 8, which opens with a rest), and the places alone do not tell the two apart. Every pickup these rules make stays shaded. A half-bar pickup with its notes spread out (another user's file, 68 against 146) is still bar 1.
+
+**Checks.** Pickup, text, notation, drawing, ChatGPT flow and same-file tests: 425 passed, 4 skipped. After the correction of the sign rule: the text, pickup, notation and drawing tests, 392 passed, 4 skipped; the ChatGPT flow and awkward-input tests, 449 passed, 2 expected failures. Pages of three users' scores were looked at before and after. A second session reviewed faults 1 to 4; its finding is under 3. A third look, at the pickup rule and the corrected sign rule, found the two faults told above. After fixing them: 413 passed, 4 skipped (pickup, text, notation, drawing, same file) and 449 passed, 2 expected failures (ChatGPT flow, awkward inputs). These last fixes are not reviewed. **NOT RUN:** the full suite (GitHub runs it), `tools/diff_check.py`, real chats.
 
 ## Reproducing
 

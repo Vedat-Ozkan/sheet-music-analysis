@@ -640,7 +640,8 @@ class PageLayout:
             system, x = self.x_of(cadence.at)
         except NotOnPage:
             return
-        width = text.width(cadence.label, LABEL_SIZE) + 2 * NUMERAL_SIZE * 0.2
+        label = text.with_signs(cadence.label)
+        width = text.width(label, LABEL_SIZE) + 2 * NUMERAL_SIZE * 0.2
         height = LABEL_SIZE * 0.66 + 2 * NUMERAL_SIZE * 0.12
         moment = (self.index.measure(cadence.at.measure).index, cadence.at.beat)
         before = [item[2:] for item in self.numeral_seq if item[0][0] < moment[0] or (item[0][0] == moment[0] and item[0][1] <= moment[1] + 1e-6)]
@@ -656,7 +657,7 @@ class PageLayout:
         left = centre - width / 2
         self._add("rect", x=round(left), y=round(top), width=round(width), height=round(height),
                   fill="#ffffff", stroke=INK, stroke_width=LINE)
-        self._text(centre, top + height / 2 + LABEL_SIZE * 0.33, cadence.label, LABEL_SIZE, anchor="middle")
+        self._text(centre, top + height / 2 + LABEL_SIZE * 0.33, label, LABEL_SIZE, anchor="middle")
         self._reserve(system, Box(left, top, width, height), pad=30)
         self.shown.add(("cadence", cadence.label))
         self.cadence_bottom[system.index] = max(self.cadence_bottom.get(system.index, -1e9), top + height)
@@ -716,8 +717,9 @@ class PageLayout:
             except PositionError:
                 continue
             entry = unique.setdefault((mark.kind, first.id, second.id if second else None), [mark, []])
-            if mark.label and mark.label not in entry[1]:
-                entry[1].append(mark.label)
+            label = text.with_signs(mark.label or "")
+            if label and label not in entry[1]:
+                entry[1].append(label)
         entries = sorted(unique.values(), key=lambda entry: entry[0].kind != "bracket")
         pairs: dict[tuple, list] = {}
         for entry in entries:
@@ -1219,7 +1221,7 @@ class PageLayout:
             for piece in pieces:
                 self._span(piece.system, piece.x0, piece.x1)
         tick = -150 if below else 150
-        string = phrase.label
+        string = text.with_signs(phrase.label)
         size = PHRASE_LETTER_SIZE if re.fullmatch(r"[A-Za-z][′']?", string) else LABEL_SIZE
         label_width = text.width(string, size)
         label_y = 90 + size * 0.75 if below else -90

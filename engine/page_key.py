@@ -37,7 +37,7 @@ class Entry:
     boxed: bool = False
 
 
-def entries(shown: set[tuple[str, str]]) -> list[Entry]:
+def entries(shown: set[tuple[str, str]], printed: bool) -> list[Entry]:
     found: dict[str, list[str]] = {}
     for kind, code in sorted(shown):
         found.setdefault(kind, []).append(code)
@@ -55,14 +55,14 @@ def entries(shown: set[tuple[str, str]]) -> list[Entry]:
     if "region" in found:
         result.append(Entry("region", "a passage named by what it is built on"))
     if "callout" in found:
-        result.append(Entry("callout", "see below"))
+        result.append(Entry("callout", "explained in the chat" if printed else "see below"))
     if "shaded" in found:
         result.append(Entry("shaded", "may be misread from the PDF; check it against the original"))
     return result
 
 
 def draw(layouts: list[PageLayout], layout: PageLayout, size: float = PRINT_SIZE, foot: float | None = None) -> bool:
-    pieces = entries(set().union(*(page.shown for page in layouts)))
+    pieces = entries(set().union(*(page.shown for page in layouts)), printed=foot is not None)
     if not pieces:
         return False
     over = layout.over
@@ -83,7 +83,7 @@ def draw(layouts: list[PageLayout], layout: PageLayout, size: float = PRINT_SIZE
 
 
 def height(layouts: list[PageLayout], left: float, right: float, size: float = PRINT_SIZE) -> float:
-    pieces = entries(set().union(*(page.shown for page in layouts)))
+    pieces = entries(set().union(*(page.shown for page in layouts)), printed=True)
     if not pieces:
         return 0.0
     pen = _Pen(None, left, right, 0.0, size)

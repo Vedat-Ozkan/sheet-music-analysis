@@ -1977,9 +1977,9 @@ async def read_pdf_card(data: bytes, digest: str, source: str, arrived: bool, pe
         index = score_index(score)
         named = ([index.measure(bar).printed for bar in spots[0]], spots[1])
         to_shade = pdf_reader.shaded_bars(score, spots[0])
-        plain = render(score, AnnotationList(annotations=[]))
-        output_checks.check_reading(score, reading["pages"], plain.page_count)
-        return (pdf_reader.preview(score, spots=spots), plain,
+        printed = render(score, AnnotationList(annotations=[]), shaded_bars=to_shade, key=True)
+        output_checks.check_reading(score, reading["pages"], printed.page_count)
+        return (pdf_reader.preview(score, spots=spots), printed,
                 pdf_reader.notice(score, reading["scan"] and not photo, reading["skipped"], named, reading.get("low_resolution", False),
                                   opening=READING_SHOWN + (PHOTO_WARNING if photo else "")) + pdf_reader.unread_pages(reading.get("read_pages", list(range(1, reading["pages"] + 1))), reading.get("no_music", []), reading.get("of_pages", reading["pages"]), CAREFUL_PAGES),
                 index.name_span, len(index.measures), to_shade, [index.measure(bar).printed for bar in to_shade])

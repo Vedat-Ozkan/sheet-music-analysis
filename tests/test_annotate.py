@@ -89,8 +89,8 @@ def test_chord_symbols_and_regions_for_music_roman_numerals_do_not_fit(chopin):
         }
     )
     svg = render(chopin, annotations, measures=(1, 2)).svgs[0]
-    assert ">Ebmaj7<" in svg and ">C7(#11)<" in svg and ">E<" in svg
-    assert "stroke-dasharray" in svg and ">pedal on Eb<" in svg
+    assert ">E♭maj7<" in svg and ">C7(♯11)<" in svg and ">E<" in svg
+    assert "stroke-dasharray" in svg and ">pedal on E♭<" in svg
     assert ">tonic<" not in svg and ">dominant<" not in svg
 
 
