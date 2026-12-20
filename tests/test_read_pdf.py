@@ -424,6 +424,14 @@ def test_a_bar_with_both_hands_written_on_one_staff_is_not_shaded():
     assert problem_spots(two_voices) == ([], False)
 
 
+def test_an_empty_staff_beside_two_voices_of_which_one_is_too_short_is_shaded():
+    score = piano([BOTH_HANDS, ([], [*sounding(QUARTER, voice=6), *sounding(WHOLE, voice=5)]), BOTH_HANDS])
+    short_voice = b"<voice>6</voice><type>quarter</type><staff>2</staff></note>"
+    overlaid = score.replace(short_voice, short_voice + b"<backup><duration>1</duration></backup>")
+    assert overlaid != score
+    assert problem_spots(overlaid) == ([2], False)
+
+
 def test_a_short_first_bar_with_both_staves_equally_short_is_not_shaded():
     pickup = (sounding(QUARTER), sounding(QUARTER, voice=5))
     score = piano([pickup, BOTH_HANDS, BOTH_HANDS]).replace(b'<measure number="1">', b'<measure number="0" implicit="yes">')

@@ -321,8 +321,10 @@ def _is_unfilled(staff: tuple[int, str], staves: dict[tuple[int, str], list[Writ
     if any(event.whole_bar_rest for event in own):
         return False
     beside = [events for other, events in staves.items() if other[0] == staff[0] and other != staff]
+    bar_end = max((event.end for events in staves.values() for event in events if not event.whole_bar_rest), default=Fraction(0))
     if not own:
-        return not any(len({event.voice for event in events}) > 1 for events in beside) and any(staves.values())
+        both_hands = any(len({event.voice for event in events if event.end >= bar_end - TOLERANCE}) > 1 for events in beside)
+        return not both_hands and any(staves.values())
     voices = {event.voice for event in own}
     crossing = [event for events in beside for event in events if event.voice in voices]
     reached = Fraction(0)
@@ -330,7 +332,7 @@ def _is_unfilled(staff: tuple[int, str], staves: dict[tuple[int, str], list[Writ
         if event.start > reached + TOLERANCE:
             return True
         reached = max(reached, event.end)
-    return reached < max(event.end for events in staves.values() for event in events if not event.whole_bar_rest) - TOLERANCE
+    return reached < bar_end - TOLERANCE
 
 
 def _full_bar(measure: ET.Element) -> Fraction | None:
