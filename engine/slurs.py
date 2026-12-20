@@ -11,6 +11,7 @@ from engine.score import midi
 from engine.score import ScoreIndex
 
 SLUR = re.compile(r'<g id="([^"]+)" class="slur"[^>]*>\s*<path d="M([-\d.]+),([-\d.]+) C([-\d.]+),([-\d.]+) ([-\d.]+),([-\d.]+) ([-\d.]+),([-\d.]+)')
+OVER_A_LINE_BREAK = re.compile(r'class="slur id-([^" ]+) spanning"')
 BOX = re.compile(r'class="(stem|note|tupletNum|tie) bounding-box"[^>]*>\s*<rect x="([-\d.]+)" y="([-\d.]+)" height="([-\d.]+)" width="([-\d.]+)"')
 POLYGON = re.compile(r'<polygon points="([^"]+)"')
 SVG = "{http://www.w3.org/2000/svg}"
@@ -22,14 +23,19 @@ UNIT = 180
 
 def untangle(toolkit, relayout: Callable[[str], None]) -> None:
     mei = toolkit.getMEI()
-    sides = _sides(mei, [toolkit.renderToSVG(page) for page in range(1, toolkit.getPageCount() + 1)])
+    sides, between_staves = _sides(mei, [toolkit.renderToSVG(page) for page in range(1, toolkit.getPageCount() + 1)])
     for slur, side in sides.items():
         mei = _set(mei, slur, "curvedir", side)
     if sides:
         relayout(mei)
+    if between_staves:
+        mei = _bend_both_ways(toolkit, relayout, mei, between_staves)
     lifted: dict[str, int] = {}
     for _ in range(4):
-        lift = {slur: need for slur, need in _collisions(toolkit).items() if need > 0}
+        lift = {slur: need for slur, (need, _) in _collisions(toolkit).items() if need > 0 and slur not in between_staves}
+        if lift:
+            broken = _over_line_breaks(toolkit)
+            lift = {slur: need for slur, need in lift.items() if slur not in broken}
         if not lift:
             return
         for slur, (height, need) in _heights(toolkit, lift).items():
@@ -39,7 +45,25 @@ def untangle(toolkit, relayout: Callable[[str], None]) -> None:
         relayout(mei)
 
 
-def _sides(mei: str, svgs: list[str]) -> dict[str, str]:
+def _bend_both_ways(toolkit, relayout: Callable[[str], None], mei: str, between_staves: set[str]) -> str:
+    one_way = {slur: hits for slur, (_, hits) in _collisions(toolkit).items() if hits and slur in between_staves}
+    if not one_way:
+        return mei
+    bent = mei
+    for slur in one_way:
+        bent = _set(bent, slur, "curvedir", "mixed")
+    relayout(bent)
+    both_ways = {slur: hits for slur, (_, hits) in _collisions(toolkit).items()}
+    better = [slur for slur, hits in one_way.items() if both_ways.get(slur, hits) < hits]
+    if len(better) == len(one_way):
+        return bent
+    for slur in better:
+        mei = _set(mei, slur, "curvedir", "mixed")
+    relayout(mei)
+    return mei
+
+
+def _sides(mei: str, svgs: list[str]) -> tuple[dict[str, str], set[str]]:
     index = ScoreIndex(mei)
     events, start = {}, {}
     time = Fraction(0)
@@ -53,7 +77,8 @@ def _sides(mei: str, svgs: list[str]) -> dict[str, str]:
         for id in re.findall(r'<note\b[^>]*xml:id="([^"]+)"', match.group(0)):
             if id in events:
                 events[id] = replace(events[id], staff=int(staff))
-    first_note = {chord: note for chord, note in re.findall(r'<chord\b[^>]*xml:id="([^"]+)"[^>]*>\s*<note\b[^>]*xml:id="([^"]+)"', mei)}
+    first_note = {chord: note for chord, note in re.findall(r'<chord\b[^>]*xml:id="([^"]+)"[^>]*>(?:(?!</chord>).)*?<note\b[^>]*xml:id="([^"]+)"', mei, flags=re.S)}
+    beam_of = {id: number for number, beam in enumerate(re.findall(r"<beam\b.*?</beam>", mei, flags=re.S)) for id in re.findall(r'<note\b[^>]*xml:id="([^"]+)"', beam)}
     crossing = []
     for first, last in re.findall(r'<beamSpan\b[^>]*startid="#([^"]+)"[^>]*endid="#([^"]+)"', mei):
         first, last = first_note.get(first, first), first_note.get(last, last)
@@ -61,29 +86,37 @@ def _sides(mei: str, svgs: list[str]) -> dict[str, str]:
             crossing.append((written[first], start[first], start[last]))
     stems = _stem_directions(svgs)
     drawn = {slur for svg in svgs for slur, *_ in SLUR.findall(svg)}
-    sides = {}
+    sides, between_staves = {}, set()
     for tag in re.findall(r"<slur\b[^>]*/>", mei):
-        ids = dict(re.findall(r'\b(xml:id|startid|endid)="#?([^"]+)"', tag))
+        ids = dict(re.findall(r'\b(xml:id|startid|endid|curvedir)="#?([^"]+)"', tag))
         if ids.get("xml:id") not in drawn or "startid" not in ids or "endid" not in ids:
             continue
         a, b = (events.get(first_note.get(ids[key], ids[key])) for key in ("startid", "endid"))
-        if not a or not b or a.staff != b.staff or start[b.id] < start[a.id]:
+        if not a or not b or start[b.id] < start[a.id]:
+            continue
+        if a.staff != b.staff:
+            between_staves.add(ids["xml:id"])
             continue
         t0, t1 = start[a.id], start[b.id]
         voice = [e for e in events.values() if e.staff == a.staff and e.layer == a.layer and e.pitch and t0 <= start[e.id] <= t1]
-        others = [
+        other_layers = [
             e for e in events.values()
-            if e.staff == a.staff and e.layer != a.layer and e.pitch and start[e.id] < t1 + (b.duration or 0) and start[e.id] + e.duration > t0
+            if e.staff == a.staff and e.layer != a.layer and start[e.id] < t1 + (b.duration or 0) and start[e.id] + e.duration > t0
         ]
+        others = [e for e in other_layers if e.pitch]
+        under_one_beam = a.id in beam_of and beam_of[a.id] == beam_of.get(b.id)
+        beside_rests_only = other_layers and not others
         if any(written[a.id] == line and written[b.id] == line and t_first <= t0 and t1 <= t_last for line, t_first, t_last in crossing):
             side = "above"
+        elif "curvedir" in ids and (not under_one_beam or beside_rests_only):
+            side = ids["curvedir"]
         elif others:
             side = "above" if _top_line(voice, start) >= _top_line(others, start) else "below"
         else:
-            directions = {stems[e.id] for e in voice if e.id in stems}
+            directions = {stems[e.id] for e in ([a] if a.grace and t0 == t1 else voice) if e.id in stems}
             side = "below" if directions == {"up"} else "above"
         sides[ids["xml:id"]] = side
-    return sides
+    return sides, between_staves
 
 
 def _top_line(events, start) -> float:
@@ -141,16 +174,20 @@ def _curves(toolkit):
             yield slur, tuple(map(float, numbers)), boxes, beams
 
 
-def _collisions(toolkit) -> dict[str, float]:
+def _over_line_breaks(toolkit) -> set[str]:
+    return {slur for page in range(1, toolkit.getPageCount() + 1) for slur in OVER_A_LINE_BREAK.findall(toolkit.renderToSVG(page))}
+
+
+def _collisions(toolkit) -> dict[str, tuple[float, int]]:
     result = {}
     for slur, (x0, y0, x1, y1, x2, y2, x3, y3), boxes, beams in _curves(toolkit):
         steps = max(int(abs(x3 - x0) / STEP), 10)
         points = [_bezier(t / steps, x0, y0, x1, y1, x2, y2, x3, y3) for t in range(steps + 1)]
         middle = [p for p in points if x0 + (x3 - x0) * END_ZONE < p[0] < x3 - (x3 - x0) * END_ZONE]
         above = points[len(points) // 2][1] < (y0 + y3) / 2
-        need = 0.0
+        need, hits = 0.0, 0
         if not middle:
-            result[slur] = need
+            result[slur] = need, hits
             continue
         left, right = min(px for px, _ in middle), max(px for px, _ in middle)
         top, bottom = min(py for _, py in middle) - CLEAR, max(py for _, py in middle) + CLEAR
@@ -159,14 +196,18 @@ def _collisions(toolkit) -> dict[str, float]:
         near_beams = [beam for beam in beams if min(x for x, _ in beam) <= right and left <= max(x for x, _ in beam)
                       and min(y for _, y in beam) <= bottom and top <= max(y for _, y in beam)]
         for px, py in middle:
+            blocked = False
             for _, bx, by, bw, bh in obstacles:
                 if bx - CLEAR <= px <= bx + bw + CLEAR and by - CLEAR <= py <= by + bh + CLEAR:
+                    blocked = True
                     need = max(need, py - (by - CLEAR) if above else (by + bh + CLEAR) - py)
             for beam in near_beams:
                 if any(_inside(px, py + dy, beam) for dy in (-CLEAR, 0, CLEAR)):
+                    blocked = True
                     ys = [y for _, y in beam]
                     need = max(need, py - (min(ys) - CLEAR) if above else (max(ys) + CLEAR) - py)
-        result[slur] = need
+            hits += blocked
+        result[slur] = need, hits
     return result
 
 
