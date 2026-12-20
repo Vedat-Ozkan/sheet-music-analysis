@@ -6656,7 +6656,7 @@ These are people's transcriptions of editions, not the prints themselves. Brahms
 - it is blank through the whole piece (a worksheet with an empty bass staff),
 - it has a whole-bar rest,
 - its own voice goes on in the neighbouring staff, or
-- it is empty and the neighbouring staff carries two voices, so both hands are written there.
+- it is empty and two voices of the neighbouring staff last to the end of the bar, so both hands are written there.
 
 Bars before the first time signature that was read are also compared with the commonest bar length among them, if more than half of them have it. The staff check only shades; it does not take part in choosing between two readings.
 
@@ -6664,16 +6664,16 @@ Bars before the first time signature that was read are also compared with the co
 
 | Readings with a key | Bars | Shaded before | Newly shaded | Notes or lengths wrong | Only a rest missing | Bar is right |
 |---|---|---|---|---|---|---|
-| 291, stored 4 November | 10,028 | 1,827 | 330 | 178 | 117 | 35 (11%) |
-| 221, stored 7 November, same pieces | 9,660 | 1,710 | 272 | 133 | 104 | 35 (13%) |
+| 291, stored 4 November | 10,028 | 1,827 | 335 | 182 | 118 | 35 (10%) |
+| 221, stored 7 November, same pieces | 9,660 | 1,710 | 276 | 136 | 105 | 35 (13%) |
 
-No bar lost its shade. Of the scans' 85 new bars, 1 is right. Run on the 236 correct scores themselves, the new checks shade 17 bars, all in one Debussy song, *Le jet d'eau*. It prints 3/4 for the voice over 9/8 for the piano, and leaves out rests inside the piano part: in bar 2 the left hand starts in the middle of the bar with nothing printed before it. The first is handled (see the review below); the second cannot be told from lost music, so the 17 bars stay shaded.
+No bar lost its shade. Of the scans' 87 new bars, 1 is right. Run on the 236 correct scores themselves, the new checks shade 17 bars, all in one Debussy song, *Le jet d'eau*. It prints 3/4 for the voice over 9/8 for the piano, and leaves out rests inside the piano part: in bar 2 the left hand starts in the middle of the bar with nothing printed before it. The first is handled (see the review below); the second cannot be told from lost music, so the 17 bars stay shaded.
 
-**Measured on users' readings** (57 from 13 to 19 December, 3,743 bars): 1,519 bars shaded before, 134 more now, 54 of them in the 12-page score. 74 of the new bars were looked at beside the print; 72 could be compared. 70 are misread, about 23 of them by a lost rest only. 2 are right: the print leaves the rest of the staff blank.
+**Measured on users' readings** (57 from 13 to 19 December, 3,743 bars): 1,519 bars shaded before, 135 more now, 55 of them in the 12-page score. 74 of the new bars were looked at beside the print; 72 could be compared. 70 are misread, about 23 of them by a lost rest only. 2 are right: the print leaves the rest of the staff blank.
 
-277 more stored readings from November and December (11,420 bars, some of them the same score twice) gain 631. The two scores that gain most, 53 and 37 bars, were sampled: all 16 bars looked at are misread.
+277 more stored readings from November and December (11,420 bars, some of them the same score twice) gain 635. The two scores that gain most, 54 and 38 bars, were sampled: all 16 bars looked at are misread.
 
-**What got worse.** More yellow: 3 of the 57 users' readings and 25 of the 291 (mostly single lines of 3 to 7 bars) pass the half at which the chat says that much of the reading is doubtful. Prints that leave out rests get false shading; in the answer-key readings the Debussy song has most of it. An upbeat or a last bar with notes in one hand only, and nothing printed in the other staff, is shaded too.
+**What got worse.** More yellow: 3 of the 57 users' readings and 26 of the 291 (mostly single lines of 3 to 7 bars) pass the half at which the chat says that much of the reading is doubtful. Prints that leave out rests get false shading; in the answer-key readings the Debussy song has most of it. An upbeat or a last bar with notes in one hand only, and nothing printed in the other staff, is shaded too.
 
 **Running cost.** The choice between two readings counts bad bars and lets the second reading go on when the first has more than 3. The only part of this change it sees is the bars before the first time signature. Of 666 stored readings, 1 goes from 3 or fewer to more (a single page, 3 to 8).
 
@@ -6681,11 +6681,11 @@ No bar lost its shade. Of the scans' 85 new bars, 1 is right. Run on the 236 cor
 
 **Still unshaded.** Three lost dots in a 16-bar exercise whose time signature was not read and whose bass staff is blank: nothing on the page is left to compare with.
 
-In the 12-page score, bars 1, 2, 5, 6, 9, 10, 12, 16 and 19 are now shaded. Bars 11, 13, 14 and 15 are still not: each was read at half its length, with nothing in the bar that runs longer. Before the first time signature a short bar is not reported, and three of them would also pass as two halves of one bar. Bar 3 is not shaded either: its second bass note is lost, but the empty upper staff is excused because the lower one has two voices.
+In the 12-page score, bars 1, 2, 3, 5, 6, 9, 10, 12, 16 and 19 are now shaded. Bars 11, 13, 14 and 15 are still not: each was read at half its length, with nothing in the bar that runs longer. Before the first time signature a short bar is not reported, and three of them would also pass as two halves of one bar.
 
-**Review.** A cold reviewer set 127 newly shaded user bars beside the print: 74 have wrong notes or lengths or a lost staff, 51 have all notes right and only a printed rest missing (45 of them in the 12-page score and its overlapping copies), 2 are right. It found that a correct score with a 3/4 voice over a 9/8 piano had every bar shaded, because the bar's end was taken from the longest staff of all parts. Staves are now compared only within parts of the same bar length, with that score as a test. All the counts above were taken again after the fix for the answer-key readings, the users' readings and the correct scores: none changed.
+**Review.** A cold reviewer set 127 newly shaded user bars beside the print: 74 have wrong notes or lengths or a lost staff, 51 have all notes right and only a printed rest missing (45 of them in the 12-page score and its overlapping copies), 2 are right. It found that a correct score with a 3/4 voice over a 9/8 piano had every bar shaded, because the bar's end was taken from the longest staff of all parts. Staves are now compared only within parts of the same bar length, with that score as a test. That changed none of the counts. It also found that two voices excused an empty staff even when one of them was too short; both must now last to the end of the bar. That shades 5 more bars in the 291 readings, all misread, and bar 3 of the 12-page score. The counts above are those after both fixes.
 
-**Checks.** `tests/test_read_pdf.py`: 151 passed, 19 skipped (need the PDF reader). The Chopin Prelude reading in the test data gains bar 11, where the dotted half note of the melody is missing. The same file's 29 tests on the Chopin, Haydn, Kinkel and engraved pages with the real reader: passed. `tests/test_awkward.py` and `tests/test_picture_check.py`: 418 passed. Correcting, triplets, tuplet rests, structured results, the ChatGPT flow and the tool's own tests: 248 passed. After the review's fix only `tests/test_read_pdf.py` without the real reader, `tests/test_awkward.py`, correcting, structured results and the ChatGPT flow were run again: passed. **NOT RUN:** the full suite, `tools/diff_check.py`, the careful-reading and user-PDF tests, real chats, staging, a second review after the fix.
+**Checks.** `tests/test_read_pdf.py`: 152 passed, 19 skipped (need the PDF reader). The Chopin Prelude reading in the test data gains bar 11, where the dotted half note of the melody is missing, and the Grieg reading bars 15 and 52, where dots and a grace note are lost; both tests had expected no shade there. The same file's 29 tests on the Chopin, Haydn, Kinkel and engraved pages with the real reader: passed. `tests/test_awkward.py`: passed. Correcting, corrections under review, carried state, triplets, tuplet rests, structured results, the picture check, the ChatGPT flow and the tool's own tests: 295 passed. All of these were run after both fixes. **NOT RUN:** the full suite, `tools/diff_check.py`, the careful-reading and user-PDF tests, real chats, staging, a second review after the fix.
 
 ## Reproducing
 
