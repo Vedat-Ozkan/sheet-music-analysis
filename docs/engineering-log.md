@@ -6693,6 +6693,31 @@ The additions in 8 of the 33 editions were read one by one: all match the pitch 
 - Files written bar by bar (`score-timewise`) come out empty, as before.
 - Quarter tones without a sign get none, and key signatures given note by note (`key-step`) are not read. None of 1,022 stored scores has such a key; one has quarter tones.
 
+### 329. A noisy drawing cleaned up: rests, slurs, hairpins, beams, clefs and the space between systems (2026-12-20, branch `cleaner-engraving`, nothing deployed)
+
+**Problem.** The owner compared our drawing of Debussy's *La plus que lente*, bars 1-75, with the Durand print: rests on top of notes, slurs straight or on the wrong side, crescendo and diminuendo wedges over each other, stray letters "T", single flags where the print has beams, and too much space between systems. The file is a MusicXML copy from a public collection with faults of its own; the owner's print settled each doubt.
+
+**Causes and changes.**
+
+| Fault | Cause | Change |
+|---|---|---|
+| Rests on notes | The file gives rests fixed heights and the engraver obeys; without heights it still clashes elsewhere (28 rests in the Chopin ballade) | `engine/rests.py` measures the drawn page and moves a clashing rest to its own voice's side |
+| Slurs on the wrong side, 16 in these bars | Our rule replaced the side the file states | The stated side is kept, except inside one beam |
+| Slurs between staves drawn as slashes; halves of a slur over a line break flat or vertical | Our height setting, which the engraver applies to the whole slur | These slurs are redrawn in the finished page, round the marks in their way |
+| Wedges overlapping | One lost stop shifted every later one in the file; wedges ran through loudness marks | Stops are given back only on unambiguous evidence; a wedge ends at the next loudness mark (`engine/broken_marks.py`) |
+| "T" above the staff | Playback tempo markers typed by the transcriber | Left out when the tempo they carry shows what they are; the tempo stays |
+| Flags instead of beams | A voice that moves between the hands is cut in two by the exporter | The beam is joined or completed |
+| Clefs lost or misplaced inside a bar (also on main: 62 notes of the Chopin ballade at the wrong height) | A clean-up step deleted the first of two clefs; the import misplaced copies in other voices | `engine/clefs.py` places each clef by its time in the file |
+| Three systems a page | A fixed gap on top of the room kept for labels | Smaller gap, and room added only where marks come close |
+
+**Measured.** Overlapping wedges in 660 files: 715 pairs before, 0 after. Rests touching the other voice in the corpus survey: 74 before, 2 after. Notes whose drawn clef differs from the file's: 487 before, 209 after, most of the rest false alarms of the count. Slurs through an accidental in ten scores: 45 before, 0 after. The piece: 5 PDF pages before, 4 after. SPEEDLINE
+
+**Reviews.** Gemini Helium and Astra compared the pages with the print and reviewed the code. They confirmed the owner's points and found no wrong pitch on the final pages. In the code they found real faults, now fixed with tests: two dashed lines at one word stopped a score from loading, correct wedges alternating between the staves lost their ends, and a spare wedge end took a dynamic mark with it.
+
+**Left.** The print fits five systems on a page, we fit three or four: chord names, brackets and numbers need the room. A steep slur that should start on the other side of its first chord stays a diagonal (bars 66-67). Slurs inside one beam ignore the stated side. Brahms op. 118/2 is about equal, not better. Two rests in a misread Ravel scan still touch. Seen and not touched, also on main: `ScoreIndex` ignores a time unit that changes in mid-piece, so its note times are wrong there (13 collected files do this), and the side of some ties depends on random ids.
+
+SUITELINE
+
 ## Reproducing
 
 ```bash
