@@ -6722,9 +6722,11 @@ The last rule puts 224 bars right and 44 wrong against the number. Files that gi
 
 **Found by the outside review,** fixed with tests: the lowest of three voices got its stems up (a guitar piece of a user), and a slur across two staves grew into an arch over the whole system, because both staves used the numbers 1 and 2.
 
+**Both measured on all 128 scores,** against `main` with the signs: staff-bars with three or more voices whose lowest voice has mostly stems up, 307 before and 287 after, of 842 (most are PDF readings that give their own stems). One score has one more, a bar of a careful reading where the two lower voices sound in turn: before, one of them had its stem the wrong way, now the other. Of 3,598 slurs, 9 became clearly flatter and 7 clearly higher. The 7 were looked at (two are the same slur in a page read twice): ordinary arches, one of them now over the higher voice instead of under it.
+
 **Looked at,** before and after: 20 scores. In an export without stems (bars 7 and 8) the melody now has its stems down because a single higher note stands in the other voice: neither better nor worse.
 
-**Checks.** `tests/test_voices.py`, 21 passed. With both changes: correcting, reading, drawing and awkward files, no failure, but the run was cut off by its time limit at 88%; the five files it had not finished were run again, 207 passed; careful reading and MIDI, 803 passed. `tools/diff_check.py` against `867fc99`: part-writing (40) and export (6) unchanged; of 28 drawings 6 changed, all of Brahms 118/2 and Clair de lune, where a tie now bends to the side of its voice. **NOT RUN:** the full suite, real chats.
+**Checks.** `tests/test_voices.py`, 21 passed. With both changes: correcting, reading, drawing and awkward files, no failure, but the run was cut off by its time limit at 88%; the five files it had not finished were run again, 207 passed; careful reading and MIDI, 803 passed. After merging `main` (`20dcede`): voices, signs, correcting, careful reading, notes and MIDI, 1,162 passed.; awkward files, drawing, piano version, export, playing and part-writing, 688 passed. `tools/diff_check.py` against `867fc99`: part-writing (40) and export (6) unchanged; of 28 drawings 6 changed, all of Brahms 118/2 and Clair de lune, where a tie now bends to the side of its voice. **NOT RUN:** the full suite, real chats.
 
 ## Reproducing
 
