@@ -82,6 +82,8 @@ SCANS = {
     "homr/mendelssohn-op44-3-iii-p1-left-edge-cut.pdf",
     "homr/mendelssohn-op44-3-iii-p2-tilted-close-up.pdf",
     "homr/ravel-jeux-deau-p4-left-edge-cut.pdf",
+    "homr/bach-bwv269-1-bars-left-edge-cut.pdf", "homr/bach-bwv269-2-bars-left-edge-cut.pdf",
+    "users/chatgpt-2026-12-19-christmas-chant.pdf", "users/chatgpt-2026-12-19-christmas-chant-page-2.pdf",
     "parry-who-can-dwell-false-movement-scan.pdf", "pdf_warnings/kinkel_trennung_scan.pdf",
     "ravel-oiseaux-tristes-scan-verovio-crashed-beam.pdf",
     "users/exam-own-staves-page-with-scanned-excerpts.pdf", "users/piano-engraved-systems-pasted-as-pictures.pdf",

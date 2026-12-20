@@ -75,6 +75,7 @@ MAY_BE_MISREAD = ("may be misread: the reader was not sure of the notes or their
                   "in our tests on old scans, about 1 in 5 of them had a mistake.")
 STAFF_NOT_READ = "{bars} {verb} missing a staff that is printed in your copy, so that music is left out (shaded)."
 LINE_NOT_READ = "A whole line of music printed {place} in your copy was not read, so that music is left out."
+LINES_NOT_READ = "{lines} whole lines of music printed {place} in your copy were not read, so that music is left out."
 SIGN_OF_ONE_LINE = ("{bars} (shaded) may have wrong notes: the clef or the key signature (the sharps or flats at the start of the line) that I read there "
                     "is not the one I read on the lines before and after.")
 METRE_GUESSED = ("A time signature (the two numbers that say how many beats are in a bar) could not be read, so I worked it out from "
@@ -145,8 +146,8 @@ def notice(score: bytes, scan: bool, skipped: list[int], spots=None, low_resolut
         index = score_index(score)
         text += " " + STAFF_NOT_READ.format(bars=_numbers([index.measure(bar).printed for bar in unread]),
                                             verb="is" if len(unread) == 1 else "are")
-    for place in places_of_unread_lines(score):
-        text += " " + LINE_NOT_READ.format(place=place)
+    for place, lines in places_of_unread_lines(score):
+        text += " " + (LINE_NOT_READ if lines == 1 else LINES_NOT_READ).format(place=place, lines=lines)
     if misread := bars_under_a_sign_of_one_line(score):
         index = score_index(score)
         text += " " + SIGN_OF_ONE_LINE.format(bars=_numbers([index.measure(bar).printed for bar in misread]))
@@ -196,10 +197,12 @@ def bars_without_a_staff(score: bytes) -> list[int]:
     return _marked(score, _is_bookmark(UNREAD_STAFF))
 
 
-def places_of_unread_lines(score: bytes) -> list[str]:
-    index = score_index(score)
-    return [f"{word} bar {index.measure(bar).printed}" for word, mark in (("before", UNREAD_LINE_BEFORE), ("after", UNREAD_LINE_AFTER))
-            for bar in _marked(score, _is_bookmark(mark))]
+def places_of_unread_lines(score: bytes) -> list[tuple[str, int]]:
+    index, root = score_index(score), ET.fromstring(score)
+    return [(f"{word} bar {index.measure(bar).printed}", lines) for word, mark in (("before", UNREAD_LINE_BEFORE), ("after", UNREAD_LINE_AFTER))
+            for position, bar_of_parts in enumerate(zip(*(part.iter("measure") for part in root.iter("part"))), start=1)
+            if (lines := sum(map(_is_bookmark(mark), (element for bar in bar_of_parts for element in bar))))
+            for bar in _bars_at(score, {position})]
 
 
 def _is_bookmark(mark: str):
@@ -231,7 +234,7 @@ def with_unread_staves_marked(reading: PdfReading, data: bytes) -> PdfReading:
     if not laid_out:
         return reading
     pages = [number for number in range(1, len(open_pdf(data).pages) + 1) if number not in reading.skipped]
-    printed = _drawn_apart(printed_staves, data, *pages)
+    printed = staves_printed_on(data, *pages)
     if not printed:
         return reading
     positions, lines_after = positions_without_a_staff(printed, laid_out), positions_before_left_out_lines(printed, laid_out)
@@ -553,6 +556,10 @@ def _pages_with_music(data: bytes) -> tuple[list[int], list[int]]:
         if len(music) == READ_PAGES:
             break
     return music, no_music
+
+
+def staves_printed_on(data: bytes, *numbers: int) -> list[dict | None] | None:
+    return _drawn_apart(printed_staves, data, *numbers)
 
 
 def _drawn_apart(work, data: bytes, *numbers: int):

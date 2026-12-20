@@ -12,6 +12,7 @@ STAFF_HEIGHT = 40
 MOST_UNREAD = 3
 FEWEST_READ = 3
 FIT_WITHIN = 0.5
+SAME_LINE = 4
 LINE_FILL, LINE_NEAR, LINE_FAR, LINE_ALONE = 0.8, 2, 16, 2
 CLEF_FROM, CLEF_TO, CLEF_FILL = 0.5, 3.5, 0.25
 NEIGHBOUR_FILL, BAR_LINE_INK, FEWEST_BAR_LINES = 0.3, 0.95, 2
@@ -31,7 +32,7 @@ def printed_staves(data: bytes, *numbers: int) -> list[dict | None]:
             except SystemExit:
                 pages.append(None)
                 continue
-            pages.append({"space": float(np.median([system["sp"] for system in systems])),
+            pages.append({"height": len(image), "space": float(np.median([system["sp"] for system in systems])),
                           "systems": [{"tops": [float(staff["L"][0][_middle(system)]) for staff in system["staves"]],
                                        "music": _staves_with_music(image, system),
                                        "one_line": _one_line_staves(image < 0.5, systems, index)}
@@ -157,6 +158,26 @@ def bars_read_before_a_left_out_line(printed: dict, read: list[dict]) -> list[in
                 and not any(_side_by_side(system, systems[other], printed["space"]) for other in read_in)]
     return sorted({max((read[system]["positions"][-1] for earlier in range(group) for system in read_in.get(earlier, ())),
                        default=read[0]["positions"][0] - 1) for group in left_out})
+
+
+def lines_read_before_each_left_out(printed: dict, read: list[list[float]]) -> list[int]:
+    reach, height = SAME_LINE * printed["space"], printed["height"]
+    tops_read = [[top * height for top in line] for line in read]
+    rows: list[list[dict]] = []
+    for system in sorted(printed["systems"], key=lambda system: system["tops"][0]):
+        if rows and any(_side_by_side(system, other, printed["space"]) for other in rows[-1]):
+            rows[-1].append(system)
+        else:
+            rows.append([system])
+    tops_printed = [[top for system in row for top in system["tops"]] for row in rows]
+
+    def are_one(line: list[float], row: list[float]) -> bool:
+        return any(abs(top - other) < reach for top in line for other in row)
+
+    if not all(any(are_one(line, row) for row in tops_printed) for line in tops_read):
+        return []
+    return [sum(line[0] < row[0] for line in tops_read) for systems, row in zip(rows, tops_printed)
+            if any(any(system["music"]) for system in systems) and not any(are_one(line, row) for line in tops_read)]
 
 
 def _side_by_side(system: dict, other: dict, space: float) -> bool:

@@ -43,6 +43,7 @@ IN_PLACE = 0.5
 JOINING_LINE = 0.8
 DARKER_THAN_AROUND = 0.85
 SURROUNDINGS = 51
+WIDE_ENOUGH, KEPT_MARGIN = 0.6, 0.02
 AT_THE_LEFT = (-4, 2)
 AT_A_BAR_LINE = (-0.5, 0.5)
 BAR_LINE_IN_PLACE, BAR_LINE_OUT_OF_PLACE = 1, 2
@@ -64,6 +65,7 @@ join_pieces = homr.staff_relations.join_pieces_with_model
 parse_staffs = homr.main.parse_staffs
 add_notes, on_time, build = PartBuilder.on_notes, PartBuilder.on_time, PartBuilder.build
 cropped_widths, out_of_level = [], []
+cropped_at, lines_read = [], []
 staffs_before_grouping = []
 metres, symbols_in, times_in = {}, defaultdict(list), {}
 time_signs = SimpleNamespace(page=False, printed=False, none=False, unmeasured=False)
@@ -177,11 +179,24 @@ def turned(image, degrees):
     return cv2.warpAffine(image, turn, size, flags=cv2.INTER_CUBIC, borderValue=(255, 255, 255))
 
 
+def without_wide_blank_sides(image):
+    grey = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    ink = np.flatnonzero((grey < DARKER_THAN_AROUND * cv2.blur(grey, (SURROUNDINGS, SURROUNDINGS))).any(axis=0))
+    width = image.shape[1]
+    if not len(ink) or np.ptp(ink) > WIDE_ENOUGH * width:
+        return image
+    margin = round(KEPT_MARGIN * width)
+    return image[:, max(0, ink[0] - margin):ink[-1] + margin]
+
+
 def crop_level_and_keep_width(image):
     cropped, offset = crop(image)
+    cropped = without_wide_blank_sides(cropped)
+    height = cropped.shape[0]
     if abs(out_of_level[-1]) >= LEVEL_ENOUGH:
         cropped = turned(cropped, out_of_level[-1])
     cropped_widths.append(cropped.shape[1])
+    cropped_at[:] = offset[1] - (cropped.shape[0] - height) / 2, cropped.shape[0], image.shape[0]
     return cropped, offset
 
 
@@ -313,8 +328,14 @@ def number_printed_beside(system, following, image):
     return number_in_picture(image, left, line_height(top, 0, left), line_height(bottom, -1, left), top.average_unit_size, next_top)
 
 
+def place_on_the_page(staff, shown_height):
+    start, height, page_height = cropped_at
+    return round((start + line_height(staff, 0, (staff.min_x + staff.max_x) / 2) / shown_height * height) / page_height, 4)
+
+
 def systems_and_their_numbers(debug, systems):
     found = systems_of_the_page(debug, systems)
+    lines_read[:] = [[place_on_the_page(staff, debug.original_image.shape[0]) for staff in system.staffs] for system in found]
     try:
         printed_numbers[:] = [number_printed_beside(system, following, debug.original_image) for system, following in zip_longest(found, found[1:])]
     except Exception as error:
@@ -385,7 +406,7 @@ for place, image in enumerate(waiting, start=1):
         mark_guessed_times(score, Path(image).stem)
         score.write(read, encoding="utf-8", xml_declaration=True)
         meters = last_time_signatures(score.getroot())
-        record = {"outcome": "done", "printed_numbers": list(printed_numbers),
+        record = {"outcome": "done", "printed_numbers": list(printed_numbers), "lines": list(lines_read),
                   **({"numbers_not_read": numbers_not_read[0]} if numbers_not_read else {}), **({"metre": "none"} if time_signs.unmeasured else {"metre": "guessed"} if any(times_in.values()) else {})}
         if not (time_signs.printed or time_signs.unmeasured):
             pages_without_a_sign.append(image)

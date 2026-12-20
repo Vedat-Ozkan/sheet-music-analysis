@@ -6,6 +6,7 @@ What changed for users, newest first. Numbers in brackets are entries in `docs/e
 
 - Not released yet: pages with a single line of music, such as songs, chants and solo parts, are read in more cases; before, some were refused because few bar lines showed that the lines do not belong together [334].
 - Not released yet: music without a time signature, such as chant, keeps its printed note lengths and gets no invented time signature, and correct bars are no longer shaded for it [334].
+- Not released yet: music in the middle of a wide, mostly empty page is read at its full size, and when a whole line of a scan or photo could not be read, the user is told where [334].
 - Not released yet: the notes given to the chat include every note of a bar that is longer than its time signature allows; before, the rest of the bar was left out [334].
 - Not released yet: a file from which nothing could be read no longer uses up one of the 10 new scores a day (up to 5 such files a day), and neither does the same file sent again after we improved the reader [334].
 - Not released yet: a reached daily limit says in how many hours it resets, and a picture that failed because its lines could not be told apart no longer gets advice about light [334].

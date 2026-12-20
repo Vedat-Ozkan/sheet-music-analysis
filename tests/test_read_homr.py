@@ -18,6 +18,7 @@ from mcp.client.client import Client
 
 from engine import correct, read_homr
 from engine import read_pdf as pdf_reader
+from engine.missing_staves import lines_read_before_each_left_out
 from engine.read_homr import joined_pages, regroup_voices
 from engine.read_pdf import preview, problem_spots, without_slurs
 from engine.render import score_index
@@ -787,3 +788,41 @@ def test_a_short_page_of_a_chant_brings_no_time_signature_back(short_page_first)
     score = ET.fromstring(reading.musicxml)
     assert len(score.findall("part/measure")) > 20 and score.find(".//time") is None
     assert 3 * len(problem_spots(reading.musicxml)[0]) < len(score.findall("part/measure"))
+
+
+def printed_at(*lines: float, music: bool = True, space: float = 10) -> dict:
+    return {"height": 1000, "space": space, "systems": [{"tops": [line], "music": [music]} for line in lines]}
+
+
+@pytest.mark.parametrize("printed, read, left_out", [
+    (printed_at(100, 300, 500), [[0.1], [0.3], [0.5]], []),
+    (printed_at(100, 300, 500, 700), [[0.102], [0.698]], [1, 1]),
+    (printed_at(100, 300, 500), [[0.3], [0.5]], [0]),
+    (printed_at(100, 130, 300), [[0.11], [0.3]], []),
+    (printed_at(100, 300), [[0.1], [0.2]], []),
+    (printed_at(100, 300, music=False), [[0.1]], []),
+], ids=["all-read", "two-in-the-middle", "the-first", "one-line-found-in-two-halves", "places-that-do-not-agree", "a-line-without-notes"])
+def test_printed_lines_the_scan_reader_missed_are_found_by_their_place(printed, read, left_out):
+    assert lines_read_before_each_left_out(printed, read) == left_out
+
+
+def test_lines_the_scan_reader_missed_are_told_with_their_place(monkeypatch):
+    read = {1: page(PICKUP)}
+    lines = read_homr._lines_of_music(read[1].find("part"))
+    tops = [100 * place for place in range(1, len(lines) + 3)]
+    monkeypatch.setattr(pdf_reader, "staves_printed_on", lambda data, *pages: [printed_at(*tops)])
+    read_homr._mark_lines_left_out(read, {1: [[top / 1000] for top in (tops[0], *tops[3:])]}, b"")
+    score = joined_pages([read[1]])
+    last = score_index(score).measures[len(lines[0]) - 1].printed
+    assert f"2 whole lines of music printed after bar {last} in your copy were not read, so that music is left out." in pdf_reader.notice(score, True, [])
+
+
+@with_homr
+def test_music_in_the_middle_of_a_wide_page_is_read_as_well_as_on_a_narrow_one():
+    from PIL import Image
+
+    [picture] = pictures_of(SCAN)
+    wide = Image.new("L", (int(2.5 * picture.width), picture.height), 255)
+    wide.paste(picture, (int(0.75 * picture.width), 0))
+    narrow_bars, wide_bars = (len(score_index(read_homr._read_scan(drawn_as_pdf(one), HOMR, []).musicxml).measures) for one in (picture, wide))
+    assert narrow_bars == wide_bars
