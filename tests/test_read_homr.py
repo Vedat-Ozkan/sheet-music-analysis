@@ -745,17 +745,39 @@ def test_a_page_repeats_no_clef_or_time_that_still_holds():
     assert not opening.findall("attributes/time") and not opening.findall("attributes/clef")
 
 
-def test_a_plain_note_before_the_same_note_with_a_double_flat_has_it_too():
-    def note(alter: str, sign: str) -> str:
-        return (f"<note><pitch><step>B</step>{alter}<octave>3</octave></pitch><duration>1</duration><staff>1</staff>"
-                f"<accidental>{sign}</accidental></note>")
-    bar = ET.fromstring("<measure>" + note("", "natural") + note("<alter>-2</alter>", "flat-flat") + note("", "natural") + "</measure>")
-    read_homr.carry_double_flats(bar)
-    assert [(note.findtext("pitch/alter", "0"), note.findtext("accidental")) for note in bar] == [
-        ("-2", "flat-flat"), ("-2", "flat-flat"), ("0", "natural")]
+def test_a_plain_note_tied_over_into_the_same_note_with_a_double_flat_has_it_too():
+    def note(alter: str, sign: str, tie: str = "", chord: bool = False) -> str:
+        return (f"<note>{'<chord/>' if chord else ''}<pitch><step>B</step>{alter}<octave>3</octave></pitch><duration>1</duration>"
+                f"{f'<tie type={chr(34)}{tie}{chr(34)}/>' if tie else ''}<staff>1</staff><accidental>{sign}</accidental></note>")
+
+    def d_flat(tie: str) -> str:
+        return f'<note><pitch><step>D</step><alter>-1</alter><octave>4</octave></pitch><duration>1</duration><tie type="{tie}"/><staff>1</staff></note>'
+
+    tied = ET.fromstring("<measure>" + d_flat("start") + note("", "natural", chord=True) + d_flat("stop")
+                         + note("<alter>-2</alter>", "flat-flat", chord=True) + "</measure>")
+    printed = ET.fromstring("<measure>" + note("", "natural") + note("<alter>-2</alter>", "flat-flat") + "</measure>")
+    for bar in (tied, printed):
+        read_homr.carry_double_flats(bar)
+    assert [note.findtext("pitch/alter", "0") for note in tied if note.findtext("pitch/step") == "B"] == ["-2", "-2"]
+    assert [note.findtext("pitch/alter", "0") for note in printed] == ["0", "-2"]
 
 
 def test_slurs_open_at_once_never_share_a_number():
     part = slurred([("start",), *[("start",), ("stop",)] * 17, ("stop",)])
     read_homr.pair_slurs(part)
     assert slurs_of(part)[0] == (0, 35) and len(slurs_of(part)) == 18
+
+
+def test_a_slur_from_one_staff_to_the_other_keeps_both_ends():
+    part = slurred([("start",), ()], [("stop",)])
+    part.findall("measure/note")[-1].find("staff").text = "2"
+    read_homr.pair_slurs(part)
+    assert slurs_of(part) == [(0, 2)]
+
+
+def test_a_page_keeps_a_time_signature_printed_in_another_form():
+    def page_with(time: str) -> ET.Element:
+        return ET.fromstring(f'<score-partwise><part id="P1"><measure number="1"><attributes>{time}</attributes></measure></part></score-partwise>')
+    pages = [page_with('<time symbol="cut"><beats>2</beats><beat-type>2</beat-type></time>'), page_with("<time><beats>2</beats><beat-type>2</beat-type></time>")]
+    read_homr._drop_repeated_signs(pages)
+    assert pages[1].find("part/measure/attributes/time") is not None

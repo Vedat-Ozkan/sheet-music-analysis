@@ -275,7 +275,8 @@ def _drop_repeated_signs(pages: list[ET.Element]) -> None:
                 for attributes in bar.findall("attributes"):
                     for sign in attributes.findall("time") + attributes.findall("clef"):
                         kind = part.get("id"), sign.tag + sign.get("number", "1")
-                        meaning = " ".join(child.tag + (child.text or "") for child in sign)
+                        meaning = " ".join([f"{name}={value}" for name, value in sorted(sign.attrib.items()) if name != "id"]
+                                           + [child.tag + (child.text or "") for child in sign])
                         if number and not place and in_force.get(kind) == meaning:
                             attributes.remove(sign)
                         in_force[kind] = meaning
@@ -283,6 +284,8 @@ def _drop_repeated_signs(pages: list[ET.Element]) -> None:
 
 def carry_double_flats(bar: ET.Element) -> None:
     sounding: dict[tuple[str | None, ...], list[tuple[int, ET.Element]]] = {}
+    tied_from: set[tuple[str | None, int]] = set()
+    tied_to: set[tuple[str | None, int]] = set()
     time = onset = 0
     for element in bar:
         if element.tag in ("backup", "forward"):
@@ -293,10 +296,15 @@ def carry_double_flats(bar: ET.Element) -> None:
             if element.find("pitch") is not None:
                 place = tuple(element.findtext(name) for name in ("staff", "pitch/step", "pitch/octave"))
                 sounding.setdefault(place, []).append((onset, element))
-    for notes in sounding.values():
+                if element.find("tie[@type='start']") is not None:
+                    tied_from.add((element.findtext("staff"), onset))
+                if element.find("tie[@type='stop']") is not None:
+                    tied_to.add((element.findtext("staff"), onset))
+    for (staff, *_), notes in sounding.items():
         notes.sort(key=lambda note: note[0], reverse=True)
         for (later, double), (earlier, plain) in pairwise(notes):
-            if earlier < later and double.findtext("pitch/alter") == "-2" and plain.findtext("pitch/alter", "0") == "0":
+            if (earlier < later and double.findtext("pitch/alter") == "-2" and plain.findtext("pitch/alter", "0") == "0"
+                    and (staff, earlier) in tied_from and (staff, later) in tied_to):
                 _make_double_flat(plain)
 
 
@@ -320,28 +328,28 @@ def pair_slurs(part: ET.Element) -> None:
                 if element.find("chord") is None:
                     onset, time = time, time + _duration(element)
                 for notations in element.findall("notations"):
-                    ends += [((number, onset), slur.get("type") != "stop", element.findtext("staff"), element.findtext("voice"), notations, slur)
+                    ends += [((number, onset), slur.get("type") != "stop", element.findtext("staff"), element.findtext("voice"), notations, slur, len(ends))
                              for slur in notations.findall("slur")]
     ends.sort(key=lambda end: end[:2])
     opened: list[tuple] = []
     pairs = []
     for end in ends:
-        place, starts, staff, voice, notations, slur = end
+        place, starts, staff, voice, notations, slur, written = end
         if starts:
             opened.append(end)
             continue
-        fitting = [start for start in opened if start[2] == staff and place[0] - start[0][0] <= LONGEST_SLUR and start[0] < place]
-        start = max(fitting, key=lambda start: (start[3] == voice, start[0]), default=None)
+        fitting = [start for start in opened if place[0] - start[0][0] <= LONGEST_SLUR and start[0] < place]
+        start = max(fitting, key=lambda start: (start[2] == staff, start[3] == voice, start[0]), default=None)
         if start is None:
             notations.remove(slur)
             continue
         opened.remove(start)
-        pairs.append((start[0], place, start[5], slur))
-    for *_, notations, slur in opened:
+        pairs.append((min(start[6], written), max(start[6], written), start[5], slur))
+    for *_, notations, slur, _ in opened:
         notations.remove(slur)
     sounding: list[tuple] = []
     for first, last, *signs in sorted(pairs, key=lambda pair: pair[0]):
-        sounding = [(end, number) for end, number in sounding if end >= first]
+        sounding = [(end, number) for end, number in sounding if end > first]
         number = min(set(range(1, len(sounding) + 2)) - {number for _, number in sounding})
         sounding.append((last, number))
         for sign in signs:
