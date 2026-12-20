@@ -1296,7 +1296,8 @@ async def render_analysis(
         + await how_to_start(score_id, source, chatgpt_route(*request_parts(ctx))) + (FEEDBACK_QUESTION if feedback_due else ""),
         structured_content,
         images=(ImageContent(type="image", data=base64.b64encode(png).decode(), mime_type="image/png"),),
-        meta={"ask_for_feedback": True} if feedback_due else {"ask_for_rating": True} if rating_due else None)
+        meta={"ask_for_feedback": True} if feedback_due else {"ask_for_rating": True} if rating_due
+        else {"drawn": {"drawn_on": today(), "analysis": current_call.get()["reference"]}} if source == "claude" and not partial else None)
 
 
 async def rating_is_due(ctx: Context) -> bool:
@@ -1424,6 +1425,27 @@ async def keep_suggestion(text: str, typed_in: str) -> CallToolResult:
     log("send_suggestion", text=text, typed_in=typed_in)
     await feedback_recorded(lambda record: {"answered": today()})
     return CallToolResult(content=[TextContent(type="text", text="Thanks; the suggestion is recorded.")])
+
+
+@apps.tool(
+    resource_uri=CARD_URI,
+    visibility=["app"],
+    title="Recognise a returning browser",
+    description="Tells the analysis card whether this browser came back on a later day and may be asked for feedback.",
+    annotations=stores("Recognise a returning browser"),
+)
+@observed
+async def recognise_browser(ctx: Context, browser: str, drawn_on: str, analysis: str, answered: bool = False) -> CallToolResult:
+    if not re.fullmatch(r"[0-9a-f]{32}", browser) or not re.fullmatch(r"[0-9a-f]{8}", analysis):
+        return error_result("Not a browser code and the reference of an analysis.")
+    due = False
+    if answered or drawn_on == today():
+        add_to_the_call(user=await anyio.to_thread.run_sync(user_code, f"device:{browser}"), about=analysis)
+        if answered:
+            await feedback_recorded(lambda record: {"answered": today()})
+        else:
+            due = await feedback_is_due()
+    return structured_result("Noted.", {"ask_for_feedback": due})
 
 
 for uri, name, card in [(CARD_URI, "Analysis card", "card.html"), (PDF_CARD_URI, "PDF reading card", "card.html"),
@@ -2432,8 +2454,9 @@ async def read_fetched_pdf(ctx: Context, pdf_id: str) -> CallToolResult:
 
 
 CLAUDE_TOOLS = {"choose_score", "fetch_score", "read_fetched_pdf", "draft_analysis", "correct_bars", "render_analysis", "play",
-                "draft_from_notes", "send_suggestion", "careful_reading", "use_careful_reading", "look_at_page"}
-CLAUDE_ONLY_TOOLS = {"choose_score", "fetch_score", "read_fetched_pdf", "play", "draft_from_notes", "look_at_page"}
+                "draft_from_notes", "send_suggestion", "recognise_browser", "careful_reading", "use_careful_reading", "look_at_page"}
+CLAUDE_ONLY_TOOLS = {"choose_score", "fetch_score", "read_fetched_pdf", "play", "draft_from_notes", "look_at_page",
+                     "recognise_browser"}
 NO_NOTE_LIST = (
     "No note list: draft_from_notes needs the compact note list (starting 'N1 div=') that the Sheet Music Analysis "
     "plugin's skill makes from the user's score file. Without the plugin, choose_score shows a card in which the "

@@ -75,6 +75,32 @@ def test_someone_we_cannot_recognise_is_not_asked(on_day):
     assert not any(asked(on_day(day, person=None)) for day in ("2026-12-01", "2026-12-02"))
 
 
+def seen_in_claude(on_day, day, browser="ab" * 16, **facts):
+    result = on_day(day, "recognise_browser", person=None, browser=browser, **{"drawn_on": day, "analysis": "a1b2c3d4", **facts})
+    return not result.is_error and result.structured_content["ask_for_feedback"]
+
+
+def test_a_browser_that_comes_back_in_claude_is_asked_once_in_thirty_days_and_not_after_an_answer(on_day, capsys):
+    days = ["2026-12-01", "2026-12-01", "2026-12-02", "2026-12-02", "2026-12-31", "2027-01-01"]
+    assert [seen_in_claude(on_day, day) for day in days] == [False, False, True, False, False, True]
+    assert not seen_in_claude(on_day, "2027-01-01", browser="cd" * 16)
+    assert len({line["user"] for line in calls_logged(capsys)}) == 2
+    assert not seen_in_claude(on_day, "2027-01-01", drawn_on="2026-12-31", answered=True)
+    assert not seen_in_claude(on_day, "2027-03-01")
+
+
+def test_an_old_analysis_opened_again_in_claude_is_no_new_visit(on_day, capsys):
+    seen_in_claude(on_day, "2026-12-01")
+    capsys.readouterr()
+    assert not seen_in_claude(on_day, "2026-12-02", drawn_on="2026-12-01")
+    assert "user" not in calls_logged(capsys)[0]
+    assert seen_in_claude(on_day, "2026-12-02")
+
+
+def test_only_a_browser_code_is_recognised(on_day):
+    assert on_day("2026-12-01", "recognise_browser", person=None, browser="me@example.com", drawn_on="2026-12-01", analysis="a1b2c3d4").is_error
+
+
 def test_a_question_about_a_partly_read_score_waits(on_day, monkeypatch):
     on_day("2026-12-01")
 
@@ -103,6 +129,7 @@ def test_only_chatgpt_lists_the_feedback_tool():
         async with Client(app.mcp) as client:
             return {tool.name: tool for tool in (await client.list_tools()).tools}
     tool = asyncio.run(go())["send_feedback"]
+    assert "recognise_browser" in app.CLAUDE_TOOLS & app.CLAUDE_ONLY_TOOLS
     assert "ui" not in (tool.meta or {}) and "send_feedback" not in app.CLAUDE_TOOLS
     assert f"at most {app.SUGGESTION_LENGTH} characters" in tool.description
 
