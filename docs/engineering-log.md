@@ -6693,6 +6693,24 @@ The additions in 8 of the 33 editions were read one by one: all match the pitch 
 - Files written bar by bar (`score-timewise`) come out empty, as before.
 - Quarter tones without a sign get none, and key signatures given note by note (`key-step`) are not read. None of 1,022 stored scores has such a key; one has quarter tones.
 
+### 335. Ordinary MIDI files were refused as too large (2026-12-20, branch `fix-midi-memory`, nothing deployed)
+
+**Seen.** 2026-12-20 12:05 UTC, production (00078-2q5): a ChatGPT user's MIDI file of 1,269 bytes was refused with "This MIDI file is too large to analyse in one go", cause "took over 400,000,000 bytes of memory". A test file of 130 notes got the same answer at 18:13. It was the only MIDI file sent by a user since the release of 19 December (00077-qcq); on 00076-hn7 four users' MIDI files had been read.
+
+**Cause.** The process that rebuilds a MIDI file may take 400 MB of address space. Entry 315 made `engine/midi_score.py` import one constant, `GUESSED_TIME`, from `engine/read_pdf.py`, which loads numpy, and numpy reserves address space for every processor it sees. Address space at the start, before the file is read:
+
+| Processors | 00076-hn7 | 00077-qcq | Now |
+|---|---|---|---|
+| 4 | 88 MB | 331 MB | 88 MB |
+| 6 | 88 MB | 413 MB, every file refused | 88 MB |
+| 16 | not measured | 823 MB, every file refused | 88 MB |
+
+The tests passed where a machine shows few processors. How many the server shows was not measured.
+
+**Change.** The constant stands in `engine/score.py`, which loads nothing heavy. A test checks that neither process with a memory limit (MIDI files, photos) loads numpy at its start, whatever the number of processors. The photo process never did.
+
+**Checks.** With the old import the new test fails for the MIDI process. MIDI, correcting, homr and file kinds: 517 passed, 24 skipped. Full suite: on GitHub.
+
 ## Reproducing
 
 ```bash

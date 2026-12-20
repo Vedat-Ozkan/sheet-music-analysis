@@ -9,9 +9,9 @@ import pytest
 from engine import correct, from_notes, notes
 from engine.performance import marked_index
 from engine.read_homr import joined_pages
-from engine.read_pdf import GUESSED_METRE, GUESSED_TIME, clean, has_fact, mark_doubtful, problem_spots, with_fact, without_slurs
+from engine.read_pdf import GUESSED_METRE, clean, has_fact, mark_doubtful, problem_spots, with_fact, without_slurs
 from engine.render import HOMR_READING, engrave, load_toolkit
-from engine.score import ScoreIndex
+from engine.score import GUESSED_TIME, ScoreIndex
 from kit import note_rules
 from tests.test_careful_reading import PAGES
 from tests.test_read_homr import page

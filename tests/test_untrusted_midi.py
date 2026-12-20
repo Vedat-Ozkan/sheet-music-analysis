@@ -1,6 +1,8 @@
 import json
 import random
 import struct
+import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -126,6 +128,12 @@ def test_a_midi_file_that_takes_too_much_memory_is_refused_before_it_takes_it():
     tracks = 24_000_000 // len(signatures)
     with pytest.raises(midi_score.TooLarge, match="memory"):
         midi_score.rebuild_apart(header(tracks=tracks + 1) + signatures * tracks + track(SCALE))
+
+
+@pytest.mark.parametrize("module", ["engine.midi_score", "engine.pictures"])
+def test_a_process_with_a_memory_limit_starts_without_numpy_which_takes_more_of_it_with_every_processor(module):
+    started = f"import sys, {module}; print('numpy' in sys.modules)"
+    assert subprocess.run([sys.executable, "-c", started], capture_output=True, text=True, check=True, cwd=DATA.parent.parent).stdout.strip() == "False"
 
 
 @pytest.mark.parametrize("name", REBUILT)
