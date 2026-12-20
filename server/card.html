@@ -131,6 +131,9 @@
     document.getElementById("report").hidden = false;
     document.getElementById("report-status").textContent = sent ? "Sent. Thank you; we look at every report." : "";
   }
+  function remember(fact) {
+    if (window.openai && window.openai.setWidgetState) window.openai.setWidgetState({ ...window.openai.widgetState, ...fact });
+  }
   function show(data, metadata) {
     askForRating = Boolean(metadata && metadata.ask_for_rating);
     report = (metadata && metadata.report) || null;
@@ -216,7 +219,7 @@
         return;
       }
       answeredHere = true;
-      if (window.openai && window.openai.setWidgetState) window.openai.setWidgetState({ rated: true });
+      remember({ rated: true });
       for (const id of ["question", "up", "down"]) document.getElementById(id).hidden = true;
       document.getElementById("rating-status").textContent = "Thanks for telling us.";
       if (!helpful) openSuggestion(document.getElementById("rating-status"));
@@ -234,7 +237,7 @@
           + "support@sheetmusicanalysis.com and mention reference " + report.reference + ".";
         return;
       }
-      if (window.openai && window.openai.setWidgetState) window.openai.setWidgetState({ reported: true });
+      remember({ reported: true });
       showReport(true);
       openSuggestion(document.getElementById("report-status"));
     });
@@ -243,7 +246,7 @@
     askedHere = true;
     document.getElementById("analyse-button").hidden = true;
     document.getElementById("analyse-hint").hidden = true;
-    if (window.openai && window.openai.setWidgetState) window.openai.setWidgetState({ asked: true });
+    remember({ asked: true });
     request("ui/message", { role: "user", content: [{ type: "text", text: ANALYSE_MESSAGE }] }).then((result) => {
       if (!(result && result.isError)) return true;
       if (!(window.openai && window.openai.sendFollowUpMessage)) return false;
@@ -301,7 +304,7 @@
       document.getElementById("suggest-form").hidden = true;
       document.getElementById("suggestion").value = "";
       document.getElementById("suggest-status").textContent = "Sent. Thank you; we read every message.";
-      if (window.openai && window.openai.setWidgetState) window.openai.setWidgetState({ suggested: true });
+      remember({ suggested: true });
     });
   });
 

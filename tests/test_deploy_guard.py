@@ -13,7 +13,7 @@ def deploy(tmp_path, *stage, **env):
         stub = tmp_path / tool
         stub.write_text(f'#!/bin/sh\necho {tool} "$@" >> {called}\nexit 1\n')
         stub.chmod(0o755)
-    clean = {key: value for key, value in os.environ.items() if key not in ("CAREFUL_READING", "SCAN_READER")}
+    clean = {key: value for key, value in os.environ.items() if key not in ("CAREFUL_READING", "SCAN_READER", "ASK_FOR_FEEDBACK")}
     run = subprocess.run(["bash", str(ROOT / "server/deploy.sh"), "sheet-music-analysis", *stage], capture_output=True, text=True,
                          env={**clean, "PATH": f"{tmp_path}:{clean['PATH']}", **env})
     return run, called.read_text() if called.exists() else ""
@@ -26,13 +26,19 @@ def test_a_production_deploy_that_does_not_name_where_the_careful_reading_is_off
 
 
 def test_a_production_deploy_that_switches_the_careful_reading_off_on_purpose_goes_on(tmp_path):
-    run, called = deploy(tmp_path, CAREFUL_READING="", SCAN_READER="")
+    run, called = deploy(tmp_path, CAREFUL_READING="", SCAN_READER="", ASK_FOR_FEEDBACK="")
     assert called.startswith("git ")
 
 
 def test_a_production_deploy_that_does_not_name_the_reader_of_scans_stops_before_anything_runs(tmp_path):
     run, called = deploy(tmp_path, CAREFUL_READING="")
     assert run.returncode == 1 and "SCAN_READER" in run.stderr
+    assert called == ""
+
+
+def test_a_production_deploy_that_does_not_say_whether_to_ask_for_feedback_stops_before_anything_runs(tmp_path):
+    run, called = deploy(tmp_path, CAREFUL_READING="", SCAN_READER="")
+    assert run.returncode == 1 and "ASK_FOR_FEEDBACK" in run.stderr
     assert called == ""
 
 
@@ -62,9 +68,9 @@ case "$*" in
 esac
 ''')
         (tmp_path / tool).chmod(0o755)
-    clean = {key: value for key, value in os.environ.items() if key not in ("CAREFUL_READING", "SCAN_READER")}
+    clean = {key: value for key, value in os.environ.items() if key not in ("CAREFUL_READING", "SCAN_READER", "ASK_FOR_FEEDBACK")}
     run = subprocess.run(["bash", str(ROOT / "server/deploy.sh"), "sheet-music-analysis", *stage], capture_output=True, text=True,
-                         env={**clean, "PATH": f"{tmp_path}:{clean['PATH']}", "CAREFUL_READING": "", **env})
+                         env={**clean, "PATH": f"{tmp_path}:{clean['PATH']}", "CAREFUL_READING": "", "ASK_FOR_FEEDBACK": "", **env})
     assert run.returncode == 0, run.stderr
     return run.stdout, called.read_text().splitlines()
 
@@ -84,5 +90,5 @@ def test_homr_is_built_checked_and_switched_on_only_when_the_deploy_names_it(tmp
 def test_naming_homr_does_not_skip_the_checks_of_a_production_deploy(tmp_path):
     run, called = deploy(tmp_path, SCAN_READER="homr")
     assert run.returncode == 1 and "CAREFUL_READING" in run.stderr and called == ""
-    run, called = deploy(tmp_path, SCAN_READER="homr", CAREFUL_READING="")
+    run, called = deploy(tmp_path, SCAN_READER="homr", CAREFUL_READING="", ASK_FOR_FEEDBACK="")
     assert run.returncode == 1 and called == "git fetch -q origin main\n"
