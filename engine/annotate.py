@@ -190,12 +190,16 @@ def render(
             toolkit.select({"measureRange": index.measure_range(*measures)})
         toolkit.redoLayout()
 
-    slurs.untangle(toolkit, relayout)
+    between_staves = slurs.untangle(toolkit, relayout)
+
+    def page_svg(page: int) -> str:
+        return slurs.redraw_at_line_breaks(shorten_ties(toolkit.renderToSVG(page), ties), between_staves)
+
     _move_text_off_stems(toolkit, relayout)
     def draw_pages() -> list[PageLayout]:
         layouts = []
         for page in range(1, toolkit.getPageCount() + 1):
-            layout = PageLayout(shorten_ties(toolkit.renderToSVG(page), ties), index)
+            layout = PageLayout(page_svg(page), index)
             if results is None:
                 layout.draw(annotations, view, role)
             else:
@@ -205,9 +209,9 @@ def render(
 
     drawn = None
     if results is not None:
-        _make_room_for_checks(toolkit, relayout, index, ties, results)
+        _make_room_for_checks(toolkit, relayout, index, page_svg, results)
     else:
-        drawn = _make_room_for_codes(toolkit, relayout, index, ties, annotations, view, role)
+        drawn = _make_room_for_codes(toolkit, relayout, index, page_svg, annotations, view, role)
     drawn = drawn or draw_pages()
     output_checks.check_drawing(drawn, "card", analysed)
     for layout in drawn:
@@ -255,7 +259,7 @@ def render(
                      preview_key_drawn=preview_key, callouts=callouts, spanned_bars=spanned_bars)
 
 
-def _make_room_for_checks(toolkit, relayout, index, ties, results) -> None:
+def _make_room_for_checks(toolkit, relayout, index, page_svg, results) -> None:
     from engine import check_display
 
     base = toolkit.getMEI()
@@ -264,7 +268,7 @@ def _make_room_for_checks(toolkit, relayout, index, ties, results) -> None:
     for _ in range(6):
         needs: dict[str, int] = {}
         for page in range(1, toolkit.getPageCount() + 1):
-            layout = PageLayout(shorten_ties(toolkit.renderToSVG(page), ties), index)
+            layout = PageLayout(page_svg(page), index)
             needs.update(check_display.draw(layout, results, page == toolkit.getPageCount()))
         if not needs:
             return
@@ -273,7 +277,7 @@ def _make_room_for_checks(toolkit, relayout, index, ties, results) -> None:
         relayout(check_display.with_room(base, lines, bottom_staff))
 
 
-def _make_room_for_codes(toolkit, relayout, index, ties, annotations, view, role) -> list[PageLayout] | None:
+def _make_room_for_codes(toolkit, relayout, index, page_svg, annotations, view, role) -> list[PageLayout] | None:
     if not any(isinstance(a, VoiceLeading) and a.label for a in annotations.annotations):
         return None
     base = toolkit.getMEI()
@@ -284,7 +288,7 @@ def _make_room_for_codes(toolkit, relayout, index, ties, annotations, view, role
         needs: dict[tuple[str, str, int, str], int] = {}
         layouts = []
         for page in range(1, toolkit.getPageCount() + 1):
-            layout = PageLayout(shorten_ties(toolkit.renderToSVG(page), ties), index)
+            layout = PageLayout(page_svg(page), index)
             layout.draw(annotations, view, role)
             layouts.append(layout)
             for event, place, short, first in layout.code_room:

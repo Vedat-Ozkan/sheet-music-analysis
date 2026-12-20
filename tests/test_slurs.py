@@ -11,6 +11,7 @@ from engine.score import ScoreIndex, midi
 DATA = Path(__file__).parent / "data"
 SCORES = {
     "debussy-lente": DATA / "users" / "debussy-la-plus-que-lente.musicxml",
+    "debussy-lente-mended": DATA / "users" / "debussy-la-plus-que-lente-mended.musicxml",
     "chopin-ballade": DATA / "chopin_ballade_op23_pdmx.mxl",
     "chopin-nocturne": DATA / "chopin_nocturne_op9_no2_pdmx.mxl",
     "chopin-nocturne-unstated": DATA / "chopin_nocturne_op9_no2.mxl",
@@ -21,7 +22,11 @@ SCORES = {
     "medtner": DATA / "homr" / "medtner-op26-2-p1.musicxml",
 }
 CURVE = re.compile(r'<g id="([^"]+)" class="(?:slur|tie)"[^>]*>(?:\s*<g id="bbox-[^"]*"[^>]*>.*?</g>)?\s*<path d="M([-\d.]+),([-\d.]+) C([-\d.]+),([-\d.]+) ([-\d.]+),([-\d.]+) ([-\d.]+),([-\d.]+)', re.S)
+HALF = re.compile(CURVE.pattern.replace('<g id="([^"]+)" class="(?:slur|tie)"', '<g (?:id="([^"]+)" class="slur"|class="slur id-([^" ]+) spanning")'), re.S)
+MUSIC = re.compile(r'class="(?:note|stem) bounding-box"[^>]*>\s*<rect x="([-\d.]+)" y="([-\d.]+)" height="([-\d.]+)" width="([-\d.]+)"')
 STRAIGHT = 0.04
+SPIKE = 0.6
+NEAR_ITS_NOTE = 250
 
 
 class Drawing:
@@ -34,11 +39,12 @@ class Drawing:
             toolkit.loadData(mei)
             toolkit.redoLayout()
 
-        slurs.untangle(toolkit, relayout)
+        between_staves = slurs.untangle(toolkit, relayout)
         mei = toolkit.getMEI()
         self.drawn_sides = {tag["xml:id"]: tag.get("curvedir") for tag in map(_attributes, re.findall(r"<slur\b[^>]*/>", mei))}
-        pages = [toolkit.renderToSVG(page) for page in range(1, toolkit.getPageCount() + 1)]
-        self.curves = {id: _bows(*map(float, numbers)) for page in pages for id, *numbers in CURVE.findall(page)}
+        self.pages = [toolkit.renderToSVG(page) for page in range(1, toolkit.getPageCount() + 1)]
+        self.finished = [slurs.redraw_at_line_breaks(page, between_staves) for page in self.pages]
+        self.curves = {id: _bows(*map(float, numbers)) for page in self.pages for id, *numbers in CURVE.findall(page)}
         self.events = {event.id: event for measure in ScoreIndex(mei).measures for event in measure.events if event.pitch}
         for chord in re.finditer(r'<chord\b[^>]*xml:id="([^"]+)".*?</chord>', mei, flags=re.S):
             notes = [self.events[id] for id in re.findall(r'<note\b[^>]*xml:id="([^"]+)"', chord.group(0)) if id in self.events]
@@ -49,6 +55,26 @@ class Drawing:
 
     def ends(self, tag):
         return [self.events.get(tag.get(key, "")[1:]) for key in ("startid", "endid")]
+
+
+def broken_halves(pages):
+    broken = {later for page in pages for _, later, *_ in HALF.findall(page) if later}
+    for page in pages:
+        music = [tuple(map(float, box)) for box in MUSIC.findall(page)]
+        for first, later, *numbers in HALF.findall(page):
+            if later or first in broken:
+                yield first or later, bool(first), tuple(map(float, numbers)), music
+
+
+def through_music(is_start, curve, music):
+    x0, y0, x1, y1, x2, y2, x3, y3 = curve
+    for step in range(101):
+        t = step / 100
+        weights = (1 - t) ** 3, 3 * t * (1 - t) ** 2, 3 * t**2 * (1 - t), t**3
+        x, y = (sum(w * value for w, value in zip(weights, values)) for values in ((x0, x1, x2, x3), (y0, y1, y2, y3)))
+        if (x - x0 if is_start else x3 - x) > NEAR_ITS_NOTE and any(left < x < left + width and top < y < top + height for left, top, height, width in music):
+            return True
+    return False
 
 
 def _attributes(tag):
@@ -100,3 +126,9 @@ def test_a_tie_under_another_voice_curves_away_from_it(drawing):
         if above and min((midi(e.pitch), -e.layer) for e in above) > max((midi(e.pitch), -e.layer) for e in chord) and sum(drawing.curves[tag["xml:id"]]) < 0:
             crossing.append(f"bar {note.measure}, staff {note.staff}: {note.pitch}")
     assert not crossing
+
+
+def test_a_slur_over_a_line_break_clears_the_music_without_a_spike(drawing):
+    halves = list(broken_halves(drawing.finished))
+    assert not [id for id, is_start, curve, music in halves if through_music(is_start, curve, music)]
+    assert not [id for id, _, curve, _ in halves if max(map(abs, _bows(*curve))) > SPIKE]
