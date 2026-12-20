@@ -9,7 +9,7 @@ from xml.sax.saxutils import escape
 from engine import notation, rests, slurs, tint
 from engine.errors import UserError
 from engine.annotations import Alternative, AnnotationList, Cadence, Callout, Harmony, NoteRef, NonChordTone, Phrase, Region, VoiceLeading
-from engine.overlay import PageLayout
+from engine.overlay import MeasureGeometry, PageLayout, System
 from engine import output_checks
 from engine.render import PAPER, VEROVIO_OPTIONS, Engraving, check_range, incoming_ties, load_toolkit, score_index, shorten_ties
 from engine.score import PositionError, ScoreIndex
@@ -352,7 +352,7 @@ def _part_systems(toolkit, relayout, draw_pages: Callable[[], list[PageLayout]],
                 if any((measure.id, staff) in sung for measure in upper.measures):
                     wider = max(wider, min(WIDEST_SPACING, spacing + math.ceil(missing / HALF_SPACE)))
                 else:
-                    measure = next((measure for measure in upper.measures if measure.id in labelled), upper.measures[0])
+                    measure = _deepest_bar(upper, [measure for measure in upper.measures if measure.id in labelled] or upper.measures)
                     crowded[measure.id, staff] = missing
         if not crowded and wider == spacing:
             break
@@ -368,6 +368,14 @@ def _part_systems(toolkit, relayout, draw_pages: Callable[[], list[PageLayout]],
         relayout(roomier)
         drawn = draw_pages()
     return drawn
+
+
+def _deepest_bar(system: System, measures: list[MeasureGeometry]) -> MeasureGeometry:
+    def depth(measure: MeasureGeometry) -> float:
+        left, right = min(box.x for box in measure.staves), max(box.right for box in measure.staves)
+        return max((box.bottom for box in system.content if left <= box.x and box.right <= right), default=0.0)
+
+    return max(measures, key=depth)
 
 
 def _piano_version(score: bytes, annotations: AnnotationList, measures: tuple[int, int] | None) -> tuple[bytes, AnnotationList, dict[int, str]]:
