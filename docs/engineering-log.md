@@ -6697,7 +6697,7 @@ The additions in 8 of the 33 editions were read one by one: all match the pitch 
 
 **Seen.** 2026-12-20 12:05 UTC, production (00078-2q5): a ChatGPT user's MIDI file of 1,269 bytes was refused with "This MIDI file is too large to analyse in one go", cause "took over 400,000,000 bytes of memory". A test file of 130 notes got the same answer at 18:13. It was the only MIDI file sent by a user since the release of 19 December (00077-qcq); on 00076-hn7 four users' MIDI files had been read.
 
-**Cause.** The process that rebuilds a MIDI file may take 400 MB of address space. Entry 315 made `engine/midi_score.py` import one constant, `GUESSED_TIME`, from `engine/read_pdf.py`, which loads numpy, and numpy reserves address space for every processor it sees. Address space at the start, before the file is read:
+**Cause.** The process that rebuilds a MIDI file may take 400 MB of address space. Entry 315 made `engine/midi_score.py` import one constant, `GUESSED_TIME`, from `engine/read_pdf.py`, and entry 316 made that file load numpy (through `engine/missing_staves.py`). numpy reserves address space for every processor it sees. Address space at the start, before the file is read:
 
 | Processors | 00076-hn7 | 00077-qcq | Now |
 |---|---|---|---|
@@ -6705,11 +6705,13 @@ The additions in 8 of the 33 editions were read one by one: all match the pitch 
 | 6 | 88 MB | 413 MB, every file refused | 88 MB |
 | 16 | not measured | 823 MB, every file refused | 88 MB |
 
-The tests passed where a machine shows few processors. How many the server shows was not measured.
+The tests passed where a machine shows few processors. On 4 processors small files still pass on the PC, and the server is set to 4, yet it refused them; what differs there was not measured.
 
-**Change.** The constant stands in `engine/score.py`, which loads nothing heavy. A test checks that neither process with a memory limit (MIDI files, photos) loads numpy at its start, whatever the number of processors. The photo process never did.
+**Change.** The constant stands in `engine/score.py`, which loads nothing heavy. A test converts a small file in each of the two processes with a memory limit (MIDI files, photos) and checks that it takes one thread and less than half of the limit. The photo process never had the fault.
 
-**Checks.** With the old import the new test fails for the MIDI process. MIDI, correcting, homr and file kinds: 517 passed, 24 skipped. Full suite: on GitHub.
+**Checks.** With the old import the new test fails for the MIDI process. MIDI, correcting, homr and file kinds: 517 passed, 24 skipped. `tools/diff_check.py`, typed and export: 197 inputs, 0 changed. Full suite on GitHub: green on the first version; the release waits for it on the final one.
+
+**Outside review** (Gemini Neon): merge. Files of 9,999 notes take at most 271 MB. It found the second half of the cause (entry 316) and that the first version of the test looked only for numpy.
 
 ## Reproducing
 
