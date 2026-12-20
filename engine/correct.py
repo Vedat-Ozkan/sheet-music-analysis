@@ -795,7 +795,7 @@ def review_correction(before: bytes, after: bytes, *, part: str | None = None) -
         marked |= {(corrected.number, e.staff + above, e.onset, e.duration, e.pitch, e.tied, e.grace)
                    for e in _changed_events(original, corrected)}
     ranges = []
-    for number in _with_the_bar_after_an_upbeat(new, changed):
+    for number in sorted({*changed, *_bar_after_a_retimed_upbeat(new, retimed)}):
         if ranges and number == ranges[-1][1] + 1:
             ranges[-1] = (ranges[-1][0], number)
         else:
@@ -803,9 +803,9 @@ def review_correction(before: bytes, after: bytes, *, part: str | None = None) -
     return CorrectionReview(printed, ranges, [_engrave_marked(after, bounds, marked) for bounds in ranges], descriptions)
 
 
-def _with_the_bar_after_an_upbeat(index: ScoreIndex, changed: list[int]) -> list[int]:
+def _bar_after_a_retimed_upbeat(index: ScoreIndex, retimed: dict[int, list[str]]) -> list[int]:
     upbeat, *rest = index.measures
-    return sorted({*changed, *(bar.number for bar in rest[:1] if upbeat.is_pickup and upbeat.number in changed)})
+    return [bar.number for bar in rest[:1] if upbeat.is_pickup and upbeat.number in retimed]
 
 
 def _time_signature_notes(old: ScoreIndex, new: ScoreIndex) -> dict[int, list[str]]:
