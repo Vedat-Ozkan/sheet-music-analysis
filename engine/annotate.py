@@ -11,7 +11,7 @@ from engine.errors import UserError
 from engine.annotations import Alternative, AnnotationList, Cadence, Callout, Harmony, NoteRef, NonChordTone, Phrase, Region, VoiceLeading
 from engine.overlay import MeasureGeometry, PageLayout, System
 from engine import output_checks
-from engine.render import PAPER, VEROVIO_OPTIONS, Engraving, check_range, incoming_ties, load_toolkit, score_index, shorten_ties
+from engine.render import PAPER, VEROVIO_OPTIONS, Engraving, RememberedPages, check_range, incoming_ties, load_toolkit, score_index, shorten_ties
 from engine.score import PositionError, ScoreIndex
 
 if TYPE_CHECKING:
@@ -167,7 +167,7 @@ def render(
         score, annotations, bar_names = _piano_version(score, annotations, measures)
     labelled_bars = {place.measure for annotation in annotations.annotations for place in vars(annotation).values() if hasattr(place, "measure")}
     labelled_bars |= {label.measure for label in student_labels or []} | set(shaded_bars or [])
-    toolkit = load_toolkit(score, ANNOTATED_OPTIONS, labelled_bars=labelled_bars, bar_names=bar_names)
+    toolkit = RememberedPages(load_toolkit(score, ANNOTATED_OPTIONS, labelled_bars=labelled_bars, bar_names=bar_names))
     index = ScoreIndex(toolkit.getMEI())
     shaded_bars = [number for number in shaded_bars or [] if any(measure.number == number for measure in index.measures)]
     check(annotations, index)
@@ -346,7 +346,7 @@ def _part_systems(toolkit, relayout, draw_pages: Callable[[], list[PageLayout]],
         for layout in drawn:
             for upper, lower in zip(layout.systems, layout.systems[1:]):
                 missing = SYSTEM_GAP - (lower.top() - upper.bottom())
-                if missing <= HALF_SPACE or not upper.measures[0].numbered:
+                if missing <= HALF_SPACE or not upper.measures or not upper.measures[0].numbered:
                     continue
                 staff = max(upper.measures[0].numbered)
                 if any((measure.id, staff) in sung for measure in upper.measures):

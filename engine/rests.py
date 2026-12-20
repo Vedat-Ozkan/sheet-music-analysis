@@ -127,7 +127,7 @@ def _moves(staff: Staff, events: dict[str, Event]) -> Iterator[tuple[str, int]]:
     for number, voice in enumerate(staff.voices):
         others = [other for other in staff.voices if other is not voice]
         obstacles = [box for other in others for box in other.drawn]
-        for rest in voice.rests:
+        for rest in (rest for rest in voice.rests if rest.id in events):
             sounding = _sounding(rest, others, events)
             down = _side(rest, voice, sounding or [box for other in others for box in other.heads.values()], events) or (1 if number else -1)
             beyond = _edge(voice, sounding, down)

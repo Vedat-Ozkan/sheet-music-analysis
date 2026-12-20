@@ -278,6 +278,22 @@ def load_toolkit(score: bytes, options: dict | None = None, *, keep_pedals: bool
     return toolkit
 
 
+class RememberedPages:
+    def __init__(self, toolkit: verovio.toolkit):
+        self._toolkit = toolkit
+        self._pages: dict[int, str] = {}
+
+    def __getattr__(self, name: str):
+        if name in ("loadData", "redoLayout", "select", "setOptions"):
+            self._pages.clear()
+        return getattr(self._toolkit, name)
+
+    def renderToSVG(self, page: int = 1) -> str:
+        if page not in self._pages:
+            self._pages[page] = self._toolkit.renderToSVG(page)
+        return self._pages[page]
+
+
 class SilentSystemsShown:
     def __init__(self, toolkit: verovio.toolkit, bars: list[tuple[str, bool]]):
         self._toolkit = toolkit
