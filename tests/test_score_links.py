@@ -113,6 +113,7 @@ def test_a_pdf_chosen_in_the_card_is_read_and_its_pages_counted_like_an_attached
     misrouted = call("draft_analysis", {"score_id": "CARD"})
     read = call("read_fetched_pdf", {"pdf_id": "CARD"})
     assert misrouted.is_error and "read_fetched_pdf with pdf_id CARD reads it" in text_of(misrouted)
+    assert "choose_score is not needed again" in text_of(misrouted)
     assert not read.is_error and "The score has measures 0 to 24" in text_of(read)
     assert charged(server, "pdf_page") == 1 and charged(server, "score") == 1
     after_reading = call("draft_analysis", {"score_id": "CARD"})

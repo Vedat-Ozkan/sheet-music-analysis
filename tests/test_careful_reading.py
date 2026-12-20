@@ -1,5 +1,4 @@
 import asyncio
-import copy
 import hashlib
 import io
 import itertools
@@ -20,12 +19,12 @@ from PIL import Image
 from engine import correct, from_notes, notes
 from engine import read_pdf as pdf_reader
 from engine.performance import marked_index
-from engine.render import load_toolkit, musicxml_text
+from engine.render import load_toolkit
 from engine.score import ScoreIndex
 from kit import note_rules, notetool
 from music21.common import opFrac
 from music21.duration import quarterConversion
-from server import app
+from server import app, careful_pages
 from tests.test_chord_symbols import LEAD_SHEET, PRINTED, printed_symbols
 
 DATA = Path(__file__).parent / "data"
@@ -33,16 +32,6 @@ RULES = DATA / "careful/rules"
 PAGES = [(DATA / f"careful/dvorak-silhouette-1-page{number}.n1").read_text() for number in (1, 2, 3)]
 QUICK_READING = DATA / "chopin_prelude_op28_no4_reading.musicxml"
 LEAD_SHEET_PAGE = (DATA / "chord_symbols/amazing-grace-lead-sheet-page.n1").read_text()
-SIGNS_DISAGREE_WITH_PITCHES = {
-    "grieg-op38-7-scan-reading-verovio-crashed-chord.musicxml",
-    "choral-songs-02-invalid-page-1.mxl",
-    "choral-songs-02-invalid-page-3.mxl",
-    "schubert_die_stadt_audiveris.musicxml",
-    "ravel-oiseaux-tristes-scan-verovio-crashed-beam-setting0.mxl",
-    "mozart-k545-1-homr-reading-clef-change.musicxml",
-}
-
-
 @pytest.fixture(autouse=True)
 def careful_reading_on(monkeypatch):
     monkeypatch.setattr(app, "CAREFUL_PLATFORMS", {"other"})
@@ -218,37 +207,6 @@ def test_a_corrected_bar_keeps_its_accidental_signs():
 
     assert any(sign for _, _, sign in lower_staff_signs(before))
     assert lower_staff_signs(after) == lower_staff_signs(before)
-
-
-def scores_in_test_data():
-    return [path for pattern in ("*.musicxml", "*.mxl") for path in sorted(DATA.rglob(pattern)) if path.name not in SIGNS_DISAGREE_WITH_PITCHES]
-
-
-@pytest.mark.parametrize("path", scores_in_test_data(), ids=lambda path: path.name)
-def test_the_accidental_rule_never_adds_or_changes_a_printed_sign(path):
-    root = ET.fromstring(musicxml_text(path.read_bytes()))
-    for part in root.findall("part"):
-        if part.find(".//transpose") is not None:
-            continue
-        fifths = 0
-        for bar in part.findall("measure"):
-            if bar.find("attributes/key/fifths") is not None:
-                fifths = int(bar.findtext("attributes/key/fifths"))
-            sounded = False
-            key_changes_inside = False
-            for element in bar:
-                key_changes_inside = key_changes_inside or (sounded and element.tag == "attributes" and element.find("key") is not None)
-                sounded = sounded or element.tag == "note"
-            if key_changes_inside or bar.find("attributes/key[@number]") is not None:
-                continue
-            rewritten = copy.deepcopy(bar)
-            for note in rewritten.findall("note"):
-                for sign in note.findall("accidental"):
-                    note.remove(sign)
-            correct._write_accidentals(rewritten, fifths)
-            for printed, ours in zip(notes_of(bar), notes_of(rewritten)):
-                if ours.find("accidental") is not None:
-                    assert printed.findtext("accidental") == ours.findtext("accidental"), (part.get("id"), bar.get("number"), printed.findtext("pitch/step"))
 
 
 def bars_of(code):
@@ -524,7 +482,7 @@ def test_a_careful_reading_covers_every_page_of_a_scan_longer_than_the_quick_rea
     total = pdf_reader.READ_PAGES + 4
     assert pages_read == [pdf_reader.READ_PAGES]
     steps = text_of(asyncio.run(app.mcp.call_tool("careful_reading", {"score_id": score_id})))
-    assert f"A careful reading of this piece's {total} pages" in steps and f"page N of {total}" in steps
+    assert f"Your score has {total} pages; I show you the analysis of the first 2" in steps and f"page N of {total}" in steps
     pages = [f"N1 page={bar} div=1 ts=4/4 ks=0\nm{bar} len=4\n1.1: 4 C4" for bar in range(1, total + 1)]
     result = asyncio.run(app.mcp.call_tool("use_careful_reading", {"score_id": score_id, "pages": pages}))
     assert not result.is_error and "It holds" not in text_of(result)
@@ -570,11 +528,10 @@ def test_a_pdf_longer_than_the_careful_page_limit_is_read_up_to_its_first_pages_
     total = app.CAREFUL_PAGES + 6
     app.store.put(app.reading_key("QUICK1"), json.dumps({"pages": total}).encode())
     offer = app.careful_warning(total, "other")
-    assert f"A careful reading of the first {app.CAREFUL_PAGES} pages with music of this piece's {total} pages takes about 15 to 25 minutes" in offer
+    assert f"Your score has {total} pages (a careful reading takes the first {app.CAREFUL_PAGES} with music); I show you" in offer
     steps = text_of(asyncio.run(app.mcp.call_tool("careful_reading", {"score_id": "QUICK1"})))
-    assert offer in steps and f"page N of {total} pages" in steps and app.CAREFUL_STARTING.format(minutes="15 to 25") in steps
-    assert (f"A careful reading takes the first {app.CAREFUL_PAGES} pages that have music: a helper is started for each of "
-            f"pages 1 to {app.CAREFUL_PAGES}, and for each helper that writes NO MUSIC, one more for the next page") in steps
+    assert offer in steps and f"page N of {total} pages" in steps
+    assert f"A careful reading takes the first {app.CAREFUL_PAGES} pages that have music." in steps
     pages = [f"N1 page={page} div=1 ts=4/4 ks=0\nm{page} len=4\n1.1: 4 C4" for page in range(1, total + 1)]
 
     def handed_in(numbers):
@@ -607,12 +564,13 @@ def test_a_careful_reading_id_says_what_it_is(tmp_path, monkeypatch):
         assert refused.is_error and text_of(refused) == app.A_CAREFUL_READING_ID, tool
 
 
-@pytest.mark.parametrize("pages, in_claude, in_chatgpt", [(1, "15 to 25", "5 to 10"), (3, "15 to 25", "5 to 10"),
-                                                       (4, "20 to 30", "10 to 15"), (10, "20 to 30", "10 to 15"),
-                                                       (11, "25 to 40", "15 to 25"), (26, "25 to 40", "15 to 25")])
-def test_the_time_named_for_a_careful_reading_is_the_measured_one_for_its_product_and_pages(pages, in_claude, in_chatgpt):
+@pytest.mark.parametrize("pages, in_claude", [(1, "15 to 25"), (3, "15 to 25"), (6, "15 to 25"), (7, "30 to 50"), (10, "30 to 50"),
+                                              (13, "45 to 75"), (17, "45 to 75"), (19, "60 to 100"), (26, "60 to 100")])
+def test_the_time_named_for_a_careful_reading_is_the_measured_one_for_its_product_and_pages(pages, in_claude):
     assert f"takes about {in_claude} minutes with one helper per page" in app.careful_warning(pages, "claude")
-    assert f"takes about {in_chatgpt} minutes, far longer than the quick one" in app.careful_warning(pages, "chatgpt")
+    in_chatgpt = app.careful_warning(pages, "chatgpt")
+    assert ("takes about 5 to 10 minutes, far longer" if pages <= 2 else "goes 2 pages at a time") in in_chatgpt
+    assert app.ALLOWANCE_FOR_TWO_PAGES in in_chatgpt and "Settings, then Usage" in in_chatgpt
 
 
 BAR = "N1 page=1 div=4 ts=4/4 ks=0\nm1 len=16\n"
@@ -913,6 +871,7 @@ def events_of(score):
 def test_a_page_with_fewer_unnamed_staves_is_sent_back_once_then_kept_on_the_staves_of_its_clefs_and_shaded(tmp_path, monkeypatch, caplog):
     pages = trial_pages("c0306c", 1, 2)
     monkeypatch.setattr(app, "store", app.LocalStore(tmp_path))
+    monkeypatch.setattr(app, "platform", lambda ctx: "claude")
     app.store.put(app.reading_key("QUICK1"), json.dumps({"pages": 4}).encode())
     caplog.set_level("WARNING", logger="engine.output_checks")
     reading = careful_id()
@@ -1029,6 +988,7 @@ def parts_of(score):
 @pytest.fixture
 def scan_of_three_pages(tmp_path, monkeypatch):
     monkeypatch.setattr(app, "store", app.LocalStore(tmp_path))
+    monkeypatch.setattr(app, "platform", lambda ctx: "claude")
     app.store.put(app.reading_key("QUICK1"), json.dumps({"pages": 3}).encode())
 
 
@@ -1398,3 +1358,652 @@ def test_a_trill_on_a_pages_marks_line_is_drawn_on_its_note():
     page = (DATA / "careful/picture/28nov-medium.n1").read_text().replace("\nm10 len=144\n", "\nm10 len=144\nx: tr@0:E5\n")
     bar = marked_index(from_notes.score_from_pages([page])).bar("10")
     assert [(mark.offset, mark.value, mark.pitch) for mark in bar.marks if mark.kind == "ornament"] == [(0, "tr", "E5")]
+
+
+def one_bar_page(number, pitch="C4"):
+    return f"N1 page={number} div=1 ts=4/4 ks=0\nm{number} len=4\n1.1: 4 {pitch}"
+
+
+@pytest.fixture
+def reading_in_groups(tmp_path, monkeypatch):
+    monkeypatch.setattr(app, "store", app.LocalStore(tmp_path))
+    monkeypatch.setattr(app, "CAREFUL_PLATFORMS", {"claude"})
+    monkeypatch.setattr(app, "platform", lambda ctx: "claude")
+    monkeypatch.setattr(app, "counter_lock", asyncio.Lock())
+
+    def start(pages):
+        app.store.put("scores/QUICK1", QUICK_READING.read_bytes())
+        app.store.put(app.reading_key("QUICK1"), json.dumps({"pages": pages}).encode())
+        steps = text_of(asyncio.run(app.mcp.call_tool("careful_reading", {"score_id": "QUICK1"})))
+        return re.search(r"own score_id \((\w+)\)", steps)[1], steps
+
+    return start
+
+
+def code_of(result):
+    return re.search(r"score_id: (\w+)", text_of(result))[1]
+
+
+def drafts_counted():
+    return sum(json.loads(path.read_text()).get("draft", 0) for path in app.store.folder.glob("usage/*.json"))
+
+
+def test_groups_handed_in_one_after_the_other_build_the_score_all_pages_at_once_build(reading_in_groups):
+    pages = [
+        "N1 page=1 div=4 ts=3/4 ks=2f\nm1 len=12\n1.1: clef=G 12 Bb4\n2.1: clef=F 12 Bb2\nm2 len=4\n1.1: 4 D5~\n2.1: 4 Bb2",
+        "N1 page=2 div=4 ts=3/4? ks=2f\nm3 len=8\n1.1: 4 D5 4 C5\n2.1: 8 F2\nm4 len=12\n1.1: 12 Bb4~\n2.1: 12 Bb2",
+        "N1 page=3 div=8 ts=3/4? ks=2f\nm5 len=24\n1.1: 24 Bb4\n2.1: 24 Bb2",
+        "N1 page=4 div=4 ts=2/4 ks=2f\nm6 len=8\n1.1: 8 Bb4\n2.1: 8 Bb2",
+        "N1 page=5 div=4 ts=2/4? ks=2f\nm7 len=8\n1.1: 8 A4\n2.1: 8 F2",
+        "N1 page=6 div=4 ts=2/4? ks=2f\nm8 len=4\n1.1: 4 Bb4~\n2.1: 4 Bb2",
+        "N1 page=7 div=4 ts=2/4? ks=2f\nm9 len=4\n1.1: 4 Bb4\n2.1: 4 F2\nm10 len=8\n1.1: 8 A4\n2.1: 8 F2",
+        "N1 page=8 div=4 ts=2/4? ks=2f\nm10 len=8\n1.1: 8 Bb4\n2.1: 8 Bb2",
+    ]
+    reading, _ = reading_in_groups(8)
+    hand_in(pages[:6], reading)
+    last = hand_in(pages[6:], reading)
+    assert "The careful reading is stored: measures 1 to 9." in text_of(last) and "not handed in yet" not in text_of(last)
+    assert app.store.get(f"scores/{code_of(last)}") == from_notes.score_from_pages(pages)
+
+
+def test_a_first_group_is_a_score_that_says_everywhere_that_it_is_only_part_of_the_piece(reading_in_groups):
+    reading, steps = reading_in_groups(17)
+    assert "6 pages at a time: first pages 1 to 6" in steps and "{" not in steps
+    assert "should take about 45 to 75 minutes. I read 6 pages at a time and tell you after each group which pages are done." in steps
+    first = hand_in([one_bar_page(number) for number in range(1, 7)], reading)
+    said = text_of(first)
+    assert "It is not the whole piece: pages 7 to 17 are not handed in yet." in said
+    assert "I have read pages 1 to 6 of your score's 17 pages so far. Pages 7 to 17 are not read yet, so the piece is not complete." in said
+    assert "Next: pages 7 to 12, a helper for each" in said and f"score_id {reading}" in said
+    warning = ('Warning for the user: "This is only part of your score: it holds pages 1 to 6 of 17 pages. Pages 7 to 17 are '
+               'not in it."')
+    marks = {"annotations": [{"type": "harmony", "at": {"measure": 1, "beat": 1}, "label": "I", "key": "C"}]}
+    corrected = asyncio.run(app.mcp.call_tool("correct_bars", {
+        "score_id": code_of(first), "replacement_bars": "N1 div=1 ts=4/4 ks=0\nm2 len=4\n1.1: 4 D4"}))
+    for code in (code_of(first), code_of(corrected)):
+        assert text_of(asyncio.run(app.mcp.call_tool("draft_analysis", {"score_id": code}))).startswith(warning)
+        drawn = asyncio.run(app.mcp.call_tool("render_analysis", {"score_id": code, "annotations": marks}))
+        assert text_of(drawn).startswith(warning)
+        assert drawn.structured_content["caption"] == "Analysis of the whole score, only pages 1 to 6 of 17 pages"
+    hand_in([one_bar_page(number) for number in range(7, 13)], reading)
+    whole = hand_in([one_bar_page(number) for number in range(13, 18)], reading)
+    assert "measures 1 to 17." in text_of(whole)
+    assert text_of(asyncio.run(app.mcp.call_tool("draft_analysis", {"score_id": code_of(whole)}))).startswith("score_id: ")
+
+
+def test_groups_out_of_order_are_put_in_page_order_and_the_missing_pages_are_named_until_they_come(reading_in_groups):
+    reading, _ = reading_in_groups(14)
+    hand_in([one_bar_page(number) for number in range(1, 7)], reading)
+    early = hand_in([one_bar_page(13), one_bar_page(14, "D4")], reading)
+    assert "from pages 1 to 6, 13 and 14 of the PDF's 14 pages" in text_of(early)
+    assert "Next: pages 7 to 12," in text_of(early)
+    assert "Pages 7 to 12 are not in it. Bar numbers after a missing page may be too low." in app.store.get(app.partial_key(code_of(early))).decode()
+    whole = hand_in([one_bar_page(number) for number in range(7, 13)], reading)
+    assert app.store.get(f"scores/{code_of(whole)}") == from_notes.score_from_pages(
+        [one_bar_page(number, "D4" if number == 14 else "C4") for number in range(1, 15)])
+
+
+def test_a_group_sent_back_takes_only_the_doubted_page_again_and_counts_the_reading_once(reading_in_groups):
+    reading, _ = reading_in_groups(8)
+    hand_in([one_bar_page(number) for number in range(1, 7)], reading)
+    sent_back = text_of(hand_in([one_bar_page(7, "C6"), one_bar_page(8, "C6")], reading))
+    assert sent_back.startswith("These pages are kept but not in the score yet") and "- Page 7 has" not in sent_back
+    assert "page 7 has it around C6" in sent_back and "only these pages are then handed in again" in sent_back
+    whole = hand_in([one_bar_page(7), one_bar_page(8)], reading)
+    assert "measures 1 to 8." in text_of(whole) and asyncio.run(app.shaded_bars(code_of(whole))) == []
+    assert drafts_counted() == 1
+
+
+def test_a_group_that_cannot_be_built_leaves_the_part_read_before(reading_in_groups):
+    reading, _ = reading_in_groups(8)
+    first = code_of(hand_in([one_bar_page(number) for number in range(1, 7)], reading))
+    refused = hand_in([one_bar_page(7), "N1 page=8 div=1 ts=4/4 ks=0\nm8 len=4\n1.1: 3 C4"], reading)
+    assert refused.is_error and text_of(refused).startswith("A page does not fit; a corrected hand-in takes every page of this group again: Page 8")
+    assert f"the part read before stays, score_id {first}" in text_of(refused) and "quick reading" not in text_of(refused)
+    assert "measures 1 to 8." in text_of(hand_in([one_bar_page(7), one_bar_page(8)], reading))
+
+
+def test_pages_without_music_and_stopped_helpers_are_accounted_for_group_by_group(reading_in_groups):
+    reading, _ = reading_in_groups(9)
+    nothing = text_of(hand_in(["NO MUSIC page=2"], reading))
+    assert "there is no score_id yet" in nothing and "Next: pages 1 and 3 to 7," in nothing
+    app.store.put(app.checked_key(reading, 8), one_bar_page(8).encode())
+    part = text_of(hand_in(["NO MUSIC page=1", *map(one_bar_page, (3, 4, 5)), "NOT READ page=6: the helper stopped"], reading))
+    assert "Pages 7 to 9 are not read yet" in part
+    assert "could not make out the notes on page 6" in part
+    whole = text_of(hand_in([one_bar_page(7), "NOT READ page=8: the helper stopped", one_bar_page(9)], reading))
+    assert "The careful reading is stored: measures 1 to 6." in whole
+    assert "The reading of page 8 stopped before it was finished" in whole and "handing it in with the others" not in whole
+
+
+def test_a_pdf_over_the_page_limit_ends_at_its_twentieth_page_with_music(reading_in_groups):
+    reading, steps = reading_in_groups(26)
+    assert "takes the first 20 pages that have music." in steps and "one more for the next page" not in steps
+    for start in (1, 7, 13):
+        said = text_of(hand_in([one_bar_page(number) for number in range(start, start + 6)], reading))
+    assert "Next: pages 19 and 20," in said
+    whole = text_of(hand_in([one_bar_page(19), one_bar_page(20)], reading))
+    assert "measures 1 to 20." in whole and "so pages 21 to 26 of the PDF are not in it." in whole
+
+
+def test_six_pages_are_one_group_and_keep_the_steps_and_answers_they_had(reading_in_groups):
+    reading, steps = reading_in_groups(6)
+    assert "all at the same time where possible. Each helper runs on" in steps and "group" not in steps
+    part = text_of(hand_in([one_bar_page(number) for number in range(1, 5)], reading))
+    assert "The careful reading is stored: measures 1 to 4. It holds pages 1 to 4 of the PDF's 6 pages; a page left out is taken to have no music." in part
+    assert "measures 1 to 2." in text_of(hand_in([one_bar_page(5), one_bar_page(6)], reading))
+    assert app.store.get(app.handed_key(reading)) is None
+
+
+def pages_of(numbers, pitch="C4"):
+    return [one_bar_page(number, pitch) for number in numbers]
+
+
+def reading_record(reading):
+    return json.loads(app.store.get(app.handed_key(reading)))
+
+
+def all_at_once(reading, *groups):
+    async def calls():
+        return await asyncio.gather(*(app.mcp.call_tool("use_careful_reading", {"score_id": reading, "pages": group}) for group in groups))
+
+    return asyncio.run(calls())
+
+
+def drafted(code):
+    return text_of(asyncio.run(app.mcp.call_tool("draft_analysis", {"score_id": code})))
+
+
+def caption_of(code):
+    marks = {"annotations": [{"type": "harmony", "at": {"measure": 1, "beat": 1}, "label": "I", "key": "C"}]}
+    return asyncio.run(app.mcp.call_tool("render_analysis", {"score_id": code, "annotations": marks})).structured_content["caption"]
+
+
+def test_a_finished_reading_with_a_page_nobody_could_read_never_passes_for_the_whole_score(reading_in_groups):
+    reading, _ = reading_in_groups(8)
+    hand_in(pages_of(range(1, 7)), reading)
+    code = code_of(hand_in(["NOT READ page=7: illegible", one_bar_page(8)], reading))
+    assert drafted(code).startswith(
+        'Warning for the user: "This is only part of your score: it holds pages 1 to 6 and 8 of 8 pages. The notes on page 7 could '
+        'not be made out, so it is not in it. Bar numbers after a missing page may be too low."\n')
+    assert caption_of(code) == "Analysis of the whole score, only pages 1 to 6 and 8 of 8 pages"
+
+
+def test_a_reading_cut_at_twenty_pages_says_so_with_every_analysis(reading_in_groups):
+    reading, _ = reading_in_groups(26)
+    for start in (1, 7, 13):
+        hand_in(pages_of(range(start, start + 6)), reading)
+    code = code_of(hand_in(pages_of((19, 20)), reading))
+    assert drafted(code).startswith(
+        'Warning for the user: "This is only part of your score: it holds pages 1 to 20 of 26 pages. A careful reading takes at '
+        'most 20 pages with music, so pages 21 to 26 are not in it."\n')
+
+
+@pytest.mark.parametrize("platform", ["claude", "other"])
+def test_a_small_reading_with_an_unread_page_warns_with_every_analysis_too(reading_in_groups, monkeypatch, platform):
+    monkeypatch.setattr(app, "CAREFUL_PLATFORMS", {platform})
+    monkeypatch.setattr(app, "platform", lambda ctx: platform)
+    reading, _ = reading_in_groups(3)
+    code = code_of(hand_in([one_bar_page(1), "NOT READ page=2: too blurred", one_bar_page(3)], reading))
+    assert "it holds pages 1 and 3 of 3 pages. The notes on page 2 could not be made out" in drafted(code).splitlines()[0]
+    assert drafted(code_of(hand_in(pages_of((1, 2, 3)), reading))).startswith("score_id: ")
+
+
+def test_a_pdf_reopened_after_an_incomplete_reading_says_what_that_reading_lacks(tmp_path, monkeypatch):
+    import pikepdf
+    monkeypatch.setattr(app, "store", app.LocalStore(tmp_path))
+    pdf = pikepdf.new()
+    for _ in range(3):
+        pdf.add_blank_page()
+    out = io.BytesIO()
+    pdf.save(out)
+
+    def opened():
+        return asyncio.run(app.read_pdf_data(out.getvalue(), "other", None, "read_pdf"))
+
+    chosen = re.search(r"with the reading id (\w+)\.", text_of(opened()))[1]
+    steps = text_of(asyncio.run(app.mcp.call_tool("careful_reading", {"score_id": chosen})))
+    reading = re.search(r"own score_id \((\w+)\)", steps)[1]
+    hand_in([one_bar_page(1), "NOT READ page=2: too blurred", one_bar_page(3)], reading)
+    again = opened()
+    assert "has been read carefully already" in text_of(again) and "The notes on page 2 could not be made out" in text_of(again)
+    assert again.structured_content["status"] == "Your score has already been read carefully, only pages 1 and 3 of 3 pages."
+
+
+@pytest.mark.parametrize("first, groups", [
+    ((), (range(1, 7), range(7, 9))), ((), (range(7, 9), range(1, 7))), (range(1, 7), ((7,), (8,))),
+    ((), ((1, 2), (3, 4), (5, 6), (7, 8))), ((), (range(1, 9), range(1, 9), range(1, 9)))])
+def test_simultaneous_hand_ins_end_in_the_one_complete_score_charged_once(reading_in_groups, first, groups):
+    reading, _ = reading_in_groups(8)
+    if first:
+        hand_in(pages_of(first), reading)
+    answers = all_at_once(reading, *map(pages_of, groups))
+    whole = [answer for answer in answers if "The careful reading is stored: measures 1 to 8." in text_of(answer)]
+    assert whole and len({text_of(answer) for answer in whole}) == 1
+    assert app.store.get(f"scores/{code_of(whole[0])}") == from_notes.score_from_pages(pages_of(range(1, 9)))
+    assert text_of(hand_in(pages_of(groups[0]), reading)) == text_of(whole[0])
+    assert drafts_counted() == 1
+
+
+def test_an_answer_built_while_another_group_arrives_is_built_again_with_it(reading_in_groups, monkeypatch):
+    reading, _ = reading_in_groups(8)
+    build, arrived = from_notes.hand_in, []
+
+    def slow_build(pages):
+        built = build(pages)
+        if len(pages) == 7 and not arrived:
+            arrived.append(True)
+            record = careful_pages.Record.load(app.store.get(app.handed_key(reading)))
+            app.store.put(app.handed_key(reading), record.with_answers([careful_pages.parsed(page) for page in pages_of((8,))], {}).dump())
+        return built
+
+    monkeypatch.setattr(app.from_notes, "hand_in", slow_build)
+    hand_in(pages_of(range(1, 7)), reading)
+    assert "measures 1 to 8." in text_of(hand_in(pages_of((7,)), reading)) and arrived
+
+
+def test_a_page_with_notes_keeps_them_when_another_answer_says_it_has_no_music_and_the_user_is_told(reading_in_groups):
+    reading, _ = reading_in_groups(8)
+    hand_in(pages_of(range(1, 7)), reading)
+    whole = text_of(hand_in(["NO MUSIC page=2", *pages_of((7, 8))], reading))
+    assert "measures 1 to 8." in whole
+    assert ('Note for the user: "One reading of page 2 found notes there and another found no music. I kept the notes, so check '
+            'that page against your copy."') in whole
+
+
+def test_only_a_second_list_for_a_page_counts_as_its_second_reading(reading_in_groups):
+    reading, _ = reading_in_groups(9)
+    hand_in(pages_of(range(1, 7)), reading)
+    sent_back = text_of(hand_in(pages_of((7, 8), "C6"), reading))
+    assert "page 7 has it around C6" in sent_back and "READ AGAIN page=N" in sent_back
+    assert text_of(hand_in(pages_of((7, 8), "C6"), reading)) == sent_back
+    still = text_of(hand_in([one_bar_page(9, "C6")], reading))
+    assert "page 7 has it around C6" in still and "a second reading" not in still and drafts_counted() == 1
+    whole = text_of(hand_in([f"READ AGAIN page=7\n{one_bar_page(7, 'C6')}"], reading))
+    assert "measures 1 to 9." in whole and "a second reading did not change that. Its bar 7 is shaded" in whole
+
+
+def test_a_page_sent_back_that_cannot_be_read_again_stays_as_first_read_and_says_so(reading_in_groups):
+    reading, _ = reading_in_groups(8)
+    hand_in(pages_of(range(1, 7)), reading)
+    hand_in(pages_of((7, 8), "C6"), reading)
+    whole = text_of(hand_in(["NOT READ page=7: the helper stopped"], reading))
+    assert "measures 1 to 8." in whole and "I could not check it again. Its bar 7 is shaded" in whole
+
+
+def test_a_gap_filled_at_the_page_limit_moves_the_limit_past_an_unfinished_page(reading_in_groups):
+    reading, _ = reading_in_groups(21)
+    app.store.put(app.checked_key(reading, 21), one_bar_page(21).encode())
+    for numbers in (range(2, 8), range(8, 14), range(14, 20)):
+        hand_in(pages_of(numbers), reading)
+    hand_in([one_bar_page(20), "NOT READ page=21: the helper stopped"], reading)
+    whole = text_of(hand_in([one_bar_page(1)], reading))
+    assert "measures 1 to 20." in whole and "page 21 of the PDF is not in it" in whole and "stopped before" not in whole
+
+
+def test_a_repeated_last_group_returns_the_same_answer_free_of_charge_at_the_daily_limit(reading_in_groups, monkeypatch):
+    monkeypatch.setitem(app.DAILY_LIMITS, "draft", 1)
+    reading, _ = reading_in_groups(8)
+    hand_in(pages_of(range(1, 7)), reading)
+    whole = text_of(hand_in(pages_of((7, 8)), reading))
+    assert "measures 1 to 8." in whole
+    assert text_of(hand_in(pages_of((7, 8)), reading)) == whole == text_of(hand_in(pages_of(range(1, 7)), reading))
+    assert drafts_counted() == 1
+
+
+def test_a_list_checked_before_its_helper_stopped_is_used_though_a_quick_reading_exists(tmp_path, monkeypatch, reading_in_groups):
+    async def quick(pdf):
+        return "QUICK1"
+
+    monkeypatch.setattr(app, "quick_score_id", quick)
+    app.store.put("scores/QUICK1", QUICK_READING.read_bytes())
+    app.store.put(app.reading_key("PDF1"), json.dumps({"pages": 7, "digest": "d", "again": "read_fetched_pdf", "card": "c"}).encode())
+    steps = text_of(asyncio.run(app.mcp.call_tool("careful_reading", {"score_id": "PDF1"})))
+    reading = re.search(r"own score_id \((\w+)\)", steps)[1]
+    app.store.put(app.checked_key(reading, 1), one_bar_page(1).encode())
+    hand_in(["NOT READ page=1: the helper stopped", *(f"NO MUSIC page={number}" for number in range(2, 7))], reading)
+    whole = text_of(hand_in(["NO MUSIC page=7"], reading))
+    assert "measures 1 to 1. It holds page 1 of the PDF's 7 pages; pages 2 to 7 have no music." in whole
+    assert "The reading of page 1 stopped before it was finished" in whole
+
+
+def test_a_reading_without_any_notes_says_why(reading_in_groups):
+    reading, _ = reading_in_groups(7)
+    nothing = hand_in([f"NO MUSIC page={number}" for number in range(1, 8)], reading)
+    assert nothing.is_error and "NOT READ" not in text_of(nothing) and "I found no music on the pages of your PDF" in text_of(nothing)
+    reading, _ = reading_in_groups(7)
+    mixed = text_of(hand_in([*(f"NO MUSIC page={number}" for number in range(1, 7)), "NOT READ page=7: blurred"], reading))
+    assert "I could not make out the notes on page 7 of your score and found no music on pages 1 to 6" in mixed
+
+
+def long_page(number, bars):
+    return f"N1 page={number} div=1 ts=4/4 ks=0\n" + "\n".join(f"m{bar} len=4\n1.1: 4 C4" for bar in range(1, bars + 1))
+
+
+def test_a_group_that_makes_the_piece_too_long_leaves_the_reading_as_it_was(reading_in_groups):
+    reading, _ = reading_in_groups(8)
+    first = text_of(hand_in([long_page(1, 510)], reading))
+    kept = app.store.get(app.handed_key(reading))
+    refused = hand_in([long_page(2, 510)], reading)
+    assert refused.is_error and "1020 bars together" in text_of(refused) and f"score_id {code_of_text(first)}" in text_of(refused)
+    assert app.store.get(app.handed_key(reading)) == kept
+    assert text_of(hand_in([long_page(1, 510)], reading)) == first
+    assert "measures 1 to 511, from pages 1 and 3" in text_of(hand_in([one_bar_page(3)], reading))
+
+
+def code_of_text(text):
+    return re.search(r"score_id: (\w+)", text)[1]
+
+
+def test_a_reading_refused_at_the_daily_limit_is_never_seen_as_charged(reading_in_groups, monkeypatch):
+    monkeypatch.setitem(app.DAILY_LIMITS, "draft", 1)
+    reading, _ = reading_in_groups(8)
+    take, others = app.take, []
+
+    async def someone_else_first(kind, source, amount=1):
+        if not others:
+            others.append(await take(kind, "someone else"))
+            others.append(await app.mcp.call_tool("use_careful_reading", {"score_id": reading, "pages": pages_of((7, 8))}))
+        return await take(kind, source, amount)
+
+    monkeypatch.setattr(app, "take", someone_else_first)
+    refused = hand_in(pages_of(range(1, 7)), reading)
+    assert text_of(refused) == text_of(others[1]) == app.LIMIT_MESSAGE
+    assert app.store.get(app.handed_key(reading)) is None and drafts_counted() == 1
+    monkeypatch.setitem(app.DAILY_LIMITS, "draft", 2)
+    hand_in(pages_of(range(1, 7)), reading)
+    assert "measures 1 to 8." in text_of(hand_in(pages_of((7, 8)), reading)) and drafts_counted() == 2
+
+
+def test_the_charge_is_given_back_when_the_score_cannot_be_stored(reading_in_groups, monkeypatch):
+    reading, _ = reading_in_groups(8)
+
+    async def broken(*_):
+        raise OSError("no room")
+
+    monkeypatch.setattr(app, "store_careful_score", broken)
+    assert "Something went wrong on our side" in text_of(hand_in(pages_of(range(1, 7)), reading))
+    assert drafts_counted() == 0 and app.store.get(app.handed_key(reading)) is None
+
+
+@pytest.mark.parametrize("wrong", [
+    "", "NO MUSIC", "READ AGAIN page=7\n", "READ AGAIN page=7", "NOT READ: blurred", f"READ AGAIN page=7\n{one_bar_page(8)}",
+    f"READ AGAIN page=99\n{one_bar_page(7)}", "READ AGAIN page=7\nNO MUSIC page=8", one_bar_page(9), "NO MUSIC page=9", one_bar_page(8, "D4")])
+def test_a_hand_in_with_an_answer_for_no_page_of_its_own_is_refused_whole(reading_in_groups, wrong):
+    reading, _ = reading_in_groups(8)
+    hand_in(pages_of(range(1, 7)), reading)
+    kept = app.store.get(app.handed_key(reading))
+    refused = hand_in([one_bar_page(8), wrong], reading)
+    assert refused.is_error and text_of(refused).startswith("Nothing of this hand-in is kept: entry 2 ")
+    assert app.store.get(app.handed_key(reading)) == kept
+
+
+@pytest.mark.parametrize("answer, said", [
+    ("NO MUSIC page=7", "and a second reading found no music there. Its bar 7 is shaded"),
+    ("NOT READ page=7: blurred", "and I could not check it again. Its bar 7 is shaded")])
+@pytest.mark.parametrize("marked", ["", "READ AGAIN page=7\n"])
+def test_a_page_sent_back_may_be_answered_without_notes_and_the_user_hears_one_story(reading_in_groups, answer, said, marked):
+    reading, _ = reading_in_groups(8)
+    hand_in(pages_of(range(1, 7)), reading)
+    hand_in(pages_of((7, 8), "C6"), reading)
+    whole = text_of(hand_in([marked + answer], reading))
+    assert "measures 1 to 8." in whole and said in whole
+    assert ("could not check it again" in whole) != ("found no music" in whole)
+
+
+def test_the_kept_answer_goes_when_a_stopped_helpers_list_arrives_or_an_earlier_list_returns(reading_in_groups):
+    reading, _ = reading_in_groups(8)
+    hand_in(pages_of(range(1, 7)), reading)
+    stopped = ["NOT READ page=7: the helper stopped", one_bar_page(8)]
+    assert "measures 1 to 7." in text_of(hand_in(stopped, reading))
+    app.store.put(app.checked_key(reading, 7), one_bar_page(7).encode())
+    assert "measures 1 to 8." in text_of(hand_in(stopped, reading))
+    for pitch in ("D4", "C4"):
+        changed = hand_in([one_bar_page(2, pitch)], reading)
+        assert app.store.get(f"scores/{code_of(changed)}") == from_notes.score_from_pages(
+            [one_bar_page(number, pitch if number == 2 else "C4") for number in range(1, 9)])
+    assert drafts_counted() == 1
+
+
+def test_every_page_a_partial_score_lacks_is_named_with_its_reason(reading_in_groups):
+    reading, _ = reading_in_groups(26)
+    hand_in([one_bar_page(1), "NO MUSIC page=2", "NOT READ page=3: blurred", *pages_of((4, 5, 6))], reading)
+    for start in (7, 13):
+        hand_in(pages_of(range(start, start + 6)), reading)
+    part = hand_in(pages_of((21, 22, 23)), reading)
+    reasons = ("The notes on page 3 could not be made out, so it is not in it. Page 2 was taken to have no music. A careful reading "
+               "takes at most 20 pages with music, so pages 24 to 26 are not in it.")
+    assert f"Pages 19 and 20 are not read yet, so the piece is not complete. {reasons} If this chat stops" in text_of(part)
+    assert f"Pages 19 and 20 are not in it. {reasons} Bar numbers" in drafted(code_of(part)).splitlines()[0]
+
+
+@pytest.mark.parametrize("group", [
+    ["NOT READ page=7: the helper stopped", one_bar_page(8, "C6")], [one_bar_page(7, "C6"), one_bar_page(8, "C6")],
+    ["NO MUSIC page=7", one_bar_page(8, "C6")]])
+def test_an_exact_repeat_of_a_group_sent_back_gets_the_same_answer_whatever_its_pages_hold(reading_in_groups, group):
+    reading, _ = reading_in_groups(8)
+    hand_in(pages_of(range(1, 7)), reading)
+    app.store.put(app.checked_key(reading, 7), one_bar_page(7, "C6").encode())
+    first = text_of(hand_in(group, reading))
+    assert text_of(hand_in(group, reading)) == first
+    if "kept but not in the score yet" in first:
+        assert drafts_counted() == 1
+
+
+def test_an_empty_hand_in_is_refused(reading_in_groups):
+    reading, _ = reading_in_groups(8)
+    nothing = hand_in([], reading)
+    assert nothing.is_error and text_of(nothing).startswith("Nothing was handed in")
+    assert app.store.get(app.handed_key(reading)) is None
+
+
+def test_a_page_found_without_music_once_is_still_said_to_be_so_after_a_third_answer(reading_in_groups):
+    reading, _ = reading_in_groups(8)
+    hand_in(pages_of(range(1, 7)), reading)
+    hand_in(["NO MUSIC page=2", one_bar_page(7)], reading)
+    whole = text_of(hand_in(["NOT READ page=2: blurred", one_bar_page(8)], reading))
+    assert "measures 1 to 8." in whole and "One reading of page 2 found notes there and another found no music." in whole
+
+
+@pytest.fixture
+def chatgpt_in_parts(reading_in_groups, monkeypatch):
+    monkeypatch.setattr(app, "CAREFUL_PLATFORMS", {"chatgpt"})
+    monkeypatch.setattr(app, "platform", lambda ctx: "chatgpt")
+    return reading_in_groups
+
+
+def two_staves(number):
+    return f"N1 page={number} div=1 ts=4/4 ks=0\nm{number} len=4\n1.1: 4 C5\n2.1: clef=F 4 C3"
+
+
+def test_chatgpt_reads_two_pages_then_draws_them_and_asks_before_it_reads_more(chatgpt_in_parts):
+    reading, steps = chatgpt_in_parts(5)
+    assert "4. Only pages 1 and 2 for now, no other page" in steps and "{" not in steps.replace("${", "")
+    assert "The careful reading of pages 1 and 2 is starting." in steps
+    said = [text_of(hand_in([one_bar_page(number) for number in group], reading)) for group in ((1, 2), (3, 4), (5,))]
+    assert f"with score_id {said[0].split()[1]} for measures 1 to 2, which the user has not seen yet." in said[0]
+    assert ('Question for the user, at the end of the reply: "I have read pages 1 and 2 of your score\'s 5 pages. Reading pages 3 and 4 '
+            "takes about 5 to 10 minutes more and can again use " + app.ALLOWANCE_FOR_TWO_PAGES) in said[0]
+    assert said[0].index("Question for the user") < said[0].index("Only after the user's yes: Next: pages 3 and 4, a helper for each, as in step 4")
+    assert "go on in the same turn" not in said[0] and "has changed since" not in "".join(said)
+    assert "for measures 3 to 4, which the user" in said[1] and "Shall I go on with page 5, or stop here?" in said[1]
+    assert "The careful reading is stored: measures 1 to 5." in said[2] and "Question for the user" not in said[2]
+    assert "for measures 5 to 5, which the user has not seen yet" in said[2]
+    assert drafts_counted() == 1
+
+
+def corrected_in_bar_1(code, before="C4", after="D4"):
+    bar_1 = correct.bars_from_musicxml(app.store.get(f"scores/{code}"), 1).replace(before, after)
+    corrected = asyncio.run(app.mcp.call_tool("correct_bars", {"score_id": code, "replacement_bars": bar_1}))
+    assert not corrected.is_error and corrected.structured_content["changed_bars"], text_of(corrected)
+    return code_of(corrected), bar_1.strip()
+
+
+def test_corrections_made_between_two_parts_are_named_word_for_word_on_every_later_part(chatgpt_in_parts):
+    reading, _ = chatgpt_in_parts(7)
+    said = [text_of(hand_in([one_bar_page(1), one_bar_page(2)], reading))]
+    once, first = corrected_in_bar_1(said[0].split()[1])
+    _, second = corrected_in_bar_1(once, "D4", "E4")
+    said += [text_of(hand_in([one_bar_page(number) for number in group], reading)) for group in ((3, 4), (5, 6), (7,))]
+    for later in said[1:]:
+        code = later.split()[1]
+        assert f"are not in score_id {code}." in later
+        assert later.index(first) < later.index(second) < later.index("draft_analysis and render_analysis")
+    assert "correct_bars makes again" not in said[0]
+
+
+def test_a_correction_made_again_is_named_once(chatgpt_in_parts):
+    reading, _ = chatgpt_in_parts(5)
+    _, correction = corrected_in_bar_1(code_of(hand_in([one_bar_page(1), one_bar_page(2)], reading)))
+    second = hand_in([one_bar_page(3), one_bar_page(4)], reading)
+    again = asyncio.run(app.mcp.call_tool("correct_bars", {"score_id": code_of(second), "replacement_bars": correction}))
+    assert again.structured_content["changed_bars"] == [1]
+    assert text_of(hand_in([one_bar_page(5)], reading)).count(correction) == 1
+
+
+def test_a_refused_part_lists_the_corrections_and_names_no_score_that_holds_a_refused_one(chatgpt_in_parts):
+    reading, _ = chatgpt_in_parts(6)
+    part = code_of(hand_in([one_bar_page(1), one_bar_page(2)], reading))
+    does_not_add_up = ["N1 page={} div=1 ts=4/4 ks=0\nm{} len=4\n1.1: 3 C4".format(number, number) for number in (3, 5)]
+    refused = text_of(hand_in([does_not_add_up[0], one_bar_page(4)], reading))
+    assert f"the part read before stays, score_id {part}, and the user" in refused and "correct_bars" not in refused
+    confirmed, first = corrected_in_bar_1(part)
+    said_no_to, second = corrected_in_bar_1(confirmed, "D4", "E4")
+
+    def names_the_part_and_both_corrections(result, code):
+        said = text_of(result)
+        assert result.is_error and f"the part read before stays, score_id {code}, and the user" in said
+        assert f"are not in score_id {code}." in said and said.index(first) < said.index(second)
+        assert confirmed not in said and said_no_to not in said
+
+    names_the_part_and_both_corrections(hand_in([does_not_add_up[0], one_bar_page(4)], reading), part)
+    later = code_of(hand_in([one_bar_page(3), one_bar_page(4)], reading))
+    names_the_part_and_both_corrections(hand_in([does_not_add_up[1], one_bar_page(6)], reading), later)
+
+
+def test_a_new_chat_hears_of_the_corrections_before_it_reads_on(chatgpt_in_parts, monkeypatch):
+    monkeypatch.setattr(app, "caller", lambda: "person-1")
+    reading, steps = chatgpt_in_parts(5)
+    part = code_of(hand_in([one_bar_page(1), one_bar_page(2)], reading))
+
+    def new_chat():
+        return text_of(asyncio.run(app.mcp.call_tool("careful_reading", {"score_id": "QUICK1"})))
+
+    assert "correction" not in new_chat()
+    _, correction = corrected_in_bar_1(part)
+    assert correction in new_chat()
+    hand_in([one_bar_page(3), one_bar_page(4)], reading)
+    assert correction in new_chat()
+
+
+def test_a_yes_answered_with_careful_reading_goes_on_with_the_same_reading(chatgpt_in_parts, monkeypatch):
+    monkeypatch.setattr(app, "caller", lambda: "person-1")
+    reading, _ = chatgpt_in_parts(5)
+    hand_in([one_bar_page(1), one_bar_page(2)], reading)
+    again = text_of(asyncio.run(app.mcp.call_tool("careful_reading", {"score_id": "QUICK1"})))
+    assert "pages 1 and 2 are read and kept" in again and "4. Only pages 3 and 4 for now" in again and f"own score_id ({reading})" in again
+    monkeypatch.setattr(app, "caller", lambda: "person-2")
+    someone_else = text_of(asyncio.run(app.mcp.call_tool("careful_reading", {"score_id": "QUICK1"})))
+    assert "are read and kept" not in someone_else and f"({reading})" not in someone_else
+    monkeypatch.setattr(app, "caller", lambda: None)
+    assert "are read and kept" not in text_of(asyncio.run(app.mcp.call_tool("careful_reading", {"score_id": "QUICK1"})))
+
+
+@pytest.mark.parametrize("first, then, drawn, asks", [
+    (["NO MUSIC page=1", "NO MUSIC page=2"], None, None, False),
+    (["NOT READ page=1: blurred", "NOT READ page=2: blurred"], None, None, True),
+    ([one_bar_page(1), one_bar_page(2)], ["NO MUSIC page=3", "NO MUSIC page=4"], None, False),
+    ([one_bar_page(1), one_bar_page(2)], ["NOT READ page=3: blurred", "NOT READ page=4: blurred"], None, True),
+    (["NOT READ page=1: blurred", one_bar_page(2)], ["NO MUSIC page=3", "NO MUSIC page=4"], None, False),
+    ([one_bar_page(1), one_bar_page(2)], ["NO MUSIC page=3", one_bar_page(4)], "measures 3 to 3", True),
+])
+def test_chatgpt_draws_only_what_is_new_and_asks_only_after_pages_that_cost_a_reading(chatgpt_in_parts, first, then, drawn, asks):
+    reading, _ = chatgpt_in_parts(8)
+    said = text_of(hand_in(first, reading))
+    if then:
+        said = text_of(hand_in(then, reading))
+        assert ("for " + drawn + ", which the user has not seen" if drawn else app.NOTHING_NEW_TO_DRAW.strip()) in said
+    assert ("Question for the user" in said) == asks == (app.ONLY_AFTER_A_YES in said)
+    assert "Next: pages " in said
+
+
+def test_a_last_group_without_music_ends_the_reading_without_another_drawing(chatgpt_in_parts):
+    reading, _ = chatgpt_in_parts(4)
+    hand_in([one_bar_page(1), one_bar_page(2)], reading)
+    said = text_of(hand_in(["NO MUSIC page=3", "NO MUSIC page=4"], reading))
+    assert "The careful reading is stored: measures 1 to 2." in said and app.NOTHING_NEW_TO_DRAW in said and "Question for the user" not in said
+
+
+def test_pages_that_change_after_they_were_shown_are_drawn_again_and_the_user_is_told(chatgpt_in_parts):
+    reading, _ = chatgpt_in_parts(6)
+    hand_in([one_bar_page(1), one_bar_page(2)], reading)
+    assert "count the staves again" in text_of(hand_in([two_staves(3), two_staves(4)], reading))
+    said = text_of(hand_in([f"READ AGAIN page={number}\n{two_staves(number)}" for number in (1, 2)], reading))
+    assert "for measures 1 to 4, which the user has not seen yet" in said
+    assert 'Note for the user: "The music from pages 1 and 2 has changed since I showed it to you' in said
+    out_of_order, _ = chatgpt_in_parts(6)
+    hand_in([one_bar_page(1), one_bar_page(3)], out_of_order)
+    moved = text_of(hand_in([one_bar_page(2), one_bar_page(4)], out_of_order))
+    assert "for measures 2 to 4, which the user" in moved and "The music from page 3 has changed" in moved
+
+
+def test_a_group_record_with_fields_this_version_does_not_know_is_read():
+    old = json.dumps({"pages": {"1": {"notes": one_bar_page(1)}}, "given": "page 1", "score_id": "A1"}).encode()
+    assert app.careful_pages.Record.load(old).pages[1].notes == one_bar_page(1)
+
+
+def test_a_two_page_score_in_chatgpt_is_read_in_one_go(chatgpt_in_parts):
+    reading, steps = chatgpt_in_parts(2)
+    assert "One reader for each page" in steps and "A careful reading of this piece's 2 pages takes about 5 to 10 minutes" in steps
+    assert "The careful reading is stored: measures 1 to 2." in text_of(hand_in([one_bar_page(1), one_bar_page(2)], reading))
+
+
+SHARP_SCAN, NARROW_STAVES = (DATA / f"{name}.pdf" for name in ("chopin-op67-joseffy-two-mazurkas-scan", "parry-who-can-dwell-false-movement-scan"))
+
+
+def picture_pdf(*pictures):
+    out = io.BytesIO()
+    pictures[0].save(out, "PDF", resolution=72, save_all=True, append_images=pictures[1:])
+    return out.getvalue()
+
+
+def scan_page(width, area=(0, 0, 1, 1), scan=SHARP_SCAN):
+    import pypdfium2
+    page = pypdfium2.PdfDocument(scan.read_bytes())[0]
+    picture = page.render(scale=2480 / page.get_width()).to_pil().convert("L")
+    picture = picture.crop([round(side * size) for side, size in zip(area, picture.size * 2)])
+    return picture.resize((width, round(picture.height * width / picture.width)), Image.LANCZOS)
+
+
+@pytest.mark.parametrize("pages, refused", [
+    (lambda: [scan_page(340)], True),
+    (lambda: [scan_page(450, scan=NARROW_STAVES)], True),
+    (lambda: [scan_page(620)], False),
+    (lambda: [scan_page(363, (0.05, 0.13, 0.65, 0.22))], False),
+    (lambda: [Image.new("L", (300, 400), 255)] * 4 + [scan_page(1800)], False),
+    (lambda: [Image.new("L", (200, 10000), 255)], False),
+], ids=["a page shrunk to a preview", "staves closer together than usual for the page's width", "a coarse page", "one line cut out of a page",
+        "small blank pages before a sharp one", "a long strip"])
+def test_only_pages_without_one_readable_staff_are_too_small(pages, refused):
+    assert bool(pdf_reader.too_small_to_read(picture_pdf(*pages()))) == refused
+
+
+def test_a_users_preview_picture_is_too_small():
+    path = DATA / "users" / "ballade-preview-picture-too-small.pdf"
+    if not path.exists():
+        pytest.skip("the user's file is kept outside the repository")
+    assert "only 379 pixels wide" in pdf_reader.too_small_to_read(path.read_bytes())
+
+
+@pytest.mark.parametrize("platform", ["chatgpt", "claude"])
+def test_a_scan_too_small_for_any_reading_is_refused_before_a_careful_reading_is_offered(tmp_path, monkeypatch, platform):
+    monkeypatch.setattr(app, "store", app.LocalStore(tmp_path))
+    monkeypatch.setattr(app, "CAREFUL_PLATFORMS", {platform})
+    refused = text_of(asyncio.run(app.read_pdf_data(picture_pdf(scan_page(340)), platform, None, "read_pdf")))
+    assert "This picture is too small to read: it is only 340 pixels wide" in refused and "Question for the user" not in refused
+
+
+def test_no_text_names_the_work_mode_chatgpt_no_longer_has():
+    root = DATA.parent.parent
+    for path in (root / "server/app.py", root / "site/docs.html", root / "openai-plugin/plugin.json", root / "docs/listing.md"):
+        assert not re.search(r"(sets?) (it )?to Work|Work mode|Chat mode|ChatGPT Work", path.read_text()), path

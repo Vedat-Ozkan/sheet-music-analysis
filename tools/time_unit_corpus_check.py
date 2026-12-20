@@ -9,14 +9,12 @@ Set CORRECT_ENGINE_ROOT to a folder holding another copy of engine/ to check tha
 from __future__ import annotations
 
 import argparse
-import io
 import json
 import os
 import subprocess
 import sys
 import time
 import xml.etree.ElementTree as ET
-import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -25,20 +23,12 @@ import correct_corpus_check as shared  # noqa: E402
 sys.path.insert(0, os.environ.get("CORRECT_ENGINE_ROOT", str(shared.HERE)))
 
 
-def musicxml_root(data: bytes) -> ET.Element:
-    if data[:2] == b"PK":
-        with zipfile.ZipFile(io.BytesIO(data)) as archive:
-            container = ET.fromstring(archive.read("META-INF/container.xml"))
-            data = archive.read(next(e.get("full-path") for e in container.iter() if e.tag.endswith("rootfile")))
-    return ET.fromstring(data)
-
-
 def check_file(path: Path, cleaned: bool = False) -> dict:
-    from engine.render import load_toolkit
+    from engine.render import load_toolkit, musicxml_file
     from engine.score import TOLERANCE, ScoreIndex
 
     data = shared.read_score(path, cleaned)
-    root = musicxml_root(data)
+    root = ET.fromstring(musicxml_file(data))
     changing = {}
     for part in root.findall("part"):
         values = []

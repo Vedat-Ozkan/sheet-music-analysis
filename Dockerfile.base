@@ -16,10 +16,10 @@ RUN uv sync --frozen --no-default-groups --group server --no-install-project
 RUN curl -fL -o /tmp/audiveris.deb https://github.com/Audiveris/audiveris/releases/download/5.11.0/Audiveris-5.11.0-ubuntu24.04-x86_64.deb \
  && echo "f20113aaa33b3149ec8d6a09b2a7963360e65fafd92d69389987a85bbc3ec7a3  /tmp/audiveris.deb" | sha256sum -c \
  && dpkg-deb -x /tmp/audiveris.deb /audiveris && rm /tmp/audiveris.deb
-# Our fixes to it (tuplets sharing a beam, crashes that lost pages and bars; log 35), built from
-# https://github.com/Vedat-Ozkan/audiveris tag 5.11.0-sma.8 as its licence (AGPL-3.0) requires.
-RUN curl -fL -o /audiveris/opt/audiveris/lib/app/audiveris.jar https://github.com/Vedat-Ozkan/audiveris/releases/download/5.11.0-sma.8/audiveris.jar \
- && echo "a4f49dd5e80fcceda4eb1f1064d310e585d4529366090e576b1f736e04d70951  /audiveris/opt/audiveris/lib/app/audiveris.jar" | sha256sum -c
+# Our fixes to it (tuplets sharing a beam, crashes that lost pages and bars, log 35; bar lines to a one-line staff, log 317), built from
+# https://github.com/Vedat-Ozkan/audiveris tag 5.11.0-sma.9 as its licence (AGPL-3.0) requires.
+RUN curl -fL -o /audiveris/opt/audiveris/lib/app/audiveris.jar https://github.com/Vedat-Ozkan/audiveris/releases/download/5.11.0-sma.9/audiveris.jar \
+ && echo "9accf17928128b1057a054e1840b421502b28a460b16fd8c6be04e67ad0761e4  /audiveris/opt/audiveris/lib/app/audiveris.jar" | sha256sum -c
 
 RUN mkdir /audiveris/opt/audiveris/tessdata \
  && curl -fL -o /audiveris/opt/audiveris/tessdata/eng.traineddata https://github.com/tesseract-ocr/tessdata/raw/ced78752cc61322fb554c280d13360b35b8684e4/eng.traineddata \

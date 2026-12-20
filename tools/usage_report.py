@@ -31,7 +31,8 @@ def read_active_months(bucket: str) -> dict[str, list[str]]:
     months: dict[str, list[str]] = defaultdict(list)
     for name in out.split():
         _, code, month = name.split("/")
-        months[code].append(month)
+        if month != "feedback":
+            months[code].append(month)
     return months
 
 

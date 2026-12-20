@@ -48,7 +48,7 @@ f.src = new URLSearchParams(location.search).get("card");
 
 OPENAI_STUB = """if (window !== window.top) window.openai = {
   openExternal: (a) => window.top.external_links.push(a.href),
-  setWidgetState: (s) => window.top.widget_states.push(s),
+  setWidgetState: (s) => { window.openai.widgetState = s; window.top.widget_states.push(s); },
 };
 if (window === window.top) { window.external_links = []; window.widget_states = []; }"""
 
@@ -415,6 +415,16 @@ def test_analysis_card_does_not_offer_a_sent_suggestion_again_after_a_thumbs_dow
     expect(card.get_by_role("button", name="Send", exact=True)).to_be_disabled()
 
 
+def test_analysis_card_still_knows_the_rating_after_a_suggestion_is_sent(page, server):
+    card = open_card(page, server, "card.html", openai=True)
+    deliver(page, links(server), {"ask_for_rating": True})
+    card.get_by_role("button", name="Not helpful").click()
+    card.locator("#suggestion").fill("Show key changes")
+    card.get_by_role("button", name="Send", exact=True).click()
+    expect(card.locator("#suggest-status")).to_have_text("Sent. Thank you; we read every message.")
+    assert page.evaluate("widget_states") == [{"rated": True}, {"rated": True, "suggested": True}]
+
+
 def test_analysis_card_keeps_send_off_while_a_suggestion_is_on_its_way_and_a_thumbs_down_arrives(page, server):
     card = open_card(page, server, "card.html", openai=True)
     deliver(page, links(server), {"ask_for_rating": True})
@@ -458,6 +468,19 @@ def test_analysis_card_sends_a_suggestion(page, server):
     assert first_sent(page, "tools/call")["params"] == {"name": "send_suggestion", "arguments": {"text": "Show key changes"}}
     page.evaluate("release()")
     expect(card.locator("#suggest-status")).to_have_text("Sent. Thank you; we read every message.")
+    expect(card.locator("#suggest-form")).to_be_hidden()
+
+
+def test_analysis_card_opens_the_box_with_a_question_for_a_returning_user(page, server):
+    card = open_card(page, server, "card.html", openai=True)
+    deliver(page, links(server), {"ask_for_feedback": True})
+    text = card.get_by_label("You've used Sheet Music Analysis before. What is one thing you'd like it to do better?")
+    expect(text).to_be_visible()
+    expect(text).not_to_be_focused()
+    text.fill("Louder bass")
+    card.get_by_role("button", name="Send", exact=True).click()
+    expect(card.locator("#suggest-status")).to_have_text("Sent. Thank you; we read every message.")
+    deliver(page, links(server), {"ask_for_feedback": True})
     expect(card.locator("#suggest-form")).to_be_hidden()
 
 

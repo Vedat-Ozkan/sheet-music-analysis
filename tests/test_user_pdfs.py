@@ -79,6 +79,31 @@ def test_a_mostly_doubtful_reading_opens_the_reply_with_a_warning(monkeypatch, t
     assert text.index("Much of this reading is doubtful") < text.index("Note for the user about the reading")
 
 
+def test_bars_missing_a_staff_stay_shaded_after_the_reading(monkeypatch, tmp_path):
+    if not os.path.exists(AUDIVERIS):
+        pytest.skip("Audiveris is not installed; set AUDIVERIS")
+    pdf = (Path(__file__).parent / "data" / "chopin-28-4-mutopia.pdf").read_bytes()
+    chopin = pdf_reader.read_pdf(pdf, AUDIVERIS)
+    root = ET.fromstring(chopin.musicxml)
+    ET.SubElement(root.find("part/measure[@number='5']"), "bookmark", id=f"{pdf_reader.UNREAD_STAFF}-5")
+    chopin.musicxml = ET.tostring(root)
+
+    async def download(url):
+        return pdf
+
+    monkeypatch.setattr(app, "store", app.LocalStore(tmp_path))
+    monkeypatch.setattr(app, "download", download)
+    monkeypatch.setattr(app.pdf_reader, "read_pdf", lambda data: chopin)
+
+    async def call():
+        async with Client(app.mcp) as client:
+            return await client.call_tool("read_pdf", ATTACHED)
+
+    result = anyio.run(call)
+    assert 5 in result.structured_content["shaded_bars"]
+    assert [5 in app.json.loads(path.read_bytes()) for path in tmp_path.rglob("*.shaded")] == [True]
+
+
 def test_a_typeset_pdf_with_a_publisher_logo_on_every_page_is_not_told_it_is_a_small_scan():
     read = reading("lead-sheet-typeset-small-logo.pdf")
     notice = pdf_reader.notice(read.musicxml, read.scan, read.skipped, low_resolution=read.low_resolution)

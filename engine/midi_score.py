@@ -13,7 +13,9 @@ from pathlib import Path
 from music21 import chord, clef, duration, key, layout, meter, note, pitch, stream, tempo, tie
 from music21.musicxml.m21ToXml import GeneralObjectExporter
 
+from engine.beams import beam_score
 from engine.errors import UserError
+from engine.read_pdf import GUESSED_TIME
 from kit.note_rules import MAX_BAR_LENGTH, MAX_BARS, MAX_STAVES
 
 DRUMS = 9
@@ -254,9 +256,10 @@ def with_pickup(meters: list[Meter], notes: list[Played]) -> tuple[list[Meter], 
     if best == 0:
         return meters, False
     clear = all(weights[best] >= CLEAR_PICKUP * other for shift, other in weights.items() if shift != best)
-    if not clear:
+    on_a_strong_beat = first.count % 2 == 0 and best * 2 == length
+    if not clear or on_a_strong_beat:
         return meters, True
-    return [first, Meter(best, first.count, first.unit), *meters[1:]], False
+    return [first, Meter(best, first.count, first.unit), *meters[1:]], True
 
 
 def bar_lines(meters: list[Meter], last: Fraction) -> list[Bar]:
@@ -475,10 +478,22 @@ def assumed_in(musicxml: str) -> list[str] | None:
     return found[1].split() if found else None
 
 
+def without_assumed_meter(root: ET.Element) -> None:
+    for field in root.iterfind(f"identification/miscellaneous/miscellaneous-field[@name='{MADE_FROM_MIDI}']"):
+        field.text = " ".join(fact for fact in field.text.split() if fact != METER_ASSUMED)
+
+
 def _saying_so(musicxml: bytes, assumed: list[str]) -> bytes:
     root = ET.fromstring(musicxml)
+    for written in root.iter("note"):
+        for mark in written.findall("beam") + written.findall("stem"):
+            written.remove(mark)
+    beam_score(root)
     facts = ET.SubElement(root.find("identification"), "miscellaneous")
     ET.SubElement(facts, "miscellaneous-field", name=MADE_FROM_MIDI).text = " ".join(["yes", *assumed])
+    if METER_ASSUMED in assumed:
+        for part in root.findall("part"):
+            part.find("measure/attributes/time").set("id", f"{GUESSED_TIME}-{part.get('id')}")
     return ET.tostring(root, encoding="utf-8", xml_declaration=True)
 
 

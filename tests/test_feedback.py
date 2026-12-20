@@ -1,0 +1,123 @@
+import asyncio
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+from mcp.client.client import Client
+
+from server import app
+from tests.test_rating import chopin  # noqa: F401
+
+ROOT = Path(__file__).parent.parent
+ONE_CHORD = {"annotations": [{"type": "harmony", "at": {"measure": 1, "beat": 1}, "label": "I", "key": "C"}]}
+
+
+@pytest.fixture
+def on_day(chopin, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(app, "ASKS_FOR_FEEDBACK", True)
+
+    def call(day, tool="render_analysis", person="person-1", **arguments):
+        monkeypatch.setattr(app, "today", lambda: day)
+
+        async def go():
+            async with Client(app.mcp) as client:
+                return await client.call_tool(tool, arguments or {"score_id": "ABC", "measure_range": "1-1", "annotations": ONE_CHORD},
+                                              meta={"openai/subject": person} if person else {})
+        return asyncio.run(go())
+    return call
+
+
+def asked(result):
+    in_card, in_chat = bool((result.meta or {}).get("ask_for_feedback")), app.FEEDBACK_QUESTION in result.content[-1].text
+    assert in_card == in_chat
+    return in_card
+
+
+def test_a_returning_user_is_asked_once_in_thirty_days_and_not_after_an_answer(on_day, capsys):
+    days = ["2026-12-01", "2026-12-01", "2026-12-02", "2026-12-02", "2026-12-31", "2027-01-01"]
+    assert [asked(on_day(day)) for day in days] == [False, False, True, False, False, True]
+    assert not asked(on_day("2027-01-01", person="person-2"))
+    capsys.readouterr()
+    assert not on_day("2027-01-01", "send_feedback", text="  Louder bass notes  ").is_error
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.startswith("{")]
+    assert [(line["text"], line["typed_in"]) for line in lines if line.get("text")] == [("Louder bass notes", "chat")]
+    assert not asked(on_day("2027-03-01"))
+
+
+def calls_logged(capsys):
+    return [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.startswith('{"event"')]
+
+
+def test_a_drawing_that_ends_with_the_question_is_still_logged_as_a_drawing(on_day, capsys):
+    on_day("2026-12-01")
+    on_day("2026-12-02")
+    assert [(line["event"], line.get("feedback_asked")) for line in calls_logged(capsys)] == [
+        ("render_analysis", None), ("render_analysis", True)]
+
+
+def test_a_question_held_back_until_the_tool_is_published_is_not_used_up(on_day, monkeypatch):
+    monkeypatch.setattr(app, "ASKS_FOR_FEEDBACK", False)
+    assert not any(asked(on_day(day)) for day in ("2026-12-01", "2026-12-02"))
+    monkeypatch.setattr(app, "ASKS_FOR_FEEDBACK", True)
+    assert asked(on_day("2026-12-02"))
+
+
+def test_an_answer_in_the_card_also_ends_the_questions(on_day):
+    on_day("2026-12-01")
+    on_day("2026-12-02", "send_suggestion", text="Show key changes")
+    assert not asked(on_day("2026-12-03"))
+
+
+def test_someone_we_cannot_recognise_is_not_asked(on_day):
+    assert not any(asked(on_day(day, person=None)) for day in ("2026-12-01", "2026-12-02"))
+
+
+def test_a_question_about_a_partly_read_score_waits(on_day, monkeypatch):
+    on_day("2026-12-01")
+
+    async def partly_read(score_id):
+        return {"caption": " (pages 1 and 2)", "warning": "Only pages 1 and 2."}
+    with monkeypatch.context() as patched:
+        patched.setattr(app, "partial_reading", partly_read)
+        assert not asked(on_day("2026-12-02"))
+    assert asked(on_day("2026-12-02"))
+
+
+def test_a_failing_record_does_not_stop_the_drawing(on_day, monkeypatch, capsys):
+    on_day("2026-12-01")
+    capsys.readouterr()
+    monkeypatch.setattr(app, "change_feedback_record", lambda *_: 1 / 0)
+    result = on_day("2026-12-02")
+    assert not result.is_error and not asked(result)
+    assert not on_day("2026-12-02", "send_feedback", text="Good").is_error
+    lines = calls_logged(capsys)
+    assert [line["event"] for line in lines] == ["render_analysis", "send_suggestion"]
+    assert all("ZeroDivisionError" in line["feedback_error"] and "error" not in line for line in lines)
+
+
+def test_only_chatgpt_lists_the_feedback_tool():
+    async def go():
+        async with Client(app.mcp) as client:
+            return {tool.name: tool for tool in (await client.list_tools()).tools}
+    tool = asyncio.run(go())["send_feedback"]
+    assert "ui" not in (tool.meta or {}) and "send_feedback" not in app.CLAUDE_TOOLS
+    assert f"at most {app.SUGGESTION_LENGTH} characters" in tool.description
+
+
+def test_the_usage_report_does_not_count_a_feedback_record_as_a_month(tmp_path):
+    gcloud = tmp_path / "gcloud"
+    gcloud.write_text("""#!/bin/sh
+case "$1" in
+  logging) echo '[]' ;;
+  storage) echo users/abc/2026-11; echo users/abc/2026-12; echo users/abc/feedback ;;
+esac
+""")
+    gcloud.chmod(0o755)
+    run = subprocess.run([sys.executable, str(ROOT / "tools/usage_report.py")], capture_output=True, text=True,
+                         env={**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"})
+    assert run.returncode == 0, run.stderr
+    assert [line for line in run.stdout.splitlines() if "active" in line] == [
+        "2026-11  active 1  new 1  returning 0", "2026-12  active 1  new 0  returning 1"]

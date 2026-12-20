@@ -25,6 +25,7 @@ from PIL import Image, ImageChops
 
 from engine.errors import UserError
 from engine.score import TOLERANCE, Measure, PositionError, ScoreIndex, midi
+from engine.signs import write_signs
 from engine.text import FONT_DIR, FONT_FILES, MAIN as TEXT_FONT
 
 if TYPE_CHECKING:
@@ -581,8 +582,9 @@ def musicxml_file(score: bytes) -> bytes:
             rootfiles = [e for e in container.iter() if e.tag.endswith("rootfile") and e.get("full-path")]
             chosen = next((e for e in rootfiles if e.get("media-type") in (None, "application/vnd.recordare.musicxml+xml")),
                           rootfiles[0])
-            return member(chosen.get("full-path"))
-    except (zipfile.BadZipFile, KeyError, IndexError, ET.ParseError) as error:
+            path = chosen.get("full-path")
+            return member(path if path in archive.namelist() else path.encode().decode("cp437"))
+    except (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError, RuntimeError, KeyError, IndexError, ET.ParseError) as error:
         raise ScoreError("This file is not MusicXML: its .mxl archive could not be read") from error
 
 
@@ -606,6 +608,7 @@ def _importable(text: str) -> str:
         return text
     segments = [segment for segment in root.iter() if segment.find("note") is not None]
     changed = [_start_orphan_chords_in(segment) | _separate_voices_in(segment) | _printed_harmonies_in(segment) for segment in segments]
+    changed += [write_signs(part.findall("measure")) for part in root.findall("part")]
     return ET.tostring(root, encoding="unicode") if any(changed) else text
 
 
