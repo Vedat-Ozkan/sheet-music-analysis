@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from engine.errors import UserError
+from engine.errors import UnknownView, UserError
 from engine.score import read_key
 
 View = Literal["harmony", "voice_leading", "form"]
@@ -174,5 +174,5 @@ class AnnotationList(BaseModel):
 def view_named(view: str) -> str:
     name = view.strip().lower().replace("-", "_").replace(" ", "_")
     if name not in VIEWS:
-        raise UserError(f"view must be one of {', '.join(VIEWS)}")
+        raise UnknownView(f"view must be one of {', '.join(VIEWS)}")
     return name

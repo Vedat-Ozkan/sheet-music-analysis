@@ -7045,6 +7045,24 @@ No tool description changed, so the golden wire files are as they were.
 
 **Privacy page.** A row for the Claude usage identifier, which must be live before the server.
 
+### 334. Music in one voice and music without a time signature are read as printed (2026-12-20, branch `unmeasured-one-voice`, nothing deployed)
+
+**Problem.** On 19 December a first-time ChatGPT user spent almost four hours on a two-page chant (one voice, no time signature) and reached the limit of 10 new scores without a drawn analysis. Astra, Neon and Fable reviewed the evening separately and agreed on the causes. Page 2 was refused, because the only proof accepted for "each line stands alone" was bar lines at different places, and it has almost none. Page 1 was read with 19 of 20 bars right, but 17 were shaded: a guessed 1/4 was counted against every bar of another length. Two charges were for reads that gave nothing, one for a photo read again after our release. 23 refused drawings in 30 days, 9 ChatGPT users among them, left no reason in the log.
+
+**What changed.**
+- *Lines that stand alone.* When no line joins any two staves, evenly spaced staves count as evidence that each stands alone. Counting the missing joining line alone would have split 30 test pages of piano and ensemble music whose left edge is cut off. Spacing tells them apart: it varies by 3 to 6% on most pages in one voice, by 11% on the most even page of systems, by 4 to 8% on the chant; the limit is 9%. Bar lines in the same places still speak against it.
+- *No time signature.* A page is left without one only if none is printed or carried on, at least half of its bars were surely read, and no length is shared by more than a quarter of those. Then no length is changed and the shading comes from the reader's certainty alone. A triplet is shaded there, because nothing confirms it. The note says that no time signature was found.
+- *Long bars.* The note table ended where the time signature ends the bar (13 of 15 notes missing in the chant's first bar). It now lists every note, and a mark can stand on each.
+- *Log.* A drawing refused for an empty list or an unknown view logs `NothingToDraw` or `UnknownView`.
+- *Counting (owner's decision, 2026-12-20).* A file from which nothing was read gives the score back; the pages stay counted. The same file from the same person is not charged again after a new reader version, as the docs page already said.
+- *Words.* Limits say in how many hours they reset. A picture whose lines cannot be grouped gets advice about its left edge, not about light.
+
+**Result.** The chant as one PDF: 34 bars, 31 right, 4 shaded, the 3 wrong ones among them (before: page 1 as above, page 2 with 1 of 13 bars right, 30 of 33 shaded). Grouping replayed on 2,409 saved pages: one more right, none newly wrong. Time signature hidden on 124 scored pages: none taken for music without one. All 21 scans the new reader was given by users since 17 December, old code against new: the 5 files of this user changed, the other 16 gave the same bars, shading and outcome.
+
+**Left.** Lines the scan reader misses are not noticed (the chant on a wide page: 4 of its lines missing without a word). Bar lines are added at line ends of music without a time signature. Where a careful reading is offered in ChatGPT's Instant setting is unchanged.
+
+**NOT RUN.** A real ChatGPT chat, staging.
+
 ## Reproducing
 
 ```bash

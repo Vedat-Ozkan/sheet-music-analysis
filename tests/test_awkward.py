@@ -200,7 +200,7 @@ def test_student_numerals_without_a_key_follow_a_change_of_key_signature():
 def test_student_numerals_outside_the_score_ask(name):
     data, index = load(name)
     last = index.measures[-1]
-    beats = int(last.length / last.beat_length + Fraction(95, 96))
+    beats = int(last.sounding_length / last.beat_length + Fraction(95, 96))
     for text in (f"m{last.number} b{beats + 1} I", f"m{last.number + 1} I", f"m{index.measures[0].number - 1} I"):
         with pytest.raises(ClarificationNeeded):
             student_labels(text, data, index)
@@ -469,3 +469,13 @@ def test_every_score_in_the_test_data_has_notes():
             except ScoreError:
                 refused.append(path.relative_to(DATA).as_posix())
     assert not refused
+
+
+def test_every_note_of_a_bar_longer_than_its_time_signature_is_listed_and_can_be_marked():
+    notes_of_the_bar = "".join(f"<note><pitch><step>{step}</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>" for step in "CDEFGAB")
+    score = (f'<score-partwise version="4.0"><part-list><score-part id="P1"><part-name/></score-part></part-list><part id="P1"><measure number="1">'
+             "<attributes><divisions>1</divisions><time><beats>1</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>"
+             f"{notes_of_the_bar}</measure></part></score-partwise>").encode()
+    index = ScoreIndex(load_toolkit(score).getMEI())
+    assert all(f"{step}4@{beat}" in reduce.as_text(index, None, None) for beat, step in enumerate("CDEFGAB", start=1))
+    assert index.measures[0].offset_of(7) == 6

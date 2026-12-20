@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-from collections import defaultdict
+from collections import Counter, defaultdict
 from copy import copy
 from fractions import Fraction
 from math import lcm, log
@@ -28,6 +28,7 @@ COST_OF_A_MISSED_REST = 0.7
 COST_OF_A_WRONG_LENGTH = 9
 COST_OF_NO_WAY = 99
 LEAST_CHANCE, LEAST_CHANCE_OF_A_REST = 0.0015, 0.004
+SURE_OF_A_LENGTH, FEWEST_SURE_BARS, MOST_ALIKE = 0.65, 4, 0.25
 MOST_FOR_A_NOTE, MOST_FOR_A_CHORD, MOST_FOR_A_BAR = 5, 10, 20
 
 
@@ -209,6 +210,46 @@ def estimated_metre(bars):
         return sum(min(COST_OF_A_WRONG_LENGTH, of_bar[metre][0]) if metre in of_bar else COST_OF_A_WRONG_LENGTH for of_bar in ways)
 
     return min(sorted(likely), key=cost, default=None)
+
+
+def chance_as_read(symbol):
+    weights = symbol.chances[0]
+    return 1 / np.exp(weights - weights.max()).sum()
+
+
+def length_as_surely_read(bar):
+    moment, cost = (0, (), (), ()), 0
+    for chord in bar:
+        timed = [symbol for symbol in chord if is_timed(symbol)]
+        if any(chance_as_read(symbol) < SURE_OF_A_LENGTH for symbol in timed):
+            return None
+        if timed:
+            more, moment = after(moment, [(symbol.position, symbol.rhythm, None, None) for symbol in timed], None)
+            cost += more
+    clock, sounding, ends, _ = moment
+    length = max([clock, *sounding, *(end for _, end in ends)])
+    return length if not cost and all(end == length for _, end in ends) else None
+
+
+def have_no_common_length(bars):
+    bars = [bar for bar in bars if is_solvable(bar) and not has(bar, *WHOLE_BAR_RESTS)]
+    lengths = Counter(filter(None, map(length_as_surely_read, bars)))
+    surely_read = lengths.total()
+    return (surely_read >= FEWEST_SURE_BARS and 2 * surely_read >= len(bars)
+            and max(lengths.values()) <= MOST_ALIKE * surely_read)
+
+
+def is_unmeasured(parts):
+    return all(not any(has(bar, SIGN) for bar in bars) and have_no_common_length(bars) for bars in map(in_bars, parts))
+
+
+def with_tuplets_doubted(chords):
+    return [[with_length(symbol, symbol.rhythm, COST_OF_A_WRONG_LENGTH) if holds_a_tuplet and is_timed(symbol) else symbol for symbol in chord]
+            for bar in in_bars(chords) for holds_a_tuplet in [has_a_tuplet(bar)] for chord in bar]
+
+
+def has_a_tuplet(bar):
+    return any(is_timed(symbol) and without_tuplet(symbol.rhythm) != symbol.rhythm for chord in bar for symbol in chord)
 
 
 def filled(bar, metre):

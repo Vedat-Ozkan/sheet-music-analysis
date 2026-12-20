@@ -225,8 +225,8 @@ def test_a_busy_reading_on_the_other_machine_is_logged_as_busy(monkeypatch, tmp_
 
 
 def test_a_limit_on_the_other_machine_is_logged_as_a_limit(monkeypatch, tmp_path, capsys):
-    result, line = waiter_outcome(monkeypatch, tmp_path, capsys, "limit", app.LIMIT_MESSAGE)
-    assert text_of(result) == app.LIMIT_MESSAGE
+    result, line = waiter_outcome(monkeypatch, tmp_path, capsys, "limit", app.with_reset(app.LIMIT_MESSAGE))
+    assert text_of(result) == app.with_reset(app.LIMIT_MESSAGE)
     assert line["outcome"] == "limit"
 
 

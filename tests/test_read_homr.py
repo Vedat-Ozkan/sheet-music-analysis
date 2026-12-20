@@ -704,3 +704,53 @@ def test_a_scan_is_refused_only_below_the_size_homr_can_use(spacing, refused):
             read_homr.read_pdf(out.getvalue(), HOMR, "/audiveris/is/not/here")
     else:
         assert read_homr.read_pdf(out.getvalue(), HOMR, "/audiveris/is/not/here").musicxml
+
+
+SURE = """
+import sys, json
+sys.path.append({engine!r})
+import numpy as np, homr_lengths as solver
+from homr.transformer.vocabulary import EncodedSymbol
+def bar(tokens):
+    for token in tokens:
+        symbol = EncodedSymbol(token, "C4", "_", "_", "_", "upper")
+        symbol.chances = [np.zeros(len(solver.default_config.rhythm_vocab))]
+        symbol.chances[0][solver.TOKENS[token]] = {certainty}
+        yield [symbol]
+    yield [EncodedSymbol("barline")]
+part = [chord for tokens in {bars} for chord in bar(tokens)]
+doubted = [any(getattr(symbol, "cost_of_the_bar", 0) for chord in bar for symbol in chord) for bar in solver.in_bars(solver.with_tuplets_doubted(part))]
+print(json.dumps([solver.is_unmeasured([part] * {parts}), doubted]))
+"""
+UNEQUAL_BARS = [["note_8"] * count for count in (15, 19, 7, 12, 4)]
+
+
+def unmeasured(bars, certainty=20, parts=1) -> list:
+    script = SURE.format(engine=str(read_homr.READ_IMAGES.parent), bars=bars, certainty=certainty, parts=parts)
+    return json.loads(subprocess.run([HOMR, "-c", script], capture_output=True, check=True).stdout)
+
+
+@with_homr
+@pytest.mark.parametrize("bars, certainty, expected", [
+    (UNEQUAL_BARS, 20, True), (UNEQUAL_BARS, 1, False), ([["note_4"] * 3] * 4 + UNEQUAL_BARS, 20, False), (UNEQUAL_BARS[:3], 20, False),
+], ids=["sure-and-unequal", "not-sure", "some-bars-alike", "too-few-bars"])
+def test_music_is_unmeasured_only_when_surely_read_bars_have_no_common_length(bars, certainty, expected):
+    assert unmeasured(bars, certainty)[0] is expected
+
+
+@with_homr
+def test_a_triplet_in_unmeasured_music_is_doubted():
+    assert unmeasured([*UNEQUAL_BARS, ["note_12"] * 3])[1] == [False] * 5 + [True]
+
+
+@with_homr
+def test_a_chant_is_read_line_by_line_without_a_time_signature():
+    chant = DATA / "users/chatgpt-2026-12-19-christmas-chant.pdf"
+    if not chant.exists():
+        pytest.skip("users' files are kept out of the repository")
+    reading = read_homr.read_pdf(chant.read_bytes(), HOMR, "/audiveris/is/not/here")
+    [part] = ET.fromstring(reading.musicxml).findall("part")
+    assert reading.skipped == [] and len(part.findall("measure")) == 34 and part.find(".//time") is None
+    uneven, guessed = problem_spots(reading.musicxml)
+    assert {2, 22, 23} <= set(uneven) and len(uneven) <= 5 and not guessed
+    assert pdf_reader.NO_METRE in pdf_reader.notice(reading.musicxml, True, [])

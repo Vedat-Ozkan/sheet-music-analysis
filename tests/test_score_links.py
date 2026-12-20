@@ -141,11 +141,11 @@ def test_a_file_past_the_daily_score_limit_is_refused_and_not_kept(server, site,
                                       headers={"Origin": "https://abc.claudemcpcontent.com", "x-device": "a" * 32})
 
     refused = anyio.run(send)
-    assert refused.status_code == 429 and refused.json() == {"error": app.UPLOAD_LIMIT_MESSAGE}
+    assert refused.status_code == 429 and refused.json() == {"error": app.with_reset(app.UPLOAD_LIMIT_MESSAGE)}
     assert server.get("scores/CARD.pdf") is None
     assert json.loads(server.get(f"limits/{app.today()}.json")) == {f"device:{'a' * 32}": 0}
     linked = call("fetch_score", {"url": f"{site}/public/moved"})
-    assert linked.is_error and app.LIMIT_MESSAGE in text_of(linked)
+    assert linked.is_error and app.with_reset(app.LIMIT_MESSAGE) in text_of(linked)
 
 
 def test_one_device_gets_its_own_daily_limit_of_new_scores_and_a_file_sent_again_is_free(server, monkeypatch):
@@ -162,8 +162,8 @@ def test_one_device_gets_its_own_daily_limit_of_new_scores_and_a_file_sent_again
                                (("CARD1", "a" * 32, "/public/prelude.pdf"), ("CARD2", "a" * 32, "/public/prelude.pdf"),
                                 ("CARD3", "a" * 32, "/public/nocturne.mxl"), ("CARD4", "b" * 32, "/public/prelude.pdf")))
     assert first.status_code == 200 and same.status_code == 200 and other.status_code == 200
-    assert new.status_code == 429 and new.json() == {"error": app.UPLOAD_PERSON_MESSAGE}
-    assert "already sent can still be analysed" in app.UPLOAD_PERSON_MESSAGE
+    assert new.status_code == 429 and new.json() == {"error": app.with_reset(app.UPLOAD_PERSON_MESSAGE)}
+    assert "already sent can still be analysed" in app.with_reset(app.UPLOAD_PERSON_MESSAGE)
     assert server.get("scores/CARD3") is None and charged(server, "score") == 2
 
 
@@ -311,5 +311,5 @@ def test_a_link_counts_towards_the_callers_own_daily_limit_of_new_scores(server,
     monkeypatch.setattr(app, "caller", lambda: "0123456789abcdef")
     first = call("fetch_score", {"url": f"{site}/public/prelude.pdf"})
     second = call("fetch_score", {"url": f"{site}/public/nocturne.mxl"})
-    assert not first.is_error and second.is_error and app.PERSON_LIMIT_MESSAGE in text_of(second)
+    assert not first.is_error and second.is_error and app.with_reset(app.PERSON_LIMIT_MESSAGE) in text_of(second)
     assert charged(server, "score") == 1

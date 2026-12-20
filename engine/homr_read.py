@@ -30,7 +30,7 @@ from homr.staff_parsing import _assign_parts
 from homr.transformer.vocabulary import EncodedSymbol, _flatten_chords, _group_into_chords
 
 sys.path.append(os.path.dirname(__file__))
-from homr_lengths import in_the_metre
+from homr_lengths import in_the_metre, is_unmeasured, with_tuplets_doubted
 from number_places import number_in_picture
 
 LEVEL_ENOUGH = 1
@@ -47,6 +47,7 @@ AT_A_BAR_LINE = (-0.5, 0.5)
 BAR_LINE_IN_PLACE, BAR_LINE_OUT_OF_PLACE = 1, 2
 JOINED, NOT_JOINED = 4, 4
 ENOUGH = 2
+FEWEST_GAPS, EVEN_GAPS = 3, 0.09
 TOGETHER, APART = 1, -1
 BRANCHES = ("length", "pitch", "accidental")
 CERTAINTY = "cost of the lengths, least certain length, pitch, accidental"
@@ -65,6 +66,7 @@ cropped_widths, out_of_level = [], []
 staffs_before_grouping = []
 metres, symbols_in, times_in = {}, defaultdict(list), {}
 printed_numbers, numbers_not_read = [], []
+unmeasured = []
 Boundary = namedtuple("Boundary", "in_place out_of_place joined_at_the_left joined")
 
 
@@ -102,11 +104,14 @@ def as_read(symbols):
 
 
 def parts_in_their_metre(*args, **kwargs):
-    parts = []
-    for number, symbols in enumerate(parse_staffs(*args, **kwargs)):
-        chords, metres[number] = in_the_metre(_group_into_chords(symbols), metres.get(number))
-        parts.append(_flatten_chords(chords))
-    return parts
+    parts = [_group_into_chords(symbols) for symbols in parse_staffs(*args, **kwargs)]
+    unmeasured.clear()
+    if not any(metres.values()) and is_unmeasured(parts):
+        unmeasured.append(True)
+        return [_flatten_chords(with_tuplets_doubted(chords)) for chords in parts]
+    for number, chords in enumerate(parts):
+        parts[number], metres[number] = in_the_metre(chords, metres.get(number))
+    return [_flatten_chords(chords) for chords in parts]
 
 
 def add_notes_and_remember_them(builder, group, index):
@@ -131,6 +136,12 @@ def mark_guessed_times(score, page):
             if times_in.get((part.get("id"), measure.get("number"))):
                 for sign in measure.iter("time"):
                     sign.set("id", f"{GUESSED_TIME}-{page}-{part.get('id')}-{measure.get('number')}")
+
+
+def without_times(score):
+    for attributes in score.iter("attributes"):
+        for sign in attributes.findall("time"):
+            attributes.remove(sign)
 
 
 def certainty(symbols):
@@ -241,16 +252,22 @@ def boundary_between(upper, lower, lean, ink):
     return Boundary(in_place, len(fewer) - in_place, joined_at_the_left, joined)
 
 
-def evidence_for_together(pool, page):
+def are_evenly_spaced(staffs):
+    gaps = [(line_height(lower, 2, x) - line_height(upper, 2, x)) / upper.average_unit_size
+               for upper, lower in pairwise(staffs) for x in [(upper.min_x + upper.max_x) / 2]]
+    return len(gaps) >= FEWEST_GAPS and max(gaps) - min(gaps) <= EVEN_GAPS * median(gaps)
+
+
+def evidence_for_together(pool, lines_would_show):
     bar_lines = sum(BAR_LINE_IN_PLACE * boundary.in_place - BAR_LINE_OUT_OF_PLACE * boundary.out_of_place for boundary in pool)
     if 2 * sum(boundary.joined for boundary in pool) > len(pool):
         return bar_lines + JOINED
-    return bar_lines - NOT_JOINED * any(boundary.joined_at_the_left for boundary in page)
+    return bar_lines - NOT_JOINED * lines_would_show
 
 
-def all_are(answer, pools, page):
-    return all(answer * evidence_for_together(pool, page) >= ENOUGH
-               and all(answer * evidence_for_together([boundary], page) > -ENOUGH for boundary in pool) for pool in pools)
+def all_are(answer, pools, lines_would_show):
+    return all(answer * evidence_for_together(pool, lines_would_show) >= ENOUGH
+               and all(answer * evidence_for_together([boundary], lines_would_show) > -ENOUGH for boundary in pool) for pool in pools)
 
 
 def staffs_by_place(system, parts, staffs):
@@ -300,11 +317,13 @@ def systems_of_the_page(debug, systems):
     ink = grey < DARKER_THAN_AROUND * cv2.blur(grey, (SURROUNDINGS, SURROUNDINGS))
     lean = lean_of_upright_lines(staffs)
     page = [boundary_between(upper, lower, lean, ink) for upper, lower in pairwise(staffs)]
-    if all_are(APART, [pool for pool in (page[::2], page[1::2]) if pool], page):
+    any_joined = any(boundary.joined for boundary in page)
+    lines_would_show = any(boundary.joined_at_the_left for boundary in page) or (not any_joined and are_evenly_spaced(staffs))
+    if all_are(APART, [pool for pool in (page[::2], page[1::2]) if pool], lines_would_show):
         return [MultiStaff([staff], []) for staff in staffs]
     repaired = repair_systems(debug, systems)
-    by_place = any(boundary.joined for boundary in page) and boundaries_by_place(repaired, staffs, page)
-    if by_place and all_are(TOGETHER, by_place[0], page) and all_are(APART, by_place[1], page):
+    by_place = any_joined and boundaries_by_place(repaired, staffs, page)
+    if by_place and all_are(TOGETHER, by_place[0], lines_would_show) and all_are(APART, by_place[1], lines_would_show):
         return repaired
     raise GroupingNotKnown("nothing shows for certain which staves belong together")
 
@@ -340,11 +359,13 @@ for image in images:
             read = process_image(image, config, XmlGeneratorArguments(), meters)
         score = ET.parse(read, parser=ET.XMLParser(target=ET.TreeBuilder(insert_comments=True)))
         write_certainty(score)
+        if unmeasured:
+            without_times(score)
         mark_guessed_times(score, Path(image).stem)
         score.write(read, encoding="utf-8", xml_declaration=True)
         meters = last_time_signatures(score.getroot())
         record = {"outcome": "done", "printed_numbers": list(printed_numbers),
-                  **({"numbers_not_read": numbers_not_read[0]} if numbers_not_read else {}), **({"metre": "guessed"} if any(times_in.values()) else {})}
+                  **({"numbers_not_read": numbers_not_read[0]} if numbers_not_read else {}), **({"metre": "none"} if unmeasured else {"metre": "guessed"} if any(times_in.values()) else {})}
     except NoStaffDetectedError:
         record = {"outcome": "no music"}
     except Exception as error:

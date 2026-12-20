@@ -149,7 +149,7 @@ def test_server_correct_missing_score_and_render_limit(tmp_path, monkeypatch):
     limited = asyncio.run(app.mcp.call_tool('correct_bars', {
         'score_id': 'READ18', 'replacement_bars': replacement()}))
     assert limited.is_error
-    assert limited.content[0].text == app.LIMIT_MESSAGE
+    assert limited.content[0].text == app.with_reset(app.LIMIT_MESSAGE)
     assert [p.name for p in (tmp_path / 'scores').iterdir()] == ['READ18']
     assert not (tmp_path / 'files').exists()
 

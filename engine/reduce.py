@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+import math
 from fractions import Fraction
 
-from engine.score import Event, Measure, ScoreIndex, midi
+from engine.score import TOLERANCE, Event, Measure, ScoreIndex, midi
 
 SIGNATURES = {"f": "flat", "s": "sharp"}
 
@@ -17,7 +18,7 @@ def describe_key_signature(signature: str) -> str:
 def _beat_rows(measure: Measure) -> list[str]:
     notes = [event for event in measure.events if event.pitch and not event.grace]
     rows = []
-    for number in range(measure.beat_count):
+    for number in range(math.ceil(measure.sounding_length / measure.beat_length - TOLERANCE)):
         start, end = number * measure.beat_length, (number + 1) * measure.beat_length
         starting = [event for event in notes if start <= event.onset < end]
         held = [event for event in notes if event.onset < start < event.onset + event.duration]

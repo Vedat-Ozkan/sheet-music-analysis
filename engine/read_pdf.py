@@ -79,6 +79,8 @@ SIGN_OF_ONE_LINE = ("{bars} (shaded) may have wrong notes: the clef or the key s
                     "is not the one I read on the lines before and after.")
 METRE_GUESSED = ("A time signature (the two numbers that say how many beats are in a bar) could not be read, so I worked it out from "
                  "the length of the bars. Please compare it with your score: if it is wrong, the beat numbers in the analysis are wrong too.")
+NO_METRE = ("No time signature (the two numbers that say how many beats are in a bar) was found, and the bars have different lengths, so I "
+            "kept the notes as printed, without one. If your copy has a time signature, tell me: the beat numbers in the analysis depend on it.")
 SHOWN = 4
 DEFAULT_PART_NAMES = {"Voice", "NoName"}
 INSTRUMENT_NAMES = sorted({kind().instrumentName for _, kind in inspect.getmembers(instrument, inspect.isclass)
@@ -152,6 +154,8 @@ def notice(score: bytes, scan: bool, skipped: list[int], spots=None, low_resolut
     by_homr = read_by_homr(xml_text(score))
     if guessed:
         text += f" {METRE_GUESSED}" if by_homr else " No time signature was read, so bars were checked against the most common bar length."
+    elif by_homr and ET.fromstring(score).find("part/measure/attributes/time") is None:
+        text += f" {NO_METRE}"
     if uneven:
         who = f"The shaded bars ({_numbers(uneven)[5:]})" if len(uneven) > SHOWN else f"{_numbers(uneven)} (shaded)"
         if by_homr:

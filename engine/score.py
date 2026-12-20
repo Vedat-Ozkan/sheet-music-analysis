@@ -111,6 +111,10 @@ class Measure:
         return self.declared_length if self.declared_length is not None else self.content_length
 
     @property
+    def sounding_length(self) -> Fraction:
+        return max(self.length, self.content_length)
+
+    @property
     def is_short(self) -> bool:
         return self.full_length is not None and 0 < self.content_length < self.full_length - TOLERANCE
 
@@ -135,8 +139,8 @@ class Measure:
             nearest = min((event.onset for event in self.events), key=lambda onset: abs(onset - offset), default=offset)
             if abs(nearest - offset) <= self.beat_length / 200:
                 offset = nearest
-        if offset < 0 or (self.length and offset >= self.length):
-            beats = float(self.length / self.beat_length)
+        if offset < 0 or (self.sounding_length and offset >= self.sounding_length):
+            beats = float(self.sounding_length / self.beat_length)
             raise PositionError(f"Measure {self.name} has no beat {beat}; its beats run from 1 up to {1 + beats:g}")
         return offset
 
