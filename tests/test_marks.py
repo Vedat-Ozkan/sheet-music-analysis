@@ -1,13 +1,14 @@
 import re
 import xml.etree.ElementTree as ET
 from collections import defaultdict
+from fractions import Fraction
 from pathlib import Path
 
 import pytest
 
 from engine.broken_marks import mend_marks
 from engine.render import load_toolkit, musicxml_text
-from engine.score import MEI, XML_ID
+from engine.score import MEI, XML_ID, ScoreIndex, duration_of
 
 DATA = Path(__file__).parent / "data"
 LENTE = DATA / "users/la-plus-que-lente.musicxml"
@@ -113,5 +114,74 @@ def test_dashes_follow_their_word_up_to_the_next_dynamic(lente):
     words = {name: [(mark.get("place"), mark.get("extender"), mark.get("tstamp2")) for mark in bar(lente, name) if mark.get("extender")]
              for name in ("30", "38", "57", "59")}
     assert words == {"30": [("below", "true", "1m+4")], "38": [("below", "true", "2m+4")],
-                     "57": [("below", "true", "1m+4")], "59": [("below", "true", "1m+1")]}
+                     "57": [("below", "true", "1m+4")], "59": [("below", "true", "0m+4")]}
     assert "<bracketSpan" not in lente
+
+
+STAVES_DO_NOT_LINE_UP = {"schubert_die_stadt_audiveris.musicxml"}
+CLEF_IMPORTED_ON_THE_OTHER_STAFF = {"ravel-oiseaux-tristes-scan-verovio-crashed-beam-setting0.mxl"}
+
+
+def clef_of_each_note(bars) -> dict[tuple, str]:
+    in_force, read = {}, {}
+    for number, (clefs, notes) in enumerate(bars):
+        clefs.sort(key=lambda clef: clef[1])
+        for staff, time in notes:
+            before = [sign for on, at, sign in clefs if on == staff and at <= time]
+            read[number, staff, time] = before[-1] if before else in_force.get(staff)
+        in_force.update((staff, sign) for staff, _, sign in clefs)
+    return read
+
+
+def written_bars(part: ET.Element, staves_above: int):
+    divisions = Fraction(1)
+    for bar in part.findall("measure"):
+        time, clefs, notes = Fraction(0), [], []
+        for element in bar:
+            divisions = Fraction(element.findtext("divisions") or divisions)
+            length = Fraction(element.findtext("duration") or 0) / divisions
+            clefs += [(staves_above + int(clef.get("number", 1)), time, clef.findtext("sign")) for clef in element.findall("clef")]
+            if element.tag == "note" and (element.find("chord") is not None or element.find("grace") is not None):
+                continue
+            if element.find("pitch") is not None:
+                notes.append((staves_above + int(element.findtext("staff") or 1), time))
+            time += -length if element.tag == "backup" else length
+        yield clefs, notes
+
+
+def drawn_bars(mei: str):
+    index = ScoreIndex(mei)
+    events = {event.id: event for measure in index.measures for event in measure.events}
+    starting = [(int(staff.get("n")), Fraction(0), clef.get("shape")) for staff in ET.fromstring(mei).iter(f"{MEI}staffDef") for clef in staff.iter(f"{MEI}clef")]
+    for measure in ET.fromstring(mei).iter(f"{MEI}measure"):
+        clefs, notes, starting = starting, [], []
+        shapes = {clef.get(XML_ID): clef.get("shape") for clef in measure.iter(f"{MEI}clef") if clef.get("shape")}
+        for staff in measure.findall(f"{MEI}staff"):
+            for layer in staff.findall(f"{MEI}layer"):
+                end, waiting = Fraction(0), []
+                for element in layer.iter():
+                    event = events.get(element.get(XML_ID))
+                    if element.tag == f"{MEI}clef" and element.get("shape"):
+                        waiting.append((int(staff.get("n")), element.get("shape")))
+                    elif element.tag == f"{MEI}space" or (event and not element.get("grace")):
+                        at = event.onset if event else end
+                        clefs += [(number, at, sign) for number, sign in waiting]
+                        waiting, end = [], at + (event.duration if event else duration_of(element, index.ppq))
+                        if event and event.pitch:
+                            notes.append((int(element.get("staff") or event.staff), event.onset))
+                clefs += [(number, Fraction(10**6), sign) for number, sign in waiting]
+            carried_on = [shapes.get(clef.get("sameas", "")[1:], clef.get("shape")) for clef in staff.iter(f"{MEI}clef")]
+            clefs += [(int(staff.get("n")), Fraction(10**7), sign) for sign in carried_on[-1:] if sign]
+        yield clefs, notes
+
+
+@pytest.mark.parametrize("path", scores(), ids=lambda path: path.name)
+def test_every_note_is_read_in_the_clef_of_the_file(path):
+    if path.name in STAVES_DO_NOT_LINE_UP | CLEF_IMPORTED_ON_THE_OTHER_STAFF:
+        pytest.skip("the engraver's import changes the staves of this scan reading")
+    written, staves = {}, 0
+    for part in ET.fromstring(musicxml_text(path.read_bytes())).findall("part"):
+        written.update(clef_of_each_note(written_bars(part, staves)))
+        staves += max([int(count.text) for count in part.iter("staves")], default=1)
+    drawn = clef_of_each_note(drawn_bars(load_toolkit(path.read_bytes()).getMEI()))
+    assert [(place, written[place], sign) for place, sign in drawn.items() if written.get(place, sign) not in (sign, None)] == []

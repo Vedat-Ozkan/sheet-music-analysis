@@ -24,6 +24,7 @@ import resvg_py
 from PIL import Image, ImageChops
 
 from engine.broken_marks import mend_marks
+from engine.clefs import place_clefs, time_clefs
 from engine.errors import UserError
 from engine.score import TOLERANCE, Event, Measure, PositionError, ScoreIndex, midi
 from engine.signs import write_signs
@@ -356,7 +357,8 @@ def _tidy(toolkit: verovio.toolkit, musicxml: str, names: dict[str, str], keep_p
         flags=re.S,
     )
     patched = re.sub(r'<staffDef\b(?![^>]*clef\.shape)([^>]*?)/>', r'<staffDef\1><clef shape="G" line="2" /></staffDef>', patched)
-    cancelled = re.findall(r'<clef\b[^>]*xml:id="([^"]+)"[^>]*/>(?=\s*<clef\b)', patched)
+    patched = place_clefs(patched)
+    cancelled = re.findall(r'<clef\b[^>]*xml:id="([^"]+)"[^>]*/>(?=\s*<clef\b(?![^>]*\bsameas=))', patched)
     for clef in cancelled:
         patched = re.sub(rf'<clef\b[^>]*(?:xml:id="{clef}"|sameas="#{clef}")[^>]*/>', "", patched)
     patched = re.sub(
@@ -389,7 +391,6 @@ def _tidy(toolkit: verovio.toolkit, musicxml: str, names: dict[str, str], keep_p
     patched = _drop_doubled_notes(patched)
     patched = _spread_ties(patched)
     patched = _slurs_to_chords(patched)
-    patched = _clefs_where_notes_follow(patched)
     patched = _clefs_before_barlines(patched)
     patched = _name_drawn_bars(patched, bar_names)
     patched = _unbeam_noteless(patched)
@@ -535,21 +536,6 @@ def _short_names_and_bracket(mei: str) -> str:
     return mei
 
 
-def _clefs_where_notes_follow(mei: str) -> str:
-    def read_on(text: str) -> bool:
-        return bool(re.search(r"<(?:note|chord|rest|space)\b", text[:text.index("</layer>")]))
-
-    def swap(measure: re.Match) -> str:
-        text = measure.group(0)
-        for copy, original in re.findall(r'(<clef\b[^>]*\bsameas="#([^"]+)"[^>]*/>)', text):
-            drawn = re.search(rf'<clef\b[^>]*xml:id="{re.escape(original)}"[^>]*/>', text)
-            if drawn and not read_on(text[drawn.end():]) and read_on(text[text.index(copy) + len(copy):]):
-                text = text.replace(copy, "<clef/>", 1).replace(drawn.group(0), copy, 1).replace("<clef/>", drawn.group(0), 1)
-        return text
-
-    return re.sub(r"<measure\b.*?</measure>", swap, mei, flags=re.S)
-
-
 def _clefs_before_barlines(mei: str) -> str:
     texts = re.findall(r"<measure\b.*?</measure>", mei, flags=re.S)
     staff = r'<staff\b[^>]*\bn="{}"[^>]*>.*?</staff>'
@@ -625,7 +611,7 @@ def _importable(text: str) -> str:
     except ET.ParseError:
         return text
     segments = [segment for segment in root.iter() if segment.find("note") is not None]
-    changed = [mend_marks(root)]
+    changed = [mend_marks(root), time_clefs(root)]
     changed += [_start_orphan_chords_in(segment) | _separate_voices_in(segment) | _printed_harmonies_in(segment) for segment in segments]
     changed += [write_signs(part.findall("measure")) for part in root.findall("part")]
     return ET.tostring(root, encoding="unicode") if any(changed) else text
@@ -751,6 +737,12 @@ def _end_marks_at_dynamics(mei: str) -> str:
         for tag, text in re.findall(r"(<dynam\b[^>]*\btstamp=[^>]*>)(.*?)</dynam>", measure, flags=re.S):
             dynamics.setdefault(_side(tag), []).append(((bar, float(_attribute(tag, "tstamp"))), bool(_LOUDNESS.match(text))))
 
+    beats, barlines = 0, []
+    for between in pieces[:-1:2]:
+        counts = re.findall(r'<(?:scoreDef|staffDef|meterSig)\b[^>]*?\b(?:meter\.)?count="([^"]+)"', between)
+        beats = sum(map(int, re.findall(r"\d+", counts[-1]))) if counts else beats
+        barlines.append(beats + 1.0)
+
     def shorten(bar: int, tag: str) -> str:
         span = _span(bar, tag)
         if not span:
@@ -758,7 +750,10 @@ def _end_marks_at_dynamics(mei: str) -> str:
         begin, finish = span
         inside = [at for at, loudness in dynamics.get(_side(tag), [])
                   if begin < at < finish and (loudness or at[0] == finish[0] == bar)]
-        return _ending_at(bar, tag, min(inside)) if inside else tag
+        if not inside:
+            return tag
+        stop, beat = min(inside)
+        return _ending_at(bar, tag, (stop - 1, barlines[stop - 1]) if beat == 1 and barlines[stop - 1] > 1 else (stop, beat))
 
     for bar, measure in enumerate(pieces[1::2]):
         pieces[2 * bar + 1] = re.sub(r'<hairpin\b[^>]*/>|<(?:dir|dynam)\b[^>]*\bextender="true"[^>]*>', lambda mark: shorten(bar, mark.group(0)), measure)

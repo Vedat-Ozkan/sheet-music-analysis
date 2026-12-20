@@ -61,13 +61,13 @@ def _wedges(bars: list[ET.Element]) -> list[Wedge]:
                 at = time + Fraction(element.findtext("offset") or 0) / divisions
                 wedges += [Wedge(at, wedge.get("type") != "stop", bar, element, wedge)
                            for wedge in element.iter("wedge") if wedge.get("type") != "continue"]
-            time += _advance(element) / divisions
+            time += advance(element) / divisions
             end = max(end, time)
         begins = end
     return sorted(wedges, key=lambda wedge: (wedge.at, wedge.starts))
 
 
-def _advance(element: ET.Element) -> Fraction:
+def advance(element: ET.Element) -> Fraction:
     if element.tag not in ("note", "backup", "forward") or element.find("chord") is not None or element.find("grace") is not None:
         return Fraction(0)
     return Fraction(element.findtext("duration") or 0) * (-1 if element.tag == "backup" else 1)
@@ -148,12 +148,12 @@ def _stretches(bar: ET.Element) -> list[list[Item]]:
                     item.chord.append(element)
                 continue
             voice = element.findtext("voice", "1")
-            item = Item(time, _advance(element), element)
+            item = Item(time, advance(element), element)
             if voice not in latest or abs(latest[voice][-1].end - time) >= max(latest[voice][-1].length, Fraction(1)):
                 latest[voice] = []
                 stretches.append(latest[voice])
             latest[voice].append(item)
-        time += _advance(element)
+        time += advance(element)
     return stretches
 
 
