@@ -38,8 +38,6 @@ SCORES = {
     "additive-and-mixed-meters": DATA / "awkward" / "additive-and-mixed-meters.musicxml",
 }
 KNOWN: dict[tuple[str, str], str] = {
-    ("clear_strip", "grace-mixed-meter"): "with every bar marked, the marks of two systems still meet; so they did before the gaps followed the marks",
-    ("clear_strip", "key-change-tuplets"): "with every bar marked, the marks of two systems still meet; so they did before the gaps followed the marks",
 }
 HALF_A_STAFF = 24
 

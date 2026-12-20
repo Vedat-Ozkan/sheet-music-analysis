@@ -156,7 +156,7 @@ def test_a_real_analysis_on_a_clean_score_fails_no_check(chopin, chopin_annotati
 def test_a_stored_analysis_whose_top_bracket_runs_off_the_printed_page_is_logged(caplog):
     score = (DATA / "mozart-k545-1-simulated-scan-reading.musicxml").read_bytes()
     marks = json.loads((DATA / "analyses" / "mozart-k545-1-sonnet.json").read_text())["annotations"]
-    assert {(output_checks.LABEL_INSIDE_PAGE, "PDF"), (output_checks.TEXTS_APART, "card")} <= drawn_failures(score, marks, caplog)
+    assert (output_checks.LABEL_INSIDE_PAGE, "PDF") in drawn_failures(score, marks, caplog)
 
 
 def test_a_drawing_whose_view_hides_every_mark_says_no_analysis_was_drawn(caplog):

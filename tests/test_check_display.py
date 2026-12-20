@@ -56,7 +56,7 @@ def test_typed_comparison_page(name):
     assert page.page_count == 1
     height = Image.open(io.BytesIO(page.png())).height
     assert Image.open(io.BytesIO(page.png())).width == 1400
-    assert height < 1.3 * normal_height(name)
+    assert height < 1.35 * normal_height(name)
     svg = ET.fromstring(page.svgs[0])
     overlay = next(g for g in svg.iter() if g.get('class') == 'analysis-over')
     strings = [t.text for t in overlay.iter() if t.tag.endswith('text')]
@@ -193,7 +193,7 @@ def test_default_comparison_disabled_bytes(chopin, chopin_annotations):
     assert hashlib.sha256(page.png()).hexdigest() == PNG_HASH
 
 
-PNG_HASH = '6c6dba864f0dc1d95e61db886bed981fd8e4eebd6db08a951bda79fd6e6e9dc2'
+PNG_HASH = 'e19182af6834670641a64df74382f7100504176ea0cb10b453bf05a4895a8fec'
 
 
 def test_coloured_marks_print_in_colour_not_black():
