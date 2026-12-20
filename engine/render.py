@@ -658,10 +658,12 @@ def _importable(text: str) -> str:
         root = ET.fromstring(text)
     except ET.ParseError:
         return text
-    rewritten = [*[one_division(part) for part in root.findall("part")], write_types(root)]
+    rescaled = [one_division(part) for part in root.findall("part")]
+    if write_types(root) or any(rescaled):
+        text = ET.tostring(root, encoding="unicode")
     segments = [segment for segment in root.iter() if segment.find("note") is not None]
     changed = [_start_orphan_chords_in(segment) | _separate_voices_in(segment) | _printed_harmonies_in(segment) for segment in segments]
-    return ET.tostring(root, encoding="unicode") if any(rewritten + changed) else text
+    return ET.tostring(root, encoding="unicode") if any(changed) else text
 
 
 def _printed_harmonies_in(segment: ET.Element) -> bool:
