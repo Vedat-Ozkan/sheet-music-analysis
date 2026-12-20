@@ -398,6 +398,20 @@ def test_a_staff_the_print_leaves_empty_throughout_is_not_shaded():
     assert problem_spots(piano([upper_only] * 4)) == ([], False)
 
 
+def test_parts_with_different_time_signatures_at_the_same_time_are_not_shaded():
+    def part(name, beats, beat_type, length, dot):
+        note = (f"<note><pitch><step>C</step><octave>5</octave></pitch><duration>{length}</duration>"
+                f"<voice>1</voice><type>quarter</type>{dot}</note>")
+        metre = f"<attributes><divisions>2</divisions><time><beats>{beats}</beats><beat-type>{beat_type}</beat-type></time></attributes>"
+        return f'<part id="{name}">' + "".join(
+            f'<measure number="{number}">{metre if number == 1 else ""}{note * 3}</measure>' for number in range(1, 5)) + "</part>"
+
+    score = ('<score-partwise><part-list><score-part id="P1"><part-name>Voice</part-name></score-part>'
+             '<score-part id="P2"><part-name>Piano</part-name></score-part></part-list>'
+             + part("P1", 3, 4, 2, "") + part("P2", 9, 8, 3, "<dot/>") + "</score-partwise>").encode()
+    assert problem_spots(score) == ([], False)
+
+
 def test_a_staff_lost_for_a_whole_line_is_shaded():
     upper_only = (sounding(HALF, HALF), [])
     assert problem_spots(piano([BOTH_HANDS, BOTH_HANDS, upper_only, upper_only], new_lines=(3,))) == ([3, 4], False)

@@ -225,11 +225,12 @@ def _problem_spots(score: bytes, *, timing: bool) -> tuple[list[int], bool]:
         part_bars = []
         for position, measure in enumerate(part.iter("measure"), start=1):
             staves = int(measure.findtext("attributes/staves") or staves)
-            for staff in range(1, staves + 1):
-                written[position][part_index, str(staff)]
             if measure.find("attributes/divisions") is not None:
                 divisions = int(measure.find("attributes/divisions").text)
             full = _full_bar(measure) or full
+            same_length = written[position, full]
+            for staff in range(1, staves + 1):
+                same_length[part_index, str(staff)]
             voices, staff_of, gap = {}, {}, {}
             cursor = onset = Fraction(0)
             for element in measure:
@@ -257,8 +258,7 @@ def _problem_spots(score: bytes, *, timing: bool) -> tuple[list[int], bool]:
                     length = Fraction(element.findtext("duration")) / divisions
                     if element.tag == "note":
                         whole = element.find("rest[@measure='yes']") is not None
-                        written[position][part_index, element.findtext("staff", "1")].append(
-                            Written(cursor, cursor + length, voice, whole))
+                        same_length[part_index, element.findtext("staff", "1")].append(Written(cursor, cursor + length, voice, whole))
                     cursor += length
                     if element.tag == "forward" and voices.get(voice, 0) == gap.get(voice, 0):
                         gap[voice] = gap.get(voice, 0) + length
@@ -311,9 +311,9 @@ class Written(NamedTuple):
     whole_bar_rest: bool
 
 
-def _bars_with_an_unfilled_staff(written: dict[int, dict[tuple[int, str], list[Written]]]) -> set[int]:
+def _bars_with_an_unfilled_staff(written: dict[tuple[int, Fraction | None], dict[tuple[int, str], list[Written]]]) -> set[int]:
     used = {staff for staves in written.values() for staff, events in staves.items() if events}
-    return {position for position, staves in written.items() for staff in staves if staff in used and _is_unfilled(staff, staves)}
+    return {position for (position, _), staves in written.items() for staff in staves if staff in used and _is_unfilled(staff, staves)}
 
 
 def _is_unfilled(staff: tuple[int, str], staves: dict[tuple[int, str], list[Written]]) -> bool:
