@@ -43,7 +43,7 @@ ANNOTATED_OPTIONS = {
     "svgBoundingBoxes": True,
     "svgAdditionalAttribute": ["staff@n", "fermata@staff", "dynam@staff"],
     "adjustPageHeight": True,
-    "spacingSystem": 3,
+    "spacingSystem": 8,
     "pageMarginTop": 230,
     "pageMarginBottom": 260,
 }

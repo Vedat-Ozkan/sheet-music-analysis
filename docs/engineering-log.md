@@ -6718,9 +6718,34 @@ The additions in 8 of the 33 editions were read one by one: all match the pitch 
 
 **Left.** The print fits five systems on a page, we fit three or four: chord names, brackets and numbers need the room. A steep slur that should start on the other side of its first chord stays a diagonal (bars 66-67). Slurs inside one beam ignore the stated side. Brahms op. 118/2 is about equal, not better. Two rests in a misread Ravel scan still touch. Seen and not touched, also on main: `ScoreIndex` ignores a time unit that changes in mid-piece, so its note times are wrong there (13 collected files do this), and the side of some ties depends on random ids.
 
-**Second look by the owner, and rules only.** The owner compared more bars with the print and asked for general rules, not corrections to this one file, so the pages are now judged on the untouched download. New rules: voices that sound together and are drawn on top of each other stand side by side (the longer note steps aside, in `engine/stacked_voices.py`); a rest that has room moves towards the middle of the staff; a slur no longer climbs over a tie that arches over it, and the outer curve makes room; a slur between staves takes a wave only when it starts on the side the file states. Tried and dropped: splitting fast beams into groups of four, because it also changed the beaming in five other scores, Schubert's Die Stadt among them. Still different from the print because the file says so: missing slurs, some wrong bass notes, stem directions, the spelling "Appassianato". Processor time for this piece 4.5 s before and 4.8 s after, Chopin ballade 13.5 s and 14.0 s.
+**Second look by the owner, and rules only.** The owner compared more bars with the print and asked for general rules, not corrections to this one file, so the pages are now judged on the untouched download. New rules: voices that sound together and are drawn on top of each other stand side by side (the longer note steps aside, in `engine/stacked_voices.py`); a rest that has room moves towards the middle of the staff; a slur no longer climbs over a tie that arches over it, and the outer curve makes room; a slur between staves takes a wave only when it starts on the side the file states. Tried and dropped: splitting fast beams into groups of four, because it also changed the beaming in five other scores, Schubert's Die Stadt among them. Still different from the print because the file says so: missing slurs, stem directions, the spelling "Appassianato". Processor time for this piece 4.5 s before and 4.8 s after, Chopin ballade 13.5 s and 14.0 s.
 
 **Checks.** Full suite with the PDF reader, in 14 batches: 4471 passed, 53 skipped, 2 failed. The failures are outside this change: the list of test PDFs does not know two user files added the same day, and the percussion-staff test needs reader 5.11.0-sma.9, while this run used sma.8; with sma.9 that file passes (6 passed). After the last spacing change the test files that draw PDFs or check the layout ran again: 910 passed, the same list failure. Run in one go the suite took about 6 GB per worker and was stopped; drawing itself does not leak (ballade drawn eight times: 183 MB, main 170 MB). After the review fixes the full suite ran again with sma.9: 4476 passed, 53 skipped, 1 failed (the list of test PDFs). **NOT RUN:** staging, real chats, a 30-part score, the linter.
+
+### 330. Boxed section letters, and what homr gets wrong in the user's Durand print (2026-12-20, branch `boxed-labels`, nothing deployed)
+
+**Sections.** A labelled section is now a boxed letter where it starts (the owner's choice from four drawn examples); the bracket over every bar is gone. A phrase without a label keeps its bracket. Lines of music stand as far apart as before, so more of the space between them is now blank; closing it up (`spacingSystem` 3, 4 or 5) made two labels overlap on a user's score and was undone.
+
+**Correction to 329.** It said the downloaded file had some wrong bass notes. Its notes in bars 1 to 75 are the same as the checked copy (868 of 868); it lacks slurs and markings.
+
+**Repairs to homr's reading** (`engine/read_homr.py`):
+
+| Bars 1 to 75 of the Debussy | Before | After |
+|---|---|---|
+| Notes right in pitch and place, of 868 | 829 | 843 |
+| Slurs found, of 76 | 60 | 71 |
+| Slurs written that are not slurs (ties among them) | 11 | 10 |
+
+- A slur end is joined to the nearest open start on its staff; a start or an end without a partner is removed. Unended starts were drawn across whole pages.
+- A clef or time signature at the top of a page is dropped when it repeats the one in force.
+- A plain note followed in the same bar by the same note with a double flat gets the double flat. In 57 correct scores a plain note never comes before its own double in a bar. The gain is measured on this piece only. Double sharps are left alone: where the pattern came up in Medtner, the double sharp was the misreading.
+- Tried and dropped: changing a natural to a double flat when homr was unsure. It fitted this piece and would have broken right notes in the eight other scans checked.
+
+**Slurs on other scans.** 28 scans with correct scores, 2,487 slurs in the bars that could be matched. Before pairing: 2,689 written, 1,186 with the same two end notes, 2,200 at least between the same two bars. After: 2,802 written, 1,188 and 2,203. So pairing does not read more slurs right there, and writes 113 more; its use is that no slur is left without an end. The exact count is strict (another note of the same chord counts as wrong) and the loose one generous; even by the loose one 21% of the written slurs are wrong or are ties. Slurs are still removed from every PDF in the plugin; this supports keeping it so for now.
+
+**Still wrong in the Debussy:** bars 7 and 23 (double flat read as natural), 10 (homr read six beats in a three-beat bar), 11 (a natural that is not printed), 68 (lengths and staff of the fast run).
+
+**Review of 329's rules** by two other models found eight places drawn worse than before. The changes made for them have not been looked at again in those eight places. A note in a beam or tuplet is no longer moved, and two notes of the same length are no longer moved apart; rests keep clear of staccato dots; the side rule for slurs between staves applies only when the file states a side. The stacking test uses the engine's own detector, so it does not see overlaps the rule leaves alone, such as Ravel *Oiseaux tristes*. 50 of the 72 changed pages are not reviewed yet.
 
 ## Reproducing
 

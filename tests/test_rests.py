@@ -59,7 +59,7 @@ def test_systems_stand_close_with_their_labels_clear(name, bars, monkeypatch):
     data = read(name)
     numbers = [measure.number for measure in ScoreIndex(load_toolkit(data).getMEI()).measures if bars[0] <= measure.number <= bars[1]]
     marks = [{"type": "harmony", "at": {"measure": bar, "beat": 1}, "label": "V", "key": "C"} for bar in numbers]
-    marks.append({"type": "phrase", "start": {"measure": numbers[0]}, "end": {"measure": numbers[-1]}, "label": "a"})
+    marks.append({"type": "region", "start": {"measure": numbers[0]}, "end": {"measure": numbers[-1]}, "label": "a"})
     gaps = [lower.top() - upper.bottom() for layout in drawn_pages(monkeypatch, data, marks, (numbers[0], numbers[-1]))
             for upper, lower in zip(layout.systems, layout.systems[1:])]
     assert min(gaps) > 100 and median(gaps) < 540, gaps
