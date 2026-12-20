@@ -260,7 +260,7 @@ def test_a_scan_whose_doubled_notes_emptied_a_beam_is_read_and_drawn():
 def test_a_reading_with_a_chord_note_that_starts_its_voice_is_drawn():
     score = (Path(__file__).parent / "data/grieg-op38-7-scan-reading-verovio-crashed-chord.musicxml").read_bytes()
     assert len(ScoreIndex(load_toolkit(score).getMEI()).measures) == 53
-    assert problem_spots(score)[0] == []
+    assert problem_spots(score)[0] == [15, 52]
 
 
 def test_fractional_durations_do_not_backup_before_the_bar():
@@ -398,6 +398,20 @@ def test_a_staff_the_print_leaves_empty_throughout_is_not_shaded():
     assert problem_spots(piano([upper_only] * 4)) == ([], False)
 
 
+def test_parts_with_different_time_signatures_at_the_same_time_are_not_shaded():
+    def part(name, beats, beat_type, length, dot):
+        note = (f"<note><pitch><step>C</step><octave>5</octave></pitch><duration>{length}</duration>"
+                f"<voice>1</voice><type>quarter</type>{dot}</note>")
+        metre = f"<attributes><divisions>2</divisions><time><beats>{beats}</beats><beat-type>{beat_type}</beat-type></time></attributes>"
+        return f'<part id="{name}">' + "".join(
+            f'<measure number="{number}">{metre if number == 1 else ""}{note * 3}</measure>' for number in range(1, 5)) + "</part>"
+
+    score = ('<score-partwise><part-list><score-part id="P1"><part-name>Voice</part-name></score-part>'
+             '<score-part id="P2"><part-name>Piano</part-name></score-part></part-list>'
+             + part("P1", 3, 4, 2, "") + part("P2", 9, 8, 3, "<dot/>") + "</score-partwise>").encode()
+    assert problem_spots(score) == ([], False)
+
+
 def test_a_staff_lost_for_a_whole_line_is_shaded():
     upper_only = (sounding(HALF, HALF), [])
     assert problem_spots(piano([BOTH_HANDS, BOTH_HANDS, upper_only, upper_only], new_lines=(3,))) == ([3, 4], False)
@@ -408,6 +422,14 @@ def test_a_bar_with_both_hands_written_on_one_staff_is_not_shaded():
     two_voices = score.replace(b"<voice>5</voice><type>half</type><staff>2</staff>", b"<voice>5</voice><type>half</type><staff>1</staff>")
     assert two_voices != score
     assert problem_spots(two_voices) == ([], False)
+
+
+def test_an_empty_staff_beside_two_voices_of_which_one_is_too_short_is_shaded():
+    score = piano([BOTH_HANDS, ([], [*sounding(QUARTER, voice=6), *sounding(WHOLE, voice=5)]), BOTH_HANDS])
+    short_voice = b"<voice>6</voice><type>quarter</type><staff>2</staff></note>"
+    overlaid = score.replace(short_voice, short_voice + b"<backup><duration>1</duration></backup>")
+    assert overlaid != score
+    assert problem_spots(overlaid) == ([2], False)
 
 
 def test_a_short_first_bar_with_both_staves_equally_short_is_not_shaded():
