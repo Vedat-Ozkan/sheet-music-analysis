@@ -1,0 +1,267 @@
+from __future__ import annotations
+
+import copy
+import xml.etree.ElementTree as ET
+from dataclasses import dataclass, field
+from fractions import Fraction
+
+SHIFTED_STOPS = 3
+
+
+def mend_marks(root: ET.Element) -> bool:
+    changed = False
+    for part in root.findall("part"):
+        bars = part.findall("measure")
+        changed |= _drop_tempo_markers(bars) | _return_hairpin_stops(bars)
+        changed |= any([_join_beams_across_staves(bar) for bar in bars]) | _complete_beams(bars)
+    return changed
+
+
+def _drop_tempo_markers(bars: list[ET.Element]) -> bool:
+    changed = False
+    for bar in bars:
+        for mark, following in zip(list(bar), [*list(bar)[1:], None]):
+            if mark.tag != "direction" or _words(mark) not in ("T", "t"):
+                continue
+            if mark.find("sound[@tempo]") is not None:
+                for words in mark.iter("words"):
+                    words.text = None
+                changed = True
+            elif (following is not None and following.tag == "direction" and not _words(following)
+                  and following.find("sound[@tempo]") is not None and following.findtext("offset") == mark.findtext("offset")):
+                bar.remove(mark)
+                changed = True
+    return changed
+
+
+def _words(direction: ET.Element) -> str:
+    return "".join(words.text or "" for words in direction.iter("words")).strip()
+
+
+@dataclass(eq=False)
+class Wedge:
+    at: Fraction
+    starts: bool
+    bar: ET.Element
+    direction: ET.Element
+    element: ET.Element
+
+    @property
+    def number(self) -> str:
+        return self.element.get("number", "1")
+
+
+def _wedges(bars: list[ET.Element]) -> list[Wedge]:
+    wedges, divisions, begins = [], Fraction(1), Fraction(0)
+    for bar in bars:
+        time = end = begins
+        for element in bar:
+            divisions = Fraction(element.findtext("divisions") or divisions) or Fraction(1)
+            if element.tag == "direction":
+                at = time + Fraction(element.findtext("offset") or 0) / divisions
+                wedges += [Wedge(at, wedge.get("type") != "stop", bar, element, wedge)
+                           for wedge in element.iter("wedge") if wedge.get("type") != "continue"]
+            time += _advance(element) / divisions
+            end = max(end, time)
+        begins = end
+    return sorted(wedges, key=lambda wedge: (wedge.at, wedge.starts))
+
+
+def _advance(element: ET.Element) -> Fraction:
+    if element.tag not in ("note", "backup", "forward") or element.find("chord") is not None or element.find("grace") is not None:
+        return Fraction(0)
+    return Fraction(element.findtext("duration") or 0) * (-1 if element.tag == "backup" else 1)
+
+
+@dataclass(eq=False)
+class ShiftedStop:
+    wedge: Wedge
+    named: Wedge | None
+    latest: Wedge
+
+
+def _return_hairpin_stops(bars: list[ET.Element]) -> bool:
+    started: list[Wedge] = []
+    closing: dict[str, Wedge] = {}
+    runs: list[list[ShiftedStop]] = [[]]
+    for wedge in _wedges(bars):
+        if wedge.starts:
+            started.append(wedge)
+            closing[wedge.number] = wedge
+            continue
+        named = closing.pop(wedge.number, None)
+        if len(started) > 1 and named is started[-2]:
+            runs[-1].append(ShiftedStop(wedge, named, started[-1]))
+        elif runs[-1]:
+            runs[-1].append(ShiftedStop(wedge, named, started[-1]))
+            runs.append([])
+    shifted = [run for run in runs if len(run) > SHIFTED_STOPS]
+    for run in shifted:
+        for stop in run[:-1]:
+            stop.wedge.element.set("number", stop.latest.number)
+            stop.wedge.element.attrib.pop("spread", None)
+        _stop_before(run[0].latest, run[0].named)
+        if run[-1].named is run[-2].latest:
+            run[-1].wedge.bar.remove(run[-1].wedge.direction)
+    return bool(shifted)
+
+
+def _stop_before(start: Wedge, unstopped: Wedge) -> None:
+    stop = ET.Element("direction", start.direction.attrib)
+    ET.SubElement(ET.SubElement(stop, "direction-type"), "wedge", type="stop", number=unstopped.number)
+    stop.extend(child for child in start.direction if child.tag in ("offset", "staff"))
+    start.bar.insert(list(start.bar).index(start.direction), stop)
+
+
+@dataclass(eq=False)
+class Item:
+    onset: Fraction
+    length: Fraction
+    note: ET.Element
+    chord: list[ET.Element] = field(default_factory=list)
+
+    @property
+    def beam(self) -> str | None:
+        return _level(self.note, 1)
+
+    @property
+    def hidden_rest(self) -> bool:
+        return self.note.find("rest") is not None and self.note.get("print-object") == "no"
+
+    @property
+    def end(self) -> Fraction:
+        return self.onset + self.length
+
+
+def _level(note: ET.Element, number: int) -> str | None:
+    return next((beam.text for beam in note.findall("beam") if beam.get("number", "1") == str(number)), None)
+
+
+def _stretches(bar: ET.Element) -> list[list[Item]]:
+    stretches: list[list[Item]] = []
+    latest: dict[str, list[Item]] = {}
+    time, item = Fraction(0), None
+    for element in bar:
+        if element.tag == "note" and element.find("grace") is None:
+            if element.find("chord") is not None:
+                if item:
+                    item.chord.append(element)
+                continue
+            voice = element.findtext("voice", "1")
+            item = Item(time, _advance(element), element)
+            if voice not in latest or abs(latest[voice][-1].end - time) >= max(latest[voice][-1].length, Fraction(1)):
+                latest[voice] = []
+                stretches.append(latest[voice])
+            latest[voice].append(item)
+        time += _advance(element)
+    return stretches
+
+
+def _join_beams_across_staves(bar: ET.Element) -> bool:
+    stretches = _stretches(bar)
+    changed = False
+    for away in stretches:
+        for run in _unopened_runs(away):
+            for home in stretches:
+                if home is not away and _splice(bar, run, home):
+                    changed = True
+                    break
+    return changed
+
+
+def _unopened_runs(stretch: list[Item]) -> list[list[Item]]:
+    runs: list[list[Item]] = []
+    opened = False
+    for item in stretch:
+        if item.beam in ("continue", "end") and not opened:
+            if runs and runs[-1][-1].end == item.onset and runs[-1][-1].beam == "continue":
+                runs[-1].append(item)
+            else:
+                runs.append([item])
+        else:
+            opened = item.beam in ("begin", "continue")
+    return runs
+
+
+def _splice(bar: ET.Element, run: list[Item], home: list[Item]) -> bool:
+    before = next((item for item in home if item.end == run[0].onset), None)
+    gap = [item for item in home if run[0].onset <= item.onset < run[-1].end]
+    if (before is None or before.beam not in ("begin", "continue") or before.note.findtext("staff") == run[0].note.findtext("staff")
+            or not gap or not all(item.hidden_rest for item in gap) or gap[-1].end < run[-1].end):
+        return False
+    children = list(bar)
+    place = children.index(gap[0].note)
+    if children[place:place + len(gap)] != [item.note for item in gap]:
+        return False
+    moved = [note for item in run for note in (item.note, *item.chord)]
+    for item in run:
+        bar.insert(list(bar).index(item.note), _forward(item.length, item.note))
+    for note in moved:
+        bar.remove(note)
+        for voice in note.findall("voice"):
+            voice.text = before.note.findtext("voice")
+    place = list(bar).index(gap[0].note)
+    for item in gap:
+        bar.remove(item.note)
+    if gap[-1].end > run[-1].end:
+        moved.append(_forward(gap[-1].end - run[-1].end, before.note))
+    for offset, element in enumerate(moved):
+        bar.insert(place + offset, element)
+    home[home.index(gap[0]):home.index(gap[-1]) + 1] = run
+    return True
+
+
+def _forward(length: Fraction, note: ET.Element) -> ET.Element:
+    forward = ET.Element("forward")
+    ET.SubElement(forward, "duration").text = f"{float(length):.12g}"
+    forward.extend(copy.deepcopy(child) for child in note if child.tag in ("voice", "staff"))
+    return forward
+
+
+def _complete_beams(bars: list[ET.Element]) -> bool:
+    changed = False
+    carried: set[str] = set()
+    grouped = [_groups_by_voice(bar) for bar in bars]
+    for groups_of, next_groups_of in zip(grouped, [*grouped[1:], {}]):
+        crossing = {voice for voice, groups in groups_of.items()
+                    if groups[-1][-1].beam != "end" and voice in next_groups_of and next_groups_of[voice][0][0].beam != "begin"}
+        for voice, groups in groups_of.items():
+            for group in groups:
+                from_before, into_next = group is groups[0] and voice in carried, group is groups[-1] and voice in crossing
+                if len(group) > 1:
+                    changed |= _complete(group, from_before, into_next)
+        carried = crossing
+    return changed
+
+
+def _groups_by_voice(bar: ET.Element) -> dict[str, list[list[Item]]]:
+    voices: dict[str, list[Item]] = {}
+    for stretch in _stretches(bar):
+        voices.setdefault(stretch[0].note.findtext("voice", "1"), []).extend(stretch)
+    return {voice: groups for voice, items in voices.items() if (groups := _beam_groups(items))}
+
+
+def _beam_groups(items: list[Item]) -> list[list[Item]]:
+    groups: list[list[Item]] = []
+    joined = False
+    for item, following in zip(items, [*items[1:], None]):
+        if item.beam not in ("begin", "continue", "end"):
+            joined = joined and item.note.find("rest") is not None
+            continue
+        if joined and item.beam != "begin":
+            groups[-1].append(item)
+        else:
+            groups.append([item])
+        lone_end = len(groups[-1]) == 1 and item.beam == "end"
+        joined = item.beam != "end" or (lone_end and following is not None and following.beam in ("continue", "end"))
+    return groups
+
+
+def _complete(group: list[Item], from_before: bool, into_next: bool) -> bool:
+    changed = False
+    for end, mark, fine in ((group[0], "begin", from_before), (group[-1], "end", into_next)):
+        for beam in end.note.findall("beam"):
+            if not fine and beam.text in ("begin", "continue", "end") and beam.text != mark:
+                beam.text = mark
+                changed = True
+    return changed
