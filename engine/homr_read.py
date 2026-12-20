@@ -43,7 +43,8 @@ IN_PLACE = 0.5
 JOINING_LINE = 0.8
 DARKER_THAN_AROUND = 0.85
 SURROUNDINGS = 51
-WIDE_ENOUGH, KEPT_MARGIN = 0.6, 0.02
+TINY_SPACING, USUAL_SPACING = 9, 14
+WIDE_ENOUGH, KEPT_MARGIN = 0.8, 0.02
 AT_THE_LEFT = (-4, 2)
 AT_A_BAR_LINE = (-0.5, 0.5)
 BAR_LINE_IN_PLACE, BAR_LINE_OUT_OF_PLACE = 1, 2
@@ -66,6 +67,7 @@ parse_staffs = homr.main.parse_staffs
 add_notes, on_time, build = PartBuilder.on_notes, PartBuilder.on_time, PartBuilder.build
 cropped_widths, out_of_level = [], []
 cropped_at, lines_read = [], []
+last_crop, sides_kept = [], [None]
 staffs_before_grouping = []
 metres, symbols_in, times_in = {}, defaultdict(list), {}
 time_signs = SimpleNamespace(page=False, printed=False, none=False, unmeasured=False)
@@ -179,19 +181,26 @@ def turned(image, degrees):
     return cv2.warpAffine(image, turn, size, flags=cv2.INTER_CUBIC, borderValue=(255, 255, 255))
 
 
-def without_wide_blank_sides(image):
+def sides_around_tiny_music(staffs, shown_width):
+    spacing = median(staff.average_unit_size for staff in staffs)
+    if spacing >= TINY_SPACING:
+        return None
+    [image], width = last_crop, last_crop[0].shape[1]
     grey = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
     ink = np.flatnonzero((grey < DARKER_THAN_AROUND * cv2.blur(grey, (SURROUNDINGS, SURROUNDINGS))).any(axis=0))
-    width = image.shape[1]
-    if not len(ink) or np.ptp(ink) > WIDE_ENOUGH * width:
-        return image
-    margin = round(KEPT_MARGIN * width)
-    return image[:, max(0, ink[0] - margin):ink[-1] + margin]
+    scale, margin = width / shown_width, KEPT_MARGIN * width
+    first = min([*ink[:1], *(staff.min_x * scale for staff in staffs)]) - margin
+    last = max([*ink[-1:], *(staff.max_x * scale for staff in staffs)]) + margin
+    spare = max(0, width * spacing / USUAL_SPACING - (last - first)) / 2
+    first, last = max(0, int(first - spare)), min(width, int(last + spare))
+    return (first, last) if last - first < WIDE_ENOUGH * width else None
 
 
 def crop_level_and_keep_width(image):
     cropped, offset = crop(image)
-    cropped = without_wide_blank_sides(cropped)
+    last_crop[:] = [cropped]
+    if sides_kept[-1]:
+        cropped = cropped[:, slice(*sides_kept[-1])]
     height = cropped.shape[0]
     if abs(out_of_level[-1]) >= LEVEL_ENOUGH:
         cropped = turned(cropped, out_of_level[-1])
@@ -212,9 +221,11 @@ def degrees_out_of_level(staffs):
 
 def staffs_of_a_level_page(*args):
     out_of_level.append(0)
+    sides_kept.append(None)
     found = detect_single_staffs(*args)
     out_of_level.append(degrees_out_of_level(found.staffs))
-    return found if abs(out_of_level[-1]) < LEVEL_ENOUGH else detect_single_staffs(*args)
+    sides_kept.append(sides_around_tiny_music(found.staffs, found.debug.original_image.shape[1]))
+    return found if abs(out_of_level[-1]) < LEVEL_ENOUGH and not sides_kept[-1] else detect_single_staffs(*args)
 
 
 def both_pages_or_none(staffs):
@@ -335,7 +346,8 @@ def place_on_the_page(staff, shown_height):
 
 def systems_and_their_numbers(debug, systems):
     found = systems_of_the_page(debug, systems)
-    lines_read[:] = [[place_on_the_page(staff, debug.original_image.shape[0]) for staff in system.staffs] for system in found]
+    lines_read[:] = [[place_on_the_page(staff, debug.original_image.shape[0]) for found_staff in system.staffs
+                      for staff in (found_staff.split() if found_staff.is_grandstaff else [found_staff])] for system in found]
     try:
         printed_numbers[:] = [number_printed_beside(system, following, debug.original_image) for system, following in zip_longest(found, found[1:])]
     except Exception as error:

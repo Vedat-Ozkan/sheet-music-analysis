@@ -315,7 +315,8 @@ def test_a_link_counts_towards_the_callers_own_daily_limit_of_new_scores(server,
     assert charged(server, "score") == 1
 
 
-def test_a_pdf_chosen_in_claude_from_which_nothing_is_read_gives_the_score_back_once(server, site, monkeypatch):
+@pytest.mark.parametrize("kind", [pdf_reader.ReadError, pdf_reader.ScanTooSmall])
+def test_a_pdf_chosen_in_claude_from_which_nothing_is_read_gives_the_score_back_once(server, site, monkeypatch, kind):
     device = {"x-device": "a" * 32}
     server.put("scores/CARD1.waiting", b"")
 
@@ -325,7 +326,7 @@ def test_a_pdf_chosen_in_claude_from_which_nothing_is_read_gives_the_score_back_
                                      headers={"Origin": "https://abc.claudemcpcontent.com", **device})
 
     def unreadable(data):
-        raise app.pdf_reader.ReadError("No music was found on the page")
+        raise kind("No music was found on the page")
 
     assert anyio.run(choose).status_code == 200 and charged(server, "score") == 1
     monkeypatch.setattr(app.pdf_reader, "read_pdf", unreadable)

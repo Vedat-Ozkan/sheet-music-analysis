@@ -826,3 +826,23 @@ def test_music_in_the_middle_of_a_wide_page_is_read_as_well_as_on_a_narrow_one()
     wide.paste(picture, (int(0.75 * picture.width), 0))
     narrow_bars, wide_bars = (len(score_index(read_homr._read_scan(drawn_as_pdf(one), HOMR, []).musicxml).measures) for one in (picture, wide))
     assert narrow_bars == wide_bars
+
+
+@with_homr
+def test_a_short_excerpt_of_ordinary_size_is_not_enlarged_and_each_staff_of_a_piano_reports_its_place():
+    from PIL import Image
+
+    [picture] = pictures_of(SCAN)
+    excerpt = Image.new("L", picture.size, 255)
+    excerpt.paste(picture.crop((0, 0, int(0.4 * picture.width), picture.height)), (0, 0))
+    heads = {}
+    for name, one in (("whole", picture), ("excerpt", excerpt)):
+        passes = []
+        try:
+            read_homr._read_scan(drawn_as_pdf(one), HOMR, passes)
+        except read_homr.HomrFailed:
+            pass
+        heads[name] = passes[0]["note_head"]
+        if name == "whole":
+            assert {len(system) for system in passes[0]["lines"]} == {2}
+    assert abs(heads["excerpt"] - heads["whole"]) < 0.15 * heads["whole"]

@@ -2506,13 +2506,16 @@ async def read_fetched_pdf(ctx: Context, pdf_id: str) -> CallToolResult:
     call = current_call.get() or {}
     if call.get("outcome") == "server_error":
         await give_back_paid(code, source, give_back_score)
-    elif call.get("error") == "ReadError":
+    elif call.get("error") in UNREAD_ERRORS:
         await give_back_paid(code, source, give_back_unread)
     return result
 
 
+UNREAD_ERRORS = {error.__name__ for error in (pdf_reader.ReadError, pdf_reader.ScanTooSmall)}
+
+
 def paid_key(code: str) -> str:
-    return f"scores/{code}.paid"
+    return f"limits/paid/{code}.json"
 
 
 async def keep_paid(code: str, person: str | None) -> None:
@@ -2520,6 +2523,7 @@ async def keep_paid(code: str, person: str | None) -> None:
 
 
 async def give_back_paid(code: str, source: str, give_back) -> None:
+    code = await first_sent(code)
     paid = json.loads(await anyio.to_thread.run_sync(store.get, paid_key(code)) or b"{}")
     if paid.get("day") == today():
         await anyio.to_thread.run_sync(store.delete, paid_key(code))
