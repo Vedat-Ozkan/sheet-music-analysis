@@ -578,7 +578,7 @@ def replace_bars(score: bytes, corrected: str, *, part: str | None = None) -> by
                             ET.SubElement(notations, "tied", type=kind)
                         if marked:
                             _write_marks(notations, group, open_slurs.setdefault((staff, voice), []), slur_numbers_taken,
-                                         f"Bar {owners[number].number}, voice {staff}.{voice}")
+                                         f"Bar {owners[number].number}, voice {staff}.{voice}", below=voice % 2 == 0)
                         if ornament is not None:
                             notations.append(ornament)
                     if group.word and not chord:
@@ -633,17 +633,21 @@ def _held_after(groups: list[Group], held: bool) -> bool:
     return held
 
 
+def _groups_as_printed(body: str, div: int) -> list[Group]:
+    return _read_voice(" ".join(token for token in body.split() if not note_rules.OCTAVE_LINE.fullmatch(token)), div, "", "")[1]
+
+
 def sung_notes(body: str, div: int, tied_into: bool) -> int:
-    groups = _read_voice(body, div, "", "")[1]
+    groups = _groups_as_printed(body, div)
     return sum(not continues for _, continues in note_rules.word_places(_names_and_graces(groups), tied_into))
 
 
 def ends_tied(body: str, div: int, tied_into: bool) -> bool:
-    return _held_after(_read_voice(body, div, "", "")[1], tied_into)
+    return _held_after(_groups_as_printed(body, div), tied_into)
 
 
 def word_for_every_note(body: str, div: int, words: str, tied_into: bool) -> str:
-    groups = _names_and_graces(_read_voice(body, div, "", "")[1])
+    groups = _names_and_graces(_groups_as_printed(body, div))
     placed = dict(note_rules.placed_words(words.split(), groups, tied_into) or [])
     return " ".join(f"~{placed.get(position, '')}" if continues else placed.get(position, "_")
                     for position, continues in note_rules.word_places(groups, tied_into))
@@ -673,7 +677,7 @@ def _clef_change(staff: int, sign: str, line: int, octave: int) -> ET.Element:
     return attributes
 
 
-def _write_marks(notations: ET.Element, group: Group, open_numbers: list[int], taken: set[int], where: str) -> None:
+def _write_marks(notations: ET.Element, group: Group, open_numbers: list[int], taken: set[int], where: str, below: bool) -> None:
     for _ in range(group.slurs_opened):
         number = next((n for n in SLUR_NUMBERS if n not in taken), None)
         if number is None:
@@ -687,7 +691,7 @@ def _write_marks(notations: ET.Element, group: Group, open_numbers: list[int], t
             if wanted:
                 ET.SubElement(articulations, tag)
     if group.pause:
-        ET.SubElement(notations, "fermata")
+        ET.SubElement(notations, "fermata", type="inverted" if below else "upright")
     for _ in range(group.slurs_closed):
         if not open_numbers:
             raise CorrectionError(f"{where}: a slur ends here that was never started; write ( before its first note")

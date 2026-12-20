@@ -1446,6 +1446,22 @@ def test_a_bar_that_runs_over_the_end_of_a_line_is_one_bar_when_both_parts_have_
     assert built.written == {1: [0, 1, 2, 2, 3]}
 
 
+OPENING = "N1 page=1 div=4 ts=4/4 ks=0\nm1 len=16\n1.1: 16 A4~\n1.1w: ah\n"
+
+
+@pytest.mark.parametrize("pages, sung", [
+    ([OPENING + "m2 len=12\n1.1: 8 A4 8va( 4 C5~\n1.1w: ~oh la\nm2 len=4\n1.1: 4 C5 )8va\n1.1w: ~ti"],
+     [("A", "ah"), ("A", "oh"), ("C", "la"), ("C", "ti")]),
+    ([OPENING + "m2 len=12\n1.1: 8 A4 8va( 4 C5~ )8va\n1.1w: la",
+      "N1 page=2 div=4 ts=4/4? ks=0\nm1 len=4\n1.1: 8va( 4 C5 )8va\n1.1w: ti"],
+     [("A", "ah"), ("A", None), ("C", "la"), ("C", "ti")]),
+    ([OPENING, "N1 page=2 div=4 ts=4/4? ks=0\nm1 len=16\n1.1: 8va( 8 A4 )8va E5\n1.1w: oh re"],
+     [("A", "ah"), ("A", "oh"), ("E", "re")]),
+], ids=["split-by-the-end-of-a-line", "split-by-the-page-turn", "tied-over-the-page-turn"])
+def test_words_under_an_octave_line_stay_on_their_notes_where_bars_meet(pages, sung):
+    assert [(step, word) for step, _, word in syllables_under_notes(from_notes.hand_in(pages).score)] == sung
+
+
 def test_pages_are_joined_in_page_order_whatever_order_they_are_handed_in():
     built = from_notes.hand_in(rules("completes-the-turn-page3", "pickup-page2"))
     bars = ScoreIndex(load_toolkit(built.score).getMEI()).measures
@@ -1483,6 +1499,12 @@ def test_trills_and_pauses_are_written_on_their_notes_and_rests_in_every_part():
                       ("P2", "1", "F", "trill-mark"), ("P2", "2", "D", "fermata"), ("P2", "2", "D", "fermata")]
     drawn = ET.fromstring(load_toolkit(score).getMEI())
     assert [len(list(drawn.iter("{http://www.music-encoding.org/ns/mei}" + sign))) for sign in ("trill", "fermata")] == [2, 5]
+
+
+def test_pause_signs_of_two_voices_on_one_staff_stand_above_and_below_it():
+    score = from_notes.hand_in(["N1 page=1 div=4 ts=4/4 ks=0\nm1 len=16\n1.1: 16 E5fm\n1.2: 16 C4fm"]).score
+    drawn = ET.fromstring(load_toolkit(score).getMEI()).iter("{http://www.music-encoding.org/ns/mei}fermata")
+    assert sorted(sign.get("place") for sign in drawn) == ["above", "below"]
 
 
 def one_bar_page(number, pitch="C4"):
