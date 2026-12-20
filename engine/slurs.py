@@ -105,7 +105,9 @@ def redraw(svg: str, between_staves: dict[str, tuple[str, str, bool]]) -> str:
                 shapes = [_facing(notes)]
             else:
                 shapes.append(_facing(notes))
-            a = min((_clearest(_between(notes, sides), None, others, beams) for sides in shapes), key=lambda found: found[1] + _ends_against_a_head(found[0], others))[0]
+            found = [(_clearest([(outer, 0)], None, others, beams), -1)]
+            found += [(_clearest(_between(notes, sides), None, others, beams), int(sides[0] != sides[1])) for sides in shapes]
+            a = min(found, key=lambda pair: pair[0][1] + _ends_against_a_head(pair[0][0], others) + pair[1])[0][0]
             b = _thinner(a, side)
         elif kind == "slur" and _clearest([(outer, 0)], None, accidentals, [])[1]:
             a = _clearest(_lifted(outer, side, (False, True, True, False)), None, boxes, beams)[0]

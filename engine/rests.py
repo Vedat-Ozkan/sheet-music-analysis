@@ -153,13 +153,16 @@ def _moves(staff: Staff, events: dict[str, Event], stays: set[str]) -> Iterator[
             clashes = lambda box: (any(box.meets(other) for other in obstacles + placed)
                                    or beyond is not None and (beyond - (box.top if down > 0 else box.bottom)) * down > 0)
             stands_free = lambda box: not clashes(box) and not any(box.meets(near, CLEAR) for near in voice.drawn + obstacles)
+            middle = staff.bottom_line - 2 * SPACE
+            resting = [other_rest.box for other in others for other_rest in other.rests]
+            own_half = lambda box: (box.middle - middle) * down >= -SPACE / 2 and not any(box.meets(near, CLEAR) for near in resting)
             if clashes(rest.box):
                 steps = range(1, FARTHEST + 1)
                 free = next((box for step in steps if stands_free(box := rest.box.lowered(down * step * SPACE))), rest.box)
             else:
                 from_middle = round((rest.line - staff.bottom_line) / SPACE + 2) * down if rest.id not in stays else 0
-                inner = takewhile(stands_free, (rest.box.lowered(-down * step * SPACE) for step in range(1, from_middle + 1)))
-                free = deque(inner, maxlen=1).pop() if from_middle > 0 and stands_free(rest.box.lowered(-down * SPACE)) else rest.box
+                inner = takewhile(lambda box: stands_free(box) and own_half(box), (rest.box.lowered(-down * step * SPACE) for step in range(1, from_middle + 1)))
+                free = deque(inner, maxlen=1).pop() if from_middle > 0 and stands_free(near := rest.box.lowered(-down * SPACE)) and own_half(near) else rest.box
             if free is not rest.box:
                 yield rest.id, round((staff.bottom_line - rest.line - free.top + rest.box.top) / SPACE * 2)
             placed.append(free)
