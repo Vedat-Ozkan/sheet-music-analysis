@@ -6645,6 +6645,42 @@ These are people's transcriptions of editions, not the prints themselves. Brahms
 
 **Limit.** Claude's scores are stored before they are loaded, so they were never lost, but their log line does not name the stored copy.
 
+### 323. Bars carry the numbers printed in the user's copy (2026-12-19, branch `fix-printed-numbers`, nothing deployed)
+
+**Seen in a week of users' files.** A page whose print starts at 105 was numbered from 1 (the 105 was read and filed as "lyricist"); excerpts starting at 56, 66, 252 and 279 were numbered from 1; a pickup the print counts as bar 1 was our bar 0, and the other way round; a hymn's bars split over a line end counted twice, 18 bars for 16; one bar the reader invented moved every later number.
+
+**Cause.** No route compared its count with the print. Entry 298 guessed the pickup from where its notes stand, which misses a pickup of one note or of half a bar. A split bar was joined only at a double bar or a repeat sign.
+
+**Finding the numbers.** `engine/number_places.py` looks at the start of each line of music, above it and then below it, no further than half way to the next line. It takes the PDF's own text; when no line has a number there, it reads the picture with the text recogniser that is installed with homr. Places come from the layout in Audiveris's file, scaled by the page width (the interline it logs is wrong on pages it enlarges), and from homr's staves. In a careful reading the chat writes the printed number on the bar line, `no=56`.
+
+**One rule for all routes** (`engine/printed_numbers.py`). A printed number less our count is a move. Moves two numbers share are sure. The longest rising run of numbers is used, where neighbours differ by at most two bars or are both sure. A number alone is used only where it says how the pickup is counted. Between two used numbers the count goes on; bars too many are named 15a, 15b. Nothing is changed when numbers do not agree, when more than two bars before the first number would need letters, or when the numbers start again and the piece does not open at its beginning. Where they start again in a piece that opens at bar 1, only the first movement follows the print and the count runs on as before. Bars before the first number take its move only if no silent bar and no disagreeing number stands before it.
+
+**Split bars.** Two short bars over a line end are one bar if together they fill it, the second is as long as the piece's pickup, and no number is printed at that line.
+
+**Measured** with the real PDF reader; every number found was compared with the number its bar got.
+
+| Files | Changed | Numbers found / equal after |
+|---|---|---|
+| 24 PDFs in `tests/data` | 3: Beethoven Op. 18 No. 4 iii, Fauré "C'est l'extase" (pickup, still missed in entry 298), Bach chorale 269 (split bar, which the print itself calls 14a) | 13 files, 127 / 127; the other 11 print none we could use (4 stray numbers, all rightly ignored) |
+| 22 files of users | 16 | 19 files use the rule with numbers, 249 / 222 (the 27 are later movements of one suite); 2 not used because their numbers start again, 65 / 0; 1 hymn prints none |
+
+Among them: 105-133, 66-118, 252 to 361, 279-306, 56-75, 58-72, pickups 1-101, 1-62 and 0-20. homr on the page that starts at 105: 105-133, all 29 bars. In the 80 stored readings of `tools/diff_check.py pdfwarn` no warning changed.
+
+**Review** by a second session, on the version before the last. It found, and this version fixes: names 4a to 4j where one piece ends and the next begins on a page; bar 1 called 12 after a long rest written as one bar; whole bars with lost beats joined over a line end (three places in two users' files, both checked again: last bars 179 and 148 as before); numbers of the next line read for this one. The test for enlarged pages fails with the old scale.
+
+**Limits.**
+- A print whose numbers start again (a sonata in one file, an excerpt over two movements) keeps our running count after the first movement, since two bars cannot have one name.
+- A single number one or two bars off is believed, also from a scan. A digit misread by one or two would be drawn; not seen in these files.
+- Print that counts a second ending again from the first gives names such as 304a to 304h for the bars in between.
+- A bar whose upper staff was read as empty keeps its split half as "4a".
+- The reader's version name is unchanged, so a PDF read before keeps its old numbers until the stored reading expires, at most 90 days.
+
+**Cost.** 0.3 s where the PDF has its numbers as text, 2 to 7 s where the picture is read; the review measured up to 24 s for 88 lines. Busy PC, not Cloud Run: to be measured on staging before a deploy.
+
+**Together with `fix-careful-kit`** (a split bar's two parts get one m number): that joins the bars first, this names the joined ones; a `no=` on a second part is dropped. Both merged in a throwaway copy: two text conflicts (`note_rules.py`, `reader.md`, keep both sides), 1,381 tests passed, among them a hymn with split bars and printed numbers.
+
+**Checks.** `tests/test_printed_numbers.py`, 32 tests, two with the real PDF reader and one with homr. NOT RUN: a chat reading pages with the new `no=` instruction, the live cards, the other areas of `tools/diff_check.py`, the full suite.
+
 ## Reproducing
 
 ```bash

@@ -4,6 +4,8 @@ What changed for users, newest first. Numbers in brackets are entries in `docs/e
 
 ## Unreleased
 
+- Not released yet: bars get the numbers printed in your copy: a page that starts at bar 105 is numbered from 105, and a short first bar counts as bar 1 or bar 0 as your copy counts it. It works for PDFs, scans and careful readings, when the numbers printed at the line starts agree with each other; otherwise bars are counted from 1 as before. In a file with several movements whose numbers start again, only the first follows the print [323].
+- Not released yet: in hymns, a bar split over the end of a line counts as one bar, not two [323].
 - Not released yet: in ChatGPT, someone who comes back on a later day is asked after their analysis what should be better, at most once in 30 days and not again after an answer; they can answer in the chat or in the box under the score, which is already open [320].
 - Not released yet: in ChatGPT, the careful reading of a PDF goes 2 pages at a time: the chat draws the analysis of those pages, says how much of the plan's usage 2 more pages can take, and reads on only after a yes; before, it read up to 20 pages at once and could use up a five-hour allowance before anything was handed in [318].
 - Not released yet: in Claude, the sentence that starts a careful reading says what to do if the chat goes quiet: write 'continue', and it carries on from where the reading was [318].
