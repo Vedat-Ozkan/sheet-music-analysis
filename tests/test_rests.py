@@ -66,9 +66,7 @@ def test_systems_stand_close_with_their_labels_clear(name, bars, monkeypatch):
 
 
 @pytest.mark.parametrize("name", SCORES)
-def test_voices_that_sound_together_have_their_own_heads_and_stems(name, monkeypatch, request):
-    if name == BEAM_FOLLOWS_THE_REST:
-        request.applymarker(pytest.mark.xfail(reason="a wrongly read voice starts its beams on top of its neighbour's", strict=True))
+def test_a_longer_note_on_its_own_stands_clear_of_the_shorter_one_beside_it(name, monkeypatch):
     index = ScoreIndex(load_toolkit(read(name)).getMEI())
     events = {event.id: event for measure in index.measures for event in measure.events if event.pitch}
     assert not [(number, one.id) for number, layout in enumerate(drawn_pages(monkeypatch, read(name), []), 1) for one, _ in stacked(layout.source, events)]

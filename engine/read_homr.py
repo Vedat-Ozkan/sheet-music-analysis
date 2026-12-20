@@ -12,7 +12,7 @@ import time
 import xml.etree.ElementTree as ET
 import zipfile
 from dataclasses import dataclass, field
-from itertools import cycle
+from itertools import cycle, pairwise
 from pathlib import Path
 from statistics import median
 
@@ -171,6 +171,7 @@ def joined_pages(pages: list[ET.Element]) -> bytes:
                 if name:
                     bar.attrib.pop("implicit", None)
                 regroup_voices(bar)
+                carry_double_flats(bar)
     _drop_repeated_signs(pages)
     score = ET.fromstring(_opening_numbered(ours.repaired(ours.clean(ours.join_movements([_archive(page) for page in pages]))), widths))
     for part in score.iter("part"):
@@ -279,6 +280,34 @@ def _drop_repeated_signs(pages: list[ET.Element]) -> None:
                         if number and not place and in_force.get(kind) == meaning:
                             attributes.remove(sign)
                         in_force[kind] = meaning
+
+
+def carry_double_flats(bar: ET.Element) -> None:
+    sounding: dict[tuple[str | None, ...], list[tuple[int, ET.Element]]] = {}
+    time = onset = 0
+    for element in bar:
+        if element.tag in ("backup", "forward"):
+            time += _duration(element) * (-1 if element.tag == "backup" else 1)
+        elif element.tag == "note":
+            if element.find("chord") is None:
+                onset, time = time, time + _duration(element)
+            if element.find("pitch") is not None:
+                place = tuple(element.findtext(name) for name in ("staff", "pitch/step", "pitch/octave"))
+                sounding.setdefault(place, []).append((onset, element))
+    for notes in sounding.values():
+        notes.sort(key=lambda note: note[0], reverse=True)
+        for (later, double), (earlier, plain) in pairwise(notes):
+            if earlier < later and double.findtext("pitch/alter") == "-2" and plain.findtext("pitch/alter", "0") == "0":
+                _make_double_flat(plain)
+
+
+def _make_double_flat(note: ET.Element) -> None:
+    pitch = note.find("pitch")
+    if pitch.find("alter") is None:
+        pitch.insert(1, ET.Element("alter"))
+    pitch.find("alter").text = "-2"
+    if note.find("accidental") is not None:
+        note.find("accidental").text = "flat-flat"
 
 
 def pair_slurs(part: ET.Element) -> None:

@@ -738,6 +738,18 @@ def test_each_slur_ends_where_the_nearest_open_one_fits(bars, slurs):
 
 
 def test_a_page_repeats_no_clef_or_time_that_still_holds():
-    score = ET.fromstring(joined_pages([page(PICKUP), page(PICKUP)]))
-    assert [len(part.findall(f"measure/attributes/{sign}")) for part in score.findall("part") for sign in ("time", "clef")] == [
-        len(part.findall(f"measure/attributes/{sign}")) for part in ET.fromstring(joined_pages([page(PICKUP)])).findall("part") for sign in ("time", "clef")]
+    first, second = page(PICKUP), page(PICKUP)
+    bars = len(second.findall("part/measure"))
+    score = ET.fromstring(joined_pages([first, second]))
+    opening = score.findall("part/measure")[bars]
+    assert not opening.findall("attributes/time") and not opening.findall("attributes/clef")
+
+
+def test_a_plain_note_before_the_same_note_with_a_double_flat_has_it_too():
+    def note(alter: str, sign: str) -> str:
+        return (f"<note><pitch><step>B</step>{alter}<octave>3</octave></pitch><duration>1</duration><staff>1</staff>"
+                f"<accidental>{sign}</accidental></note>")
+    bar = ET.fromstring("<measure>" + note("", "natural") + note("<alter>-2</alter>", "flat-flat") + note("", "natural") + "</measure>")
+    read_homr.carry_double_flats(bar)
+    assert [(note.findtext("pitch/alter", "0"), note.findtext("accidental")) for note in bar] == [
+        ("-2", "flat-flat"), ("-2", "flat-flat"), ("0", "natural")]
