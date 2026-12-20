@@ -337,6 +337,14 @@ def test_an_unknown_view_is_refused_before_it_is_charged(server):
     assert charged(server, "render") == 0
 
 
+def test_the_log_tells_an_unknown_view_from_an_empty_list(server, capsys):
+    score_id = score_id_of(call("read_pdf", ATTACHED))
+    mark = {"type": "harmony", "at": {"measure": 1, "beat": 1}, "label": "i", "key": "e"}
+    call("render_analysis", {"score_id": score_id, "annotations": {"annotations": [mark]}, "view": "full"})
+    call("render_analysis", {"score_id": score_id, "annotations": {"annotations": []}})
+    assert [line["error"] for line in logged(capsys, "render_analysis")] == ["UnknownView", "NothingToDraw"]
+
+
 def test_a_view_in_other_case_and_a_range_with_a_long_dash_are_drawn(server):
     score_id = score_id_of(call("read_pdf", ATTACHED))
     marks = [{"type": "harmony", "at": {"measure": 1, "beat": 1}, "label": "i", "key": "e"}]
@@ -448,7 +456,7 @@ def test_one_chatgpt_account_gets_its_own_daily_limit_of_new_scores(server, monk
 
     monkeypatch.setattr(app, "download", nocturne)
     refused = call("draft_analysis", {"score_file": ATTACHED["pdf_file"]})
-    assert refused.is_error and app.PERSON_LIMIT_MESSAGE in text_of(refused)
+    assert refused.is_error and app.with_reset(app.PERSON_LIMIT_MESSAGE) in text_of(refused)
     assert charged(server, "score") == 1
     assert charged(server, "draft") == 0
 
@@ -462,12 +470,12 @@ def test_every_draft_and_correction_counts_towards_one_shared_daily_number(serve
     monkeypatch.setitem(app.DAILY_LIMITS, "draft", 3)
     drafts = call("draft_analysis", {"score_id": score_id, "measure_range": "1-2"})
     corrections = call("correct_bars", {"score_id": score_id, "replacement_bars": "N1 div=24 ts=2/2 ks=1\nm3 len=96\n1.1: 24 C4\n"})
-    assert drafts.is_error and app.LIMIT_MESSAGE in text_of(drafts)
-    assert corrections.is_error and app.LIMIT_MESSAGE in text_of(corrections)
+    assert drafts.is_error and app.with_reset(app.LIMIT_MESSAGE) in text_of(drafts)
+    assert corrections.is_error and app.with_reset(app.LIMIT_MESSAGE) in text_of(corrections)
     assert charged(server, "draft") == 3
 
 
-def test_a_crash_while_reading_a_pdf_gives_back_the_score_and_keeps_the_pages_and_an_unreadable_pdf_keeps_both(server, monkeypatch):
+def test_a_pdf_from_which_nothing_was_read_gives_back_the_score_and_keeps_the_pages(server, monkeypatch):
     person = "0123456789abcdef"
     monkeypatch.setattr(app, "caller", lambda: person)
 
@@ -488,7 +496,7 @@ def test_a_crash_while_reading_a_pdf_gives_back_the_score_and_keeps_the_pages_an
     assert "No music was found" in text_of(call("read_pdf", ATTACHED))
     after_unreadable = charged(server, "score"), counted_for(server, person), charged(server, "pdf_page")
     assert after_crash[:2] == (0, 0) and after_crash[2] > 0
-    assert after_unreadable[:2] == (1, 1) and after_unreadable[2] > after_crash[2]
+    assert after_unreadable[:2] == (0, 0) and after_unreadable[2] > after_crash[2]
 
 
 def test_a_pdf_past_a_limit_is_refused_before_its_pages_are_looked_at_and_one_without_music_is_not_charged(server, monkeypatch):
@@ -500,10 +508,10 @@ def test_a_pdf_past_a_limit_is_refused_before_its_pages_are_looked_at_and_one_wi
 
     monkeypatch.setattr(app.pdf_reader, "pages_to_read", looked_at)
     monkeypatch.setitem(app.DAILY_LIMITS, "pdf_page", 0)
-    assert app.LIMIT_MESSAGE in text_of(call("read_pdf", ATTACHED))
+    assert app.with_reset(app.LIMIT_MESSAGE) in text_of(call("read_pdf", ATTACHED))
     monkeypatch.setitem(app.DAILY_LIMITS, "pdf_page", 75)
     monkeypatch.setattr(app, "PERSON_SCORE_LIMIT", 0)
-    assert app.PERSON_LIMIT_MESSAGE in text_of(call("read_pdf", ATTACHED))
+    assert app.with_reset(app.PERSON_LIMIT_MESSAGE) in text_of(call("read_pdf", ATTACHED))
     monkeypatch.setattr(app, "PERSON_SCORE_LIMIT", 5)
 
     def no_music(data):
@@ -540,6 +548,56 @@ def test_a_score_sent_again_by_the_same_account_even_as_a_rewritten_file_keeps_i
     other = call("draft_analysis", {"score_file": ATTACHED["pdf_file"], "measure_range": "1-2"})
     assert score_id_of(other) != score_id_of(first)
     assert charged(server, "score") == 2
+
+
+def test_unreadable_files_count_again_after_the_free_ones_of_the_day_and_crashes_never_do(server, monkeypatch):
+    person, sent = "0123456789abcdef", []
+    monkeypatch.setattr(app, "caller", lambda: person)
+
+    async def another_pdf(url):
+        sent.append(url)
+        return (DATA / "chopin-28-4-mutopia.pdf").read_bytes() + b"\n%" + str(len(sent)).encode()
+
+    def send():
+        call("read_pdf", {"pdf_file": {"download_url": "https://example.com/score.pdf", "file_id": f"file-{len(sent)}"}})
+
+    def fails_with(error):
+        def read(data):
+            raise error
+
+        monkeypatch.setattr(app.pdf_reader, "read_pdf", read)
+
+    monkeypatch.setattr(app, "download", another_pdf)
+    fails_with(pdf_reader.ReadError("No music was found on the page"))
+    for _ in range(app.FREE_UNREAD_FILES):
+        send()
+    assert (charged(server, "score"), counted_for(server, person)) == (0, 0)
+    send()
+    assert (charged(server, "score"), counted_for(server, person)) == (1, 1)
+    fails_with(RuntimeError("injected"))
+    send()
+    assert len(sent) == app.FREE_UNREAD_FILES + 2 and (charged(server, "score"), counted_for(server, person)) == (1, 1)
+
+
+def test_a_pdf_sent_again_after_a_new_reader_version_is_read_again_and_not_charged_again(server, monkeypatch):
+    person = "0123456789abcdef"
+    monkeypatch.setattr(app, "caller", lambda: person)
+    assert not call("read_pdf", ATTACHED).is_error
+    pages = charged(server, "pdf_page")
+    monkeypatch.setattr(app, "reader_version", lambda homr: "the-next-version")
+    assert not call("read_pdf", ATTACHED).is_error
+    assert (charged(server, "score"), counted_for(server, person)) == (1, 1) and charged(server, "pdf_page") == 2 * pages
+
+
+@pytest.mark.parametrize("now, said", [("2026-12-20T03:11", "about 21 hours"), ("2026-12-20T22:30", "about 2 hours"), ("2026-12-20T23:20", "less than an hour")])
+def test_a_limit_says_how_long_until_it_resets(monkeypatch, now, said):
+    class Clock(datetime):
+        @classmethod
+        def now(cls, zone=None):
+            return cls.fromisoformat(f"{now}+00:00")
+
+    monkeypatch.setattr(app, "datetime", Clock)
+    assert f"it resets in {said}" in app.with_reset(app.PERSON_LIMIT_MESSAGE)
 
 
 def test_a_numeral_on_a_beat_the_bar_lacks_is_asked_about_and_the_answer_is_not_charged_again(server, monkeypatch):
@@ -637,7 +695,7 @@ def test_limits_and_mistakes_the_model_can_fix_offer_no_report(server, monkeypat
     assert report_of(call("render_analysis", {"score_id": "NOSUCHSCORE", "annotations": {"annotations": []}})) is None
     monkeypatch.setitem(app.DAILY_LIMITS, "pdf_page", 0)
     limited = call("read_pdf", ATTACHED)
-    assert limited.is_error and app.LIMIT_MESSAGE in text_of(limited) and report_of(limited) is None
+    assert limited.is_error and app.with_reset(app.LIMIT_MESSAGE) in text_of(limited) and report_of(limited) is None
 
 
 def test_only_the_tools_that_store_nothing_are_announced_as_read_only():

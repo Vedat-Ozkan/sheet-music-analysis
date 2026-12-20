@@ -24,6 +24,7 @@ TURNS = {2: Image.Transpose.FLIP_LEFT_RIGHT, 3: Image.Transpose.ROTATE_180, 4: I
 MADE_FROM = "/SheetMusicMadeFrom"
 TOO_MANY_PIXELS, TOO_MANY_PAGES = 3, 4
 UNREAD = "The notes in this picture could not be read"
+UNGROUPED = "I could not tell which lines of music in this picture are played together, so its notes were not read"
 
 log = logging.getLogger(__name__)
 
@@ -74,7 +75,8 @@ def read_photo(data: bytes):
         log.warning("homr did not read this photo", exc_info=True)
         timed_out = isinstance(error, subprocess.TimeoutExpired) or any(record["outcome"] == "timeout" for record in passes)
         passes.append({"reader": "homr", "outcome": "given up", "problem": f"{type(error).__name__}: {error}"[-300:]})
-        raise ReadError(UNREAD, passes, lasting=not timed_out) from error
+        ungrouped = "GroupingNotKnown" in str(error)
+        raise ReadError(UNGROUPED if ungrouped else UNREAD, passes, lasting=not timed_out) from error
 
 
 def _converted(data: bytes, form: str) -> bytes:
