@@ -520,6 +520,7 @@ def _name_drawn_bars(mei: str, bar_names: dict[int, str] | None) -> str:
 
 
 HOMR_READING = "homr, read from a PDF"
+NUMBERED_AS_PRINTED = "numbered-as-printed"
 
 
 def read_by_homr(musicxml: str) -> bool:
@@ -531,7 +532,7 @@ def written_by_the_pdf_reader(musicxml: str) -> bool:
 
 
 def _opening_bar(mei: str, musicxml: str) -> str:
-    if not written_by_the_pdf_reader(musicxml):
+    if not written_by_the_pdf_reader(musicxml) and f'name="{NUMBERED_AS_PRINTED}"' not in musicxml:
         return _number_unmarked_pickup(mei)
     opening = re.search(r"<measure\b[^>]*>", mei)
     if opening is None or 'implicit="yes"' in re.search(r"<measure\s[^>]*>", musicxml).group(0):

@@ -681,7 +681,7 @@ def check(a):
                 if signatures:
                     signatures[-1] = (lambda staff, own=dict(keys), key=sig: own.get(staff, key))
                 continue
-            m = re.fullmatch(r'(m\d+) len=(\d+)((?: (?:ts=[1-9]\d*/[1-9]\d*|ks=(?:0|[1-7][sf])|rep=\S+|ending=\S+))*)', line)
+            m = re.fullmatch(r'(m\d+) len=(\d+)((?: (?:ts=[1-9]\d*/[1-9]\d*|ks=(?:0|[1-7][sf])|rep=\S+|ending=\S+|no=\S+))*)', line)
             if m:
                 bar, length = m[1], int(m[2])
                 for kind, value in re.findall(r'(ts|ks)=(\S+)', m[3]):

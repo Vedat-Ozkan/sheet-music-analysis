@@ -259,7 +259,7 @@ def _printed_number(name: str) -> int | None:
     return int(digits.group(0)) if digits else None
 
 
-def _letters(count: int) -> str:
+def letters(count: int) -> str:
     letters = ""
     while count:
         count, rest = divmod(count - 1, 26)
@@ -564,7 +564,7 @@ class ScoreIndex:
                 names.append(str(measure.number))
             else:
                 extra += 1
-                names.append(f"{base}{_letters(extra)}")
+                names.append(f"{base}{letters(extra)}")
         return names
 
     @property

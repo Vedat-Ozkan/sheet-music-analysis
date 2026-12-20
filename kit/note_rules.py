@@ -9,8 +9,9 @@ MAX_BAR_LENGTH = 64
 MAX_OPEN_SLURS = 16
 HEADING = 'The note list must start with a "N1 page=… div=… ts=… ks=…" line, where page= is the page\'s number in the PDF'
 HEADER = re.compile(r"N1 page=([1-9][0-9]*) div=([1-9][0-9]*) ts=([^\s?]*)(\??) ks=(\S+)")
-BAR_LINE = re.compile(r"m(0|[1-9][0-9]*) len=([0-9]+)((?: (?:ts|ks|rep|ending)=\S+)*)")
+BAR_LINE = re.compile(r"m(0|[1-9][0-9]*) len=([0-9]+)((?: (?:ts|ks|rep|ending|no)=\S+)*)")
 REPEATS = ("start", "end", "both")
+PRINTED_NUMBER = re.compile(r"[1-9][0-9]{0,3}")
 ENDING = re.compile(r"[1-9](?:,[1-9])*")
 INSTRUMENT = re.compile(r"([1-9][0-9]*)=(\S.*)")
 STAFF_KEY = re.compile(r"t: ([1-9][0-9]*) ks=(\S+)(?: sounds=[-+]?[0-9]+)?")
@@ -366,6 +367,8 @@ def _bar_line_problems(changes: dict[str, str]) -> list[str]:
         found.append(f"A repeat sign is written rep=start, rep=end or rep=both, not rep={changes['rep']}")
     if not ENDING.fullmatch(changes.get("ending", "1")):
         found.append(f"An ending is written ending=1, ending=2 and so on, or ending=1,2 for a bracket marked 1.2., not ending={changes['ending']}")
+    if not PRINTED_NUMBER.fullmatch(changes.get("no", "1")):
+        found.append(f"The bar number printed at a bar is written no=12, not no={changes['no']}")
     return found
 
 
