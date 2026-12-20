@@ -342,7 +342,7 @@ def _part_systems(toolkit, relayout, draw_pages: Callable[[], list[PageLayout]],
         for layout in drawn:
             for upper, lower in zip(layout.systems, layout.systems[1:]):
                 missing = SYSTEM_GAP - (lower.top() - upper.bottom())
-                if missing <= 0 or not upper.measures[0].numbered:
+                if missing <= HALF_SPACE or not upper.measures[0].numbered:
                     continue
                 staff = max(upper.measures[0].numbered)
                 if any((measure.id, staff) in sung for measure in upper.measures):

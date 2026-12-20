@@ -193,7 +193,7 @@ def test_default_comparison_disabled_bytes(chopin, chopin_annotations):
     assert hashlib.sha256(page.png()).hexdigest() == PNG_HASH
 
 
-PNG_HASH = 'e19182af6834670641a64df74382f7100504176ea0cb10b453bf05a4895a8fec'
+PNG_HASH = '95efd9b48fc4677454bd7f180396db09c70ddbbcef8a2947a308e84967734720'
 
 
 def test_coloured_marks_print_in_colour_not_black():
