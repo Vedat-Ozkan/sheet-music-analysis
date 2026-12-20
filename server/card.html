@@ -178,8 +178,8 @@
     document.getElementById("more").hidden = !Object.values(extras).some(Boolean);
     document.getElementById("suggest").hidden = false;
     if (metadata && metadata.ask_for_feedback && !(window.openai && window.openai.widgetState && window.openai.widgetState.suggested)) askForFeedback();
-    if (data.drawn && !drawn) {
-      drawn = data.drawn;
+    if (metadata && metadata.drawn && !drawn) {
+      drawn = metadata.drawn;
       recogniseBrowser({});
     }
     const rated = window.openai && window.openai.widgetState && window.openai.widgetState.rated;

@@ -491,8 +491,8 @@ def test_analysis_card_in_claude_sends_the_code_the_browser_keeps_from_chat_to_c
     codes = []
     for _ in range(2):
         open_card(page, server, "card.html")
-        deliver(page, links(server, **DRAWN))
-        deliver(page, links(server, **DRAWN))
+        deliver(page, links(server), DRAWN)
+        deliver(page, links(server), DRAWN)
         first_sent(page, "tools/call")
         call, = sent(page, "tools/call")
         assert call["params"]["name"] == "recognise_browser"
@@ -506,7 +506,7 @@ def test_analysis_card_in_claude_sends_the_code_the_browser_keeps_from_chat_to_c
 def test_analysis_card_in_claude_asks_a_returning_user_and_says_when_they_answered(page, server):
     card = open_card(page, server, "card.html")
     page.evaluate("replies['tools/call'] = { result: { structuredContent: { ask_for_feedback: true } } }")
-    deliver(page, links(server, **DRAWN))
+    deliver(page, links(server), DRAWN)
     card.get_by_label("You've used Sheet Music Analysis before.").fill("Louder bass")
     card.get_by_role("button", name="Send", exact=True).click()
     expect(card.locator("#suggest-status")).to_have_text("Sent. Thank you; we read every message.")
@@ -519,7 +519,7 @@ def test_analysis_card_in_claude_asks_a_returning_user_and_says_when_they_answer
 def test_analysis_card_without_a_browser_memory_shows_the_analysis_and_sends_no_code(page, server):
     page.add_init_script("Object.defineProperty(window, 'localStorage', { get() { throw new Error('blocked'); } })")
     card = open_card(page, server, "card.html")
-    deliver(page, links(server, **DRAWN))
+    deliver(page, links(server), DRAWN)
     expect(card.get_by_role("button", name="Download PDF")).to_be_visible()
     assert not sent(page, "tools/call")
 
