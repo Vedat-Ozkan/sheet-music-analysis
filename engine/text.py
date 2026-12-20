@@ -68,10 +68,10 @@ def pretty_key(key: str) -> str:
     return key[:1] + key[1:].translate(SYMBOLS)
 
 
-NAME_GOES_ON = r"(?=$|[^a-z]|m|dim|dom|aug|sus|add|alt|no|o\d|o$)"
+NAME_GOES_ON = r"(?=$|[^a-z]|m|dim|dom|aug|sus|add|alt|no\d|o\d|o$)"
 NOTE_SIGN = rf"(?<![A-Za-z])(?:[A-G](?:bb?|##?){NAME_GOES_ON}|[a-g]#(?![A-Za-z\d]))"
-FIGURE_SIGN = r"(?:(?<=[\d(,])|(?<=add))(?:bb?|##?)(?=(?:[2-79]|11|13)(?!\d))"
-NUMERAL_SIGN = r"(?<![A-Za-z])(?:bb?|##?)(?=(?:[IV]+|[iv]+)(?:$|[^a-z]|maj|dim|aug|sus|o\d|o$))"
+FIGURE_SIGN = r"(?:(?<=[\d(,])|(?<=add))(?:bb?|##?)(?=(?:[2-79]|11|13)(?!\d|[-–]\d))"
+NUMERAL_SIGN = r"(?<![A-Za-z])(?:bb?|##?)(?=(?:[IV]+|[iv]+)(?:$|(?!-[a-z])[^a-z]|maj|dim|aug|sus|o\d|o$))"
 SPELLED_SIGN = re.compile("|".join((NOTE_SIGN, FIGURE_SIGN, NUMERAL_SIGN)))
 
 

@@ -249,6 +249,26 @@ def test_an_opening_bar_of_one_column_stays_bar_1_when_the_bar_is_wide_or_its_wi
     assert number_packed_pickup(opening_in_one_column(width)) is None
 
 
+def test_a_full_bar_of_rests_before_its_upbeat_note_stays_bar_1():
+    root = ET.fromstring(musicxml(SCAN))
+    notes = root.find("part/measure").findall("note")
+    for element, place in zip(notes, ("20", "150", "150", "150"), strict=True):
+        element.set("default-x", place)
+    opening = notes[0]
+    opening.remove(opening.find("pitch"))
+    opening.insert(0, ET.Element("rest"))
+    assert number_packed_pickup(ET.tostring(root)) is None
+
+
+def test_an_opening_bar_with_only_a_rest_stays_bar_1():
+    root = ET.fromstring(opening_in_one_column("185"))
+    first = root.find("part/measure")
+    for element in first.findall("note"):
+        if element.find("pitch") is not None:
+            first.remove(element)
+    assert number_packed_pickup(ET.tostring(root)) is None
+
+
 def test_a_card_stored_before_the_rule_comes_back_with_its_old_numbers(server, monkeypatch, tmp_path):
     reads, _ = server
     with monkeypatch.context() as before_the_rule:
