@@ -31,6 +31,7 @@ MAX_DEPTH = 13
 GAP = 60
 DEPTH_COST = 5
 OFF_SIDE_COST = 1
+ENDS_IN_NOTES_COST = 2
 STEEP = 2
 
 
@@ -93,7 +94,8 @@ def redraw(svg: str, between_staves: dict[str, tuple[str, str]]) -> str:
             others = [box for box in boxes if box not in notes[0] and box not in notes[1]]
             if kind == "tie":
                 notes = [[_beside_the_head(boxes, edge)] for boxes, edge in zip(notes, (1, 0))]
-            a = min((_clearest(_between(notes, sides), None, others, beams) for sides in ((side, side), (-side, -side) if kind == "tie" else _facing(notes))), key=lambda found: found[1])[0]
+            found = [_clearest(_between(notes, sides), None, others, beams) for sides in ((side, side), (-side, -side) if kind == "tie" else _facing(notes))]
+            a = min(found, key=lambda curve: curve[1] + _ends_in_notes(curve[0], others))[0]
             b = _thinner(a, side)
         elif kind == "slur" and _clearest([(outer, 0)], None, accidentals, [])[1]:
             a = _clearest(_lifted(outer, side, (False, True, True, False)), None, boxes, beams)[0]
@@ -189,6 +191,11 @@ def _clearest(curves, ends: list[tuple[float, float]] | None, boxes, beams) -> t
         if not touching:
             break
     return best, fewest
+
+
+def _ends_in_notes(curve: list[float], boxes) -> int:
+    return ENDS_IN_NOTES_COST * sum(any(kind == "note" and bx - CLEAR <= x <= bx + w + CLEAR and by - CLEAR <= y <= by + h + CLEAR for kind, bx, by, w, h in boxes)
+                                    for x, y in (curve[:2], curve[6:]))
 
 
 def _within_reach(curves: list[list[float]], boxes, beams) -> tuple[list, list]:

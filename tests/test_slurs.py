@@ -116,7 +116,9 @@ def test_a_slur_over_a_barline_stays_on_the_side_the_file_states(drawing):
     for id, tag in drawing.stated.items():
         first, last = drawing.ends(tag)
         if "curvedir" in tag and first and last and first.measure < last.measure and id in drawing.curves:
-            if (sum(drawing.curves[id]) > 0) != (tag["curvedir"] == "below"):
+            start, end = drawing.curves[id]
+            bow = start if start * end < 0 else start + end
+            if (bow > 0) != (tag["curvedir"] == "below"):
                 moved.append(f"bar {first.measure}, staff {first.staff}: {tag['curvedir']} in the file")
     assert not moved
 
