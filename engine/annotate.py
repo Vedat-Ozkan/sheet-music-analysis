@@ -31,6 +31,7 @@ PRINT_OPTIONS = {"pageHeight": PAGE_HEIGHT, "pageMarginTop": PRINT_MARGIN, "page
 ONE_PAGE_BARS = 32
 THIN_LINE = 0.67
 MOST_SQUEEZE = 1.12
+MISJUDGED_LINE = 1.5
 SQUEEZE_COST = 2.75
 
 ANNOTATED_OPTIONS = {
@@ -470,7 +471,7 @@ def _balance_systems(toolkit, index: ScoreIndex, measures: tuple[int, int] | Non
     opening = [starts_natural[id] - width[id] for id in starts_natural if id in width]
     opening = sum(opening) / len(opening) if opening else 0.0
     filled = [sum(width.get(measure.id, 0.0) for measure in system.measures) + (opening if number else 0.0) for number, system in enumerate(systems)]
-    line = max([line, *(length for length in filled if length <= line * MOST_SQUEEZE)])
+    line = max([line, *(length for length in filled if length <= line * MISJUDGED_LINE)])
     number = {segment.id: measure.number for measure in index.measures for segment in measure.segments}
     good, bad = set(), set()
     for annotation in annotations.annotations:
