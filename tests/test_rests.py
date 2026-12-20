@@ -1,0 +1,64 @@
+from pathlib import Path
+from statistics import median
+
+import pytest
+
+from engine.annotate import render
+from engine.annotations import AnnotationList
+from engine.overlay import PageLayout
+from engine.render import load_toolkit
+from engine.rests import shared_staves
+from engine.score import ScoreIndex
+
+DATA = Path(__file__).parent / "data"
+DEBUSSY = "users/la-plus-que-lente.musicxml"
+SCORES = sorted({str(path.relative_to(DATA)) for path in DATA.rglob("*") if path.suffix in (".musicxml", ".mxl")
+                 and not path.name.startswith("part_writing") and not path.is_relative_to(DATA / "verovio-crashes")} | {DEBUSSY})
+BEAM_FOLLOWS_THE_REST = "ravel-oiseaux-tristes-scan-verovio-crashed-beam-setting0.mxl"
+TOUCH = 20
+
+
+def read(name):
+    path = DATA / name
+    if not path.exists():
+        pytest.skip(f"{name} is kept out of the repository")
+    return path.read_bytes()
+
+
+def drawn_pages(monkeypatch, data, annotations, measures=None):
+    layouts = []
+    init = PageLayout.__init__
+
+    def watch(layout, svg, index):
+        layout.source = svg
+        init(layout, svg, index)
+        layouts.append(layout)
+
+    monkeypatch.setattr(PageLayout, "__init__", watch)
+    engraving = render(data, AnnotationList.model_validate({"annotations": annotations}), measures=measures)
+    return layouts[-engraving.page_count:]
+
+
+@pytest.mark.parametrize("name", SCORES)
+def test_rests_stand_clear_of_the_other_voices_notes(name, monkeypatch, request):
+    if name == BEAM_FOLLOWS_THE_REST:
+        request.applymarker(pytest.mark.xfail(reason="a wrongly read voice holds the rest under its neighbour's beam, which moves with it", strict=True))
+    touching = []
+    for number, layout in enumerate(drawn_pages(monkeypatch, read(name), []), 1):
+        for staff in shared_staves(layout.source):
+            for voice in staff.voices:
+                others = [box for other in staff.voices if other is not voice for box in other.drawn]
+                touching += [(number, rest.id) for rest in voice.rests if any(rest.box.meets(box, -TOUCH / 2) for box in others)]
+    assert not touching
+
+
+@pytest.mark.parametrize("name, bars", [(DEBUSSY, (1, 75)), ("chopin_nocturne_op9_no2.mxl", (1, 34)), ("triplet_hensel.musicxml", (1, 24)),
+                                        ("movements/choral-songs-02-invalid-page-1.mxl", (16, 40))])
+def test_systems_stand_close_with_their_labels_clear(name, bars, monkeypatch):
+    data = read(name)
+    numbers = [measure.number for measure in ScoreIndex(load_toolkit(data).getMEI()).measures if bars[0] <= measure.number <= bars[1]]
+    marks = [{"type": "harmony", "at": {"measure": bar, "beat": 1}, "label": "V", "key": "C"} for bar in numbers]
+    marks.append({"type": "phrase", "start": {"measure": numbers[0]}, "end": {"measure": numbers[-1]}, "label": "a"})
+    gaps = [lower.top() - upper.bottom() for layout in drawn_pages(monkeypatch, data, marks, (numbers[0], numbers[-1]))
+            for upper, lower in zip(layout.systems, layout.systems[1:])]
+    assert min(gaps) > 100 and median(gaps) < 540, gaps

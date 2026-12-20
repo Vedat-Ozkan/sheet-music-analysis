@@ -54,7 +54,7 @@ def piece(name: str) -> tuple[bytes, list[dict], tuple[int, int] | None]:
     "song-with-words",
     "chorale",
     pytest.param("mozart-k545", marks=pytest.mark.xfail(
-        strict=True, reason="a function name meets a phrase label on the card and the top bracket runs off the second printed page")),
+        strict=True, reason="the top bracket runs off the second printed page")),
     "six-voices-and-piano",
 ])
 def test_a_marked_piece_is_drawn_with_no_failed_check_on_the_card_or_the_print(name, caplog, monkeypatch):

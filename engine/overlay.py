@@ -957,7 +957,8 @@ class PageLayout:
                 spot = (a.right + 55 + width / 2, a.cy - 60 - height / 2)
                 padded = Box(spot[0] - width / 2 - LABEL_PAD, spot[1] - height / 2 - LABEL_PAD, width + 2 * LABEL_PAD, height + 2 * LABEL_PAD)
                 others = [box for box in self._obstacles(system_a) + system_a.words if not self._is_shaft_piece(box, shafts[0])]
-                if not any(o.x < padded.right and o.right > padded.x and o.y < padded.bottom and o.bottom > padded.y for o in others):
+                if padded.right <= system_a.right + 2 * LABEL_PAD and not any(
+                        o.x < padded.right and o.right > padded.x and o.y < padded.bottom and o.bottom > padded.y for o in others):
                     self._error_text(system_a, *spot, label, width, height, colour=colour)
                 else:
                     self._label_near(system_a, a, label, width, height, right=True, colour=colour)
@@ -1093,6 +1094,7 @@ class PageLayout:
         def on_staff(spot):
             return self._on_staff(system, padded(spot))
 
+        sides = [spot for spot in sides if padded(spot).right <= system.right + 2 * LABEL_PAD] or sides
         clear = [spot for spot in sides if not hit(spot)]
         cx, cy = next((spot for spot in clear if not on_staff(spot)), None) or (clear[0] if clear else min(sides, key=hit))
         self._words.append(((string, Box(cx - width / 2, cy - height / 2, width, height)), system))

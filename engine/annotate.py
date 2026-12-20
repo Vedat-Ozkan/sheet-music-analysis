@@ -6,7 +6,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, TypeVar
 from xml.sax.saxutils import escape
 
-from engine import notation, slurs, tint
+from engine import notation, rests, slurs, tint
 from engine.errors import UserError
 from engine.annotations import Alternative, AnnotationList, Cadence, Callout, Harmony, NoteRef, NonChordTone, Phrase, Region, VoiceLeading
 from engine.overlay import PageLayout
@@ -32,12 +32,18 @@ ONE_PAGE_BARS = 32
 THIN_LINE = 0.67
 MOST_SQUEEZE = 1.12
 SQUEEZE_COST = 2.75
+SYSTEM_GAP = 240
+WIDEST_SPACING = 16
+HALF_SPACE = 90
+SPACER_OVERLAP = {True: 0, False: 460}
+POINT = 31
+LABEL_ON_BEAT_1 = re.compile(r'<harm\b(?=[^>]*\btstamp="1")[^>]*\btype="analysis-room"')
 
 ANNOTATED_OPTIONS = {
     "svgBoundingBoxes": True,
     "svgAdditionalAttribute": ["staff@n", "fermata@staff", "dynam@staff"],
     "adjustPageHeight": True,
-    "spacingSystem": 16,
+    "spacingSystem": 8,
     "pageMarginTop": 230,
     "pageMarginBottom": 260,
 }
@@ -179,10 +185,14 @@ def render(
         toolkit.select({"measureRange": index.measure_range(*measures)})
     toolkit.redoLayout()
     _balance_systems(toolkit, index, measures, annotations)
-    bars = index.bars_drawn(measures)
-    if not measures or bars > ONE_PAGE_BARS:
-        toolkit.setOptions({"pageHeight": VEROVIO_OPTIONS["pageHeight"]})
-        toolkit.redoLayout()
+    paged = not measures or index.bars_drawn(measures) > ONE_PAGE_BARS
+
+    def set_page_height(height: int) -> None:
+        if paged:
+            toolkit.setOptions({"pageHeight": height})
+            toolkit.redoLayout()
+
+    set_page_height(VEROVIO_OPTIONS["pageHeight"])
 
     def relayout(mei: str) -> None:
         toolkit.loadData(mei)
@@ -190,12 +200,15 @@ def render(
             toolkit.select({"measureRange": index.measure_range(*measures)})
         toolkit.redoLayout()
 
+    rests.clear(toolkit, relayout, index)
     between_staves = slurs.untangle(toolkit, relayout)
 
     def page_svg(page: int) -> str:
         return slurs.redraw_at_line_breaks(shorten_ties(toolkit.renderToSVG(page), ties), between_staves)
 
     _move_text_off_stems(toolkit, relayout)
+    set_page_height(ONE_PAGE_HEIGHT)
+
     def draw_pages() -> list[PageLayout]:
         layouts = []
         for page in range(1, toolkit.getPageCount() + 1):
@@ -212,7 +225,10 @@ def render(
         _make_room_for_checks(toolkit, relayout, index, page_svg, results)
     else:
         drawn = _make_room_for_codes(toolkit, relayout, index, page_svg, annotations, view, role)
-    drawn = drawn or draw_pages()
+    drawn = _part_systems(toolkit, relayout, draw_pages, drawn or draw_pages())
+    if paged:
+        set_page_height(VEROVIO_OPTIONS["pageHeight"])
+        drawn = draw_pages()
     output_checks.check_drawing(drawn, "card", analysed)
     for layout in drawn:
         tint.flag_bars(layout, index, shaded_bars)
@@ -315,6 +331,43 @@ def _make_room_for_codes(toolkit, relayout, index, page_svg, annotations, view, 
             mei = mei[:end] + room + mei[end:]
         relayout(mei)
     return None
+
+
+def _part_systems(toolkit, relayout, draw_pages: Callable[[], list[PageLayout]], drawn: list[PageLayout]) -> list[PageLayout]:
+    mei = toolkit.getMEI()
+    bodies = re.findall(r'<measure\b[^>]*xml:id="([^"]+)"(.*?)</measure>', mei, flags=re.S)
+    labelled = {measure for measure, body in bodies if LABEL_ON_BEAT_1.search(body)}
+    sung = {(measure, int(staff)) for measure, body in bodies
+            for staff, notes in re.findall(r'<staff\b[^>]*\bn="(\d+)"(.*?)</staff>', body, flags=re.S) if "<verse" in notes}
+    room: dict[tuple[str, int], float] = {}
+    spacing = ANNOTATED_OPTIONS["spacingSystem"]
+    for _ in range(3):
+        crowded, wider = {}, spacing
+        for layout in drawn:
+            for upper, lower in zip(layout.systems, layout.systems[1:]):
+                missing = SYSTEM_GAP - (lower.top() - upper.bottom())
+                if missing <= HALF_SPACE or not upper.measures[0].numbered:
+                    continue
+                staff = max(upper.measures[0].numbered)
+                if any((measure.id, staff) in sung for measure in upper.measures):
+                    wider = max(wider, min(WIDEST_SPACING, spacing + math.ceil(missing / HALF_SPACE)))
+                else:
+                    measure = next((measure for measure in upper.measures if measure.id in labelled), upper.measures[0])
+                    crowded[measure.id, staff] = missing
+        if not crowded and wider == spacing:
+            break
+        spacing = wider
+        toolkit.setOptions({"spacingSystem": spacing})
+        for place, missing in crowded.items():
+            room[place] = room.get(place, SPACER_OVERLAP[place[0] in labelled]) + missing
+        roomier = mei
+        for (measure, staff), height in room.items():
+            end = roomier.index("</measure>", roomier.index(f'xml:id="{measure}"'))
+            spacer = f'<dir staff="{staff}" tstamp="1" place="below" type="analysis-room"><rend fontsize="{math.ceil(height / POINT)}pt">-</rend></dir>'
+            roomier = roomier[:end] + spacer + roomier[end:]
+        relayout(roomier)
+        drawn = draw_pages()
+    return drawn
 
 
 def _piano_version(score: bytes, annotations: AnnotationList, measures: tuple[int, int] | None) -> tuple[bytes, AnnotationList, dict[int, str]]:
