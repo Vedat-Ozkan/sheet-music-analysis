@@ -6932,7 +6932,7 @@ Found in the users' files of 13 to 19 December. Each was drawn again with the re
 
 **Seen.** In users' PDF readings: four flats and the bass clef lost for one line and back on the next (18-22 of a song), one of three sharps lost for one line (7-12 of Mozart K. 331, after which the analysis said D major), and the last line of a one-page piece, its closing chord, missing. No bar was shaded and nothing was said.
 
-**Key signature or clef of one line.** `engine/line_signs.py` compares the signs each staff opens its lines with. A line is doubted when a staff opens it with another key signature or clef than it had at the end of the line before, the next line goes back to the old one, and nothing announces it: a real clef change is printed at the end of the line before, so the reading already has it there, and a real key change stands at a double bar. A sign that more lines of the piece open with than the one around it is not doubted. The bars are shaded and named: "Bars 18, 19, 20, 21 and 1 more (shaded) may have wrong notes: the clef or the key signature (the sharps or flats at the start of the line) that I read there is not the one I read on the lines before and after." The owner has not approved these words.
+**Key signature or clef of one line.** `engine/line_signs.py` compares the signs each staff opens its lines with. A line is doubted when a staff opens it with another key signature or clef than it had at the end of the line before, the next line goes back to the old one, and nothing announces it: a real clef change is printed at the end of the line before, so the reading already has it there, and a real key change stands at a double bar. A sign that more lines of the piece open with than the one around it is not doubted. The bars are shaded and named: "Bars 18, 19, 20, 21 and 1 more (shaded) may have wrong notes: the clef or the key signature (the sharps or flats at the start of the line) that I read there is not the one I read on the lines before and after." The owner approved these words on 2026-12-20.
 
 Measured on 383 stored readings (291 benchmark, the users' readings, test data): 33 lines in 19 readings. 31 of them were compared with the print: in 27 the sign is misread, 2 are false (one user's score, where the lines around the named one are the misread ones) and 2 could not be decided (a photographed band score). Without the rule about the more usual sign there were at least 4 more false ones.
 
@@ -6940,9 +6940,21 @@ Measured on 383 stored readings (291 benchmark, the users' readings, test data):
 
 **A corrected bar loses this shading.** The key signature itself cannot be corrected in the chat, so the rule would name the line for ever. `correct_bars` takes the bars the user replaced out of it, also when the replacement repeats the bar as it was. It does not ask which part was replaced.
 
-**A whole line not read.** `engine/missing_staves.py` already matched the staves printed on a page with those in the reading (entry 316), but a printed line of which no staff was read belonged to no bar and was dropped. It is now told: "A whole line of music printed after bar 9 in your copy was not read, so that music is left out." No bar is shaded, since those that were read are not in doubt. The words are not approved. A printed group counts only if another line on the page has as many staves; that keeps out a blank staff under an exercise, the one false find.
+**A whole line not read.** `engine/missing_staves.py` already matched the staves printed on a page with those in the reading (entry 316), but a printed line of which no staff was read belonged to no bar and was dropped. It is now told: "A whole line of music printed after bar 9 in your copy was not read, so that music is left out." No bar is shaded, since those that were read are not in doubt. The owner approved these words on 2026-12-20.
 
-Measured on 270 stored readings, 543 pages compared: 7 named, all 7 right. Besides the user's piece they are benchmark pieces whose last line is a single short bar, a fault of the reader that was not known.
+**The first rule for it was wrong, and is replaced.** It took any printed line for a lost one if another line on the page has as many staves. The review of the combined release found the sentence said twice about a user's violin part, at empty staves behind the title and at the foot of page 1. The first measurement could not show it: the stored reading of that part has one page less than its PDF, and such readings were left out without a word. Reading all users' PDFs again found a second false one, a creased photo whose lines our tracing cuts in two, so that the second half of a read line counted as lost.
+
+**Rule now.** A printed line of which no staff was read counts only if one of its staves opens with a clef and has a note head after it, and if it does not stand at the height of a line that was read. The note head alone is not enough, since the letters of a title printed over an empty staff pass for notes. Where a clef stands, the empty staves have no ink at all, and the lost lines have ink in at least 46% of the columns; the limit is 25%. The condition on the number of staves is gone, which adds three right finds.
+
+| Readings compared | Told | Right | False |
+|---|---|---|---|
+| 93 users' PDFs read again with the real reader (1 more is refused as too small) | 2 | 2 | 0 |
+| 291 stored benchmark readings | 15 | 15 | 0 |
+TESTDATA_ROW
+
+The two users' pieces are the one-page piece (after bar 9) and a photographed Mozart page. On that page the last line is missing, as told, but the first is missing too and is not mentioned: the lines stand at equal distances, so the match cannot say which of them were read. All 15 benchmark finds are a short last line that the reader dropped. One more such line is not told, a Webern ending of hollow notes only, because only filled note heads are looked for.
+
+**Cost.** Looking for clefs and note heads takes about 0.6 s a page here with four jobs at a time (median of 1,165 pages; 95% under 1.2 s), in the staff check that every reading by our reader already goes through. On Cloud Run: not measured.
 
 **Still not told.** The song of eight lines of which one was read: its staff lines are so pale that our own tracing finds two of them. More than 3 staves missing on a page, so a lost line of a quartet. A wrong sign that stays for several lines, stands on the last line, or changes at a double bar. Readings by homr, which have no layout.
 

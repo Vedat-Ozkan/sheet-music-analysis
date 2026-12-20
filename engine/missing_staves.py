@@ -13,6 +13,7 @@ MOST_UNREAD = 3
 FEWEST_READ = 3
 FIT_WITHIN = 0.5
 LINE_FILL, LINE_NEAR, LINE_FAR, LINE_ALONE = 0.8, 2, 16, 2
+CLEF_FROM, CLEF_TO, CLEF_FILL = 0.5, 3.5, 0.25
 NEIGHBOUR_FILL, BAR_LINE_INK, FEWEST_BAR_LINES = 0.3, 0.95, 2
 
 
@@ -32,6 +33,7 @@ def printed_staves(data: bytes, *numbers: int) -> list[dict | None]:
                 continue
             pages.append({"space": float(np.median([system["sp"] for system in systems])),
                           "systems": [{"tops": [float(staff["L"][0][_middle(system)]) for staff in system["staves"]],
+                                       "music": _staves_with_music(image, system),
                                        "one_line": _one_line_staves(image < 0.5, systems, index)}
                                       for index, system in enumerate(systems)]})
     return pages
@@ -39,6 +41,24 @@ def printed_staves(data: bytes, *numbers: int) -> list[dict | None]:
 
 def _middle(system: dict) -> int:
     return (system["x0"] + system["x1"]) // 2
+
+
+def _staves_with_music(image: np.ndarray, system: dict) -> list[bool]:
+    from kit import notetool
+
+    space = system["sp"]
+    flat, places, _, bottoms = notetool.rectify(image, system, notetool.S, system["x0"], min(image.shape[1], int(system["x1"] + space)))
+    after_the_clef = system["x0"] + notetool.CLEF_ROOM * space
+    with_notes = {head["staff"] for head in notetool.find_heads(flat, bottoms)
+                  if places[min(int(head["x"]), len(places) - 1)] >= after_the_clef}
+    return [index in with_notes and _opens_with_a_clef(image < 0.5, staff, space) for index, staff in enumerate(system["staves"])]
+
+
+def _opens_with_a_clef(ink: np.ndarray, staff: dict, space: float) -> bool:
+    columns = np.arange(int(staff["x0"] + CLEF_FROM * space), int(staff["x0"] + CLEF_TO * space))
+    lines = staff["L"][:, columns]
+    between = ((lines[:-1] + lines[1:]) / 2).round().astype(int)
+    return bool(ink[between, columns].any(0).mean() >= CLEF_FILL)
 
 
 def _one_line_staves(ink: np.ndarray, systems: list[dict], index: int) -> int:
@@ -132,10 +152,15 @@ def bars_read_before_a_left_out_line(printed: dict, read: list[dict]) -> list[in
     if matched is None:
         return []
     _, read_in = matched
-    sizes = [len(system["tops"]) for system in printed["systems"]]
-    left_out = [group for group, size in enumerate(sizes) if group not in read_in and size in {sizes[other] for other in read_in}]
+    systems = printed["systems"]
+    left_out = [group for group, system in enumerate(systems) if group not in read_in and any(system["music"])
+                and not any(_side_by_side(system, systems[other], printed["space"]) for other in read_in)]
     return sorted({max((read[system]["positions"][-1] for earlier in range(group) for system in read_in.get(earlier, ())),
                        default=read[0]["positions"][0] - 1) for group in left_out})
+
+
+def _side_by_side(system: dict, other: dict, space: float) -> bool:
+    return system["tops"][0] < other["tops"][-1] + 4 * space and other["tops"][0] < system["tops"][-1] + 4 * space
 
 
 def _matched(printed: dict, read: list[dict]) -> tuple[Counter, dict[int, set[int]]] | None:

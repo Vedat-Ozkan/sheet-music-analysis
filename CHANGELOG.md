@@ -26,7 +26,7 @@ What changed for users, newest first. Numbers in brackets are entries in `docs/e
 - Not released yet: bars get the numbers printed in your copy: a page that starts at bar 105 is numbered from 105, and a short first bar counts as bar 1 or bar 0 as your copy counts it. It works for PDFs, scans and careful readings, when the numbers printed at the line starts agree with each other; otherwise bars are counted from 1 as before. In a file with several movements whose numbers start again, only the first follows the print [323].
 - Not released yet: in hymns, a bar split over the end of a line counts as one bar, not two [323].
 - Not released yet: when a PDF reading has another key signature or clef for one line only, as happens when the reader misses the sign, the bars of that line are named and shaded; before, its wrong notes looked certain [329].
-- Not released yet: when a whole printed line of music is missing from a PDF reading, the user is told after which bar it stands; before, the page looked complete [329].
+- Not released yet: when a whole printed line of music is missing from a PDF reading, the user is told after which bar it stands; before, the page looked complete. Empty staves, such as those behind a title, are not counted [329].
 - Not released yet: a bar read from a PDF is shaded when one of its staves is empty or too short while another staff fills the bar, and bars before the first time signature that was read are checked too; before, such bars looked certain although notes or rests were missing [322].
 
 ## 2026-12-19: ChatGPT package 1.9.0
