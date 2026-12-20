@@ -31,6 +31,7 @@ NCT_NAMES = {
 }
 FUNCTION_SIZE = 400
 PHRASE_LETTER_SIZE = NUMERAL_SIZE
+SECTION_LETTER = re.compile(r"[A-Za-z][′″']*")
 LABEL_PAD = 55
 ROOM_LINE, ROOM_MARGIN = 390, 2 * 180
 
@@ -504,7 +505,10 @@ class PageLayout:
         for region in shown("region", Region):
             self._draw_phrase(region, dashed=True)
         for phrase in shown("phrase", Phrase):
-            self._draw_phrase(phrase)
+            if phrase.label:
+                self._draw_section_letter(phrase)
+            else:
+                self._draw_phrase(phrase)
 
     def _draw_function_brackets(self) -> None:
         sequence = self.numeral_seq
@@ -1211,6 +1215,24 @@ class PageLayout:
             left, right = min(box.x for box in drawn), max(box.right for box in drawn)
             piece.system.content.append(Box(left, top, right - left, bottom - top))
 
+    def _draw_section_letter(self, phrase: Phrase) -> None:
+        try:
+            pieces = self.segments(phrase.start, phrase.end)
+        except NotOnPage:
+            return
+        self.shown.add((phrase.type, ""))
+        for piece in pieces:
+            if not piece.starts:
+                continue
+            size = PHRASE_LETTER_SIZE if SECTION_LETTER.fullmatch(phrase.label) else LABEL_SIZE
+            height = PHRASE_LETTER_SIZE * 1.15
+            width = max(height, text.width(phrase.label, size, True) + 2 * NUMERAL_SIZE * 0.2)
+            left = max(piece.system.left, min(piece.x0, piece.system.right - width))
+            top = piece.system.top(left, left + width) - 90 - height
+            self._add("rect", x=round(left), y=round(top), width=round(width), height=round(height), fill="#ffffff", stroke=INK, stroke_width=LINE)
+            self._text(left + width / 2, top + height / 2 + size * 0.33, phrase.label, size, bold=True, anchor="middle")
+            self._reserve(piece.system, Box(left, top, width, height))
+
     def _draw_phrase(self, phrase: Phrase | Region | Alternative, dashed: bool = False, below: bool = False) -> None:
         try:
             pieces = self.segments(phrase.start, phrase.end)
@@ -1222,7 +1244,7 @@ class PageLayout:
                 self._span(piece.system, piece.x0, piece.x1)
         tick = -150 if below else 150
         string = phrase.label
-        size = PHRASE_LETTER_SIZE if re.fullmatch(r"[A-Za-z][′']?", string) else LABEL_SIZE
+        size = PHRASE_LETTER_SIZE if SECTION_LETTER.fullmatch(string) else LABEL_SIZE
         label_width = text.width(string, size)
         label_y = 90 + size * 0.75 if below else -90
         wide = [piece for piece in pieces if piece.x1 - piece.x0 >= label_width + 2 * LABEL_PAD]

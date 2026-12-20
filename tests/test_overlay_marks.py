@@ -142,9 +142,10 @@ def test_key_label_sits_just_before_the_first_numeral(chopin, chopin_annotations
     assert first - box.right < 6 * NUMERAL_SIZE
 
 
-def test_phrase_label_is_not_put_on_a_stub(chopin, chopin_annotations):
+def test_a_section_is_named_once_where_it_starts(chopin, chopin_annotations):
     svg = render(chopin, chopin_annotations, measures=(1, 8), view="form").svgs[0]
-    assert svg.count("ornamented repeat") == 2
+    assert svg.count("ornamented repeat") == 1
+
 
 def test_fault_arrow_words_are_the_ones_part_writing_emits():
     from engine import part_writing
