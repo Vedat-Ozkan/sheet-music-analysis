@@ -967,6 +967,52 @@ def test_the_bar_before_a_left_out_line_is_found():
     assert bars_read_before_a_left_out_line(printed, [*systems[:2], *systems[3:]]) == [systems[1]["positions"][-1]]
 
 
+def melody_between_empty_staves() -> bytes:
+    bars = "".join(
+        f'<measure number="{number}">' + ("<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time>"
+                                          "<clef><sign>G</sign><line>2</line></clef></attributes>" if number == 1 else "")
+        + "".join(f"<note><pitch><step>{step}</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>"
+                  for step in ("EFGA", "BAGF", "GABG")[number % 3]) + "</measure>" for number in range(1, 24))
+    score = ('<score-partwise><part-list><score-part id="P1"><part-name>Violin</part-name></score-part></part-list>'
+             f'<part id="P1">{bars}</part></score-partwise>').encode()
+    melody = engrave(score).pdf()
+    pdf = pikepdf.open(io.BytesIO(melody))
+    page = pdf.pages[0]
+    width, height = page_width_height(page)
+    space = 0.7 * printed_staves(melody, 1)[0]["space"] * width / notetool.PAGE_WIDTH
+    staves = "".join(f"{0.15 * width} {foot * height + line * space} m {0.85 * width} {foot * height + line * space} l S "
+                     for foot in (0.89, 0.05) for line in range(5))
+    page.contents_add(f"q 0.7 0 0 0.7 {0.15 * width} {0.15 * height} cm".encode(), prepend=True)
+    page.contents_add(f"Q q {space / 10} w {staves} BT /Title {5 * space} Tf {0.3 * width} {0.89 * height} Td (The Youth Book) Tj ET Q".encode())
+    page.add_resource(pikepdf.Dictionary(Type=pikepdf.Name.Font, Subtype=pikepdf.Name.Type1, BaseFont=pikepdf.Name("/Helvetica-Bold")),
+                      pikepdf.Name.Font, pikepdf.Name("/Title"))
+    sink = io.BytesIO()
+    pdf.save(sink)
+    return sink.getvalue()
+
+
+def test_an_empty_staff_holds_no_music_even_under_a_title():
+    found = [any(system["music"]) for system in printed_staves(melody_between_empty_staves(), 1)[0]["systems"]]
+    assert found == [False, True, True, True, True, False]
+
+
+@pytest.mark.skipif(not os.path.exists(AUDIVERIS), reason="Audiveris is not installed; set AUDIVERIS")
+def test_empty_staves_are_not_told_as_music_left_out():
+    data = melody_between_empty_staves()
+    score = read_pdf(data, audiveris=AUDIVERIS).musicxml
+    read, printed = read_staves(score)[0], printed_staves(data, 1)[0]
+    assert len(read) < len(printed["systems"])
+    assert "A whole line of music" not in notice(score, False, [])
+    last_line_lost = read[:-1]
+    assert bars_read_before_a_left_out_line(printed, last_line_lost) == [last_line_lost[-1]["positions"][-1]]
+
+
+def test_the_second_half_of_a_line_traced_in_two_pieces_is_not_a_line_left_out():
+    halves = {"space": 10, "systems": [{"tops": [top], "one_line": 0, "music": [True]} for top in (100, 300, 500, 103, 302, 502)]}
+    read = [{"positions": [bar], "tops": [top]} for bar, top in enumerate((100, 300, 500), start=1)]
+    assert bars_read_before_a_left_out_line(halves, read) == []
+
+
 def test_a_line_read_without_its_key_signature_is_told_and_shaded():
     score = (Path(__file__).parent / "data/mozart-quartet-k155-reading.musicxml").read_bytes()
     assert bars_under_a_sign_of_one_line(score) == [7, 8, 9, 10, 11, 12]
