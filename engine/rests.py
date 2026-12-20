@@ -56,6 +56,23 @@ class Staff:
     voices: list[Voice]
 
 
+def merge(toolkit, relayout: Callable[[str], None], index: ScoreIndex) -> None:
+    mei = toolkit.getMEI()
+    alone = set(re.findall(r'<(?:m?[Rr]est)\b(?![^>]*\sstaff=)[^>]*xml:id="([^"]+)"', mei))
+    hidden = set()
+    for measure in index.measures:
+        resting = [event for event in measure.events if event.id in alone]
+        hidden |= {rest.id for rest in resting if any(_covers(other, rest) for other in resting if other.staff == rest.staff and other.layer != rest.layer)}
+    if hidden:
+        relayout(re.sub(r'<(rest|mRest)\b([^>]*xml:id="([^"]+)")', lambda tag: f'<{"space" if tag.group(1) == "rest" else "mSpace"}{tag.group(2)}' if tag.group(3) in hidden else tag.group(0), mei))
+
+
+def _covers(other: Event, rest: Event) -> bool:
+    if (other.onset, other.duration) == (rest.onset, rest.duration):
+        return other.layer < rest.layer
+    return other.onset <= rest.onset and rest.onset + rest.duration <= other.onset + other.duration
+
+
 def clear(toolkit, relayout: Callable[[str], None], index: ScoreIndex) -> None:
     events = {event.id: event for measure in index.measures for event in measure.events}
     original: dict[str, str] = {}

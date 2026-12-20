@@ -77,3 +77,11 @@ def test_a_rest_with_room_stays_inside_the_staff(monkeypatch):
     upper = next(staff for staff in shared_staves(layouts[0].source))
     rest = min((rest for voice in upper.voices for rest in voice.rests), key=lambda rest: rest.box.top)
     assert upper.bottom_line - 4 * 180 <= rest.box.middle <= upper.bottom_line - 180
+
+
+def test_voices_of_a_staff_that_rest_together_show_one_rest(monkeypatch):
+    from engine.from_notes import score_from_pages
+    page = ("N1 page=1 div=4 ts=3/4 ks=0\ni: 1=Piano right hand 2=Piano left hand\nm1 len=12\n"
+            "1.1: clef=G 4 r 8 C5\n1.2: 4 r 4 G4 4 r\n2.1: clef=F 12 C3\n")
+    layout, = drawn_pages(monkeypatch, score_from_pages([page]), [])
+    assert layout.source.count('class="rest"') == 2

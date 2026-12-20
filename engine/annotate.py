@@ -200,6 +200,7 @@ def render(
             toolkit.select({"measureRange": index.measure_range(*measures)})
         toolkit.redoLayout()
 
+    rests.merge(toolkit, relayout, index)
     stacked_voices.part(toolkit, relayout, index)
     rests.clear(toolkit, relayout, index)
     between_staves = slurs.untangle(toolkit, relayout)
