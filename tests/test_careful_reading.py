@@ -2020,3 +2020,21 @@ def test_the_tool_counts_flats_printed_close_together_in_a_key_signature(tmp_pat
     pypdfium2.PdfDocument(str(scan))[0].render(scale=300 / 72).to_pil().convert("L").save(page)
     image, systems = notetool.analyse(str(page))
     assert [notetool.printed_key(image, system) for system in systems] == ["6b"] * 4
+
+
+def test_the_tool_finds_each_head_of_a_chord_whose_heads_run_together_above_the_staff(tmp_path):
+    scan = DATA / "users/debussy-la-plus-que-lente-durand-scan.pdf"
+    if not scan.exists():
+        pytest.skip("the user's scan is kept out of the repository")
+    import pypdfium2
+    sys.path.insert(0, str(Path(__file__).parents[1] / "kit"))
+    import notetool
+    page = tmp_path / "page.png"
+    pypdfium2.PdfDocument(str(scan))[2].render(scale=300 / 72).to_pil().convert("L").save(page)
+    image, systems = notetool.analyse(str(page))
+    system = systems[4]
+    pad = int(system["sp"])
+    flat, xs, _, bottoms = notetool.rectify(image, system, notetool.S, max(0, system["x0"] - pad), min(image.shape[1], system["x1"] + pad))
+    chord = [notetool.pitch(round(head["step"]), "G") for head in notetool.find_heads(flat, bottoms)
+             if head["staff"] == 0 and 400 < xs[min(int(head["x"]), len(xs) - 1)] < 520]
+    assert sorted(chord) == ["B5", "C6", "E5", "E6", "G5"]
