@@ -14,7 +14,7 @@ SPACE = 180
 CLEAR = 30
 FARTHEST = 8
 BEAM_PIECES = 12
-OBSTACLES = {"note", "accid", "stem", "flag", "dots", "clef"}
+OBSTACLES = {"note", "accid", "stem", "flag", "dots", "clef", "artic"}
 
 
 @dataclass

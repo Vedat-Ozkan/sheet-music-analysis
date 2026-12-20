@@ -12,6 +12,7 @@ import time
 import xml.etree.ElementTree as ET
 import zipfile
 from dataclasses import dataclass, field
+from itertools import cycle
 from pathlib import Path
 from statistics import median
 
@@ -29,6 +30,8 @@ SHARP_SCAN_SPACING = 4.5
 SMALLEST_USEFUL_SPACING = 3.5
 WIDEST_PICKUP = 0.7
 TOO_TALL = 3
+LONGEST_SLUR = 8
+SLUR_NUMBERS = 16
 READER = f"homr-1.0-c9e60c0-a8-else-{ours.READER}"
 RENDER_PAGES = Path(__file__).with_name("homr_pages.py")
 READ_IMAGES = Path(__file__).with_name("homr_read.py")
@@ -168,7 +171,11 @@ def joined_pages(pages: list[ET.Element]) -> bytes:
                 if name:
                     bar.attrib.pop("implicit", None)
                 regroup_voices(bar)
-    return _opening_numbered(ours.repaired(ours.clean(ours.join_movements([_archive(page) for page in pages]))), widths)
+    _drop_repeated_signs(pages)
+    score = ET.fromstring(_opening_numbered(ours.repaired(ours.clean(ours.join_movements([_archive(page) for page in pages]))), widths))
+    for part in score.iter("part"):
+        pair_slurs(part)
+    return ET.tostring(score, encoding="utf-8", xml_declaration=True)
 
 
 def chance_of_a_right_bar(bars: tuple[ET.Element, ...]) -> float:
@@ -260,6 +267,54 @@ class Onset:
         return self.start + self.length
 
 
+def _drop_repeated_signs(pages: list[ET.Element]) -> None:
+    in_force: dict[tuple[str, str], str] = {}
+    for number, page in enumerate(pages):
+        for part in page.findall("part"):
+            for place, bar in enumerate(part.findall("measure")):
+                for attributes in bar.findall("attributes"):
+                    for sign in attributes.findall("time") + attributes.findall("clef"):
+                        kind = part.get("id"), sign.tag + sign.get("number", "1")
+                        meaning = " ".join(child.tag + (child.text or "") for child in sign)
+                        if number and not place and in_force.get(kind) == meaning:
+                            attributes.remove(sign)
+                        in_force[kind] = meaning
+
+
+def pair_slurs(part: ET.Element) -> None:
+    ends = []
+    for number, bar in enumerate(part.findall("measure")):
+        time = onset = 0
+        for element in bar:
+            if element.tag in ("backup", "forward"):
+                time += _duration(element) * (-1 if element.tag == "backup" else 1)
+            elif element.tag == "note":
+                if element.find("chord") is None:
+                    onset, time = time, time + _duration(element)
+                for notations in element.findall("notations"):
+                    ends += [((number, onset), slur.get("type") != "stop", element.findtext("staff"), element.findtext("voice"), notations, slur)
+                             for slur in notations.findall("slur")]
+    ends.sort(key=lambda end: end[:2])
+    opened: list[tuple] = []
+    numbers = cycle(range(1, SLUR_NUMBERS + 1))
+    for end in ends:
+        place, starts, staff, voice, notations, slur = end
+        if starts:
+            opened.append(end)
+            continue
+        fitting = [start for start in opened if start[2] == staff and place[0] - start[0][0] <= LONGEST_SLUR and start[0] < place]
+        start = max(fitting, key=lambda start: (start[3] == voice, start[0]), default=None)
+        if start is None:
+            notations.remove(slur)
+            continue
+        opened.remove(start)
+        number = str(next(numbers))
+        for sign in (start[5], slur):
+            sign.set("number", number)
+    for *_, notations, slur in opened:
+        notations.remove(slur)
+
+
 def regroup_voices(measure: ET.Element) -> None:
     children = list(measure)
     timed = [position for position, child in enumerate(children) if child.tag in TIMED]
@@ -337,4 +392,4 @@ def _timed(tag: str, length: int, staff: str | None = None, voice: str | None = 
 
 
 def _duration(element: ET.Element) -> int:
-    return int(element.findtext("duration"))
+    return int(element.findtext("duration") or 0)

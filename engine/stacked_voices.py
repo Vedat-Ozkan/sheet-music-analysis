@@ -8,12 +8,11 @@ from fractions import Fraction
 from itertools import combinations
 
 from engine.rests import SVG, Rect, _box
-from engine.score import MEI, XML_ID, Event, ScoreIndex
+from engine.score import Event, ScoreIndex
 
 STEMS_APART = 90
 TOUCH = 25
 SAME_PLACE = 20
-GROUPS = {f"{MEI}beam", f"{MEI}tuplet"}
 STEP = 1024
 
 
@@ -25,6 +24,7 @@ class Sound:
     length: Fraction
     heads: list[Rect]
     stem: Rect | None
+    grouped: bool
 
     @property
     def stem_up(self) -> bool:
@@ -32,38 +32,14 @@ class Sound:
 
 
 def part(toolkit, relayout: Callable[[str], None], index: ScoreIndex) -> None:
-    lengths = {event.id: event.duration for measure in index.measures for event in measure.events}
     events = {event.id: event for measure in index.measures for event in measure.events if event.pitch}
     pairs = [pair for page in range(1, toolkit.getPageCount() + 1) for pair in stacked(toolkit.renderToSVG(page), events)]
     if not pairs:
         return
     mei = toolkit.getMEI()
-    openings = _openings(mei, lengths)
-    aside = dict(openings[movable[0]] for pair in pairs if (movable := [sound.id for sound in pair if sound.id in openings]))
-    for id, length in aside.items():
+    for id, length in {longer.id: longer.length for longer, _ in pairs}.items():
         mei = _step_aside(mei, id, length)
     relayout(mei)
-
-
-def _openings(mei: str, lengths: dict[str, Fraction]) -> dict[str, tuple[str, Fraction]]:
-    openings = {}
-    for layer in ET.fromstring(mei).iter(f"{MEI}layer"):
-        for element in layer:
-            first, length = element, _length(element, lengths)
-            while first.tag in GROUPS and len(first):
-                first = first[0]
-            if length:
-                openings[first.get(XML_ID)] = element.get(XML_ID), length
-    return openings
-
-
-def _length(element: ET.Element, lengths: dict[str, Fraction]) -> Fraction | None:
-    if element.tag in GROUPS:
-        parts = [_length(child, lengths) for child in element]
-        return sum(parts) if parts and all(parts) else None
-    if element.tag == f"{MEI}chord":
-        return next((lengths[note.get(XML_ID)] for note in element if note.get(XML_ID) in lengths), None)
-    return lengths.get(element.get(XML_ID))
 
 
 def _step_aside(mei: str, id: str, length: Fraction) -> str:
@@ -81,7 +57,7 @@ def _step_aside(mei: str, id: str, length: Fraction) -> str:
     return f'{mei[:start.start()]}<space dur="{STEP}"/>{shortened}{mei[start.start():end]}</tuplet>{mei[end:]}'
 
 
-def stacked(svg: str, events: dict[str, Event]) -> Iterator[list[Sound]]:
+def stacked(svg: str, events: dict[str, Event]) -> Iterator[tuple[Sound, Sound]]:
     for staff in ET.fromstring(svg).iter(f"{SVG}g"):
         if staff.get("class") != "staff":
             continue
@@ -91,22 +67,23 @@ def stacked(svg: str, events: dict[str, Event]) -> Iterator[list[Sound]]:
             for sound in _sounds(layer, number, events):
                 together.setdefault(sound.onset, []).append(sound)
         for sounds in together.values():
-            for one, other in combinations(sounds, 2):
-                if one.layer != other.layer and _stacked(one, other):
-                    yield sorted((one, other), key=lambda sound: (sound.length, sound.layer), reverse=True)
+            for pair in combinations(sounds, 2):
+                longer, other = sorted(pair, key=lambda sound: sound.length, reverse=True)
+                if longer.layer != other.layer and longer.length > other.length and not longer.grouped and _stacked(longer, other):
+                    yield longer, other
 
 
-def _sounds(group: ET.Element, layer: int, events: dict[str, Event]) -> Iterator[Sound]:
+def _sounds(group: ET.Element, layer: int, events: dict[str, Event], grouped: bool = False) -> Iterator[Sound]:
     for child in group:
         if child.get("class") not in ("note", "chord"):
-            yield from _sounds(child, layer, events)
+            yield from _sounds(child, layer, events, True)
             continue
         notes = [note for note in child.iter(f"{SVG}g") if note.get("class") == "note" and note.get("id") in events]
         heads = [box for note in notes if (box := _box(note))]
         if heads:
             first = events[notes[0].get("id")]
             stem = next((box for part in child.iter(f"{SVG}g") if part.get("class") == "stem" and (box := _box(part))), None)
-            yield Sound(child.get("id"), layer, first.onset, first.duration, heads, stem)
+            yield Sound(child.get("id"), layer, first.onset, first.duration, heads, stem, grouped)
 
 
 def _stacked(one: Sound, other: Sound) -> bool:

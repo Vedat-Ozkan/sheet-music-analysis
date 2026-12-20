@@ -32,12 +32,13 @@ GAP = 60
 DEPTH_COST = 5
 STEEP = 2
 LEANING = 4
+SYSTEM = re.compile(r'<g\b[^>]*class="system"')
 NEST_STEPS = 30
 NEST_GAP = 110
 MOST_NEST_ROOM = 3 * UNIT
 
 
-def untangle(toolkit, relayout: Callable[[str], None]) -> dict[str, tuple[str, str]]:
+def untangle(toolkit, relayout: Callable[[str], None]) -> dict[str, tuple[str, str, bool]]:
     mei = toolkit.getMEI()
     if "<slur" not in mei:
         return _sides(mei, [])[1]
@@ -60,9 +61,9 @@ def untangle(toolkit, relayout: Callable[[str], None]) -> dict[str, tuple[str, s
     return between_staves
 
 
-def redraw(svg: str, between_staves: dict[str, tuple[str, str]]) -> str:
+def redraw(svg: str, between_staves: dict[str, tuple[str, str, bool]]) -> str:
     right_edge = max(map(float, STAFF_LINE.findall(svg)), default=0.0)
-    over_a_line_break = set(OVER_A_LINE_BREAK.findall(svg)) | {id for id, (_, last) in between_staves.items() if f'id="{last}"' not in svg}
+    over_a_line_break = set(OVER_A_LINE_BREAK.findall(svg)) | {id for id, (_, last, _) in between_staves.items() if f'id="{last}"' not in svg}
     boxes, beams = _obstacles(svg)
     signs = _boxes(SIGN, svg)
     accidentals = [box for box in signs if box[0] == "accid"]
@@ -90,7 +91,8 @@ def redraw(svg: str, between_staves: dict[str, tuple[str, str]]) -> str:
         elif first in between_staves and not goes_on:
             if kind == "slur" and abs(y3 - y0) > STEEP * abs(x3 - x0):
                 return match.group(0)
-            notes = [_boxes(OWN, _group(svg, id)) for id in between_staves[first]]
+            *ends, stated = between_staves[first]
+            notes = [_boxes(OWN, _group(svg, id)) for id in ends]
             if not all(notes):
                 return match.group(0)
             others = [box for box in boxes if box not in notes[0] and box not in notes[1]]
@@ -99,6 +101,8 @@ def redraw(svg: str, between_staves: dict[str, tuple[str, str]]) -> str:
             shapes = [(side, side)]
             if kind == "tie":
                 shapes.append((-side, -side))
+            elif not stated:
+                shapes.append(_facing(notes))
             elif _facing(notes)[0] == side:
                 shapes = [_facing(notes)] if _stems_face(notes) else [(side, side), _facing(notes)]
             a = min((_clearest(_between(notes, sides), None, others, beams) for sides in shapes), key=lambda found: found[1])[0]
@@ -117,7 +121,12 @@ def redraw(svg: str, between_staves: dict[str, tuple[str, str]]) -> str:
 
 def _nested(svg: str) -> str:
     curves = {match.start(): numbers for match in HALF.finditer(svg) if len(numbers := [float(number) for number in re.findall(r"-?\d+(?:\.\d+)?", match.group(5))]) == 14}
-    raised = {place: room for place, outer in curves.items() if (room := max((_room_wanted(outer, inner) for inner in curves.values() if inner is not outer), default=0))}
+    systems = [system.start() for system in SYSTEM.finditer(svg)]
+    together: dict[int, list[list[float]]] = {}
+    for place, curve in curves.items():
+        together.setdefault(bisect_left(systems, place), []).append(curve)
+    raised = {place: room for place, outer in curves.items()
+              if (room := max((_room_wanted(outer, inner) for inner in together[bisect_left(systems, place)] if inner is not outer), default=0))}
 
     def raise_it(match: re.Match) -> str:
         if match.start() not in raised:
@@ -269,7 +278,7 @@ def _crossings(polygon: list[tuple[float, float]], x: float) -> list[float]:
     return [ya + (x - xa) * (yb - ya) / (xb - xa) for (xa, ya), (xb, yb) in zip(polygon, polygon[1:] + polygon[:1]) if min(xa, xb) <= x <= max(xa, xb) and xa != xb]
 
 
-def _sides(mei: str, svgs: list[str]) -> tuple[dict[str, str], dict[str, tuple[str, str]]]:
+def _sides(mei: str, svgs: list[str]) -> tuple[dict[str, str], dict[str, tuple[str, str, bool]]]:
     index = ScoreIndex(mei)
     events, start = {}, {}
     time = Fraction(0)
@@ -306,7 +315,7 @@ def _sides(mei: str, svgs: list[str]) -> tuple[dict[str, str], dict[str, tuple[s
         if not a or not b or start[b.id] < start[a.id]:
             continue
         if a.staff != b.staff:
-            between_staves[ids["xml:id"]] = ids["startid"], ids["endid"]
+            between_staves[ids["xml:id"]] = ids["startid"], ids["endid"], "curvedir" in ids
             continue
         t0, t1 = start[a.id], start[b.id]
         begin, end = bisect_left(starts[a.staff], t0 - longest), bisect_right(starts[a.staff], t1 + (b.duration or 0))
@@ -331,7 +340,7 @@ def _sides(mei: str, svgs: list[str]) -> tuple[dict[str, str], dict[str, tuple[s
         sides[ids["xml:id"]] = side
     for tie, first, last in re.findall(r'<tie\b[^>]*xml:id="([^"]+)"[^>]*startid="#([^"]+)"[^>]*endid="#([^"]+)"', mei):
         if first in events and last in events and events[first].staff != events[last].staff:
-            between_staves[tie] = first, last
+            between_staves[tie] = first, last, False
     return sides, between_staves
 
 

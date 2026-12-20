@@ -704,3 +704,40 @@ def test_a_scan_is_refused_only_below_the_size_homr_can_use(spacing, refused):
             read_homr.read_pdf(out.getvalue(), HOMR, "/audiveris/is/not/here")
     else:
         assert read_homr.read_pdf(out.getvalue(), HOMR, "/audiveris/is/not/here").musicxml
+
+
+def slurred(*bars: list[tuple[str, ...]]) -> ET.Element:
+    written = "".join(f'<measure number="{number}">' + "".join(
+        "<note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><staff>1</staff><notations>"
+        + "".join(f'<slur type="{kind}" number="1"/>' for kind in note) + "</notations></note>" for note in bar) + "</measure>" for number, bar in enumerate(bars, 1))
+    return ET.fromstring(f"<part>{written}</part>")
+
+
+def slurs_of(part: ET.Element) -> list[tuple[int, int]]:
+    opened, found = {}, []
+    for place, note in enumerate(part.iter("note")):
+        for slur in note.iter("slur"):
+            if slur.get("type") == "start":
+                opened[slur.get("number")] = place
+            else:
+                found.append((opened.pop(slur.get("number")), place))
+    assert not opened
+    return sorted(found)
+
+
+@pytest.mark.parametrize("bars, slurs", [
+    ([[("start",), ("start",), ("stop",), ("stop",)]], [(0, 3), (1, 2)]),
+    ([[("start",), (), ("start",), ("stop",)]], [(2, 3)]),
+    ([[("stop",), ("start",), ("stop", "start"), ("stop",)]], [(1, 2), (2, 3)]),
+    ([[("start",)], *[[()]] * 12, [("stop",)]], []),
+], ids=["nested", "one never ends", "end to end", "too far apart"])
+def test_each_slur_ends_where_the_nearest_open_one_fits(bars, slurs):
+    part = slurred(*bars)
+    read_homr.pair_slurs(part)
+    assert slurs_of(part) == slurs
+
+
+def test_a_page_repeats_no_clef_or_time_that_still_holds():
+    score = ET.fromstring(joined_pages([page(PICKUP), page(PICKUP)]))
+    assert [len(part.findall(f"measure/attributes/{sign}")) for part in score.findall("part") for sign in ("time", "clef")] == [
+        len(part.findall(f"measure/attributes/{sign}")) for part in ET.fromstring(joined_pages([page(PICKUP)])).findall("part") for sign in ("time", "clef")]
