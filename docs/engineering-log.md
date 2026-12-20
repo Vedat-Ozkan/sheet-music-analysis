@@ -6672,13 +6672,13 @@ Found in the users' files of 13 to 19 December. Each was drawn again with the re
 
 **Still open.** A score read before this change keeps its missing bar numbers until the PDF is read again.
 
-**New checks**, each failing on 867fc99: a reading whose top staff is silent (`tests/test_read_pdf.py`); the bracket of staff 2 on the 13 awkward scores and the key under a full last page (`tests/test_awkward.py`); another reading at a page end, with the next chord at once or a bar later (`tests/test_annotate.py`). The ten test files for drawing: 775 passed, 4 skipped, 3 expected failures.
+**New checks**, each failing on 867fc99: a reading whose top staff is silent (`tests/test_read_pdf.py`); the bracket of staff 2 on the 13 awkward scores and the key under a full last page (`tests/test_awkward.py`); another reading at a page end, with the next chord at once or a bar later (`tests/test_annotate.py`). 36 test files for drawing, reading, corrections, careful reading, export and the chat flows, with the PDF reader switched on for all but the ten drawing files: 2,541 passed, 7 skipped, 3 expected failures, 0 failed.
 
 `tools/diff_check.py --base 867fc99 render`: 28 inputs, 0 changed.
 
 **Looked at full size:** the user pages of all four faults, before and after.
 
-**NOT RUN:** the full suite (it runs on GitHub), a review by another model, the whole 21-page PDF through the PDF reader.
+**NOT RUN:** the full suite in one go (it runs on GitHub), a review by another model, the whole 21-page PDF through the PDF reader, a real Claude or ChatGPT chat.
 
 ## Reproducing
 
