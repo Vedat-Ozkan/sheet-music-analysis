@@ -6708,7 +6708,7 @@ The additions in 8 of the 33 editions were read one by one: all match the pitch 
 | "T" above the staff | Playback tempo markers typed by the transcriber | Left out when the tempo they carry shows what they are; the tempo stays |
 | Flags instead of beams | A voice that moves between the hands is cut in two by the exporter | The beam is joined or completed |
 | Clefs lost or misplaced inside a bar (also on main: 62 notes of the Chopin ballade at the wrong height) | A clean-up step deleted the first of two clefs; the import misplaced copies in other voices | `engine/clefs.py` places each clef by its time in the file |
-| Three systems a page | A fixed gap on top of the room kept for labels | Smaller gap, and room added only where marks come close |
+| Three systems a page | A fixed gap on top of the room kept for labels | Smaller gap, and room added only where marks come close; a PDF page with free space no longer spreads it all between its systems (`justificationMaxVertical` 0.03), the rest stays at the foot of the page |
 
 **Measured.** Overlapping wedges in 660 files: 715 pairs before, 0 after. Rests touching the other voice in the corpus survey: 74 before, 2 after. Notes whose drawn clef differs from the file's: 487 before, 209 after, most of the rest false alarms of the count. Slurs through an accidental in ten scores: 45 before, 0 after. The piece: 5 PDF pages before, 4 after. Processor time for a whole score, main against the branch: Chopin ballade 16.0 s and 17.5 s, K. 545 about 2.3 s and 2.8 s, this piece 5.7 s and 6.8 s (two runs each, other work on the machine).
 
@@ -6716,7 +6716,7 @@ The additions in 8 of the 33 editions were read one by one: all match the pitch 
 
 **Left.** The print fits five systems on a page, we fit three or four: chord names, brackets and numbers need the room. A steep slur that should start on the other side of its first chord stays a diagonal (bars 66-67). Slurs inside one beam ignore the stated side. Brahms op. 118/2 is about equal, not better. Two rests in a misread Ravel scan still touch. Seen and not touched, also on main: `ScoreIndex` ignores a time unit that changes in mid-piece, so its note times are wrong there (13 collected files do this), and the side of some ties depends on random ids.
 
-**Checks.** Full suite with the PDF reader, in 14 batches: 4471 passed, 53 skipped, 2 failed. The failures are outside this change: the list of test PDFs does not know two user files added the same day, and the percussion-staff test needs reader 5.11.0-sma.9, while this run used sma.8. In one piece the suite took about 6 GB per worker and was stopped; drawing itself does not leak (ballade drawn eight times: 183 MB, main 170 MB). **NOT RUN:** the percussion-staff test with sma.9, staging, real chats, a 30-part score, the linter.
+**Checks.** Full suite with the PDF reader, in 14 batches: 4471 passed, 53 skipped, 2 failed. The failures are outside this change: the list of test PDFs does not know two user files added the same day, and the percussion-staff test needs reader 5.11.0-sma.9, while this run used sma.8; with sma.9 that file passes (6 passed). After the last spacing change the test files that draw PDFs or check the layout ran again: 910 passed, the same list failure. Run in one go the suite took about 6 GB per worker and was stopped; drawing itself does not leak (ballade drawn eight times: 183 MB, main 170 MB). **NOT RUN:** staging, real chats, a 30-part score, the linter.
 
 ## Reproducing
 

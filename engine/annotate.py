@@ -27,7 +27,7 @@ PRINT_RIGHT_MARGIN = 70
 FOOT_MARGIN = 70
 KEY_GAP = 40
 PRINT_OPTIONS = {"pageHeight": PAGE_HEIGHT, "pageMarginTop": PRINT_MARGIN, "pageMarginRight": PRINT_RIGHT_MARGIN, "adjustPageHeight": False,
-                 "justifyVertically": True, "justificationBraceGroup": 0.15, "justificationStaff": 0.4}
+                 "justifyVertically": True, "justificationMaxVertical": 0.03, "justificationBraceGroup": 0.15, "justificationStaff": 0.4}
 ONE_PAGE_BARS = 32
 THIN_LINE = 0.67
 MOST_SQUEEZE = 1.12
