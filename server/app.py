@@ -77,6 +77,7 @@ MAX_REDIRECTS = 5
 RATING_AFTER_ANALYSES = 3
 DAYS_BETWEEN_FEEDBACK_QUESTIONS = 30
 PERSON_SCORE_LIMIT = int(os.environ.get("PERSON_SCORE_LIMIT", "10"))
+FREE_UNREAD_FILES = 5
 DAILY_LIMITS = {"score": 100, "draft": 300, "render": 200, "pdf_page": 75} | json.loads(os.environ.get("DAILY_LIMITS", "{}"))
 CARD_URI = "ui://sheet-music-analysis/card-v3.html"
 PDF_CARD_URI = "ui://sheet-music-analysis/pdf-card-v4.html"
@@ -531,6 +532,11 @@ async def take_score(person: str | None, source: str) -> str | None:
 async def give_back_score(person: str | None, source: str) -> None:
     await take_for(person, -1)
     await take("score", source, -1)
+
+
+async def give_back_unread(person: str | None, source: str) -> None:
+    if person is None or await count(f"limits/{today()}.json", f"unread:{person}", 1, FREE_UNREAD_FILES):
+        await give_back_score(person, source)
 
 
 def music_of(score: bytes) -> bytes:
@@ -1978,6 +1984,10 @@ async def read_pdf_card(data: bytes, digest: str, source: str, arrived: bool, pe
                     with stage("omr"):
                         result = await anyio.to_thread.run_sync(
                             pictures.read_photo if photo else (read_homr if homr else pdf_reader).read_pdf, data)
+            except pdf_reader.ReadError:
+                if new:
+                    await give_back_unread(person, source)
+                raise
             except Exception:
                 if new:
                     await give_back_score(person, source)
@@ -2494,8 +2504,10 @@ async def read_fetched_pdf(ctx: Context, pdf_id: str) -> CallToolResult:
         return error_result(no_pdf)
     result = await read_pdf_data(data, source, chatgpt_route(*request_parts(ctx)), "read_fetched_pdf", code)
     call = current_call.get() or {}
-    if call.get("outcome") == "server_error" or call.get("error") == "ReadError":
-        await give_back_paid(code, source)
+    if call.get("outcome") == "server_error":
+        await give_back_paid(code, source, give_back_score)
+    elif call.get("error") == "ReadError":
+        await give_back_paid(code, source, give_back_unread)
     return result
 
 
@@ -2507,11 +2519,11 @@ async def keep_paid(code: str, person: str | None) -> None:
     await anyio.to_thread.run_sync(store.put, paid_key(code), json.dumps({"day": today(), "person": person}).encode())
 
 
-async def give_back_paid(code: str, source: str) -> None:
+async def give_back_paid(code: str, source: str, give_back) -> None:
     paid = json.loads(await anyio.to_thread.run_sync(store.get, paid_key(code)) or b"{}")
     if paid.get("day") == today():
         await anyio.to_thread.run_sync(store.delete, paid_key(code))
-        await give_back_score(paid["person"], source)
+        await give_back(paid["person"], source)
 
 
 CLAUDE_TOOLS = {"choose_score", "fetch_score", "read_fetched_pdf", "draft_analysis", "correct_bars", "render_analysis", "play",

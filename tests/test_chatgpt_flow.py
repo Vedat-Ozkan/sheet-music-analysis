@@ -550,6 +550,35 @@ def test_a_score_sent_again_by_the_same_account_even_as_a_rewritten_file_keeps_i
     assert charged(server, "score") == 2
 
 
+def test_unreadable_files_count_again_after_the_free_ones_of_the_day_and_crashes_never_do(server, monkeypatch):
+    person, sent = "0123456789abcdef", []
+    monkeypatch.setattr(app, "caller", lambda: person)
+
+    async def another_pdf(url):
+        sent.append(url)
+        return (DATA / "chopin-28-4-mutopia.pdf").read_bytes() + b"\n%" + str(len(sent)).encode()
+
+    def send():
+        call("read_pdf", {"pdf_file": {"download_url": "https://example.com/score.pdf", "file_id": f"file-{len(sent)}"}})
+
+    def fails_with(error):
+        def read(data):
+            raise error
+
+        monkeypatch.setattr(app.pdf_reader, "read_pdf", read)
+
+    monkeypatch.setattr(app, "download", another_pdf)
+    fails_with(pdf_reader.ReadError("No music was found on the page"))
+    for _ in range(app.FREE_UNREAD_FILES):
+        send()
+    assert (charged(server, "score"), counted_for(server, person)) == (0, 0)
+    send()
+    assert (charged(server, "score"), counted_for(server, person)) == (1, 1)
+    fails_with(RuntimeError("injected"))
+    send()
+    assert len(sent) == app.FREE_UNREAD_FILES + 2 and (charged(server, "score"), counted_for(server, person)) == (1, 1)
+
+
 def test_a_pdf_sent_again_after_a_new_reader_version_is_read_again_and_not_charged_again(server, monkeypatch):
     person = "0123456789abcdef"
     monkeypatch.setattr(app, "caller", lambda: person)

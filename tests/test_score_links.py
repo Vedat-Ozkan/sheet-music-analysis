@@ -332,4 +332,4 @@ def test_a_pdf_chosen_in_claude_from_which_nothing_is_read_gives_the_score_back_
     for _ in range(2):
         assert "No music was found" in text_of(call("read_fetched_pdf", {"pdf_id": "CARD1"}))
         assert charged(server, "score") == 0
-    assert json.loads(server.get(f"limits/{app.today()}.json")) == {f"device:{'a' * 32}": 0}
+    assert json.loads(server.get(f"limits/{app.today()}.json")) == {f"device:{'a' * 32}": 0, f"unread:device:{'a' * 32}": 1}
