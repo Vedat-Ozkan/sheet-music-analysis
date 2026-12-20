@@ -6687,6 +6687,30 @@ In the 12-page score, bars 1, 2, 3, 5, 6, 9, 10, 12, 16 and 19 are now shaded. B
 
 **Checks.** `tests/test_read_pdf.py`: 152 passed, 19 skipped (need the PDF reader). The Chopin Prelude reading in the test data gains bar 11, where the dotted half note of the melody is missing, and the Grieg reading bars 15 and 52, where dots and a grace note are lost; both tests had expected no shade there. The same file's 29 tests on the Chopin, Haydn, Kinkel and engraved pages with the real reader: passed. `tests/test_awkward.py`: passed. Correcting, corrections under review, carried state, triplets, tuplet rests, structured results, the picture check, the ChatGPT flow and the tool's own tests: 295 passed. All of these were run after both fixes. **NOT RUN:** the full suite, `tools/diff_check.py`, the careful-reading and user-PDF tests, real chats, staging, a second review after the fix.
 
+### 329. A line read under a key signature or clef of its own, and a whole line that was not read, are told to the user (2026-12-19, branch `fix-lost-lines`, nothing deployed)
+
+**Seen.** In users' PDF readings: four flats and the bass clef lost for one line and back on the next (18-22 of a song), one of three sharps lost for one line (7-12 of Mozart K. 331, after which the analysis said D major), and the last line of a one-page piece, its closing chord, missing. No bar was shaded and nothing was said.
+
+**Key signature or clef of one line.** `engine/line_signs.py` compares the signs each staff opens its lines with. A line is doubted when a staff opens it with another key signature or clef than it had at the end of the line before, the next line goes back to the old one, and nothing announces it: a real clef change is printed at the end of the line before, so the reading already has it there, and a real key change stands at a double bar. A sign that more lines of the piece open with than the one around it is not doubted. The bars are shaded and named: "Bars 18, 19, 20, 21 and 1 more (shaded) may have wrong notes: the clef or the key signature (the sharps or flats at the start of the line) that I read there is not the one I read on the lines before and after." The owner has not approved these words.
+
+Measured on 383 stored readings (291 benchmark, the users' readings, test data): 33 lines in 19 readings. 31 of them were compared with the print: in 27 the sign is misread, 2 are false (one user's score, where the lines around the named one are the misread ones) and 2 could not be decided (a photographed band score). Without the rule about the more usual sign there were at least 4 more false ones.
+
+**Scans read by homr** are judged by key signature only. homr never writes the clef that stands at the end of a line, so a real one-line change of clef looks like a misread one: 2 of 4 named lines in 44 of its readings were false (found by the review). Now none of the 44 is named, and one misread clef among them is not told either.
+
+**A corrected bar loses this shading.** The key signature itself cannot be corrected in the chat, so the rule would name the line for ever. `correct_bars` takes the bars the user replaced out of it, also when the replacement repeats the bar as it was. It does not ask which part was replaced.
+
+**A whole line not read.** `engine/missing_staves.py` already matched the staves printed on a page with those in the reading (entry 316), but a printed line of which no staff was read belonged to no bar and was dropped. It is now told: "A whole line of music printed after bar 9 in your copy was not read, so that music is left out." No bar is shaded, since those that were read are not in doubt. The words are not approved. A printed group counts only if another line on the page has as many staves; that keeps out a blank staff under an exercise, the one false find.
+
+Measured on 270 stored readings, 543 pages compared: 7 named, all 7 right. Besides the user's piece they are benchmark pieces whose last line is a single short bar, a fault of the reader that was not known.
+
+**Still not told.** The song of eight lines of which one was read: its staff lines are so pale that our own tracing finds two of them. More than 3 staves missing on a page, so a lost line of a quartet. A wrong sign that stays for several lines, stands on the last line, or changes at a double bar. Readings by homr, which have no layout.
+
+**Double sharps read as naturals: tried, left out.** The user's PDF draws its signs as plain shapes, so no font names them. A rule on the notes alone (a natural on a step the key signature sharpens, beside the sharpened step above) finds bars of that user's nocturne, but also 49 bars in 236 correct scores and 48 in the 291 benchmark readings, so nearly all its warnings would be false.
+
+**Review.** A second session found the false clefs of homr's readings and the shading that could not be cleared; both are fixed with tests. Left as they are: a tie in the rule about the usual sign still counts against the line (Poulenc, bars 16-18); bars of the line in which the doubted staff has no note are shaded too (21 of 175); and the sentence "The shaded bars (...)" names only the bars whose beats do not add up.
+
+**Checks.** CHECKS_HERE
+
 ## Reproducing
 
 ```bash

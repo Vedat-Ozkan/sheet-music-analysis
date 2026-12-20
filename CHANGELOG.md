@@ -4,6 +4,8 @@ What changed for users, newest first. Numbers in brackets are entries in `docs/e
 
 ## Unreleased
 
+- Not released yet: when a PDF reading has another key signature or clef for one line only, as happens when the reader misses the sign, the bars of that line are named and shaded; before, its wrong notes looked certain [329].
+- Not released yet: when a whole printed line of music is missing from a PDF reading, the user is told after which bar it stands; before, the page looked complete [329].
 - Not released yet: a bar read from a PDF is shaded when one of its staves is empty or too short while another staff fills the bar, and bars before the first time signature that was read are checked too; before, such bars looked certain although notes or rests were missing [322].
 - Not released yet: in ChatGPT, someone who comes back on a later day is asked after their analysis what should be better, at most once in 30 days and not again after an answer; they can answer in the chat or in the box under the score, which is already open [320].
 - Not released yet: in ChatGPT, the careful reading of a PDF goes 2 pages at a time: the chat draws the analysis of those pages, says how much of the plan's usage 2 more pages can take, and reads on only after a yes; before, it read up to 20 pages at once and could use up a five-hour allowance before anything was handed in [318].
