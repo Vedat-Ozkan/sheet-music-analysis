@@ -6745,7 +6745,7 @@ The additions in 8 of the 33 editions were read one by one: all match the pitch 
 
 **Still wrong in the Debussy:** bars 7 and 23 (double flat read as natural), 10 (homr read six beats in a three-beat bar), 11 (a natural that is not printed), 68 (lengths and staff of the fast run).
 
-**Review of 329's rules** by two other models found eight places drawn worse than before. The changes made for them have not been looked at again in those eight places. A note in a beam or tuplet is no longer moved, and two notes of the same length are no longer moved apart; rests keep clear of staccato dots; the side rule for slurs between staves applies only when the file states a side. The stacking test uses the engine's own detector, so it does not see overlaps the rule leaves alone, such as Ravel *Oiseaux tristes*. 50 of the 72 changed pages are not reviewed yet.
+**Review of 329's rules** by two other models found eight places drawn worse than before. Seven are put right, looked at again in pictures. The eighth stays: Chopin's Ballade bar 179, where two stems stand a hair apart just as in bars 34 and 42 to 44 of the Debussy, and are moved apart the same way. A note in a beam or tuplet is no longer moved, and two notes of the same length are no longer moved apart; rests keep clear of staccato dots; a slur between staves leaves the side the file states when that curve runs into more notes, or starts against another note's head. With the bracket gone, some lines of music stood closer than half a staff; the layout now guarantees that gap (`SYSTEM_GAP` 240 to 420). The stacking test uses the engine's own detector, so it does not see overlaps the rule leaves alone, such as Ravel *Oiseaux tristes*. 50 of the 72 changed pages are not reviewed yet.
 
 ## Reproducing
 

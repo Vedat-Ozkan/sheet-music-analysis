@@ -101,11 +101,11 @@ def redraw(svg: str, between_staves: dict[str, tuple[str, str, bool]]) -> str:
             shapes = [(side, side)]
             if kind == "tie":
                 shapes.append((-side, -side))
-            elif not stated:
+            elif stated and _facing(notes)[0] == side and _stems_face(notes):
+                shapes = [_facing(notes)]
+            else:
                 shapes.append(_facing(notes))
-            elif _facing(notes)[0] == side:
-                shapes = [_facing(notes)] if _stems_face(notes) else [(side, side), _facing(notes)]
-            a = min((_clearest(_between(notes, sides), None, others, beams) for sides in shapes), key=lambda found: found[1])[0]
+            a = min((_clearest(_between(notes, sides), None, others, beams) for sides in shapes), key=lambda found: found[1] + _ends_against_a_head(found[0], others))[0]
             b = _thinner(a, side)
         elif kind == "slur" and _clearest([(outer, 0)], None, accidentals, [])[1]:
             a = _clearest(_lifted(outer, side, (False, True, True, False)), None, boxes, beams)[0]
@@ -194,6 +194,11 @@ def _lifted(curve: list[float], side: int, moves: tuple[bool, ...]):
 def _beside_the_head(boxes: list[tuple], edge: int) -> tuple:
     _, x, y, w, h = next(box for box in boxes if box[0] == "note")
     return "head", x + edge * w + (edge - 0.5) * GAP, y + h / 2, 0, 0
+
+
+def _ends_against_a_head(curve: list[float], boxes: list[tuple]) -> int:
+    return sum(any(kind == "note" and left - GAP < x < left + w + GAP and top - GAP < y < top + h + GAP for kind, left, top, w, h in boxes)
+               for x, y in (curve[:2], curve[6:]))
 
 
 def _facing(notes: list[list[tuple]]) -> tuple[int, int]:
