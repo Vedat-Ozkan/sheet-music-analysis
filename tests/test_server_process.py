@@ -868,6 +868,11 @@ def own_id(steps):
     return re.search(r"own score_id \((\w+)\)", steps)[1]
 
 
+def asked_two_hours_ago(tmp_path, asked):
+    record = tmp_path / "scores" / f"{asked}.reading"
+    record.write_text(json.dumps({**json.loads(record.read_text()), "asked": time.time() - 2 * app.ASKED_FOR_SECONDS}))
+
+
 def said_by(server, caller, name, **arguments):
     return called(server, caller, name, **arguments)["content"][-1]["text"]
 
@@ -911,6 +916,29 @@ def test_a_claude_reading_that_stopped_before_its_first_hand_in_goes_on_from_the
     assert own_id(finished) != reading and "started before" not in finished
 
 
+def test_the_quick_reading_promised_after_a_refused_hand_in_is_given_without_another_question(tmp_path):
+    pdf = (NOCTURNE.parent / "mozart-k545-1-scan.pdf").read_bytes()
+    scores = tmp_path / "scores"
+    scores.mkdir()
+    (scores / "MOZART1.pdf").write_bytes(pdf)
+    (scores / "QUICK1N").write_bytes((NOCTURNE.parent / "chopin_prelude_op28_no4_reading.musicxml").read_bytes())
+    (tmp_path / app.card_of(hashlib.sha256(pdf).hexdigest())).write_text(json.dumps(
+        {"score_id": "QUICK1N", "pages": 4, "of_pages": 4, "scan": True, "measures": "1 to 25", "bars": 25, "notice": "", "image_url": "",
+         "pdf_url": "", "page_images": []}))
+    notes = "N1 page=1 div=4 ts=4/4 ks=0\nm1 len=16\n1.1: 8 C5 4 E5 4 G5"
+    with running_server(tmp_path, CAREFUL_READING="chatgpt,claude") as (url, _):
+        question = said_by(url, CLAUDE_CALL, "read_fetched_pdf", pdf_id="MOZART1")
+        asked = re.search(r"careful_reading with the reading id (\w+)\.", question)[1]
+        asked_two_hours_ago(tmp_path, asked)
+        reading = own_id(said_by(url, CLAUDE_CALL, "careful_reading", score_id=asked))
+        said_by(url, CLAUDE_CALL, "look_at_page", score_id=reading, page=1, step="check", notes=notes)
+        (scores / f"{asked}.reading-yes").write_text(str(time.time() - 2 * app.ASKED_FOR_SECONDS))
+        refused = said_by(url, CLAUDE_CALL, "use_careful_reading", score_id=reading, pages=[notes.replace("8 C5", "4 C5")])
+        quick = said_by(url, CLAUDE_CALL, "read_fetched_pdf", pdf_id="MOZART1")
+    assert "the quick reading follows: read_fetched_pdf again" in refused
+    assert "score_id QUICK1N is ready for draft_analysis." in quick and "Shall I read it" not in quick
+
+
 def test_chatgpt_asked_for_the_same_file_on_a_later_day_offers_to_go_on_with_the_careful_reading(tmp_path):
     (tmp_path / "scores").mkdir()
     (tmp_path / "scores" / "LONG1.pdf").write_bytes((NOCTURNE.parent / "chopin-op10-1-mutopia.pdf").read_bytes())
@@ -921,8 +949,8 @@ def test_chatgpt_asked_for_the_same_file_on_a_later_day_offers_to_go_on_with_the
         first = said_by(url, AGENT_TURN, "careful_reading", score_id=asked)
         nothing_handed_in = said_by(url, AGENT_TURN, "careful_reading", score_id=asked)
         said_by(url, AGENT_TURN, "use_careful_reading", score_id=own_id(first), pages=["NO MUSIC page=1", "NO MUSIC page=2"])
-        [record] = (tmp_path / "scores").glob(f"{asked}.reading")
-        record.write_text(json.dumps({**json.loads(record.read_text()), "asked": time.time() - 2 * app.ASKED_FOR_SECONDS}))
+        asked_two_hours_ago(tmp_path, asked)
+        (tmp_path / "scores" / f"{asked}.reading-yes").write_text(str(time.time() - 2 * app.ASKED_FOR_SECONDS))
         later = said_by(url, AGENT_TURN, "read_fetched_pdf", pdf_id="LONG1")
         steps = said_by(url, AGENT_TURN, "careful_reading", score_id=asked)
         other = said_by(url, somebody_else, "read_fetched_pdf", pdf_id="LONG1")

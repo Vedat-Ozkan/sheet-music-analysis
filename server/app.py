@@ -2165,8 +2165,12 @@ ALREADY_READ = ("This PDF's careful reading is under way: {kept} {are} read and 
 BEGUN = {
     "claude": ("This PDF's careful reading was started before. The notes its helpers had checked for {pages} are kept but may be incomplete: "
                "look_at_page gives them to that page's new helper, who goes on from them.\n"),
-    "other": ("This PDF's careful reading was started before. Where the sandbox still holds a page file (pageN.n1) that a helper wrote for "
-              "this PDF, it is kept: a finished one is handed in as it is, and a new helper goes on from an unfinished one.\n")}
+    "other": ("This PDF's careful reading was started before. Where the sandbox still holds a page file (pageN.n1) with a note list that a "
+              "helper wrote for this PDF, it is kept{but}: a finished list is handed in as it is, and a new helper goes on from an unfinished one. "
+              "A page whose file says NOT READ is read again by a new helper.\n")}
+NOT_AS_IT_IS = ", except for {pages}, read again for the reason above"
+FINISHED_ALREADY = ("The careful reading with this id is finished: score_id {score_id} is ready for draft_analysis. The steps below are for "
+                    "another careful reading of the same PDF, only if the user asks for one.\n")
 GO_ON_FROM = (
     "\n\n## Your page was begun before\n\nAnother helper stopped before it answered for page {page}. Below is the last note list it had checked. "
     "It fits the rules but can be incomplete or misread. Go on from it instead of starting again: compare every bar with the page, "
@@ -2320,7 +2324,7 @@ async def question_first(data: bytes, digest: str, card_key: str, source: str, r
         await keep_fact(reading, "quick", card_key)
         return None
     call = current_call.get() or {}
-    just_asked = time.time() - record.get("asked", 0) < ASKED_FOR_SECONDS
+    just_asked = time.time() - max(record.get("asked", 0), float(record.get("yes") or 0)) < ASKED_FOR_SECONDS
     if not asks or just_asked or "yes" in record and not await pages_begun(reading, record):
         if asks:
             call["careful"] = "no"
@@ -3001,30 +3005,38 @@ async def careful_reading(ctx: Context, score_id: str) -> CallToolResult:
         return error_result(LIMIT_MESSAGE)
     if "digest" in pdf:
         (current_call.get() or {})["careful"] = "yes"
-        await keep_fact(clean_id(score_id), "yes")
+        await keep_fact(clean_id(score_id), "yes", str(time.time()))
     addresses = [f"{PUBLIC_BASE_URL}/kit", *([KIT_ELSEWHERE] if KIT_ELSEWHERE else [])]
     reading = own if started and await goes_on(own, pages) else await reading_under_way(score_id, pdf)
     record = await careful_record(reading) if reading else {"pdf": clean_id(score_id), **({"in_groups": True} if in_groups(pages, source) else {})}
     grouped = "in_groups" in record
-    covered = (await record_of_pages(reading)).coverage(pages) if reading else careful_pages.Record().coverage(pages)
+    handed = await record_of_pages(reading) if reading else careful_pages.Record()
+    covered, sent_back = handed.coverage(pages), pages_sent_back(record, handed)
     under_way = ""
+    if started and reading != own and (finished := started.get("finished") or (await record_of_pages(own)).score_id):
+        under_way = FINISHED_ALREADY.format(score_id=finished)
     if reading:
-        if answered := answered_pages(covered, pages):
-            under_way = ALREADY_READ.format(kept=careful_pages.page_runs(answered), are=is_or_are(answered))
+        if sent_back:
+            under_way += handed.answer or record["answer"]
+            under_way += "\n"
+        if answered := [number for number in answered_pages(covered, pages) if number not in sent_back]:
+            under_way += ALREADY_READ.format(kept=careful_pages.page_runs(answered), are=is_or_are(answered))
         if (begun := await notes_begun(reading, record, covered.awaited)) or source != "claude":
-            under_way += for_product(BEGUN, source).format(pages=careful_pages.page_runs(sorted(begun)) if begun else "")
-    if reading and (corrections := (await corrected((await record_of_pages(reading)).score_id)).get("corrections")):
+            under_way += for_product(BEGUN, source).format(pages=careful_pages.page_runs(sorted(begun)) if begun else "",
+                                                                but=NOT_AS_IT_IS.format(pages=careful_pages.page_runs(sent_back)) if sent_back else "")
+    if reading and (corrections := (await corrected(handed.score_id)).get("corrections")):
         under_way += CORRECTED_SO_FAR.format(corrections=word_for_word(corrections))
+    going_on = bool(reading)
     reading = reading or secrets.token_hex(8).upper()
     await anyio.to_thread.run_sync(store.put, careful_key(reading), json.dumps({**record, "pdf": clean_id(score_id)}).encode())
     if key := under_way_key(score_id, pdf):
         await anyio.to_thread.run_sync(store.put, key, reading.encode())
-    log("careful_reading", platform=source, pages=pages, answer="goes_on" if under_way else "steps", careful_id=log_name(reading))
+    log("careful_reading", platform=source, pages=pages, answer="goes_on" if going_on else "steps", careful_id=log_name(reading))
     ask = for_product(ASK_BEFORE_THE_STEPS, source).format(warning=careful_warning(pages, source),
                                       otherwise=kept or QUICK_FOLLOWS.format(again=pdf["again"]))
     steps = for_product({"claude": CAREFUL_STEPS_IN_GROUPS, "other": CAREFUL_STEPS_PART_BY_PART} if grouped
                         else {"claude": CAREFUL_STEPS_WITH_TOOLS, "other": CAREFUL_STEPS}, source)
-    group, now = for_product(CAREFUL_GROUP, source), next_pages(source, covered)
+    group, now = for_product(CAREFUL_GROUP, source), careful_pages.page_runs(sent_back) if sent_back else next_pages(source, covered)
     digest = pdf.get("digest") or pdf.get("pdf_digest")
     printed = digest and await anyio.to_thread.run_sync(store.get, printed_key(digest))
     file = (PDF_OF_THE_PICTURE.format(address=await anyio.to_thread.run_sync(published_once, printed, digest))
@@ -3194,6 +3206,10 @@ async def last_checked(score_id: str, numbers: list[int]) -> dict[int, str]:
     return {number: data.decode() for number, data in found.items() if data and not note_rules.problems(data.decode())}
 
 
+def pages_sent_back(record: dict, handed: careful_pages.Record) -> list[int]:
+    return handed.sent_back or sorted(int(page) for page in set(record.get("sent_back", {})) - set(record.get("rechecked", [])))
+
+
 async def notes_begun(reading: str, record: dict, awaited: list[int]) -> dict[int, str]:
     return await last_checked(reading, [number for number in awaited if str(number) not in record.get("sent_back", {})])
 
@@ -3360,6 +3376,8 @@ async def use_careful_reading(ctx: Context, score_id: str, pages: list[str]) -> 
     if not pdf:
         log("use_careful_reading", platform=source, error="ScoreError", reason=NOT_A_PDF_READING)
         return error_result(NOT_A_PDF_READING)
+    if "digest" in pdf:
+        await keep_fact(pdf_id, "yes", str(time.time()))
     grouped = "in_groups" in record
     handed = await record_of_pages(score_id) if grouped else careful_pages.Record()
     if not handed.charged and not await room_left("draft"):
@@ -3405,18 +3423,17 @@ async def use_careful_reading(ctx: Context, score_id: str, pages: list[str]) -> 
         output_checks.report(doubt.rule, [doubt.page])
         sent_back.setdefault(str(doubt.page), []).append(doubt.rule)
     if remembered:
-        await anyio.to_thread.run_sync(store.put, careful_key(score_id), json.dumps(
-            {**record, "sent_back": sent_back, "rechecked": sorted(rechecked)}).encode())
+        record |= {"sent_back": sent_back, "rechecked": sorted(rechecked), "answer": sent_back_text(score_id, SENT_BACK, new)}
+        await anyio.to_thread.run_sync(store.put, careful_key(score_id), json.dumps(record).encode())
     if new and remembered:
         log_sent_back(source, covered, new)
-        return CallToolResult(content=[TextContent(type="text", text=sent_back_text(score_id, SENT_BACK, new))])
+        return CallToolResult(content=[TextContent(type="text", text=record["answer"])])
     if not await take("draft", source):
         log("limit", tool="use_careful_reading", platform=source)
         return error_result(LIMIT_MESSAGE)
     code = await store_careful_score(built, covered, pdf_pages)
     if remembered:
-        await anyio.to_thread.run_sync(store.put, careful_key(score_id), json.dumps(
-            {**record, "sent_back": sent_back, "rechecked": sorted(rechecked), "finished": True}).encode())
+        await anyio.to_thread.run_sync(store.put, careful_key(score_id), json.dumps({**record, "finished": code}).encode())
     if "digest" in pdf:
         await keep_fact(pdf_id, "careful", code)
     log_careful_score(source, built, named, covered, pdf_pages)
@@ -3476,6 +3493,7 @@ async def hand_in_group(source: str, score_id: str, pdf_id: str, pdf: dict, page
             if built:
                 await add_picture_doubts(pdf, covered, built, named)
                 again = handed.to_read_again(built.doubts)
+            handed.sent_back = sorted({doubt.page for doubt in again})
             if again:
                 handed.send_back(again)
                 handed.answer = sent_back_text(score_id, SENT_BACK_IN_GROUPS, again)
@@ -3735,15 +3753,17 @@ async def reading_under_way(score_id: str, pdf: dict) -> str | None:
 
 
 async def goes_on(reading: str, pages: int) -> bool:
-    return "finished" not in await careful_record(reading) and bool((await record_of_pages(reading)).coverage(pages).awaited)
+    handed = await record_of_pages(reading)
+    return "finished" not in await careful_record(reading) and bool(handed.coverage(pages).awaited or handed.sent_back)
 
 
 async def pages_begun(score_id: str, pdf: dict) -> list[int]:
     if not (reading := await reading_under_way(score_id, pdf)):
         return []
-    covered = (await record_of_pages(reading)).coverage(pdf["pages"])
+    handed = await record_of_pages(reading)
+    covered = handed.coverage(pdf["pages"])
     begun = await notes_begun(reading, await careful_record(reading), covered.awaited)
-    return sorted([*answered_pages(covered, pdf["pages"]), *begun])
+    return sorted({*answered_pages(covered, pdf["pages"]), *begun} - set(handed.sent_back))
 
 
 async def careful_record(reading: str) -> dict:
