@@ -204,7 +204,7 @@ def render(
     between_staves = slurs.untangle(toolkit, relayout)
 
     def page_svg(page: int) -> str:
-        return slurs.redraw_at_line_breaks(shorten_ties(toolkit.renderToSVG(page), ties), between_staves)
+        return slurs.redraw(shorten_ties(toolkit.renderToSVG(page), ties), between_staves)
 
     _move_text_off_stems(toolkit, relayout)
     set_page_height(ONE_PAGE_HEIGHT)
