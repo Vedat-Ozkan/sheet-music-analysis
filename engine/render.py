@@ -257,7 +257,7 @@ def score_index(score: bytes) -> ScoreIndex:
 
 def load_toolkit(score: bytes, options: dict | None = None, *, keep_pedals: bool = False, labelled_bars: Collection[int] = (),
                  bar_names: dict[int, str] | None = None) -> verovio.toolkit:
-    toolkit = new_toolkit()
+    toolkit = ExcerptsKeepTheirLines(new_toolkit())
     toolkit.setOptions({**VEROVIO_OPTIONS, **(options or {})})
     text = musicxml_text(score)
     if not SCORE_ROOT.search(text[:5000]):
@@ -274,6 +274,58 @@ def load_toolkit(score: bytes, options: dict | None = None, *, keep_pedals: bool
     if 'optimize="true"' in mei and any(silent for _, silent in bars):
         return SilentSystemsShown(toolkit, bars)
     return toolkit
+
+
+class ExcerptsKeepTheirLines:
+    def __init__(self, toolkit: verovio.toolkit):
+        self._toolkit = toolkit
+        self._mei = ""
+        self._selected = ""
+        self._breaks = ""
+
+    def __getattr__(self, name: str):
+        return getattr(self._toolkit, name)
+
+    def setOptions(self, options: dict) -> bool:
+        self._breaks = options.get("breaks", self._breaks)
+        return self._toolkit.setOptions(options)
+
+    def loadData(self, data: str) -> bool:
+        self._mei, self._selected = data, ""
+        return self._toolkit.loadData(data)
+
+    def select(self, selection: dict) -> bool:
+        self._selected = selection.get("measureRange", "")
+        return self._toolkit.select(selection)
+
+    def redoLayout(self, *options) -> None:
+        if self._breaks == "line" and self._selected:
+            mei, selected = _with_a_last_line_to_lose(self._mei, self._selected)
+            self._toolkit.select({})
+            self._toolkit.loadData(mei)
+            self._toolkit.select({"measureRange": selected})
+        self._toolkit.redoLayout(*options)
+
+
+def break_before(mei: str, bars: list[str]) -> str:
+    for id in bars:
+        start = mei.rindex("<measure", 0, mei.index(f'xml:id="{id}"'))
+        if ending := re.search(r"<ending\b[^>]*>\s*\Z", mei[:start]):
+            start = ending.start()
+        if not re.search(r"<sb\b[^>]*/>\s*\Z", mei[:start]):
+            mei = mei[:start] + "<sb />" + mei[start:]
+    return mei
+
+
+def _with_a_last_line_to_lose(mei: str, selected: str) -> tuple[str, str]:
+    first, last = map(int, selected.split("-"))
+    if len(re.findall(r"<measure\b", mei)) == last:
+        numbers = sorted(set(re.findall(r'<staffDef\b[^>]*?\bn="(\d+)"', mei)), key=int)
+        staves = "".join(f'<staff n="{number}"><layer n="1"><mSpace /></layer></staff>' for number in numbers)
+        end = mei.rindex("</section>")
+        mei = f'{mei[:end]}<measure xml:id="after-the-last-bar">{staves}</measure>{mei[end:]}'
+    following = re.findall(r'<measure\b[^>]*?xml:id="([^"]+)"', mei)[last]
+    return break_before(mei, [following]), f"{first}-{last + 1}"
 
 
 class SilentSystemsShown:

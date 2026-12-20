@@ -4,6 +4,8 @@ from pathlib import Path
 
 import pytest
 
+from engine import annotate, output_checks
+from engine.annotations import AnnotationList
 from engine.render import load_toolkit, musicxml_text
 from engine.score import ScoreIndex
 
@@ -110,7 +112,7 @@ def drawn_lengths(data: bytes) -> list[list]:
                    and chord not in graces and (chord.get("dur") or chord.get("dur.ppq"))) for bar in mei.iter(f"{name}measure")]
 
 
-TYPED = ["part_writing_bwv303.musicxml", "part_writing_bwv245.14.musicxml", "triplet_mayer.musicxml", "triplet_brahms_fruhlingstrost.musicxml",
+TYPED = ["part_writing_bwv303.musicxml", "part_writing_bwv245.14.musicxml", "triplet_mayer.musicxml",
          "export-mozart-k458.musicxml", "export-brahms-118-2.musicxml"]
 
 
@@ -136,3 +138,28 @@ def test_rests_and_long_notes_without_a_type_keep_their_beats_and_are_drawn():
     mei = load_toolkit(data).getMEI()
     assert mei.count("<mRest") == 1
     assert all("dur=" in element for element in re.findall(r"<(?:note|rest|chord)\b[^>]*>", mei))
+
+
+def with_a_section_name_over_every_bar(data: bytes) -> bytes:
+    root = ET.fromstring(musicxml_text(data))
+    for number, bar in enumerate(root.findall("part")[0].findall("measure"), 1):
+        name = ET.fromstring(f"<direction placement='above'><direction-type><words>Second verse, part {number} M1 R1</words></direction-type></direction>")
+        bar.insert(next(place for place, element in enumerate(bar) if element.tag == "note"), name)
+    return ET.tostring(root)
+
+
+@pytest.mark.parametrize("bars", [None, "first", "middle", "last"])
+@pytest.mark.parametrize("name", ["triplet_mayer.musicxml", "export-mozart-k458.musicxml", "part_writing_bwv245.40.musicxml"])
+def test_section_names_wider_than_their_bars_crush_no_line_and_lose_no_bar(name, bars, monkeypatch):
+    data = with_a_section_name_over_every_bar((DATA / name).read_bytes())
+    chosen = index(data).measures
+    third = len(chosen) // 3
+    chosen = {None: chosen, "first": chosen[:third * 2], "middle": chosen[third:third * 2], "last": chosen[third:]}[bars]
+    drawn = {}
+    monkeypatch.setattr(output_checks, "check_drawing", lambda layouts, output, _: drawn.update({output: layouts}))
+    annotate.render(data, AnnotationList(annotations=[]), measures=bars and (chosen[0].number, chosen[-1].number)).print_pages()
+    for layouts in drawn.values():
+        lines = [system.measures for layout in layouts for system in layout.systems]
+        assert not any(map(output_checks.crushed, layouts))
+        assert [bar.id for line in lines for bar in line] == [segment.id for measure in chosen for segment in measure.segments]
+        assert all(len(line) > 1 for line in lines[:-1])

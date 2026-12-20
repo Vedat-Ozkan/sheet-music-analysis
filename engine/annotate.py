@@ -11,7 +11,7 @@ from engine.errors import UserError
 from engine.annotations import Alternative, AnnotationList, Cadence, Callout, Harmony, NoteRef, NonChordTone, Phrase, Region, VoiceLeading
 from engine.overlay import PageLayout
 from engine import output_checks
-from engine.render import PAPER, VEROVIO_OPTIONS, Engraving, check_range, incoming_ties, load_toolkit, score_index, shorten_ties
+from engine.render import PAPER, VEROVIO_OPTIONS, Engraving, break_before, check_range, incoming_ties, load_toolkit, score_index, shorten_ties
 from engine.score import PositionError, ScoreIndex
 
 if TYPE_CHECKING:
@@ -185,10 +185,7 @@ def render(
         toolkit.redoLayout()
 
     def relayout(mei: str) -> None:
-        toolkit.loadData(mei)
-        if measures:
-            toolkit.select({"measureRange": index.measure_range(*measures)})
-        toolkit.redoLayout()
+        _lay_out(toolkit, mei, index, measures)
 
     slurs.untangle(toolkit, relayout)
     _move_text_off_stems(toolkit, relayout)
@@ -446,6 +443,13 @@ def _reserve_bracket_room(toolkit, index: ScoreIndex, annotations: AnnotationLis
     toolkit.loadData(mei)
 
 
+def _lay_out(toolkit, mei: str, index: ScoreIndex, measures: tuple[int, int] | None) -> None:
+    toolkit.loadData(mei)
+    if measures:
+        toolkit.select({"measureRange": index.measure_range(*measures)})
+    toolkit.redoLayout()
+
+
 def _balance_systems(toolkit, index: ScoreIndex, measures: tuple[int, int] | None, annotations: AnnotationList) -> None:
     if toolkit.getPageCount() != 1:
         return
@@ -486,17 +490,13 @@ def _balance_systems(toolkit, index: ScoreIndex, measures: tuple[int, int] | Non
     worded = {found.group(1) for found in re.finditer(r'<measure\b[^>]*xml:id="([^"]+)"(?:(?!</measure>).)*?<verse\b', mei, flags=re.S)}
     rigid = {position for position, (id, _) in enumerate(bars) if id in worded}
     starts = _breaks([width for _, width in bars], line, penalty, opening, opening if measures else 0.0, rigid)
-    for position in starts:
-        start = mei.index(f'xml:id="{bars[position][0]}"')
-        start = mei.rindex("<measure", 0, start)
-        if opening := re.search(r"<ending\b[^>]*>\s*\Z", mei[:start]):
-            start = opening.start()
-        mei = mei[:start] + "<sb />" + mei[start:]
+    line_starts = [bars[position][0] for position in starts]
+    mei = break_before(mei, line_starts)
     toolkit.setOptions({"breaks": "smart" if measures else "line", "breaksSmartSb": 0.3, "minLastJustification": 0})
-    toolkit.loadData(mei)
-    if measures:
-        toolkit.select({"measureRange": index.measure_range(*measures)})
-    toolkit.redoLayout()
+    _lay_out(toolkit, mei, index, measures)
+    if measures and [system.measures[0].id for system in PageLayout(toolkit.renderToSVG(1), index).systems[1:]] != line_starts:
+        toolkit.setOptions({"breaks": "line"})
+        _lay_out(toolkit, mei, index, measures)
 
 
 def _breaks(widths: list[float], line: float, penalty: list[float], opening: float = 0.0, first_opening: float = 0.0,
