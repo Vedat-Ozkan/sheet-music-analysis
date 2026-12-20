@@ -5,6 +5,7 @@ What changed for users, newest first. Numbers in brackets are entries in `docs/e
 ## Unreleased
 
 - Live in 00077-qcq but not switched on yet (`ASK_FOR_FEEDBACK`): in ChatGPT, someone who comes back on a later day is asked after their analysis what should be better, at most once in 30 days and not again after an answer; they can answer in the chat or in the box under the score, which is already open [320].
+- ChatGPT package 1.9.0, not uploaded yet: the listing says how to start a careful reading now that ChatGPT has no Work setting, and that it goes 2 pages at a time.
 
 ## 2026-12-19: server 00077-qcq
 
