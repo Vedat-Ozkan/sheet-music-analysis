@@ -31,7 +31,6 @@ MAX_DEPTH = 13
 GAP = 60
 DEPTH_COST = 5
 STEEP = 2
-OTHER_SHAPE_COST = 1
 LEANING = 4
 NEST_STEPS = 30
 NEST_GAP = 110
@@ -97,11 +96,12 @@ def redraw(svg: str, between_staves: dict[str, tuple[str, str]]) -> str:
             others = [box for box in boxes if box not in notes[0] and box not in notes[1]]
             if kind == "tie":
                 notes = [[_beside_the_head(boxes, edge)] for boxes, edge in zip(notes, (1, 0))]
-            shapes = [(side, side), (-side, -side) if kind == "tie" else _facing(notes)]
-            if kind == "slur" and _stems_face(notes) and _facing(notes)[0] == side:
-                shapes.reverse()
-            found = [_clearest(_between(notes, sides), None, others, beams) for sides in shapes]
-            a = min(found, key=lambda curve: curve[1] + (OTHER_SHAPE_COST if curve is not found[0] else 0))[0]
+            shapes = [(side, side)]
+            if kind == "tie":
+                shapes.append((-side, -side))
+            elif _facing(notes)[0] == side:
+                shapes = [_facing(notes)] if _stems_face(notes) else [(side, side), _facing(notes)]
+            a = min((_clearest(_between(notes, sides), None, others, beams) for sides in shapes), key=lambda found: found[1])[0]
             b = _thinner(a, side)
         elif kind == "slur" and _clearest([(outer, 0)], None, accidentals, [])[1]:
             a = _clearest(_lifted(outer, side, (False, True, True, False)), None, boxes, beams)[0]
