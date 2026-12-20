@@ -153,7 +153,13 @@ def drawn_bars(mei: str):
     index = ScoreIndex(mei)
     events = {event.id: event for measure in index.measures for event in measure.events}
     starting = [(int(staff.get("n")), Fraction(0), clef.get("shape")) for staff in ET.fromstring(mei).iter(f"{MEI}staffDef") for clef in staff.iter(f"{MEI}clef")]
-    for measure in ET.fromstring(mei).iter(f"{MEI}measure"):
+    unit = index.ppq
+    for measure in ET.fromstring(mei).iter():
+        if measure.tag == f"{MEI}scoreDef":
+            unit = int(measure.get("ppq", unit))
+        if measure.tag != f"{MEI}measure":
+            continue
+        scale = Fraction(index.ppq, unit)
         clefs, notes, starting = starting, [], []
         shapes = {clef.get(XML_ID): clef.get("shape") for clef in measure.iter(f"{MEI}clef") if clef.get("shape")}
         for staff in measure.findall(f"{MEI}staff"):
@@ -164,11 +170,11 @@ def drawn_bars(mei: str):
                     if element.tag == f"{MEI}clef" and element.get("shape"):
                         waiting.append((int(staff.get("n")), element.get("shape")))
                     elif element.tag == f"{MEI}space" or (event and not element.get("grace")):
-                        at = event.onset if event else end
+                        at = event.onset * scale if event else end
                         clefs += [(number, at, sign) for number, sign in waiting]
-                        waiting, end = [], at + (event.duration if event else duration_of(element, index.ppq))
+                        waiting, end = [], at + (event.duration if event else duration_of(element, index.ppq)) * scale
                         if event and event.pitch:
-                            notes.append((int(element.get("staff") or event.staff), event.onset))
+                            notes.append((int(element.get("staff") or event.staff), at))
                 clefs += [(number, Fraction(10**6), sign) for number, sign in waiting]
             carried_on = [shapes.get(clef.get("sameas", "")[1:], clef.get("shape")) for clef in staff.iter(f"{MEI}clef")]
             clefs += [(int(staff.get("n")), Fraction(10**7), sign) for sign in carried_on[-1:] if sign]
@@ -185,3 +191,127 @@ def test_every_note_is_read_in_the_clef_of_the_file(path):
         staves += max([int(count.text) for count in part.iter("staves")], default=1)
     drawn = clef_of_each_note(drawn_bars(load_toolkit(path.read_bytes()).getMEI()))
     assert [(place, written[place], sign) for place, sign in drawn.items() if written.get(place, sign) not in (sign, None)] == []
+
+
+BRAHMS = DATA / "export-brahms-118-2.musicxml"
+
+
+def brahms() -> tuple[ET.Element, list[ET.Element]]:
+    root = ET.parse(BRAHMS).getroot()
+    bars = root.find("part").findall("measure")
+    for measure in bars:
+        for direction in measure.findall("direction"):
+            measure.remove(direction)
+    return root, bars
+
+
+def mark(measure: ET.Element, inside: str, *, staff: int = 1, side: str = "below", offset: int = 0, beat: int = 1) -> None:
+    direction = ET.fromstring(f'<direction placement="{side}" id="mark-{measure.get("number")}-{staff}-{beat}-{len(measure)}"><direction-type>{inside}</direction-type>'
+                              f"<offset>{offset + 12 * (beat - 1)}</offset><staff>{staff}</staff></direction>")
+    measure.insert(next(place for place, element in enumerate(measure) if element.tag == "note"), direction)
+
+
+def wedge(kind: str, number: int) -> str:
+    return f'<wedge type="{kind}" number="{number}"/>'
+
+
+def drawn(root: ET.Element) -> str:
+    return load_toolkit(ET.tostring(root)).getMEI()
+
+
+def hairpins(mei: str) -> list[tuple]:
+    return [(measure.get("n"), hairpin.get("staff"), hairpin.get("tstamp"), hairpin.get("tstamp2"))
+            for measure in ET.fromstring(mei).iter(f"{MEI}measure") for hairpin in measure.iter(f"{MEI}hairpin")]
+
+
+@pytest.mark.parametrize("beside", ['<bracket type="start" number="2" line-type="dashed" line-end="none"/>', "<words>rit.</words>"])
+def test_a_dashed_line_that_could_belong_elsewhere_is_left_alone(beside):
+    root, bars = brahms()
+    mark(bars[2], '<bracket type="start" number="1" line-type="dashed" line-end="none"/>', side="above", beat=3)
+    mark(bars[2], beside, side="above", beat=3)
+    mark(bars[2], "<words>cresc.</words>", beat=3)
+    mark(bars[3], '<bracket type="stop" number="1" line-type="dashed" line-end="none"/>', side="above", beat=2)
+    mark(bars[3], '<bracket type="stop" number="2" line-type="dashed" line-end="none"/>', side="above", beat=2)
+    mei = drawn(root)
+    assert "extender=" not in mei and "<bracketSpan" in mei
+
+
+def test_hairpins_that_alternate_between_staves_keep_their_ends():
+    root, bars = brahms()
+    for start in (4, 3, 2, 1):
+        hand = 2 - start % 2
+        mark(bars[start], wedge("crescendo", hand), staff=hand)
+        mark(bars[start + 2], wedge("stop", hand), staff=hand)
+    assert sorted(hairpins(drawn(root))) == [(str(start), str(2 - start % 2), "1", "2m+1") for start in (1, 2, 3, 4)]
+
+
+def test_marks_beside_a_spare_stop_stay():
+    root, bars = brahms()
+    for start in (1, 2, 3, 4, 5):
+        mark(bars[start], wedge("crescendo", 2 - start % 2))
+    for stop in (3, 4, 5, 6):
+        mark(bars[stop], wedge("stop", 2 - stop % 2))
+    mark(bars[7], f'{wedge("stop", 1)}</direction-type><direction-type><dynamics><ff/></dynamics>')
+    mei = drawn(root)
+    assert [(start, end) for start, _, _, end in hairpins(mei)] == [(str(start), "1m+1") for start in (1, 2, 3, 4, 5)]
+    assert "ff" in "".join(bar(mei, "7").itertext())
+
+
+def test_an_unreadable_offset_does_not_stop_the_score():
+    root, _ = brahms()
+    expected = len(ScoreIndex(drawn(root)).measures)
+    mark(root.find("part").findall("measure")[3], "<dynamics><p/></dynamics>")
+    mark(root.find("part").findall("measure")[4], wedge("crescendo", 1))
+    for offset in root.iter("offset"):
+        offset.text = "?"
+    assert len(ScoreIndex(drawn(root)).measures) == expected
+
+
+def beams(mei: str, name: str) -> list[int]:
+    return [len(list(beam.iter(f"{MEI}note"))) for beam in bar(mei, name).iter(f"{MEI}beam")]
+
+
+@pytest.mark.parametrize("repeat", [False, True])
+def test_beams_parted_by_a_long_note_or_a_repeat_do_not_join(repeat):
+    root, bars = brahms()
+    before = drawn(root)
+    ends = [[note for note in measure.findall("note") if note.findtext("voice") == "1" and note.find("beam") is not None] for measure in bars[:2]]
+    if repeat:
+        for note in [note for note in bars[1].findall("note") if note.findtext("voice") == "1"][:2]:
+            bars[1].remove(note)
+        bars[1].insert(0, ET.fromstring("<forward><duration>24</duration></forward>"))
+        bars[0].append(ET.fromstring('<barline location="right"><repeat direction="backward"/></barline>'))
+    ends[0][-1].find("beam").text = ends[1][0].find("beam").text = "continue"
+    after = drawn(root)
+    assert [beams(after, name) for name in ("0", "1")] == [beams(before, name) for name in ("0", "1")]
+
+
+def test_a_hairpin_from_before_the_first_beat_ends_after_it_begins():
+    root, bars = brahms()
+    mark(bars[0], wedge("crescendo", 1), offset=-6)
+    mark(bars[0], wedge("stop", 1), offset=6)
+    mark(bars[0], "<dynamics><p/></dynamics>")
+    assert hairpins(drawn(root)) == [("0", "1", "0.5", "0m+1")]
+
+
+def test_a_swell_of_one_bar_shows_both_halves():
+    root, bars = brahms()
+    mark(bars[1], wedge("crescendo", 1))
+    mark(bars[1], wedge("diminuendo", 2))
+    mark(bars[2], wedge("stop", 1))
+    mark(bars[2], wedge("stop", 2))
+    assert hairpins(drawn(root)) == [("1", "1", "1", "0m+2"), ("1", "1", "2.5", "1m+1")]
+
+
+@pytest.mark.parametrize("parts", [slice(None), slice(1, None)], ids=["every part", "all but the first part"])
+def test_clefs_keep_their_place_when_the_time_unit_changes(parts):
+    root = ET.fromstring(musicxml_text(next(DATA.rglob("schubert_die_stadt.mxl")).read_bytes()))
+    shown = [re.findall(r"<(clef|note|rest|space)\b", measure) for measure in drawn(root).split("</measure>")]
+    for part in root.findall("part"):
+        bars = part.findall("measure")
+        finer = 4 if part in root.findall("part")[parts] else 1
+        divisions = int(next(part.iter("divisions")).text) * finer
+        for length in [length for measure in bars[1:] for tag in ("duration", "offset") for length in measure.iter(tag)]:
+            length.text = str(int(length.text) * finer)
+        bars[1].insert(0, ET.fromstring(f"<attributes><divisions>{divisions}</divisions></attributes>"))
+    assert [re.findall(r"<(clef|note|rest|space)\b", measure) for measure in drawn(root).split("</measure>")] == shown

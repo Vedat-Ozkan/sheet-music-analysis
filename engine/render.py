@@ -693,6 +693,8 @@ def _readable_names(score: bytes) -> dict[str, str]:
 
 
 _MEASURE = re.compile(r"(<measure\b.*?</measure>)", flags=re.S)
+OWN_DASHES = re.compile(r"-\s*-")
+GROWING = re.compile(r"\b(cresc|decresc|dim)", re.I)
 _LOUDNESS = re.compile(r"(?:\s|<[^>]*>)*(?:p{1,6}|f{1,6}|mp|mf)\b")
 
 
@@ -715,19 +717,34 @@ def _ending_at(bar: int, tag: str, finish: tuple[int, float]) -> str:
 
 
 def _dashes_to_words(mei: str) -> str:
+    def moment(tag: str) -> tuple[str | None, str | None]:
+        return _attribute(tag, "staff"), _attribute(tag, "tstamp")
+
     def attach(measure: re.Match) -> str:
         text = measure.group(0)
-        for dashes in re.findall(r'<bracketSpan\b(?=[^>]*\blform="dashed")(?=[^>]*\blstartsym="none")(?=[^>]*\btstamp2=")[^>]*/>', text):
-            at = _attribute(dashes, "staff"), _attribute(dashes, "tstamp")
-            for word in re.finditer(r"(<(?:dir|dynam)\b[^>]*)>((?:(?!</(?:dir|dynam)>).)*)</(?:dir|dynam)>", text, flags=re.S):
-                opening, words = word.group(1), re.sub(r"<[^>]*>", "", word.group(2))
-                if (_attribute(opening, "staff"), _attribute(opening, "tstamp")) == at and re.search(r"\b(cresc|decresc|dim)", words, flags=re.I):
-                    extended = f'{opening} extender="true" tstamp2="{_attribute(dashes, "tstamp2")}"'
-                    text = text.replace(dashes, "", 1).replace(opening, extended, 1)
-                    break
+        lines = re.findall(r'<bracketSpan\b(?=[^>]*\blform="dashed")(?=[^>]*\blstartsym="none")(?=[^>]*\btstamp2=")[^>]*/>', text)
+        words = [(opening, plain) for opening, _, inside in re.findall(r"(<(dir|dynam|tempo)\b[^>]*(?<!/)>)(.*?)</\2>", text, flags=re.S)
+                 if (plain := re.sub(r"<[^>]*>", "", inside).strip())
+                 and (GROWING.search(plain) or not (_LOUDNESS.match(plain) or OWN_DASHES.search(plain)))]
+        for line in lines:
+            beside = [(opening, plain) for opening, plain in words if moment(opening) == moment(line)]
+            if len(beside) != 1 or [moment(other) for other in lines].count(moment(line)) != 1:
+                continue
+            opening, plain = beside[0]
+            if GROWING.search(plain) and "extender=" not in opening:
+                text = text.replace(line, "", 1).replace(opening, f'{opening[:-1]} extender="true" tstamp2="{_attribute(line, "tstamp2")}">', 1)
         return text
 
     return _MEASURE.sub(attach, mei)
+
+
+def _barlines(pieces: list[str]) -> list[float]:
+    beats, barlines = 0, []
+    for between in pieces[:-1:2]:
+        counts = re.findall(r'<(?:scoreDef|staffDef|meterSig)\b[^>]*?\b(?:meter\.)?count="([^"]+)"', between)
+        beats = sum(map(int, re.findall(r"\d+", counts[-1]))) if counts else beats
+        barlines.append(beats + 1.0)
+    return barlines
 
 
 def _end_marks_at_dynamics(mei: str) -> str:
@@ -737,11 +754,7 @@ def _end_marks_at_dynamics(mei: str) -> str:
         for tag, text in re.findall(r"(<dynam\b[^>]*\btstamp=[^>]*>)(.*?)</dynam>", measure, flags=re.S):
             dynamics.setdefault(_side(tag), []).append(((bar, float(_attribute(tag, "tstamp"))), bool(_LOUDNESS.match(text))))
 
-    beats, barlines = 0, []
-    for between in pieces[:-1:2]:
-        counts = re.findall(r'<(?:scoreDef|staffDef|meterSig)\b[^>]*?\b(?:meter\.)?count="([^"]+)"', between)
-        beats = sum(map(int, re.findall(r"\d+", counts[-1]))) if counts else beats
-        barlines.append(beats + 1.0)
+    barlines = _barlines(pieces)
 
     def shorten(bar: int, tag: str) -> str:
         span = _span(bar, tag)
@@ -753,7 +766,7 @@ def _end_marks_at_dynamics(mei: str) -> str:
         if not inside:
             return tag
         stop, beat = min(inside)
-        return _ending_at(bar, tag, (stop - 1, barlines[stop - 1]) if beat == 1 and barlines[stop - 1] > 1 else (stop, beat))
+        return _ending_at(bar, tag, (stop - 1, barlines[stop - 1]) if beat == 1 and stop > bar and barlines[stop - 1] > 1 else (stop, beat))
 
     for bar, measure in enumerate(pieces[1::2]):
         pieces[2 * bar + 1] = re.sub(r'<hairpin\b[^>]*/>|<(?:dir|dynam)\b[^>]*\bextender="true"[^>]*>', lambda mark: shorten(bar, mark.group(0)), measure)
@@ -837,8 +850,9 @@ def _separate_hairpins(mei: str) -> str:
         for tag in re.findall(r"<hairpin\b[^>]*/>", measure):
             if span := _span(bar, tag):
                 sides.setdefault(_side(tag), []).append(Hairpin(*span, bar, tag))
+    barlines = _barlines(pieces)
     for hairpins in sides.values():
-        _spread_hairpins(hairpins)
+        _spread_hairpins(hairpins, barlines)
         for hairpin in hairpins:
             written, drawn = 2 * hairpin.bar + 1, 2 * hairpin.begin[0] + 1
             if written == drawn:
@@ -849,14 +863,14 @@ def _separate_hairpins(mei: str) -> str:
     return "".join(pieces)
 
 
-def _spread_hairpins(hairpins: list[Hairpin]) -> None:
+def _spread_hairpins(hairpins: list[Hairpin], barlines: list[float]) -> None:
     hairpins.sort(key=lambda hairpin: (hairpin.begin, hairpin.finish, _attribute(hairpin.tag, "form") != "cres"))
     for first, second in zip(hairpins, hairpins[1:]):
         if first.begin == second.begin:
             if _attribute(first.tag, "form") == _attribute(second.tag, "form"):
                 first.doubled = True
             else:
-                second.begin = first.finish = _middle(first) if first.finish == second.finish else first.finish
+                second.begin = first.finish = _middle(first, barlines) if first.finish == second.finish else first.finish
     drawn = sorted((hairpin for hairpin in hairpins if not hairpin.doubled), key=lambda hairpin: (hairpin.begin, hairpin.finish))
     for first, second in zip(drawn, drawn[1:]):
         bar, beat = second.begin
@@ -866,8 +880,10 @@ def _spread_hairpins(hairpins: list[Hairpin]) -> None:
             first.finish = bar, beat - gap
 
 
-def _middle(hairpin: Hairpin) -> tuple[int, float]:
+def _middle(hairpin: Hairpin, barlines: list[float]) -> tuple[int, float]:
     (bar, beat), (last_bar, last_beat) = hairpin.begin, hairpin.finish
+    if last_bar == bar + 1 and last_beat == 1:
+        last_bar, last_beat = bar, max(barlines[bar], beat)
     return (bar, (beat + last_beat) / 2) if bar == last_bar else ((bar + last_bar + 1) // 2, 1.0)
 
 
