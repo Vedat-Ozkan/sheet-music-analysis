@@ -6693,6 +6693,19 @@ The additions in 8 of the 33 editions were read one by one: all match the pitch 
 - Files written bar by bar (`score-timewise`) come out empty, as before.
 - Quarter tones without a sign get none, and key signatures given note by note (`key-step`) are not read. None of 1,022 stored scores has such a key; one has quarter tones.
 
+### 332. Release of 19 December: server 00077-qcq (2026-12-19)
+
+| What | Pull requests | Commit | Live as | Roll back to |
+|---|---|---|---|---|
+| Website: privacy page of 19 December, slideshow start and transition, three corrected pictures | #121 in #122 | 20dcede | published 20:56 New York time, before the server | |
+| Server (`SCAN_READER=homr`, `CAREFUL_READING=chatgpt,claude`, `ASK_FOR_FEEDBACK=`): entries 308 to 313, 315 to 321 and 324 | #116 to #120 in #122 | 20dcede | 00077-qcq, 20:58 New York time | 00076-hn7 |
+
+- The entries named above still say "nothing deployed"; they were written before this release.
+- The question to returning users was off at first. OpenAI published all 11 tools, `send_feedback` among them, the same evening after a Rescan, and `ASK_FOR_FEEDBACK=yes` made 00078-2q5 from the same image. Going back to 00077-qcq switches the question off. Days of first use are recorded from 00077-qcq on.
+- Checks: the full suite on GitHub for c9fb79f, whose files `main` now holds. Its first run had one failure, `test_a_user_who_chose_the_quick_reading_keeps_it_and_can_still_ask_for_the_careful_one`: it ran across midnight UTC, so a score was counted on one day and looked up on the next. It passed when run again. After the deploy, one public scan was read by homr through the live address in 63 seconds.
+- **NOT RUN:** this exact version on staging or in a real ChatGPT or Claude chat. An earlier version with entries 316 to 318 and 320 was tried in ChatGPT on staging on 18 and 19 December.
+- Entries 322, 323 and 325 to 331 belong to branches that are not merged.
+
 ## Reproducing
 
 ```bash
