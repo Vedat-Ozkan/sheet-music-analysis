@@ -6858,6 +6858,8 @@ The last rule puts 224 bars right and 44 wrong against the number. Files that gi
 
 **Checks.** `tests/test_voices.py`, 21 passed. With both changes: correcting, reading, drawing and awkward files, no failure, but the run was cut off by its time limit at 88%; the five files it had not finished were run again, 207 passed; careful reading and MIDI, 803 passed. After merging `main` (`20dcede`): voices, signs, correcting, careful reading, notes and MIDI, 1,162 passed.; awkward files, drawing, piano version, export, playing and part-writing, 688 passed. `tools/diff_check.py` against `867fc99`: part-writing (40) and export (6) unchanged; of 28 drawings 6 changed, all of Brahms 118/2 and Clair de lune, where a tie now bends to the side of its voice. **NOT RUN:** the full suite, real chats.
 
+**After the review of the combined release.** A time signature corrected on the first full bar also holds for the upbeat when the print counts the upbeat as bar 1 [323]. Left: the beams of such an upbeat, and its beats in the text download, are counted from the start of the bar.
+
 ### 327. Legal but unusual MusicXML: a time unit that changes, notes without a type, one line for many bars (2026-12-19, branch `fix-odd-musicxml`, nothing deployed)
 
 **The time unit (`divisions`) changes inside a part.** MusicXML may do that at any bar. The engraver keeps the first unit of each staff but hands over later lengths in the new one, so after the change every note came out at the wrong length and start, and the chord names of the analysis stood in the wrong place. We already wrote one unit per part, but only for PDF readings. That step now runs for every file that is loaded (`engine/lengths.py`, called from `_importable`), and it also rescales the `offset` that places a printed chord name; without that the step itself would have moved those names.
@@ -6923,6 +6925,8 @@ Found in the users' files of 13 to 19 December. Each was drawn again with the re
 **Looked at full size:** the user pages of all four faults, before and after.
 
 **NOT RUN:** the full suite in one go (it runs on GitHub), a review by another model, the whole 21-page PDF through the PDF reader, a real Claude or ChatGPT chat.
+
+**After the review of the combined release.** The PDF gets a new layout only when a label reaches into the key, not when it comes close: one user's PDF went from 6 to 7 pages for nothing.
 
 ### 329. A line read under a key signature or clef of its own, and a whole line that was not read, are told to the user (2026-12-19, branch `fix-lost-lines`, nothing deployed)
 
@@ -7016,6 +7020,8 @@ No tool description changed, so the golden wire files are as they were.
 **Why.** The owner wants to tell returning Claude users apart. Claude sends no code for a person: header names, `_meta` and client info were checked. The upload card, however, has kept a random code in the browser's storage since the daily limits were built. In the stored counts of 17 to 19 December one of 10 codes came back on a second day, with at least 4.5 hours between its uploads.
 
 **Change.** A whole analysis drawn for Claude carries its day and reference in the result's `_meta`. The card sends them with the browser's code (the one the upload card uses) to a new tool only the card can call, `recognise_browser`. The server makes a usage code from it as it does for ChatGPT, so months of use, the first day, the 30 days between questions and the answer follow the same rules and records. An analysis opened again on a later day is not a visit. A suggestion sent from the card marks the browser as answered. ChatGPT's tools are unchanged.
+
+**After the review of the combined release.** The server signs the day and reference it gives the card, and refuses a code that comes without them: before, 30 invented browsers were counted and asked without any drawing. The codes start with `claude-`, so `tools/usage_report.py` counts browsers used with Claude apart from ChatGPT users. The privacy page says when the code is sent.
 
 **What it cannot do.** It knows a browser, not a person: another device, another browser or cleared data is new. Claude Code shows no card. Anthropic promises nothing about how long the storage lasts.
 

@@ -82,8 +82,8 @@ def draw(layouts: list[PageLayout], layout: PageLayout, size: float = PRINT_SIZE
     return True
 
 
-def covered(layout: PageLayout, height: float, foot: float, gap: float) -> float:
-    return layout.systems[-1].bottom() + gap - (_sheet_bottom(layout) - foot - height)
+def covered(layout: PageLayout, height: float, foot: float) -> float:
+    return layout.systems[-1].bottom() - (_sheet_bottom(layout) - foot - height)
 
 
 def height(layouts: list[PageLayout], left: float, right: float, size: float = PRINT_SIZE) -> float:

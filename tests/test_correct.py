@@ -11,7 +11,7 @@ from engine import correct, from_notes, midi_score, notes
 from engine.performance import marked_index
 from engine.read_homr import joined_pages
 from engine.read_pdf import GUESSED_METRE, GUESSED_TIME, clean, has_fact, mark_doubtful, problem_spots, with_fact, without_slurs
-from engine.render import HOMR_READING, engrave, load_toolkit, musicxml_text
+from engine.render import HOMR_READING, NUMBERED_AS_PRINTED, engrave, load_toolkit, musicxml_text
 from engine.score import ScoreIndex
 from kit import note_rules
 from tests.test_careful_reading import PAGES
@@ -397,6 +397,18 @@ def test_a_guessed_time_signature_corrected_on_the_upbeat_or_the_bar_after_it_ho
     assert review.changed_bars == [0] and review.ranges == [(0, 1)]
     later = retimed(score, {"2": "6/8"})
     assert meters(later) == [("0", "3/4"), ("2", "6/8")] and told_guessed(later)
+
+
+@pytest.mark.parametrize("bar", ["1", "2"])
+def test_a_time_signature_corrected_after_an_upbeat_the_print_counts_as_bar_1_holds_for_both(bar):
+    root = ET.fromstring(HOMR_PAGE.read_bytes())
+    for sign in root.iterfind("part/measure/attributes/time"):
+        sign.find("beats").text, sign.find("beat-type").text = "3", "4"
+    for number, measure in enumerate(root.find("part"), 1):
+        measure.set("number", str(number))
+    score = with_fact(with_guessed_time(ET.tostring(root)), NUMBERED_AS_PRINTED)
+    assert index(score).measures[0].number == 1
+    assert meters(retimed(score, {bar: "6/8"})) == [("1", "6/8")]
 
 
 @pytest.mark.parametrize("score, text", [

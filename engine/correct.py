@@ -235,7 +235,7 @@ def _write_time_signatures(root: ET.Element, whole: ScoreIndex, wanted: dict[int
 
 def _upbeat_with_its_first_bar(whole: ScoreIndex, wanted: dict[int, str]) -> dict[int, str]:
     upbeat, *rest = whole.measures
-    if upbeat.is_pickup and rest and rest[0].index in wanted and rest[0].meter == upbeat.meter:
+    if upbeat.is_upbeat and rest and rest[0].index in wanted and rest[0].meter == upbeat.meter:
         return {upbeat.index: wanted[rest[0].index], **wanted}
     return wanted
 
@@ -801,7 +801,7 @@ def review_correction(before: bytes, after: bytes, *, part: str | None = None) -
 
 def _bar_after_a_retimed_upbeat(index: ScoreIndex, retimed: dict[int, list[str]]) -> list[int]:
     upbeat, *rest = index.measures
-    return [bar.number for bar in rest[:1] if upbeat.is_pickup and upbeat.number in retimed]
+    return [bar.number for bar in rest[:1] if upbeat.is_upbeat and upbeat.number in retimed]
 
 
 def _time_signature_notes(old: ScoreIndex, new: ScoreIndex) -> dict[int, list[str]]:

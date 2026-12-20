@@ -484,7 +484,7 @@ def test_analysis_card_opens_the_box_with_a_question_for_a_returning_user(page, 
     expect(card.locator("#suggest-form")).to_be_hidden()
 
 
-DRAWN = {"drawn": {"drawn_on": "2026-12-19", "analysis": "a1b2c3d4"}}
+DRAWN = {"drawn": {"drawn_on": "2026-12-19", "analysis": "a1b2c3d4", "proof": "0123456789abcdef"}}
 
 
 def test_analysis_card_in_claude_sends_the_code_the_browser_keeps_from_chat_to_chat(page, server):

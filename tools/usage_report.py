@@ -38,8 +38,15 @@ def read_active_months(bucket: str) -> dict[str, list[str]]:
 
 def print_monthly_users(bucket: str) -> None:
     months = read_active_months(bucket)
+    browsers = {code: active for code, active in months.items() if code.startswith("claude-")}
+    print_months(f"ChatGPT users since permanent codes began on {PERMANENT_CODES_SINCE}",
+                 {code: active for code, active in months.items() if code not in browsers})
+    print_months("Browsers used with Claude", browsers)
+
+
+def print_months(title: str, months: dict[str, list[str]]) -> None:
     first_month = {code: min(active) for code, active in months.items()}
-    print(f"ChatGPT users since permanent codes began on {PERMANENT_CODES_SINCE}: {len(months)}")
+    print(f"{title}: {len(months)}")
     for month in sorted({m for active in months.values() for m in active}):
         active = [code for code, seen in months.items() if month in seen]
         new = sum(first_month[code] == month for code in active)

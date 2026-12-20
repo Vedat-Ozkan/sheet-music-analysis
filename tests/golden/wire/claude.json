@@ -1443,12 +1443,17 @@
      "drawn_on": {
       "title": "Drawn On",
       "type": "string"
+     },
+     "proof": {
+      "title": "Proof",
+      "type": "string"
      }
     },
     "required": [
      "browser",
      "drawn_on",
-     "analysis"
+     "analysis",
+     "proof"
     ],
     "title": "recognise_browserArguments",
     "type": "object"

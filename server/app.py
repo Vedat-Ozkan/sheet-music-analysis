@@ -253,8 +253,11 @@ def pseudonym(value: str) -> str:
     return hmac.new(pseudonym_key, value.encode(), hashlib.sha256).hexdigest()[:16]
 
 
-def user_code(subject: str) -> str:
-    code = pseudonym(subject)
+CLAUDE_BROWSER = "claude-"
+
+
+def user_code(subject: str, product: str = "") -> str:
+    code = product + pseudonym(subject)
     month_record = f"users/{code}/{datetime.now(timezone.utc):%Y-%m}"
     if month_record not in months_recorded:
         store.add(month_record, b"")
@@ -1297,7 +1300,16 @@ async def render_analysis(
         structured_content,
         images=(ImageContent(type="image", data=base64.b64encode(png).decode(), mime_type="image/png"),),
         meta={"ask_for_feedback": True} if feedback_due else {"ask_for_rating": True} if rating_due
-        else {"drawn": {"drawn_on": today(), "analysis": current_call.get()["reference"]}} if source == "claude" and not partial else None)
+        else {"drawn": await this_drawing()} if source == "claude" and not partial else None)
+
+
+def proof_of_drawing(drawn_on: str, analysis: str) -> str:
+    return pseudonym(f"drawn/{drawn_on}/{analysis}")
+
+
+async def this_drawing() -> dict[str, str]:
+    drawn_on, analysis = today(), current_call.get()["reference"]
+    return {"drawn_on": drawn_on, "analysis": analysis, "proof": await anyio.to_thread.run_sync(proof_of_drawing, drawn_on, analysis)}
 
 
 async def rating_is_due(ctx: Context) -> bool:
@@ -1435,12 +1447,12 @@ async def keep_suggestion(text: str, typed_in: str) -> CallToolResult:
     annotations=stores("Recognise a returning browser"),
 )
 @observed
-async def recognise_browser(ctx: Context, browser: str, drawn_on: str, analysis: str, answered: bool = False) -> CallToolResult:
-    if not re.fullmatch(r"[0-9a-f]{32}", browser) or not re.fullmatch(r"[0-9a-f]{8}", analysis):
-        return error_result("Not a browser code and the reference of an analysis.")
+async def recognise_browser(ctx: Context, browser: str, drawn_on: str, analysis: str, proof: str, answered: bool = False) -> CallToolResult:
+    if not re.fullmatch(r"[0-9a-f]{32}", browser) or proof != await anyio.to_thread.run_sync(proof_of_drawing, drawn_on, analysis):
+        return error_result("Not a browser code and an analysis we drew.")
     due = False
     if answered or drawn_on == today():
-        add_to_the_call(user=await anyio.to_thread.run_sync(user_code, f"device:{browser}"), about=analysis)
+        add_to_the_call(user=await anyio.to_thread.run_sync(user_code, f"device:{browser}", CLAUDE_BROWSER), about=analysis)
         if answered:
             await feedback_recorded(lambda record: {"answered": today()})
         else:
@@ -3041,7 +3053,7 @@ async def careful_reading(ctx: Context, score_id: str) -> CallToolResult:
         under_way = FINISHED_ALREADY.format(score_id=finished)
     if reading:
         if sent_back:
-            under_way += handed.answer or record["answer"]
+            under_way += handed.answer or record.get("answer", "")
             under_way += "\n"
         if answered := [number for number in answered_pages(covered, pages) if number not in sent_back]:
             under_way += ALREADY_READ.format(kept=careful_pages.page_runs(answered), are=is_or_are(answered))

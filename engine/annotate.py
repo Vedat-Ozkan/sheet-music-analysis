@@ -237,7 +237,7 @@ def render(
         room = round(FOOT_MARGIN + guide / UNIT + KEY_GAP) if guide else PRINT_MARGIN
         printed = print_with(room)
         for _ in range(3):
-            covered = page_key.covered(printed[-1], guide, FOOT_MARGIN * UNIT, KEY_GAP * UNIT) if guide else 0.0
+            covered = page_key.covered(printed[-1], guide, FOOT_MARGIN * UNIT) if guide else 0.0
             if covered <= 0:
                 break
             room += math.ceil(covered / UNIT)

@@ -119,6 +119,10 @@ class Measure:
         return self.index == 1 and self.number == 0
 
     @property
+    def is_upbeat(self) -> bool:
+        return self.is_pickup or (self.index == 1 and self.is_short)
+
+    @property
     def pickup_padding(self) -> Fraction:
         return self.full_length - self.length if self.is_pickup and self.full_length is not None else Fraction(0)
 

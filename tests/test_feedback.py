@@ -75,9 +75,11 @@ def test_someone_we_cannot_recognise_is_not_asked(on_day):
     assert not any(asked(on_day(day, person=None)) for day in ("2026-12-01", "2026-12-02"))
 
 
-def seen_in_claude(on_day, day, browser="ab" * 16, **facts):
-    result = on_day(day, "recognise_browser", person=None, browser=browser, **{"drawn_on": day, "analysis": "a1b2c3d4", **facts})
-    return not result.is_error and result.structured_content["ask_for_feedback"]
+def seen_in_claude(on_day, day, browser="ab" * 16, drawn_on=None, **facts):
+    drawn = {"drawn_on": drawn_on or day, "analysis": "a1b2c3d4"}
+    result = on_day(day, "recognise_browser", person=None, browser=browser, proof=app.proof_of_drawing(**drawn), **drawn, **facts)
+    assert not result.is_error
+    return result.structured_content["ask_for_feedback"]
 
 
 def test_a_browser_that_comes_back_in_claude_is_asked_once_in_thirty_days_and_not_after_an_answer(on_day, capsys):
@@ -97,8 +99,13 @@ def test_an_old_analysis_opened_again_in_claude_is_no_new_visit(on_day, capsys):
     assert seen_in_claude(on_day, "2026-12-02")
 
 
-def test_only_a_browser_code_is_recognised(on_day):
-    assert on_day("2026-12-01", "recognise_browser", person=None, browser="me@example.com", drawn_on="2026-12-01", analysis="a1b2c3d4").is_error
+def test_only_a_browser_code_with_an_analysis_we_drew_is_recognised(on_day, capsys):
+    drawn = {"drawn_on": "2026-12-01", "analysis": "a1b2c3d4"}
+    proof = app.proof_of_drawing(**drawn)
+    for wrong in ({"browser": "me@example.com"}, {"analysis": "00000000"}, {"proof": "0" * 16}):
+        call = {"browser": "ab" * 16, "proof": proof, **drawn, **wrong}
+        assert on_day("2026-12-01", "recognise_browser", person=None, **call).is_error
+    assert not any("user" in line for line in calls_logged(capsys))
 
 
 def test_a_question_about_a_partly_read_score_waits(on_day, monkeypatch):
@@ -139,7 +146,7 @@ def test_the_usage_report_does_not_count_a_feedback_record_as_a_month(tmp_path):
     gcloud.write_text("""#!/bin/sh
 case "$1" in
   logging) echo '[]' ;;
-  storage) echo users/abc/2026-11; echo users/abc/2026-12; echo users/abc/feedback ;;
+  storage) echo users/abc/2026-11; echo users/abc/2026-12; echo users/abc/feedback; echo users/claude-abc/2026-12 ;;
 esac
 """)
     gcloud.chmod(0o755)
@@ -147,4 +154,4 @@ esac
                          env={**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"})
     assert run.returncode == 0, run.stderr
     assert [line for line in run.stdout.splitlines() if "active" in line] == [
-        "2026-11  active 1  new 1  returning 0", "2026-12  active 1  new 0  returning 1"]
+        "2026-11  active 1  new 1  returning 0", "2026-12  active 1  new 0  returning 1", "2026-12  active 1  new 1  returning 0"]
