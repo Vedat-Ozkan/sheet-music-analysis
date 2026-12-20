@@ -11,7 +11,8 @@ from engine.score import TOLERANCE, XML_ID, duration_of
 
 TIMED = {"note", "chord", "rest", "space", "mRest", "mSpace"}
 BAR_END = Fraction(10**9)
-TIMED_CLEF = re.compile(r"clef-(\d+)-at-(\d+)-(\d+)-per-(\d+)")
+TIMED_CLEF = re.compile(r"clef-(\d+)-at-(\d+)-([1-9]\d*)-per-([1-9]\d*)")
+TIMED_CLEF_ELEMENT = re.compile(rf'<clef\b[^>]*\bxml:id="{TIMED_CLEF.pattern}"')
 
 
 def time_clefs(root: ET.Element) -> bool:
@@ -32,11 +33,16 @@ def _clef_times(part: ET.Element) -> list[tuple[ET.Element, Fraction, Fraction]]
     clefs, divisions = [], Fraction(1)
     for place, bar in enumerate(part.findall("measure")):
         time = Fraction(0)
+        in_this_bar, units = [], set()
         for element in bar:
             divisions = number(element.findtext("divisions")) or divisions
             if place or time > 0:
-                clefs += [(clef, max(time, Fraction(0)), divisions) for clef in element.findall("clef")]
+                in_this_bar += [(clef, max(time, Fraction(0)), divisions) for clef in element.findall("clef")]
+            if advance(element):
+                units.add(divisions)
             time += advance(element) / divisions
+        if len(units) < 2:
+            clefs += in_this_bar
     return clefs
 
 
@@ -65,7 +71,7 @@ class Layer:
 def place_clefs(mei: str) -> str:
     def place(staff: re.Match) -> str:
         text = staff.group(0)
-        clefs = [tuple(map(int, clef)) for clef in TIMED_CLEF.findall(text)]
+        clefs = [tuple(map(int, clef)) for clef in TIMED_CLEF_ELEMENT.findall(text)]
         if not clefs:
             return text
         element = ET.fromstring(text)

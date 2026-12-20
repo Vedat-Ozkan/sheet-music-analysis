@@ -315,3 +315,60 @@ def test_clefs_keep_their_place_when_the_time_unit_changes(parts):
             length.text = str(int(length.text) * finer)
         bars[1].insert(0, ET.fromstring(f"<attributes><divisions>{divisions}</divisions></attributes>"))
     assert [re.findall(r"<(clef|note|rest|space)\b", measure) for measure in drawn(root).split("</measure>")] == shown
+
+
+def test_hairpins_on_the_other_side_keep_their_ends():
+    root, bars = brahms()
+    for start in (4, 3, 2, 1):
+        mark(bars[start], wedge("crescendo", start), side="above" if start == 1 else "below")
+        mark(bars[start + 2], wedge("stop", start))
+        next(direction for direction in bars[start + 2].findall("direction") if direction.find("direction-type/wedge[@type='stop']") is not None).attrib.pop("placement")
+    assert ("1", "1", "1", "2m+1") in hairpins(drawn(root))
+
+
+def test_a_beam_over_a_barline_stays_when_the_hands_share_a_voice_number():
+    root, bars = brahms()
+    for measure in bars[3:]:
+        root.find("part").remove(measure)
+    for place, measure in enumerate(bars[1:3]):
+        for element in list(measure):
+            if element.tag != "attributes":
+                measure.remove(element)
+        notes = "".join(f"<note><pitch><step>C</step><octave>5</octave></pitch><duration>6</duration><voice>1</voice><type>eighth</type><staff>1</staff>"
+                        f"{'<beam>' + beam + '</beam>' if beam else ''}</note>" for beam in (["", "", "", "", "", "begin"], ["end", "", "", "", "", ""])[place])
+        measure.extend(ET.fromstring(f"<bar>{notes}<backup><duration>36</duration></backup><note><pitch><step>C</step><octave>3</octave></pitch>"
+                                     "<duration>36</duration><voice>1</voice><type>half</type><dot/><staff>2</staff></note></bar>"))
+    assert not mend_marks(root)
+
+
+def changes_of_clef() -> tuple[ET.Element, list[list[str]]]:
+    root = ET.fromstring(musicxml_text(next(DATA.rglob("schubert_die_stadt.mxl")).read_bytes()))
+    return root, signs_in_order(root)
+
+
+def signs_in_order(root: ET.Element) -> list[list[str]]:
+    return [re.findall(r"<(clef|note|rest|space)\b", measure) for measure in drawn(root).split("</measure>")]
+
+
+def test_clefs_keep_their_place_when_the_time_unit_changes_inside_the_bar():
+    root, shown = changes_of_clef()
+    for part in root.findall("part"):
+        divisions = int(next(part.iter("divisions")).text) * 4
+        finer = False
+        for measure in part.findall("measure")[1:]:
+            elements = list(measure)
+            clef = next((place for place, element in enumerate(elements) if element.find("clef") is not None and any(e.tag == "note" for e in elements[:place])), None)
+            for place, element in enumerate(elements):
+                if place == clef and not finer:
+                    element.insert(0, ET.fromstring(f"<divisions>{divisions}</divisions>"))
+                    finer = True
+                for length in [length for tag in ("duration", "offset") for length in element.iter(tag)] if finer else []:
+                    length.text = str(int(length.text) * 4)
+    assert signs_in_order(root) == shown
+
+
+def test_a_note_named_like_a_timed_clef_changes_nothing():
+    root, shown = changes_of_clef()
+    for place, note in enumerate(root.iter("note")):
+        note.set("id", f"clef-{place + 1}-at-1-1-per-{place % 2}")
+    assert signs_in_order(root) == shown

@@ -5,6 +5,7 @@ import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from fractions import Fraction
+from itertools import count
 from typing import Callable, Iterable
 
 SHIFTED_STOPS = 3
@@ -115,7 +116,7 @@ def _return_hairpin_stops(bars: list[ET.Element]) -> bool:
             closing[wedge.number] = wedge
             continue
         named = closing.pop(wedge.number, None)
-        if len(started) > 1 and named is started[-2] and wedge.side == started[-1].side:
+        if len(started) > 1 and named is started[-2] and (wedge if wedge.direction.get("placement") else named).side == started[-1].side:
             runs[-1].append(ShiftedStop(wedge, named, started[-1]))
         elif runs[-1]:
             runs[-1].append(ShiftedStop(wedge, named, started[-1]))
@@ -249,7 +250,7 @@ def _forward(length: Fraction, note: ET.Element) -> ET.Element:
 
 def _complete_beams(bars: list[ET.Element]) -> bool:
     changed = False
-    carried: set[str] = set()
+    carried: set[tuple[str, int]] = set()
     voices = [_voices(bar) for bar in bars]
     for bar, items_of, next_items_of in zip(bars, voices, [*voices[1:], {}]):
         repeats = bar.find("barline/repeat[@direction='backward']") is not None
@@ -264,10 +265,12 @@ def _complete_beams(bars: list[ET.Element]) -> bool:
     return changed
 
 
-def _voices(bar: ET.Element) -> dict[str, list[Item]]:
-    voices: dict[str, list[Item]] = {}
+def _voices(bar: ET.Element) -> dict[tuple[str, int], list[Item]]:
+    voices: dict[tuple[str, int], list[Item]] = {}
     for stretch in _stretches(bar):
-        voices.setdefault(stretch[0].note.findtext("voice", "1"), []).extend(stretch)
+        voice = stretch[0].note.findtext("voice", "1")
+        line = next(line for line in count() if (voice, line) not in voices or voices[voice, line][-1].end <= stretch[0].onset)
+        voices.setdefault((voice, line), []).extend(stretch)
     return voices
 
 
