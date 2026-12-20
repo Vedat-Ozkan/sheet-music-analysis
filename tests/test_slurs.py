@@ -1,3 +1,4 @@
+import math
 import re
 from pathlib import Path
 
@@ -21,12 +22,16 @@ SCORES = {
     "dvorak": DATA / "homr" / "dvorak-op8-1-p1.musicxml",
     "medtner": DATA / "homr" / "medtner-op26-2-p1.musicxml",
 }
+DAMAGED = {"choral-songs": DATA / "movements" / "choral-songs-02-invalid-page-1.mxl"}
 CURVE = re.compile(r'<g id="([^"]+)" class="(?:slur|tie)"[^>]*>(?:\s*<g id="bbox-[^"]*"[^>]*>.*?</g>)?\s*<path d="M([-\d.]+),([-\d.]+) C([-\d.]+),([-\d.]+) ([-\d.]+),([-\d.]+) ([-\d.]+),([-\d.]+)', re.S)
 HALF = re.compile(CURVE.pattern.replace('<g id="([^"]+)" class="(?:slur|tie)"', '<g (?:id="([^"]+)" class="slur"|class="slur id-([^" ]+) spanning")'), re.S)
 MUSIC = re.compile(r'class="(?:note|stem) bounding-box"[^>]*>\s*<rect x="([-\d.]+)" y="([-\d.]+)" height="([-\d.]+)" width="([-\d.]+)"')
+ACCIDENTAL = re.compile(MUSIC.pattern.replace("(?:note|stem)", "accid"))
+GRAZE = 1
 STRAIGHT = 0.04
 SPIKE = 0.6
 NEAR_ITS_NOTE = 250
+NEAR_ITS_END = 540
 
 
 class Drawing:
@@ -41,10 +46,9 @@ class Drawing:
 
         between_staves = slurs.untangle(toolkit, relayout)
         mei = toolkit.getMEI()
-        self.drawn_sides = {tag["xml:id"]: tag.get("curvedir") for tag in map(_attributes, re.findall(r"<slur\b[^>]*/>", mei))}
         self.pages = [toolkit.renderToSVG(page) for page in range(1, toolkit.getPageCount() + 1)]
-        self.finished = [slurs.redraw_at_line_breaks(page, between_staves) for page in self.pages]
-        self.curves = {id: _bows(*map(float, numbers)) for page in self.pages for id, *numbers in CURVE.findall(page)}
+        self.finished = [slurs.redraw(page, between_staves) for page in self.pages]
+        self.curves = {id: _bows(*map(float, numbers)) for page in self.finished for id, *numbers in CURVE.findall(page)}
         self.events = {event.id: event for measure in ScoreIndex(mei).measures for event in measure.events if event.pitch}
         for chord in re.finditer(r'<chord\b[^>]*xml:id="([^"]+)".*?</chord>', mei, flags=re.S):
             notes = [self.events[id] for id in re.findall(r'<note\b[^>]*xml:id="([^"]+)"', chord.group(0)) if id in self.events]
@@ -66,15 +70,28 @@ def broken_halves(pages):
                 yield first or later, bool(first), tuple(map(float, numbers)), music
 
 
-def through_music(is_start, curve, music):
+def whole_slurs(drawing):
+    broken = {later for page in drawing.finished for _, later, *_ in HALF.findall(page) if later}
+    for page in drawing.finished:
+        for id, *numbers in CURVE.findall(page):
+            if id in drawing.stated and id not in broken and all(drawing.ends(drawing.stated[id])):
+                yield *drawing.ends(drawing.stated[id]), tuple(map(float, numbers)), page
+
+
+def through(curve, boxes, near_ends):
     x0, y0, x1, y1, x2, y2, x3, y3 = curve
+    touching = 0
     for step in range(101):
         t = step / 100
         weights = (1 - t) ** 3, 3 * t * (1 - t) ** 2, 3 * t**2 * (1 - t), t**3
         x, y = (sum(w * value for w, value in zip(weights, values)) for values in ((x0, x1, x2, x3), (y0, y1, y2, y3)))
-        if (x - x0 if is_start else x3 - x) > NEAR_ITS_NOTE and any(left < x < left + width and top < y < top + height for left, top, height, width in music):
-            return True
-    return False
+        if not near_ends(x, y) and any(left < x < left + width and top < y < top + height for left, top, height, width in boxes):
+            touching += 1
+    return touching
+
+
+def through_music(is_start, curve, music):
+    return through(curve, music, lambda x, _: (x - curve[0] if is_start else curve[6] - x) <= NEAR_ITS_NOTE)
 
 
 def _attributes(tag):
@@ -88,7 +105,7 @@ def _bows(x0, y0, x1, y1, x2, y2, x3, y3):
 
 @pytest.fixture(scope="module", params=list(SCORES))
 def drawing(request):
-    path = SCORES[request.param]
+    path = (SCORES | DAMAGED)[request.param]
     if not path.exists():
         pytest.skip(f"{path.name} is not on this computer")
     return Drawing(path)
@@ -98,7 +115,7 @@ def test_a_slur_over_a_barline_stays_on_the_side_the_file_states(drawing):
     moved = []
     for id, tag in drawing.stated.items():
         first, last = drawing.ends(tag)
-        if "curvedir" in tag and first and last and first.measure < last.measure and id in drawing.curves and drawing.drawn_sides[id] != "mixed":
+        if "curvedir" in tag and first and last and first.measure < last.measure and id in drawing.curves:
             if (sum(drawing.curves[id]) > 0) != (tag["curvedir"] == "below"):
                 moved.append(f"bar {first.measure}, staff {first.staff}: {tag['curvedir']} in the file")
     assert not moved
@@ -132,3 +149,32 @@ def test_a_slur_over_a_line_break_clears_the_music_without_a_spike(drawing):
     halves = list(broken_halves(drawing.finished))
     assert not [id for id, is_start, curve, music in halves if through_music(is_start, curve, music)]
     assert not [id for id, _, curve, _ in halves if max(map(abs, _bows(*curve))) > SPIKE]
+
+
+def test_a_slur_between_staves_clears_the_music(drawing):
+    crossing = []
+    for first, last, curve, page in whole_slurs(drawing):
+        ends = curve[:2], curve[6:]
+        music = [tuple(map(float, box)) for box in MUSIC.findall(page)]
+        if first.staff != last.staff and through(curve, music, lambda x, y: any(math.dist((x, y), end) <= NEAR_ITS_NOTE for end in ends)) > GRAZE:
+            crossing.append(f"bar {first.measure}")
+    assert not crossing
+
+
+def test_a_slur_clears_the_accidentals(drawing):
+    crossing = []
+    for first, last, curve, page in whole_slurs(drawing):
+        accidentals = [tuple(map(float, box)) for box in ACCIDENTAL.findall(page)]
+        if first.staff == last.staff and through(curve, accidentals, lambda x, y: False):
+            crossing.append(f"bar {first.measure}, staff {first.staff}")
+    assert not crossing
+
+
+@pytest.mark.parametrize("drawing", [*SCORES, *DAMAGED], indirect=True)
+def test_a_redrawn_slur_starts_and_ends_at_the_same_notes(drawing):
+    moved = []
+    for drawn, finished in zip(drawing.pages, drawing.finished):
+        for (first, later, *before), (_, _, *after) in zip(HALF.findall(drawn), HALF.findall(finished)):
+            if any(abs(float(before[place]) - float(after[place])) > NEAR_ITS_END for place in (0, 6)):
+                moved.append(first or later)
+    assert not moved
