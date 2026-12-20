@@ -558,7 +558,7 @@ def test_a_careful_reading_id_says_what_it_is(tmp_path, monkeypatch):
     app.store.put(app.reading_key("QUICK1"), json.dumps({"pages": 3}).encode())
     steps = text_of(asyncio.run(app.mcp.call_tool("careful_reading", {"score_id": "QUICK1"})))
     reading_id = re.search(r"careful reading's own score_id \((\w+)\)", steps)[1]
-    for tool, arguments in (("draft_analysis", {}), ("careful_reading", {}),
+    for tool, arguments in (("draft_analysis", {}),
                             ("render_analysis", {"annotations": {"annotations": [{"type": "harmony", "at": {"measure": 1, "beat": 1}, "label": "i", "key": "e"}]}})):
         refused = asyncio.run(app.mcp.call_tool(tool, {"score_id": reading_id, **arguments}))
         assert refused.is_error and text_of(refused) == app.A_CAREFUL_READING_ID, tool
@@ -1907,6 +1907,70 @@ def test_a_yes_answered_with_careful_reading_goes_on_with_the_same_reading(chatg
     assert "are read and kept" not in someone_else and f"({reading})" not in someone_else
     monkeypatch.setattr(app, "caller", lambda: None)
     assert "are read and kept" not in text_of(asyncio.run(app.mcp.call_tool("careful_reading", {"score_id": "QUICK1"})))
+
+
+@pytest.mark.parametrize("pages", [2, 5])
+def test_careful_reading_with_the_running_readings_own_id_goes_on_with_that_reading(chatgpt_in_parts, pages):
+    reading, first = chatgpt_in_parts(pages)
+
+    def asked_with_its_own_id():
+        return text_of(asyncio.run(app.mcp.call_tool("careful_reading", {"score_id": reading})))
+
+    again = asked_with_its_own_id()
+    assert f"own score_id ({reading})" in again and "Where the sandbox still holds a page file" in again
+    assert again.replace(app.BEGUN["other"].format(but=""), "") == first
+    hand_in([one_bar_page(1), one_bar_page(2)], reading)
+    after = asked_with_its_own_id()
+    assert ("The careful reading with this id is finished: score_id" in after) == (pages == 2)
+    assert ("pages 1 and 2 are read and kept" in after) == (f"({reading})" in after) == (pages == 5)
+
+
+def asked_again(score_id):
+    steps = text_of(asyncio.run(app.mcp.call_tool("careful_reading", {"score_id": score_id})))
+    return re.search(r"own score_id \((\w+)\)", steps)[1], steps
+
+
+@pytest.mark.parametrize("by_own_id", [True, False])
+def test_a_one_go_reading_sent_back_names_the_page_to_read_again_when_it_is_asked_for_again(chatgpt_in_parts, monkeypatch, by_own_id):
+    monkeypatch.setattr(app, "caller", lambda: "person-1")
+    reading, _ = chatgpt_in_parts(2)
+    sent_back = text_of(hand_in([one_bar_page(1), one_bar_page(2, "C6")], reading))
+    assert "not stored yet" in sent_back
+    same, steps = asked_again(reading if by_own_id else "QUICK1")
+    assert same == reading and sent_back in steps
+    assert "it is kept, except for page 2, read again for the reason above: a finished list" in steps
+    assert "The careful reading is stored" in text_of(hand_in([one_bar_page(1), one_bar_page(2)], reading))
+    assert asked_again("QUICK1")[0] != reading
+
+
+def test_pages_nobody_could_read_are_read_again_when_the_reading_is_asked_for_again(chatgpt_in_parts, monkeypatch):
+    monkeypatch.setattr(app, "caller", lambda: "person-1")
+    reading, _ = chatgpt_in_parts(2)
+    hand_in(["NOT READ page=1: blurred", "NOT READ page=2: blurred"], reading)
+    assert "A page whose file says NOT READ is read again by a new helper." in asked_again("QUICK1")[1]
+
+
+@pytest.mark.parametrize("by_own_id", [True, False])
+@pytest.mark.parametrize("platform, pages, first, last", [("claude", 8, range(1, 7), (7, 8)), ("chatgpt", 4, (1, 2), (3, 4)), ("chatgpt", 5, (1, 2), (3, 4))])
+def test_a_reading_in_groups_whose_last_hand_in_was_sent_back_goes_on_with_those_pages(
+        reading_in_groups, monkeypatch, platform, pages, first, last, by_own_id):
+    monkeypatch.setattr(app, "CAREFUL_PLATFORMS", {platform})
+    monkeypatch.setattr(app, "platform", lambda ctx: platform)
+    monkeypatch.setattr(app, "caller", lambda: "person-1")
+    reading, _ = reading_in_groups(pages)
+    hand_in([one_bar_page(number) for number in first], reading)
+    sent_back = text_of(hand_in([one_bar_page(number, "C6") for number in last], reading))
+    assert sent_back.startswith("These pages are kept but not in the score yet")
+    same, steps = asked_again(reading if by_own_id else "QUICK1")
+    assert same == reading and sent_back in steps
+    owed = reading_record(reading)["sent_back"]
+    assert "under way: " + careful_pages.page_runs([number for number in (*first, *last) if number not in owed]) in steps
+    assert re.search(f"(Only|first) {careful_pages.page_runs(owed)}( for now|, with)", steps)
+    said = text_of(hand_in([f"READ AGAIN page={number}\n{one_bar_page(number)}" for number in last], reading))
+    assert f"measures 1 to {last[-1]}" in said
+    after, steps = asked_again(reading)
+    assert (after == reading) == (pages == 5) and "not in the score yet" not in steps
+    assert ("Only page 5 for now" in steps) == (pages == 5) == ("is finished: score_id" not in steps)
 
 
 @pytest.mark.parametrize("first, then, drawn, asks", [
