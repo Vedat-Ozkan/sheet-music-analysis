@@ -215,11 +215,8 @@ def render(
     spanned_bars = set().union(*(layout.spanned_bars for layout in drawn))
     with_key = key and results is None
 
-    def print_pages() -> list[str]:
-        left = min(system.left for layout in drawn for system in layout.systems)
-        right = max(system.right for layout in drawn for system in layout.systems) - (PRINT_RIGHT_MARGIN - SIDE_MARGIN) * UNIT
-        guide = page_key.height(drawn, left, right) if with_key else 0.0
-        toolkit.setOptions({**PRINT_OPTIONS, "pageMarginBottom": round(FOOT_MARGIN + guide / UNIT + KEY_GAP) if guide else PRINT_MARGIN})
+    def print_with(bottom_margin: int) -> list[PageLayout]:
+        toolkit.setOptions({**PRINT_OPTIONS, "pageMarginBottom": bottom_margin})
         toolkit.redoLayout()
         printed = draw_pages()
         shift, _, height = output_checks.page_frame(printed[0])
@@ -231,6 +228,20 @@ def render(
             toolkit.redoLayout()
             printed = draw_pages()
             toolkit.setOptions({key: options[key] for key in ("pageWidth", "pageHeight", "scale")})
+        return printed
+
+    def print_pages() -> list[str]:
+        left = min(system.left for layout in drawn for system in layout.systems)
+        right = max(system.right for layout in drawn for system in layout.systems) - (PRINT_RIGHT_MARGIN - SIDE_MARGIN) * UNIT
+        guide = page_key.height(drawn, left, right) if with_key else 0.0
+        room = round(FOOT_MARGIN + guide / UNIT + KEY_GAP) if guide else PRINT_MARGIN
+        printed = print_with(room)
+        for _ in range(3):
+            covered = page_key.covered(printed[-1], guide, FOOT_MARGIN * UNIT, KEY_GAP * UNIT) if guide else 0.0
+            if covered <= 0:
+                break
+            room += math.ceil(covered / UNIT)
+            printed = print_with(room)
         output_checks.report(output_checks.SYSTEM_INSIDE_PAGE, output_checks.systems_off_the_page(printed), "PDF")
         output_checks.check_drawing(printed, "PDF", analysed)
         for layout in printed:

@@ -257,6 +257,23 @@ def test_a_scan_whose_doubled_notes_emptied_a_beam_is_read_and_drawn():
     assert preview(score).page_count >= 1
 
 
+def test_a_reading_whose_top_staff_is_silent_keeps_its_bar_numbers():
+    root = ET.parse(Path(__file__).parent / "data/mozart-quartet-k155-reading.musicxml").getroot()
+    for note in root.find("part").iter("note"):
+        for pitch in note.findall("pitch"):
+            pitch.tag = "rest"
+            pitch.clear()
+        for mark in note.findall("chord") + note.findall("beam") + note.findall("notations") + note.findall("tie"):
+            note.remove(mark)
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w") as packed:
+        packed.writestr("score.xml", ET.tostring(root))
+    score = clean(archive.getvalue())
+    assert len(ET.fromstring(score).findall("part")) == len(root.findall("part")) - 1
+    for svg in engrave(score).svgs:
+        assert svg.count('class="mNum') >= svg.count('class="system"') - 1 > 0
+
+
 def test_a_reading_with_a_chord_note_that_starts_its_voice_is_drawn():
     score = (Path(__file__).parent / "data/grieg-op38-7-scan-reading-verovio-crashed-chord.musicxml").read_bytes()
     assert len(ScoreIndex(load_toolkit(score).getMEI()).measures) == 53

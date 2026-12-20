@@ -42,6 +42,10 @@ What changed for users, newest first. Numbers in brackets are entries in `docs/e
 - Not released yet: when a PDF opens with a single upbeat note that the reader took for bar 1, that bar is now 0, so the bars after it are no longer numbered one too high [325].
 - Not released yet: chord names are drawn with real flat and sharp signs (B♭m, not Bbm), and 13th and 11th chords with one number instead of two stacked digits [325].
 - Not released yet: the key at the foot of the PDF says that its numbered points are explained in the chat; before, it said "see below" with nothing below [325].
+- Not released yet: a score read from a PDF whose top staff is silent has its bar numbers again; before, it had none at all [328].
+- Not released yet: in the PDF download, chord labels on the last page no longer run into the key at the foot; the key gets more room, which can add a page [328].
+- Not released yet: a bracket for the left hand of a piano score, such as "pedal on E", stands between the staves and no longer runs through the notes of the right hand [328].
+- Not released yet: an "another reading" bracket that ends with a page no longer leaves a stray chord at the start of the next page [328].
 - Not released yet: in ChatGPT, someone who comes back on a later day is asked after their analysis what should be better, at most once in 30 days and not again after an answer; they can answer in the chat or in the box under the score, which is already open [320].
 - Not released yet: in ChatGPT, the careful reading of a PDF goes 2 pages at a time: the chat draws the analysis of those pages, says how much of the plan's usage 2 more pages can take, and reads on only after a yes; before, it read up to 20 pages at once and could use up a five-hour allowance before anything was handed in [318].
 - Not released yet: bars corrected between two parts of a careful reading are not lost: with every later part the chat is told each correction word for word and makes the confirmed ones again, also in a new chat, and also when a part is refused. A corrected bar made again is no longer shaded as misread because both hands got the same voice number [318].

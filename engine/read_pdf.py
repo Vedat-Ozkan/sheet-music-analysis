@@ -1293,6 +1293,8 @@ def _drop_noteless_parts(root: ET.Element) -> None:
     for part in noteless:
         root.remove(part)
         part_list.remove(part_list.find(f"score-part[@id='{part.get('id')}']"))
+    for numbering in root.find("part").iter("measure-numbering"):
+        numbering.text = "system"
 
 
 def _name_default_parts(root: ET.Element) -> None:

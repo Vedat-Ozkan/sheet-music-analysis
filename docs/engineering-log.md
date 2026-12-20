@@ -6883,6 +6883,40 @@ Over 1,128 stored readings (the test data, this week's users and older runs, sev
 **Limits.** The older rule for several notes (entry 298) is unchanged and still ignores rests: a full bar of rests that ends in two or more upbeat notes, misread as short, can become bar 0. Counting rests there lost a real pickup (Tchaikovsky Op. 37 No. 8, which opens with a rest), and the places alone do not tell the two apart. Every pickup these rules make stays shaded. A half-bar pickup with its notes spread out (another user's file, 68 against 146) is still bar 1.
 
 **Checks.** Pickup, text, notation, drawing, ChatGPT flow and same-file tests: 425 passed, 4 skipped. After the correction of the sign rule: the text, pickup, notation and drawing tests, 392 passed, 4 skipped; the ChatGPT flow and awkward-input tests, 449 passed, 2 expected failures. Pages of three users' scores were looked at before and after. A second session reviewed faults 1 to 4; its finding is under 3. A third look, at the pickup rule and the corrected sign rule, found the two faults told above. After fixing them: 413 passed, 4 skipped (pickup, text, notation, drawing, same file) and 449 passed, 2 expected failures (ChatGPT flow, awkward inputs). These last fixes are not reviewed. **NOT RUN:** the full suite (GitHub runs it), `tools/diff_check.py`, real chats.
+### 328. Four faults on the drawn page: bar numbers, the key of the PDF, the bracket of a lower staff, another reading at a page end (2026-12-19, branch `fix-page-layout`, nothing deployed)
+
+Found in the users' files of 13 to 19 December. Each was drawn again with the release set (867fc99) before anything was changed.
+
+| | Cause | Change |
+|---|---|---|
+| No bar numbers at all when the top staff is silent | The PDF reader writes "number every system" on the top part and "none" on all others. `_drop_noteless_parts` (`engine/read_pdf.py`) removes a part without notes, and the engraver looks only at the part that is now the first | The first part that is left gets "system" |
+| Chord labels printed over the key at the foot of the last PDF page | The foot margin was measured from the music. Labels pushed down by a low note or a dynamic sign go below it | `print_pages` (`engine/annotate.py`) measures how far the labels reach into the key's room (`page_key.covered`) and lays the pages out again with that much more margin, at most three times |
+| The bracket for the lower staff of a piano score runs through the upper staff | `_bracket_top` (`engine/overlay.py`) counted the bar lines that join both staves as things of the lower staff | What reaches from inside one staff into the other belongs to neither |
+| A small "I64" at the start of a new page, left over from an "another reading" bracket | Each page knew only its own chord labels. The page after the bracket took its first label for the bracket's end, and drew a piece 20 units wide with the chord again | The end and the chords are looked up among all labels of the piece; a piece that ends where a page begins is closed on the page before and not drawn again |
+
+**Before and after.**
+
+| | Before | After |
+|---|---|---|
+| Bar numbers on the user's full score (11 parts left, 32 bars) | 0 | 7, when the first part says "system" |
+| The same PDF, its first 2 pages read again with the PDF reader | not run | a number on the second system (the first never has one) |
+| Public scores with two staves or more where a bracket for staff 2 over the first bars runs through or above staff 1 | 12 of 12 | 0 of 12 |
+| The two users' piano pieces with such a bracket ("pedal on E", "A pedal") | through the notes | between the staves |
+| Labels over the key: user's piano piece, 2 pages | 2 of 3 labels | 0, still 2 pages |
+| Labels over the key: Brahms, "Frühlingstrost", bars 1-38, a label on each bar | yes | no |
+| "I64" under bar 7 of the choir piece | yes | no; the bracket at bar 5 is unchanged |
+
+**Got worse.** The Brahms example takes 9 printed pages instead of 8: the last system moves to a page of its own. Where labels came closer to the key than the planned gap, without touching it, the PDF is also laid out again: 4 of the part-length excerpts tried, all by 192 units or less and all still 1 page. The larger margin holds for every page of the PDF, because the engraver has one margin for all.
+
+**Still open.** A score read before this change keeps its missing bar numbers until the PDF is read again.
+
+**New checks**, each failing on 867fc99: a reading whose top staff is silent (`tests/test_read_pdf.py`); the bracket of staff 2 on the 13 awkward scores and the key under a full last page (`tests/test_awkward.py`); another reading at a page end, with the next chord at once or a bar later (`tests/test_annotate.py`). 36 test files for drawing, reading, corrections, careful reading, export and the chat flows, with the PDF reader switched on for all but the ten drawing files: 2,541 passed, 7 skipped, 3 expected failures, 0 failed.
+
+`tools/diff_check.py --base 867fc99 render`: 28 inputs, 0 changed.
+
+**Looked at full size:** the user pages of all four faults, before and after.
+
+**NOT RUN:** the full suite in one go (it runs on GitHub), a review by another model, the whole 21-page PDF through the PDF reader, a real Claude or ChatGPT chat.
 
 ## Reproducing
 
