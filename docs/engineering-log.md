@@ -6709,7 +6709,7 @@ Measured on 270 stored readings, 543 pages compared: 7 named, all 7 right. Besid
 
 **Review.** A second session found the false clefs of homr's readings and the shading that could not be cleared; both are fixed with tests. Left as they are: a tie in the rule about the usual sign still counts against the line (Poulenc, bars 16-18); bars of the line in which the doubted staff has no note are shaded too (21 of 175); and the sentence "The shaded bars (...)" names only the bars whose beats do not add up.
 
-**Checks.** CHECKS_HERE
+**Checks.** After the merge of `fix-shading-gaps`, with the real PDF reader: `tests/test_read_pdf.py`, `tests/test_correct.py` and `tests/test_correct_flow.py`: 250 passed; `tests/test_read_user_pdfs.py`: 6 passed. Without it: careful reading, the ChatGPT flow, homr's readings, the awkward files, pickups and the review of corrections: 1,443 passed, 25 skipped (need homr or the PDF reader), 2 expected failures. The new tests white out the last line of the Chopin prelude's PDF and read it, and correct two bars of the K. 155 quartet reading through the server's tool. The user's one-page piece, read again, is told its missing line after bar 9, and the song's first page was looked at: bars 18-22 are shaded and no others. **NOT RUN:** the full suite, `tools/diff_check.py`, homr itself, staging, real chats, a second review after the fixes; 84 of the 291 benchmark PDFs were not compared for missing lines. Readings stored before this change are not checked again for missing lines; they are read anew only when the reader's version name changes.
 
 ## Reproducing
 
