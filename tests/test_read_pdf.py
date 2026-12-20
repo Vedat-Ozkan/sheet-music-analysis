@@ -20,9 +20,9 @@ from PIL import Image
 from engine import tint
 from engine.overlay import Box, PageLayout
 from engine.performance import marked_index
-from engine.missing_staves import printed_staves, read_staves, systems_without_a_staff
-from engine.read_pdf import MOST_DRAWN_PIXELS, MUSIC_LOOKAHEAD, has_staves, pages_to_read, unread_pages, drawn_pixels, enlarged_for_interline, file_facts, is_scan, page_width_height, without_oversize_pages, text_meaning, PREVIEW_OPTIONS, SETTINGS, AudiverisRun, RawReading, ReadError, ScanTooSmall, audiveris_facts, audiveris_options, audiveris_read, bars_without_a_staff, clean, join_movements, notice, number_bars, open_pdf, preview, problem_spots, _problem_spots, read_pdf, uses_leland, without_slurs
-from engine.render import engrave, load_toolkit, noteless_beams
+from engine.missing_staves import bars_read_before_a_left_out_line, printed_staves, read_staves, systems_without_a_staff
+from engine.read_pdf import MOST_DRAWN_PIXELS, MUSIC_LOOKAHEAD, has_staves, pages_to_read, unread_pages, drawn_pixels, enlarged_for_interline, file_facts, is_scan, page_width_height, without_oversize_pages, text_meaning, PREVIEW_OPTIONS, SETTINGS, AudiverisRun, RawReading, ReadError, ScanTooSmall, audiveris_facts, audiveris_options, audiveris_read, bars_under_a_sign_of_one_line, bars_without_a_staff, clean, join_movements, notice, number_bars, open_pdf, preview, problem_spots, _problem_spots, read_pdf, shaded_bars, uses_leland, with_unread_staves_marked, without_slurs
+from engine.render import HOMR_READING, engrave, load_toolkit, noteless_beams, score_index
 from engine.score import ScoreIndex
 from engine.triplets import infer_triplets
 from engine.tuplet_rests import infer_tuplet_rests
@@ -169,10 +169,10 @@ def test_only_a_pdf_drawn_with_the_leland_font_is_read_with_leland_shapes():
 def test_names_the_bars_a_reading_likely_got_wrong():
     score = without_slurs(clean((Path(__file__).parent / "data/chopin_prelude_op28_no4_audiveris.mxl").read_bytes()))
 
-    assert problem_spots(score) == ([12, 18], False)
+    assert problem_spots(score) == ([11, 12, 18], False)
     assert b"<slur" not in score
     assert notice(score, False, []) == (
-        "This is what I read from your PDF; check it against your copy before I analyse it. Bars 12 and 18 (shaded) look "
+        "This is what I read from your PDF; check it against your copy before I analyse it. Bars 11, 12 and 18 (shaded) look "
         "misread: the beats don't add up, or notes that should line up don't. "
         "Slurs are not read, because they are often misread from PDFs."
     )
@@ -277,7 +277,7 @@ def test_a_reading_whose_top_staff_is_silent_keeps_its_bar_numbers():
 def test_a_reading_with_a_chord_note_that_starts_its_voice_is_drawn():
     score = (Path(__file__).parent / "data/grieg-op38-7-scan-reading-verovio-crashed-chord.musicxml").read_bytes()
     assert len(ScoreIndex(load_toolkit(score).getMEI()).measures) == 53
-    assert problem_spots(score)[0] == []
+    assert problem_spots(score)[0] == [15, 52]
 
 
 def test_fractional_durations_do_not_backup_before_the_bar():
@@ -299,7 +299,7 @@ def test_kinkel_reading_missing_notes_is_not_chosen():
 def test_preview_shades_the_named_bars_and_does_not_ring_the_double_sharp():
     score = without_slurs(clean((Path(__file__).parent / "data/chopin_prelude_op28_no4_audiveris.mxl").read_bytes()))
     svg = preview(score).svgs[0]
-    assert svg.count('fill="#FFE066" fill-opacity="0.35"') == 2
+    assert svg.count('fill="#FFE066" fill-opacity="0.35"') == 3
     assert "#B07800" not in svg
     assert {str(n) for n in range(2, 25)} <= set(re.findall(r'<(?:text|tspan)[^>]*>(\d+)</', svg))
 
@@ -365,6 +365,104 @@ def test_a_reading_without_a_time_signature_is_checked_against_its_most_common_b
     assert _problem_spots(score, timing=False)[0]
     assert ("No time signature was read, so bars were checked against the most common bar length. "
             "The shaded bars") in notice(score, True, [])
+
+
+QUARTER, HALF, WHOLE = 1, 2, 4
+NOTE_NAMES = {QUARTER: "quarter", HALF: "half", WHOLE: "whole"}
+CLEFS = ('<staves>2</staves><clef number="1"><sign>G</sign><line>2</line></clef>'
+         '<clef number="2"><sign>F</sign><line>4</line></clef>')
+
+
+def piano(bars: list[tuple[list, list]], *, metre_at: int | None = 1, new_lines: tuple[int, ...] = ()) -> bytes:
+    def line(events, staff):
+        return "".join(
+            f"<note>{event}<duration>{length}</duration><voice>{voice}</voice><type>{NOTE_NAMES[length]}</type><staff>{staff}</staff></note>"
+            for event, length, voice in events)
+
+    def bar(number, staves):
+        metre = "<time><beats>4</beats><beat-type>4</beat-type></time>" if number == metre_at else ""
+        divisions, clefs = ("<divisions>1</divisions>", CLEFS) if number == 1 else ("", "")
+        new_line = '<print new-system="yes"/>' if number in new_lines else ""
+        upper, lower = staves
+        back = sum(length for _, length, _ in upper)
+        backup = f"<backup><duration>{back}</duration></backup>" if back and lower else ""
+        return (f'<measure number="{number}">{new_line}<attributes>{divisions}{metre}{clefs}</attributes>'
+                f"{line(upper, 1)}{backup}{line(lower, 2)}</measure>")
+
+    return ('<score-partwise><part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list><part id="P1">'
+            + "".join(bar(number, staves) for number, staves in enumerate(bars, start=1)) + "</part></score-partwise>").encode()
+
+
+def sounding(*lengths, voice=1, step="C"):
+    return [(f"<pitch><step>{step}</step><octave>4</octave></pitch>", length, voice) for length in lengths]
+
+
+BOTH_HANDS = (sounding(HALF, HALF), sounding(WHOLE, voice=5))
+
+
+@pytest.mark.parametrize("misread", [
+    (sounding(HALF), sounding(WHOLE, voice=5)),
+    (sounding(HALF, HALF), []),
+    ([], sounding(QUARTER, QUARTER, HALF, voice=5)),
+    ([], [('<rest measure="yes"/>', WHOLE, 5)]),
+], ids=["short", "lower-empty", "upper-empty", "empty-over-a-rest"])
+def test_a_bar_where_one_staff_is_not_filled_is_shaded(misread):
+    assert problem_spots(piano([BOTH_HANDS, misread, BOTH_HANDS])) == ([2], False)
+
+
+def test_a_staff_the_print_leaves_empty_throughout_is_not_shaded():
+    upper_only = (sounding(HALF, HALF), [])
+    assert problem_spots(piano([upper_only] * 4)) == ([], False)
+
+
+def test_parts_with_different_time_signatures_at_the_same_time_are_not_shaded():
+    def part(name, beats, beat_type, length, dot):
+        note = (f"<note><pitch><step>C</step><octave>5</octave></pitch><duration>{length}</duration>"
+                f"<voice>1</voice><type>quarter</type>{dot}</note>")
+        metre = f"<attributes><divisions>2</divisions><time><beats>{beats}</beats><beat-type>{beat_type}</beat-type></time></attributes>"
+        return f'<part id="{name}">' + "".join(
+            f'<measure number="{number}">{metre if number == 1 else ""}{note * 3}</measure>' for number in range(1, 5)) + "</part>"
+
+    score = ('<score-partwise><part-list><score-part id="P1"><part-name>Voice</part-name></score-part>'
+             '<score-part id="P2"><part-name>Piano</part-name></score-part></part-list>'
+             + part("P1", 3, 4, 2, "") + part("P2", 9, 8, 3, "<dot/>") + "</score-partwise>").encode()
+    assert problem_spots(score) == ([], False)
+
+
+def test_a_staff_lost_for_a_whole_line_is_shaded():
+    upper_only = (sounding(HALF, HALF), [])
+    assert problem_spots(piano([BOTH_HANDS, BOTH_HANDS, upper_only, upper_only], new_lines=(3,))) == ([3, 4], False)
+
+
+def test_a_bar_with_both_hands_written_on_one_staff_is_not_shaded():
+    score = piano([BOTH_HANDS, (sounding(HALF, HALF), sounding(HALF, HALF, voice=5)), BOTH_HANDS])
+    two_voices = score.replace(b"<voice>5</voice><type>half</type><staff>2</staff>", b"<voice>5</voice><type>half</type><staff>1</staff>")
+    assert two_voices != score
+    assert problem_spots(two_voices) == ([], False)
+
+
+def test_an_empty_staff_beside_two_voices_of_which_one_is_too_short_is_shaded():
+    score = piano([BOTH_HANDS, ([], [*sounding(QUARTER, voice=6), *sounding(WHOLE, voice=5)]), BOTH_HANDS])
+    short_voice = b"<voice>6</voice><type>quarter</type><staff>2</staff></note>"
+    overlaid = score.replace(short_voice, short_voice + b"<backup><duration>1</duration></backup>")
+    assert overlaid != score
+    assert problem_spots(overlaid) == ([2], False)
+
+
+def test_a_short_first_bar_with_both_staves_equally_short_is_not_shaded():
+    pickup = (sounding(QUARTER), sounding(QUARTER, voice=5))
+    score = piano([pickup, BOTH_HANDS, BOTH_HANDS]).replace(b'<measure number="1">', b'<measure number="0" implicit="yes">')
+    assert problem_spots(score) == ([], False)
+
+
+def test_bars_before_the_first_time_signature_that_was_read_are_checked():
+    too_long = (sounding(HALF, HALF, HALF), sounding(WHOLE, HALF, voice=5))
+    assert problem_spots(piano([BOTH_HANDS, too_long, BOTH_HANDS, BOTH_HANDS, BOTH_HANDS], metre_at=5)) == ([2], False)
+
+
+def test_bars_before_the_first_time_signature_with_no_usual_length_are_not_shaded_for_their_length():
+    free = [(sounding(*[QUARTER] * beats), sounding(*[QUARTER] * beats, voice=5)) for beats in (3, 5, 4, 3, 6, 2, 7)]
+    assert problem_spots(piano([*free, BOTH_HANDS], metre_at=8)) == ([], False)
 
 
 def test_clean_gives_a_part_the_first_bar_the_reader_left_out_as_a_silent_bar():
@@ -844,10 +942,81 @@ def test_a_system_read_with_one_staff_less_than_printed_is_found():
     assert systems_without_a_staff(printed, systems) == [systems[2]["positions"]]
 
 
+@pytest.mark.skipif(not os.path.exists(AUDIVERIS), reason="Audiveris is not installed; set AUDIVERIS")
+def test_a_last_line_that_was_not_read_is_told():
+    whole = (Path(__file__).parent / "data/chopin-28-4-mutopia.pdf").read_bytes()
+    pdf = pikepdf.open(io.BytesIO(whole))
+    width, height = page_width_height(pdf.pages[0])
+    printed = printed_staves(whole, 1)[0]
+    last_line = height - (printed["systems"][-1]["tops"][0] - 4 * printed["space"]) * width / notetool.PAGE_WIDTH
+    pdf.pages[0].contents_add(b"q", prepend=True)
+    pdf.pages[0].contents_add(f"Q q 1 g 0 0 {width} {last_line} re f Q".encode())
+    sink = io.BytesIO()
+    pdf.save(sink)
+    reading = read_pdf(sink.getvalue(), audiveris=AUDIVERIS)
+    last_read = score_index(reading.musicxml).measures[-1].printed
+    told = notice(with_unread_staves_marked(reading, whole).musicxml, False, [])
+    assert f"A whole line of music printed after bar {last_read} in your copy was not read, so that music is left out." in told
+
+
+@pytest.mark.skipif(not os.path.exists(AUDIVERIS), reason="Audiveris is not installed; set AUDIVERIS")
+def test_the_bar_before_a_left_out_line_is_found():
+    printed = printed_staves((Path(__file__).parent / "data/chopin-28-4-mutopia.pdf").read_bytes(), 1)[0]
+    systems = read_staves(chopin_reading())[0]
+    assert bars_read_before_a_left_out_line(printed, systems) == []
+    assert bars_read_before_a_left_out_line(printed, [*systems[:2], *systems[3:]]) == [systems[1]["positions"][-1]]
+
+
+def test_a_line_read_without_its_key_signature_is_told_and_shaded():
+    score = (Path(__file__).parent / "data/mozart-quartet-k155-reading.musicxml").read_bytes()
+    assert bars_under_a_sign_of_one_line(score) == [7, 8, 9, 10, 11, 12]
+    assert ("Bars 7, 8, 9, 10 and 2 more (shaded) may have wrong notes: the clef or the key signature (the sharps or flats at the "
+            "start of the line) that I read there is not the one I read on the lines before and after.") in notice(score, False, [])
+    assert set(shaded_bars(score, [])) >= {7, 8, 9, 10, 11, 12}
+
+
+LOWER_CLEF = '<clef number="2"><sign>{}</sign><line>{}</line></clef>'
+
+
+def lines_of_two_bars(changes: dict[int, str]) -> bytes:
+    score = ET.fromstring(piano([BOTH_HANDS] * 8, new_lines=(3, 5, 7)))
+    for number, signs in changes.items():
+        attributes = score.find(f"part/measure[@number='{number}']/attributes")
+        attributes.extend(ET.fromstring(f"<signs>{signs}</signs>"))
+    return ET.tostring(score)
+
+
+def test_a_clef_that_differs_for_one_line_is_doubted():
+    score = lines_of_two_bars({3: LOWER_CLEF.format("G", 2), 5: LOWER_CLEF.format("F", 4)})
+    assert bars_under_a_sign_of_one_line(score) == [3, 4]
+
+
+def test_a_clef_that_differs_for_one_line_is_not_doubted_in_a_homr_reading_which_never_holds_a_clef_at_a_line_end():
+    score = lines_of_two_bars({3: LOWER_CLEF.format("G", 2), 5: LOWER_CLEF.format("F", 4)})
+    by_homr = score.replace(b"<part-list>", f"<identification><encoding><software>{HOMR_READING}</software></encoding></identification><part-list>".encode())
+    assert by_homr != score and bars_under_a_sign_of_one_line(by_homr) == []
+
+
+def test_a_clef_that_is_printed_again_at_the_end_of_the_line_is_not_doubted():
+    score = ET.fromstring(lines_of_two_bars({3: LOWER_CLEF.format("G", 2)}))
+    ET.SubElement(score.find("part/measure[@number='4']"), "attributes").append(ET.fromstring(LOWER_CLEF.format("F", 4)))
+    assert bars_under_a_sign_of_one_line(ET.tostring(score)) == []
+
+
+@pytest.mark.parametrize("double_bars, doubted", [((), [3, 4]), ((2, 4), [])], ids=["no-double-bar", "a-section-of-its-own"])
+def test_a_key_signature_of_one_line_is_doubted_unless_double_bars_set_the_line_apart(double_bars, doubted):
+    flats = "<key><fifths>-4</fifths></key>"
+    score = ET.fromstring(lines_of_two_bars({1: flats, 3: "<key><fifths>0</fifths></key>", 5: flats}))
+    for number in double_bars:
+        score.find(f"part/measure[@number='{number}']").append(
+            ET.fromstring('<barline location="right"><bar-style>light-light</bar-style></barline>'))
+    assert bars_under_a_sign_of_one_line(ET.tostring(score)) == doubted
+
+
 def test_bars_missing_a_staff_are_told_and_shaded():
     root = ET.fromstring(without_slurs(clean((Path(__file__).parent / "data/chopin_prelude_op28_no4_audiveris.mxl").read_bytes())))
     ET.SubElement(root.find("part/measure[@number='5']"), "bookmark", id="unread-staff-5")
     score = ET.tostring(root)
     assert bars_without_a_staff(score) == [5]
     assert "Bar 5 is missing a staff that is printed in your copy, so that music is left out (shaded)." in notice(score, False, [])
-    assert preview(score).svgs[0].count('fill="#FFE066" fill-opacity="0.35"') == 3
+    assert preview(score).svgs[0].count('fill="#FFE066" fill-opacity="0.35"') == 4

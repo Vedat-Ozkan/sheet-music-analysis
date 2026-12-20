@@ -1,6 +1,5 @@
 import io
 import os
-import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 
@@ -8,7 +7,7 @@ import pikepdf
 import pypdfium2
 import pytest
 
-from engine import from_notes, printed_numbers, read_homr
+from engine import from_notes, read_homr
 from engine import read_pdf as pdf_reader
 from engine.render import score_index
 from engine.score import PositionError

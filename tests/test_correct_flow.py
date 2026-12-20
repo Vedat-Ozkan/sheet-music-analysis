@@ -1,11 +1,13 @@
 import asyncio
 import base64
 import json
+import re
 from pathlib import Path
 
 import pytest
 
 from engine import correct
+from engine.read_pdf import problem_spots, shaded_bars
 from engine.render import load_toolkit
 from engine.score import ScoreIndex
 from server import app
@@ -30,6 +32,28 @@ def check_correction(after):
     signature = lambda bar: [(e.staff, e.onset, e.duration, e.pitch) for e in bar.events]
     assert [signature(m) for m in old.measures if m.number != 18] == [
         signature(m) for m in new.measures if m.number != 18]
+
+
+def test_replacing_the_bars_of_a_line_read_without_its_key_signature_takes_their_shading_away(tmp_path, monkeypatch):
+    monkeypatch.setattr(app, 'store', app.LocalStore(tmp_path))
+    score = (ROOT / 'tests/data/mozart-quartet-k155-reading.musicxml').read_bytes()
+    app.store.put('scores/QUARTET', score)
+    app.store.put(app.shaded_key('QUARTET'), json.dumps(shaded_bars(score, problem_spots(score)[0])).encode())
+
+    def corrected(score_id, bar):
+        text = correct.bars_from_musicxml(app.store.get(f'scores/{score_id}'), bar, part='P4')
+        sharpened = re.sub(r'\b([FC])(\d)', r'\1#\2', text)
+        assert sharpened != text
+        result = asyncio.run(app.mcp.call_tool('correct_bars', {'score_id': score_id, 'replacement_bars': sharpened, 'part': 'P4'}))
+        assert not result.is_error, result.content
+        return result.structured_content['score_id']
+
+    lost_key, uneven = set(range(7, 13)), set(problem_spots(score)[0])
+    assert set(asyncio.run(app.shaded_bars('QUARTET'))) >= lost_key
+    once = corrected('QUARTET', 10)
+    assert set(asyncio.run(app.shaded_bars(once))) & lost_key == lost_key - ({10} - uneven)
+    twice = corrected(once, 11)
+    assert set(asyncio.run(app.shaded_bars(twice))) & lost_key == lost_key - ({10, 11} - uneven)
 
 
 def test_server_correct_real_triplet_and_draft_score_loading(tmp_path, monkeypatch):

@@ -332,6 +332,11 @@ def _voice_numbers(labels, written: set[tuple[int, int]]) -> dict[tuple[int, int
     return numbers
 
 
+def bars_named(score: bytes, corrected: str) -> set[int]:
+    index = score_index(score)
+    return {index.bar(notes.bar_line_name(line)).number for line in map(str.strip, corrected.splitlines()) if line.startswith("m")}
+
+
 def replace_bars(score: bytes, corrected: str, *, part: str | None = None) -> bytes:
     root, selected, index = _read(score, part)
     corrected = corrected.strip()

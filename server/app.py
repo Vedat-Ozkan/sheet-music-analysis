@@ -2953,7 +2953,8 @@ async def correct_bars(
                 await anyio.to_thread.run_sync(store.put, partial_key(code), json.dumps({**partial, "part_read": part_read}).encode())
                 await anyio.to_thread.run_sync(remember_correction, part_read, {"part": part, "bars": replacement_bars.strip()})
             if (shaded := await anyio.to_thread.run_sync(store.get, shaded_key(score_id))) is not None:
-                uneven = pdf_reader.shaded_bars(after, (await in_turn(pdf_reader.problem_spots, after))[0])
+                replaced = await in_turn(correct.bars_named, before, replacement_bars)
+                uneven = pdf_reader.shaded_bars(after, (await in_turn(pdf_reader.problem_spots, after))[0], replaced)
                 flagged = pdf_reader.shaded_bars(before, (await in_turn(pdf_reader.problem_spots, before))[0])
                 uneven = set(uneven) - (set(flagged) - set(json.loads(shaded)))
                 doubted = json.loads(await anyio.to_thread.run_sync(store.get, doubted_key(score_id)) or b"[]")

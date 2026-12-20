@@ -6952,6 +6952,71 @@ Among them: 105-133, 66-118, 252 to 361, 279-306, 56-75, 58-72, pickups 1-101, 1
 **Together with `fix-careful-kit`** (a split bar's two parts get one m number): that joins the bars first, this names the joined ones; a `no=` on a second part is dropped. Both merged in a throwaway copy: two text conflicts (`note_rules.py`, `reader.md`, keep both sides), 1,381 tests passed, among them a hymn with split bars and printed numbers.
 
 **Checks.** `tests/test_printed_numbers.py`, 32 tests, two with the real PDF reader and one with homr. NOT RUN: a chat reading pages with the new `no=` instruction, the live cards, the other areas of `tools/diff_check.py`, the full suite.
+### 322. A bar is shaded when one of its staves is not filled, and bars before the first time signature are checked (2026-12-19, branch `fix-shading-gaps`, nothing deployed)
+
+**Seen.** In a user's 12-page piano score, 2/4 was first read at bar 20. Bars 1 to 19 carried no shade, though at least nine of them had lost a staff or part of one. Later bars with an empty staff, and a bar of another user's score whose dotted half note had lost its dot, were unshaded too, because the other hand filled the bar.
+
+**Cause.** `_problem_spots` judged a bar by its longest voice, and dropped every bar that had no known length. Both compare the bar with a time signature and never its staves with each other.
+
+**Change.** Every staff of a bar must be filled, by notes or rests, from the start of the bar to the end of its longest staff. No time signature is needed for that. Parts that stand in different time signatures at the same time are not compared with each other. A staff is excused when
+
+- it is blank through the whole piece (a worksheet with an empty bass staff),
+- it has a whole-bar rest,
+- its own voice goes on in the neighbouring staff, or
+- it is empty and two voices of the neighbouring staff last to the end of the bar, so both hands are written there.
+
+Bars before the first time signature that was read are also compared with the commonest bar length among them, if more than half of them have it. The staff check only shades; it does not take part in choosing between two readings.
+
+**Measured against answer keys.** "Only a rest" means that all notes are right and a printed rest is missing.
+
+| Readings with a key | Bars | Shaded before | Newly shaded | Notes or lengths wrong | Only a rest missing | Bar is right |
+|---|---|---|---|---|---|---|
+| 291, stored 4 November | 10,028 | 1,827 | 335 | 182 | 118 | 35 (10%) |
+| 221, stored 7 November, same pieces | 9,660 | 1,710 | 276 | 136 | 105 | 35 (13%) |
+
+No bar lost its shade. Of the scans' 87 new bars, 1 is right. Run on the 236 correct scores themselves, the new checks shade 17 bars, all in one Debussy song, *Le jet d'eau*. It prints 3/4 for the voice over 9/8 for the piano, and leaves out rests inside the piano part: in bar 2 the left hand starts in the middle of the bar with nothing printed before it. The first is handled (see the review below); the second cannot be told from lost music, so the 17 bars stay shaded.
+
+**Measured on users' readings** (57 from 13 to 19 December, 3,743 bars): 1,519 bars shaded before, 135 more now, 55 of them in the 12-page score. 74 of the new bars were looked at beside the print; 72 could be compared. 70 are misread, about 23 of them by a lost rest only. 2 are right: the print leaves the rest of the staff blank.
+
+277 more stored readings from November and December (11,420 bars, some of them the same score twice) gain 635. The two scores that gain most, 54 and 38 bars, were sampled: all 16 bars looked at are misread.
+
+**What got worse.** More yellow: 3 of the 57 users' readings and 26 of the 291 (mostly single lines of 3 to 7 bars) pass the half at which the chat says that much of the reading is doubtful. Prints that leave out rests get false shading; in the answer-key readings the Debussy song has most of it. An upbeat or a last bar with notes in one hand only, and nothing printed in the other staff, is shaded too.
+
+**Running cost.** The choice between two readings counts bad bars and lets the second reading go on when the first has more than 3. The only part of this change it sees is the bars before the first time signature. Of 666 stored readings, 1 goes from 3 or fewer to more (a single page, 3 to 8).
+
+**Tried and dropped.** Excusing a staff that is blank for one line: it hid bars 1, 2 and 37 of the 12-page score. Taking the commonest length without a majority: a score with bars of every length went from 4 to 73 bad bars. Reporting short bars in a score without any time signature when most bars agree: of 10 new bars on the benchmark 9 were right.
+
+**Still unshaded.** Three lost dots in a 16-bar exercise whose time signature was not read and whose bass staff is blank: nothing on the page is left to compare with.
+
+In the 12-page score, bars 1, 2, 3, 5, 6, 9, 10, 12, 16 and 19 are now shaded. Bars 11, 13, 14 and 15 are still not: each was read at half its length, with nothing in the bar that runs longer. Before the first time signature a short bar is not reported, and three of them would also pass as two halves of one bar.
+
+**Review.** A cold reviewer set 127 newly shaded user bars beside the print: 74 have wrong notes or lengths or a lost staff, 51 have all notes right and only a printed rest missing (45 of them in the 12-page score and its overlapping copies), 2 are right. It found that a correct score with a 3/4 voice over a 9/8 piano had every bar shaded, because the bar's end was taken from the longest staff of all parts. Staves are now compared only within parts of the same bar length, with that score as a test. That changed none of the counts. It also found that two voices excused an empty staff even when one of them was too short; both must now last to the end of the bar. That shades 5 more bars in the 291 readings, all misread, and bar 3 of the 12-page score. The counts above are those after both fixes.
+
+**Checks.** `tests/test_read_pdf.py`: 152 passed, 19 skipped (need the PDF reader). The Chopin Prelude reading in the test data gains bar 11, where the dotted half note of the melody is missing, and the Grieg reading bars 15 and 52, where dots and a grace note are lost; both tests had expected no shade there. The same file's 29 tests on the Chopin, Haydn, Kinkel and engraved pages with the real reader: passed. `tests/test_awkward.py`: passed. Correcting, corrections under review, carried state, triplets, tuplet rests, structured results, the picture check, the ChatGPT flow and the tool's own tests: 295 passed. All of these were run after both fixes. **NOT RUN:** the full suite, `tools/diff_check.py`, the careful-reading and user-PDF tests, real chats, staging, a second review after the fix.
+
+### 329. A line read under a key signature or clef of its own, and a whole line that was not read, are told to the user (2026-12-19, branch `fix-lost-lines`, nothing deployed)
+
+**Seen.** In users' PDF readings: four flats and the bass clef lost for one line and back on the next (18-22 of a song), one of three sharps lost for one line (7-12 of Mozart K. 331, after which the analysis said D major), and the last line of a one-page piece, its closing chord, missing. No bar was shaded and nothing was said.
+
+**Key signature or clef of one line.** `engine/line_signs.py` compares the signs each staff opens its lines with. A line is doubted when a staff opens it with another key signature or clef than it had at the end of the line before, the next line goes back to the old one, and nothing announces it: a real clef change is printed at the end of the line before, so the reading already has it there, and a real key change stands at a double bar. A sign that more lines of the piece open with than the one around it is not doubted. The bars are shaded and named: "Bars 18, 19, 20, 21 and 1 more (shaded) may have wrong notes: the clef or the key signature (the sharps or flats at the start of the line) that I read there is not the one I read on the lines before and after." The owner has not approved these words.
+
+Measured on 383 stored readings (291 benchmark, the users' readings, test data): 33 lines in 19 readings. 31 of them were compared with the print: in 27 the sign is misread, 2 are false (one user's score, where the lines around the named one are the misread ones) and 2 could not be decided (a photographed band score). Without the rule about the more usual sign there were at least 4 more false ones.
+
+**Scans read by homr** are judged by key signature only. homr never writes the clef that stands at the end of a line, so a real one-line change of clef looks like a misread one: 2 of 4 named lines in 44 of its readings were false (found by the review). Now none of the 44 is named, and one misread clef among them is not told either.
+
+**A corrected bar loses this shading.** The key signature itself cannot be corrected in the chat, so the rule would name the line for ever. `correct_bars` takes the bars the user replaced out of it, also when the replacement repeats the bar as it was. It does not ask which part was replaced.
+
+**A whole line not read.** `engine/missing_staves.py` already matched the staves printed on a page with those in the reading (entry 316), but a printed line of which no staff was read belonged to no bar and was dropped. It is now told: "A whole line of music printed after bar 9 in your copy was not read, so that music is left out." No bar is shaded, since those that were read are not in doubt. The words are not approved. A printed group counts only if another line on the page has as many staves; that keeps out a blank staff under an exercise, the one false find.
+
+Measured on 270 stored readings, 543 pages compared: 7 named, all 7 right. Besides the user's piece they are benchmark pieces whose last line is a single short bar, a fault of the reader that was not known.
+
+**Still not told.** The song of eight lines of which one was read: its staff lines are so pale that our own tracing finds two of them. More than 3 staves missing on a page, so a lost line of a quartet. A wrong sign that stays for several lines, stands on the last line, or changes at a double bar. Readings by homr, which have no layout.
+
+**Double sharps read as naturals: tried, left out.** The user's PDF draws its signs as plain shapes, so no font names them. A rule on the notes alone (a natural on a step the key signature sharpens, beside the sharpened step above) finds bars of that user's nocturne, but also 49 bars in 236 correct scores and 48 in the 291 benchmark readings, so nearly all its warnings would be false.
+
+**Review.** A second session found the false clefs of homr's readings and the shading that could not be cleared; both are fixed with tests. Left as they are: a tie in the rule about the usual sign still counts against the line (Poulenc, bars 16-18); bars of the line in which the doubted staff has no note are shaded too (21 of 175); and the sentence "The shaded bars (...)" names only the bars whose beats do not add up.
+
+**Checks.** After the merge of `fix-shading-gaps`, with the real PDF reader: `tests/test_read_pdf.py`, `tests/test_correct.py` and `tests/test_correct_flow.py`: 250 passed; `tests/test_read_user_pdfs.py`: 6 passed. Without it: careful reading, the ChatGPT flow, homr's readings, the awkward files, pickups and the review of corrections: 1,443 passed, 25 skipped (need homr or the PDF reader), 2 expected failures. The new tests white out the last line of the Chopin prelude's PDF and read it, and correct two bars of the K. 155 quartet reading through the server's tool. The user's one-page piece, read again, is told its missing line after bar 9, and the song's first page was looked at: bars 18-22 are shaded and no others. **NOT RUN:** the full suite, `tools/diff_check.py`, homr itself, staging, real chats, a second review after the fixes; 84 of the 291 benchmark PDFs were not compared for missing lines. Readings stored before this change are not checked again for missing lines; they are read anew only when the reader's version name changes.
 
 ## Reproducing
 
