@@ -6950,7 +6950,7 @@ Measured on 383 stored readings (291 benchmark, the users' readings, test data):
 |---|---|---|---|
 | 93 users' PDFs read again with the real reader (1 more is refused as too small) | 2 | 2 | 0 |
 | 291 stored benchmark readings | 15 | 15 | 0 |
-TESTDATA_ROW
+| 43 PDFs of the test data read again with the real reader (3 more are refused as too small) | 2 | 2 | 0 |
 
 The two users' pieces are the one-page piece (after bar 9) and a photographed Mozart page. On that page the last line is missing, as told, but the first is missing too and is not mentioned: the lines stand at equal distances, so the match cannot say which of them were read. All 15 benchmark finds are a short last line that the reader dropped. One more such line is not told, a Webern ending of hollow notes only, because only filled note heads are looked for.
 
