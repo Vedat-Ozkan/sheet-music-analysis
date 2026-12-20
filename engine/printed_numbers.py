@@ -23,7 +23,7 @@ BARS_MISCOUNTED = 2
 STAFF_TENTHS = 40
 
 
-def as_printed(names: list[str], printed: dict[int, int], first_line: int, short_opening: bool) -> list[str] | None:
+def as_printed(names: list[str], printed: dict[int, int], first_line: int, short_opening: bool, silent: set[int]) -> list[str] | None:
     counted = [int(name) if name.isdigit() else None for name in names]
     opening = counted[0]
     moves = {bar: number - counted[bar] for bar, number in sorted(printed.items()) if counted[bar] is not None}
@@ -39,8 +39,11 @@ def as_printed(names: list[str], printed: dict[int, int], first_line: int, short
         return None
     first = next(iter(moves))
     before = moves[first]
-    if first >= first_line > before and not _pickup_moves(opening, before, short_opening):
+    starts_in_the_middle = before >= first_line and not any(bar < first for bar in {*silent, *printed})
+    if first >= first_line and not starts_in_the_middle and not _pickup_moves(opening, before, short_opening):
         before = 0
+    if counted[first] + before - printed[first] > BARS_MISCOUNTED:
+        return None
     if opening + before < (0 if short_opening else 1) or starts_again and opening + before > 1:
         return None
     return _named(names, counted, moves, before)

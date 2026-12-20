@@ -1368,17 +1368,18 @@ def _right_hand(text: str) -> bool:
     return bool(_RIGHT_HAND.match(text)) and (text == "p" or not _DYNAMIC.match(text))
 
 
-def _share_numbers_of_split_bars(root: ET.Element) -> None:
+def _share_numbers_of_split_bars(root: ET.Element, unnumbered_lines: set[int] = frozenset()) -> None:
     parts = root.findall("part")
     divisions = [int(part.findtext("measure/attributes/divisions") or 1) for part in parts]
-    shift, full, before = 0, None, None
-    for bars in zip(*(part.findall("measure") for part in parts)):
+    shift, full, before, pickup = 0, None, None, None
+    for position, bars in enumerate(zip(*(part.findall("measure") for part in parts))):
         full = _full_bar(bars[0]) or full
         length = max(Fraction(_bar_length(bar), each) for bar, each in zip(bars, divisions))
         if shift:
             for bar in bars:
                 _shift_number(bar, -shift)
-        if before is not None and _second_half(before, (bars, length, full)):
+        pickup = length if position == 0 else pickup
+        if before is not None and _second_half(before, (bars, length, full), position in unnumbered_lines and length == pickup):
             for bar in bars:
                 bar.set("number", "X" + before[0][0].get("number"))
                 bar.set("implicit", "yes")
@@ -1418,13 +1419,17 @@ def number_packed_pickup(score: bytes) -> bytes | None:
 def numbered_as_printed(score: bytes, printed: dict[int, int]) -> bytes:
     root = ET.fromstring(score)
     parts = [part.findall("measure") for part in root.findall("part")]
+    lines = [bar for bar, measure in enumerate(parts[0]) if bar and printed_numbers.starts_a_line(measure)]
+    counted = [bar.get("number") for bar in parts[0]]
+    _share_numbers_of_split_bars(root, set(lines) - set(printed))
     opening = [bars[0] for bars in parts]
     full = _full_bar(opening[0])
     length = max(Fraction(_bar_length(bar), int(bar.findtext("attributes/divisions") or 1)) for bar in opening)
-    first_line = next((bar for bar, measure in enumerate(parts[0]) if bar and printed_numbers.starts_a_line(measure)), len(parts[0]))
-    names = printed_numbers.as_printed([bar.get("number") for bar in parts[0]], printed, first_line, full is not None and length < full)
+    silent = {position for position, bars in enumerate(zip(*parts)) if all(bar.find("note/pitch") is None for bar in bars)}
+    shared = [bar.get("number") for bar in parts[0]]
+    names = printed_numbers.as_printed(shared, printed, lines[0] if lines else len(shared), full is not None and length < full, silent)
     if names is None:
-        return score
+        return score if shared == counted else ET.tostring(root, encoding="utf-8", xml_declaration=True)
     for bars in parts:
         for bar, name in zip(bars, names):
             bar.set("number", name)
@@ -1466,7 +1471,7 @@ def _notes_spread(bars: tuple[ET.Element, ...]) -> float:
     return max(places) - min(places) if places else 0
 
 
-def _second_half(before: tuple, after: tuple) -> bool:
+def _second_half(before: tuple, after: tuple, turns_the_line: bool) -> bool:
     bars, length, full = before
     later_bars, later_length, later_full = after
     label, later_label = bars[0].get("number", ""), later_bars[0].get("number", "")
@@ -1476,7 +1481,7 @@ def _second_half(before: tuple, after: tuple) -> bool:
             and length + later_length == full
             and label.isdigit() and label != "0" and later_label.isdigit() and later_label != label
             and later_bars[0].get("implicit") != "yes"
-            and (printed_numbers.starts_a_line(later_bars[0])
+            and (turns_the_line
                  or any(barline.find("repeat") is not None or barline.findtext("bar-style") in DOUBLE_BARS for barline in barlines)))
 
 

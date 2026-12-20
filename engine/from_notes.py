@@ -520,7 +520,8 @@ def _bar_names(bars: list[_Bar], div: int, meter: str) -> list[str]:
 def _numbered_as_printed(names: list[str], bars: list[_Bar], div: int, meter: str) -> list[str] | None:
     printed = {position: int(bar.changes["no"]) for position, bar in enumerate(bars) if "no" in bar.changes}
     first_line = next((position for position in printed if position), len(bars))
-    return as_printed(names, printed, first_line, bool(bars) and _short(bars[0], div, meter))
+    silent = {position for position, bar in enumerate(bars) if not any(correct.sung_notes(body, div, False) for body in bar.voices.values())}
+    return as_printed(names, printed, first_line, bool(bars) and _short(bars[0], div, meter), silent)
 
 
 def _sounding(bars: list[_Bar], div: int) -> None:

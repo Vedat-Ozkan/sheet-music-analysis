@@ -5,6 +5,7 @@ import logging
 import math
 import re
 import sys
+from itertools import zip_longest
 
 import cv2
 import numpy as np
@@ -29,8 +30,9 @@ def _text_reader():
     return _reader
 
 
-def _bands(top: float, bottom: float, space: float) -> list[tuple[float, float]]:
-    return [(top - ABOVE * space, top - CLEAR_OF_THE_STAFF * space), (bottom + CLEAR_OF_THE_STAFF * space, bottom + BELOW * space)]
+def _bands(top: float, bottom: float, space: float, next_top: float) -> list[tuple[float, float]]:
+    return [(top - ABOVE * space, top - CLEAR_OF_THE_STAFF * space),
+            (bottom + CLEAR_OF_THE_STAFF * space, min(bottom + BELOW * space, (bottom + next_top) / 2))]
 
 
 def _only_number(texts: list[tuple[float, str]]) -> int | None:
@@ -38,9 +40,9 @@ def _only_number(texts: list[tuple[float, str]]) -> int | None:
     return int(numbers[0]) if len(numbers) == 1 else None
 
 
-def number_in_picture(image: np.ndarray, left: float, top: float, bottom: float, space: float) -> int | None:
+def number_in_picture(image: np.ndarray, left: float, top: float, bottom: float, space: float, next_top: float) -> int | None:
     start = max(0, int(left - (LEFT_OF_THE_SYSTEM + 1) * space))
-    for upper, lower in _bands(top, bottom, space):
+    for upper, lower in _bands(top, bottom, space, next_top):
         piece = image[max(0, int(upper)):max(0, int(lower)), start:int(left + PICTURE_TO_THE_RIGHT * space)]
         if min(piece.shape[:2]) < space:
             continue
@@ -53,8 +55,9 @@ def number_in_picture(image: np.ndarray, left: float, top: float, bottom: float,
     return None
 
 
-def _number_in_text(characters: list[tuple[str, float, float, float]], left: float, top: float, bottom: float, space: float) -> int | None:
-    for upper, lower in _bands(top, bottom, space):
+def _number_in_text(characters: list[tuple[str, float, float, float]], left: float, top: float, bottom: float, space: float,
+                    next_top: float) -> int | None:
+    for upper, lower in _bands(top, bottom, space, next_top):
         words, end, line = [], -math.inf, None
         for character, start, finish, middle in characters:
             if not upper <= middle <= lower:
@@ -84,8 +87,11 @@ def numbers_on_pages(source: str, systems: list[dict]) -> list[int | None]:
     import pypdfium2
 
     pages, characters, pictures, found = pypdfium2.PdfDocument(source), {}, {}, []
-    for system in systems:
-        number, place = system["page"], (system["left"], system["top"], system["bottom"], system["space"])
+    places = [(system["left"], system["top"], system["bottom"], system["space"],
+               following["top"] if following and following["page"] == system["page"] else math.inf)
+              for system, following in zip_longest(systems, systems[1:])]
+    for system, place in zip(systems, places):
+        number = system["page"]
         if number not in characters:
             characters[number] = _characters(pages[number - 1])
         found.append(_number_in_text(characters[number], *place))
@@ -101,7 +107,7 @@ def numbers_on_pages(source: str, systems: list[dict]) -> list[int | None]:
             pictures.clear()
             picture = pages[number - 1].render(scale=DPI / 72).to_numpy()
             pictures[number] = cv2.cvtColor(picture, cv2.COLOR_GRAY2BGR) if picture.shape[2] == 1 else picture[:, :, :3]
-        found[position] = number_in_picture(pictures[number], system["left"], system["top"], system["bottom"], system["space"])
+        found[position] = number_in_picture(pictures[number], *places[position])
     return found
 
 

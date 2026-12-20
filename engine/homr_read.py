@@ -278,16 +278,17 @@ def boundaries_by_place(systems, staffs, page):
     return inside.values(), between.values()
 
 
-def number_printed_beside(system, image):
+def number_printed_beside(system, following, image):
     top, bottom = system.staffs[0], system.staffs[-1]
     left = min(staff.min_x for staff in system.staffs)
-    return number_in_picture(image, left, line_height(top, 0, left), line_height(bottom, -1, left), top.average_unit_size)
+    next_top = line_height(following.staffs[0], 0, left) if following else image.shape[0]
+    return number_in_picture(image, left, line_height(top, 0, left), line_height(bottom, -1, left), top.average_unit_size, next_top)
 
 
 def systems_and_their_numbers(debug, systems):
     found = systems_of_the_page(debug, systems)
     try:
-        printed_numbers[:] = [number_printed_beside(system, debug.original_image) for system in found]
+        printed_numbers[:] = [number_printed_beside(system, following, debug.original_image) for system, following in zip_longest(found, found[1:])]
     except Exception as error:
         numbers_not_read.append(f"{type(error).__name__}: {error}"[-300:])
     return found

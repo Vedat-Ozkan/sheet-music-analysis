@@ -4,6 +4,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 
+import pikepdf
 import pypdfium2
 import pytest
 
@@ -60,6 +61,7 @@ def as_an_archive(musicxml: bytes) -> bytes:
     ({0: 105, 4: 3, 8: 113}, numbers(105, 116)),
     ({0: 1, 4: 5, 8: 1, 12: 5}, numbers(1, 16)),
     ({4: 4, 8: 1, 12: 5}, numbers(1, 16)),
+    ({4: 5, 8: 20, 12: 24}, [*numbers(1, 8), *numbers(20, 27)]),
     ({0: 293, 4: 297, 8: 299, 12: 303}, [*numbers(293, 298), "298a", "298b", *numbers(299, 306)]),
 ])
 def test_bars_take_the_numbers_printed_at_the_start_of_their_lines(printed, expected):
@@ -67,7 +69,8 @@ def test_bars_take_the_numbers_printed_at_the_start_of_their_lines(printed, expe
     assert names(numbered) == expected
 
 
-@pytest.mark.parametrize("printed", [{}, {0: 105}, {4: 3, 8: 5}, {0: 105, 4: 212}, {0: 79, 4: 83, 8: 5, 12: 9}, {4: 6}])
+@pytest.mark.parametrize("printed", [{}, {0: 105}, {4: 3, 8: 5}, {0: 105, 4: 212}, {0: 79, 4: 83, 8: 5, 12: 9}, {4: 6},
+                                     {4: 37, 8: 5, 12: 9}, {8: 5, 12: 9}])
 def test_numbers_that_do_not_agree_with_the_bars_or_start_again_change_nothing(printed):
     read = reading(lines_of_four(4))
     assert pdf_reader.numbered_as_printed(read, printed) == read
@@ -95,7 +98,19 @@ def test_a_bar_the_print_does_not_have_is_not_found_in_the_numbers():
 
 def test_the_two_parts_of_a_bar_split_by_the_end_of_a_line_are_one_bar():
     hymn = [(1, ""), (4, ""), (3, ""), (1, NEW_LINE), (4, ""), (3, ""), (1, NEW_LINE), (4, ""), (3, "")]
-    assert names(pdf_reader.clean(as_an_archive(reading(hymn, first=0)))) == numbers(0, 6)
+    assert names(pdf_reader.numbered_as_printed(reading(hymn, first=0), {})) == numbers(0, 6)
+    assert names(pdf_reader.numbered_as_printed(reading(hymn, first=0), {3: 3, 6: 6})) == numbers(0, 8)
+
+
+@pytest.mark.parametrize("opening", [2, 4])
+def test_two_bars_that_lost_beats_around_the_end_of_a_line_stay_two_bars(opening):
+    bars = [(opening, ""), (4, ""), (3, ""), (1, NEW_LINE), (4, ""), (4, "")]
+    assert names(pdf_reader.numbered_as_printed(reading(bars), {})) == numbers(1, 6)
+
+
+def test_a_long_rest_written_as_one_bar_does_not_renumber_the_bars_before_it():
+    part = note_list(12, {5: 16, 9: 20}).replace("m2 len=4\n1.1: 4 C5", "m2 len=4\n1.1: 4 r")
+    assert names(from_notes.hand_in([part]).score) == [*numbers(1, 4), *numbers(16, 23)]
 
 
 def test_short_bars_inside_a_line_stay_two_bars():
@@ -106,6 +121,17 @@ def test_short_bars_inside_a_line_stay_two_bars():
 def test_a_page_from_the_middle_of_a_piece_keeps_the_numbers_of_the_print():
     second_page = pdf_reader.read_pdf(pdf_reader.only_pages(ETUDE, [2]), AUDIVERIS)
     found = names(second_page.musicxml)
+    assert (found[0], found[-1]) == ("11", "23")
+
+
+@with_audiveris
+def test_numbers_are_found_on_a_page_whose_small_staves_the_reader_enlarges():
+    small = pikepdf.open(io.BytesIO(pdf_reader.only_pages(ETUDE, [2])))
+    small.pages[0].contents_add(b"q 0.65 0 0 0.65 0 0 cm", prepend=True)
+    small.pages[0].contents_add(b"Q")
+    sink = io.BytesIO()
+    small.save(sink)
+    found = names(pdf_reader.read_pdf(sink.getvalue(), AUDIVERIS).musicxml)
     assert (found[0], found[-1]) == ("11", "23")
 
 
