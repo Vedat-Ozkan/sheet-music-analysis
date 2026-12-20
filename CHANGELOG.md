@@ -4,7 +4,6 @@ What changed for users, newest first. Numbers in brackets are entries in `docs/e
 
 ## Unreleased
 
-- ChatGPT package 1.9.0, not uploaded yet: the listing says how to start a careful reading now that ChatGPT has no Work setting, and that it goes 2 pages at a time.
 - Not released yet: in Claude, someone who comes back on a later day in the same browser finds the suggestion box under the score open, with the question what should be better, at most once in 30 days and not again after an answer, as in ChatGPT [333].
 - Not released yet: a careful reading that stopped, before any page was handed in or while a page had to be read again, goes on when the same person asks for it again, instead of starting at page 1: in Claude the notes already checked for each page are kept and completed, also when the same file is chosen again in the same browser; in ChatGPT this works for pages handed in, and for pages still in the same chat's workspace [330].
 - Not released yet: a careful reading can keep more of what is printed around the notes: trills, pause signs, endings marked "1.2.", and words under a tied note; a bar split over the end of a line counts as one bar, and the reader is told how to find the exact place of a chord name. The reader's check now asks about ties that may be missing inside a chord and about a sharp, flat or natural forgotten later in the same bar [331].
@@ -45,6 +44,10 @@ What changed for users, newest first. Numbers in brackets are entries in `docs/e
 - Not released yet: when the bar lines of a MIDI file are moved because the music seems to start with a pickup, the user is told, and long notes in the middle of the bar no longer move them [312].
 - Not released yet: when a scan or photo shows no readable time signature, the user is told that it was worked out from the bars; 6/8 is no longer written as 3/4 when the beams show groups of three eighth notes [313].
 - Not released yet: a wrong time signature can be corrected in the chat, from any bar on, to one whose bars are as long (3/4 and 6/8, 4/4 and 2/2); the note about a worked-out or assumed time signature goes once no bar is left under it; a part of a correction that is not used is named instead of being dropped silently [315].
+
+## 2026-12-19: ChatGPT package 1.9.0
+
+- The listing in ChatGPT's directory says how to start a careful reading now that ChatGPT has no Work setting, and that it goes 2 pages at a time.
 
 ## 2026-12-19: server 00077-qcq
 
