@@ -4,11 +4,11 @@ What changed for users, newest first. Numbers in brackets are entries in `docs/e
 
 ## Unreleased
 
-- Live in 00077-qcq but not switched on yet (`ASK_FOR_FEEDBACK`): in ChatGPT, someone who comes back on a later day is asked after their analysis what should be better, at most once in 30 days and not again after an answer; they can answer in the chat or in the box under the score, which is already open [320].
 - ChatGPT package 1.9.0, not uploaded yet: the listing says how to start a careful reading now that ChatGPT has no Work setting, and that it goes 2 pages at a time.
 
 ## 2026-12-19: server 00077-qcq
 
+- In ChatGPT, someone who comes back on a later day is asked after their analysis what should be better, at most once in 30 days and not again after an answer; they can answer in the chat or in the box under the score, which is already open [320]. Switched on the same evening in 00078-2q5, the same image.
 - A MusicXML file that leaves out the sharp, flat and natural signs in front of its notes, which the format allows, is drawn with them; before, the page showed F where the file says F sharp. Signs that are in the file stay as they are; where one is missing, it is added [324].
 - In ChatGPT, the careful reading of a PDF goes 2 pages at a time: the chat draws the analysis of those pages, says how much of the plan's usage 2 more pages can take, and reads on only after a yes; before, it read up to 20 pages at once and could use up a five-hour allowance before anything was handed in [318].
 - Bars corrected between two parts of a careful reading are not lost: with every later part the chat is told each correction word for word and makes the confirmed ones again, also in a new chat, and also when a part is refused. A corrected bar made again is no longer shaded as misread because both hands got the same voice number [318].
