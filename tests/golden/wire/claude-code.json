@@ -53,9 +53,7 @@
    ]
   },
   "render_analysis": {
-   "_meta": [
-    "drawn"
-   ],
+   "_meta": [],
    "content": [
     "image",
     "text"
@@ -64,6 +62,7 @@
    "order_words": [],
    "structuredContent": [
     "caption",
+    "drawn",
     "image_url",
     "message",
     "midi_url",

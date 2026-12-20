@@ -1278,6 +1278,8 @@ async def render_analysis(
     structured_content = {**links, "caption": card_caption(drawn, view, piano) + partial.get("caption", ""), "shaded_bars": shaded}
     if partial:
         left_out.insert(0, partial["warning"].rstrip())
+    elif source == "claude":
+        structured_content["drawn"] = {"drawn_on": today(), "analysis": current_call.get()["reference"]}
     if stretches:
         left_out.append(chord_gaps_text(stretches, needed))
     left_out.append(callouts_text(engraving.callouts))
@@ -1296,8 +1298,7 @@ async def render_analysis(
         + await how_to_start(score_id, source, chatgpt_route(*request_parts(ctx))) + (FEEDBACK_QUESTION if feedback_due else ""),
         structured_content,
         images=(ImageContent(type="image", data=base64.b64encode(png).decode(), mime_type="image/png"),),
-        meta={"ask_for_feedback": True} if feedback_due else {"ask_for_rating": True} if rating_due
-        else {"drawn": {"drawn_on": today(), "analysis": current_call.get()["reference"]}} if source == "claude" and not partial else None)
+        meta={"ask_for_feedback": True} if feedback_due else {"ask_for_rating": True} if rating_due else None)
 
 
 async def rating_is_due(ctx: Context) -> bool:
