@@ -30,6 +30,7 @@ from music21 import instrument
 
 from engine import text, tint, verovio_workers
 from engine.errors import UserError
+from engine.lengths import one_division
 from engine.missing_staves import positions_without_a_staff, printed_staves, read_staves
 from engine.overlay import S, Box, PageLayout
 from engine.render import Engraving, ScoreError, load_toolkit, read_by_homr, score_index, xml_text
@@ -1196,7 +1197,7 @@ def clean(mxl: bytes) -> bytes:
                 if endings and len(barline) == 0:
                     measure.remove(barline)
     for part in root.iter("part"):
-        _one_division(part)
+        one_division(part)
         _drop_restated_keys(part)
         open_lines, unclosed = {}, []
         for measure in part.iter("measure"):
@@ -1490,20 +1491,3 @@ def _drop_restated_keys(part: ET.Element) -> None:
                     attributes.remove(key)
             if len(attributes) == 0:
                 measure.remove(attributes)
-
-
-def _one_division(part: ET.Element) -> None:
-    changes = part.findall("measure/attributes/divisions")
-    values = {int(element.text) for element in changes}
-    if len(values) < 2:
-        return
-    common = math.lcm(*values)
-    current = int(changes[0].text)
-    for measure in part.iter("measure"):
-        for element in measure:
-            divisions = element.find("divisions") if element.tag == "attributes" else None
-            if divisions is not None:
-                current = int(divisions.text)
-                divisions.text = str(common)
-            for duration in element.findall("duration"):
-                duration.text = str(round(float(duration.text) * common / current))

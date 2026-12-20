@@ -139,7 +139,7 @@ def note_spacing(layout: PageLayout) -> list[float]:
     return spacing
 
 
-def _crushed(layout: PageLayout) -> bool:
+def crushed(layout: PageLayout) -> bool:
     return any(gap < CRUSHED_GAP for gap in note_spacing(layout))
 
 
@@ -150,7 +150,7 @@ def _junk(layout: PageLayout) -> bool:
 @only_logs
 def check_drawing(layouts: list[PageLayout], output: str, analysed: bool) -> None:
     for rule, broken in ((PAGE_WITHIN_PAPER, _too_tall(1.0 if output == "PDF" else CARD_SHEETS)), (LABEL_INSIDE_PAGE, _label_outside),
-                         (TEXTS_APART, _texts_meet), (STAFF_LINES_IN_EVERY_BAR, _bar_without_lines), (NOTES_NOT_CRUSHED, _crushed),
+                         (TEXTS_APART, _texts_meet), (STAFF_LINES_IN_EVERY_BAR, _bar_without_lines), (NOTES_NOT_CRUSHED, crushed),
                          (NO_JUNK_TEXT, _junk)):
         report(rule, _pages(layouts, broken), output)
     if analysed and not any(layout.harmony_labels or any(kind != "callout" for kind, _ in layout.shown) for layout in layouts):

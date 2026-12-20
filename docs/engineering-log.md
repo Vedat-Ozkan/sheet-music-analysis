@@ -6824,6 +6824,36 @@ The last rule puts 224 bars right and 44 wrong against the number. Files that gi
 **Looked at,** before and after: 20 scores. In an export without stems (bars 7 and 8) the melody now has its stems down because a single higher note stands in the other voice: neither better nor worse.
 
 **Checks.** `tests/test_voices.py`, 21 passed. With both changes: correcting, reading, drawing and awkward files, no failure, but the run was cut off by its time limit at 88%; the five files it had not finished were run again, 207 passed; careful reading and MIDI, 803 passed. After merging `main` (`20dcede`): voices, signs, correcting, careful reading, notes and MIDI, 1,162 passed.; awkward files, drawing, piano version, export, playing and part-writing, 688 passed. `tools/diff_check.py` against `867fc99`: part-writing (40) and export (6) unchanged; of 28 drawings 6 changed, all of Brahms 118/2 and Clair de lune, where a tie now bends to the side of its voice. **NOT RUN:** the full suite, real chats.
+### 327. Legal but unusual MusicXML: a time unit that changes, notes without a type, one line for many bars (2026-12-19, branch `fix-odd-musicxml`, nothing deployed)
+
+**The time unit (`divisions`) changes inside a part.** MusicXML may do that at any bar. The engraver keeps the first unit of each staff but hands over later lengths in the new one, so after the change every note came out at the wrong length and start, and the chord names of the analysis stood in the wrong place. We already wrote one unit per part, but only for PDF readings. That step now runs for every file that is loaded (`engine/lengths.py`, called from `_importable`), and it also rescales the `offset` that places a printed chord name; without that the step itself would have moved those names.
+- A user's five-voice madrigal that goes from 4 to 2 units and back: notes whose start or length differs from the file's own durations 220 of 751 before, 0 after; bars with a wrong start 32 before, 0 after. (Counted as bars that are too short, it was 20 of 74, bars 22 to 41.)
+- Raw PDF readings in the test data, the same count: choral songs page 1 1,329 to 17 of 1,556, page 3 366 to 2 of 637; Haydn 611 to 243 of 796; Kinkel 169 to 118 of 319; Ravel 500 to 285 of 1,112. What is left was there before and was not traced. No bar got worse.
+- Of 274 score files, the people's files hold one that changes its unit.
+- The review found that a blank `<duration/>`, `<offset/>` or `<divisions/>` in such a file stopped it from loading, which it did not before; blanks are now passed over.
+- A bar can now be corrected in such a score; before, the correction was refused because "it would change the timing" of bars nobody touched. The old test expected that refusal and now checks the correction.
+- Known limit: a unit that is not a whole number (`1.5`) is cut to a whole one in a file whose unit changes, so some of its bars are wrong, as they were before. No real file has one.
+- The engraver fills a gap of a third of a beat only approximately (it starts the next note at 1/4 or 11/36 instead of 1/3), so `triplet_hensel` cannot be used to compare two units.
+
+**Notes without a `<type>`.** A file may give only each note's length in units and leave out whether it is a quarter or an eighth. The engraver then draws every note as a black dot without a stem. Worse, it takes every rest without a type for a rest of the whole bar, and our reader passes over those, so all later notes of the bar moved earlier and the analysis worked from wrong notes. The report had seen only the drawing. One guitarist's six files, written by a program:
+
+| file | bars | bars with a note at the wrong time, before | after | notes without a drawn length, after |
+|---|---|---|---|---|
+| Beyond Soundings | 96 | 84 | 0 | 0 |
+| third song | 80 | 21 | 0 | 0 |
+| the other four | 216 | 0 | 0 | 0 |
+
+`write_types` (`engine/lengths.py`) now works the type out from the length, for every file, before engraving. A length no single note can show is cut at the beats into tied notes; thirds, fifths and sevenths of a beat become tuplets with their bracket; a rest as long as the bar stays a whole-bar rest. A score in which types were filled in and that has no beams gets them from `engine/beams.py`. Grace notes have no length, so they are drawn as eighths. A length with any other division (a ninth of a beat) is left as it was. Missing sharps and flats are entry 324; with both branches merged on trial, bars 1 to 8 of Beyond Soundings show stems, rests, ties and F sharps.
+- Test: the types, dots, tuplets and beams are taken out of six public scores, which must then read and draw as before. Three other files were tried and not used, because there the comparison itself fails: Clair de lune (a shared note is dropped or kept by its invisible stem, which the test removes) and two with notes that start inside a triplet but are not written as part of it.
+
+**One line for many bars.** A song of 89 bars with a section name over nearly every bar came out as lines of 1, 12 and 76 bars. When texts over neighbouring bars are wider than their bars, the engraver misjudges how much fits on a line; without the texts the same file gets 5 bars a line. Its bar widths are right. `_balance_systems` uses those widths, but took the fullest line the engraver had made as the measure of a full line, here 14 times the page. Entry 255's hidden labels had the same cause.
+- Lines filled to more than 1.5 times the page no longer set that measure. Ordinary full lines in the test scores reach 1.12, misjudged ones start at 1.67. A single crushed line is now broken up too; before, a page of one line was left alone.
+- **Excerpts** go through the engraver's `smart` mode, which misjudged again and ignored our breaks. When our breaks are not kept, the excerpt is now laid out in `line` mode. That mode loses the last line of an excerpt each time the layout is redone, and crashes when none is left; `ExcerptsKeepTheirLines` (`engine/render.py`) reloads the score before each layout and gives it one spare line to lose.
+- The song now has 4 to 6 bars on every line, whole and in seven excerpts, on the card and in the PDF, with no bar lost.
+- Test: three scores with a section name over every bar, whole and as three excerpts, card and PDF. 8 of the 12 fail on the old code.
+- Why the engraver misjudges the width was not traced; it happens inside the engraver.
+
+**What else changed.** Old and new code over 41 test scores (whole and two excerpts, card and PDF) and 189 people's files (notes only). Notes: only the scores above, the Ravel reading (time unit) and two bars of a nocturne whose rest without a type is now read. Lines: 4 scores. The ballade excerpt and a correction test score lose bars that stood alone on a line; another copy of the nocturne and the Ravel reading, which were close to crushed, are spread out (smallest note spacing 1.02 to 1.65 and 1.04 to 1.5).
 
 ## Reproducing
 
