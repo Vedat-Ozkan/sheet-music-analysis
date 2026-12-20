@@ -393,6 +393,8 @@ def test_a_guessed_time_signature_corrected_on_the_upbeat_or_the_bar_after_it_ho
     assert meters(score) == [("0", "3/4")] and index(score).measures[0].is_pickup
     after = retimed(score, {bar: "6/8"})
     assert meters(after) == [("0", "6/8")] and not told_guessed(after) and sounding(after) == sounding(score)
+    review = correct.review_correction(score, after)
+    assert review.changed_bars == [0] and review.ranges == [(0, 1)]
     later = retimed(score, {"2": "6/8"})
     assert meters(later) == [("0", "3/4"), ("2", "6/8")] and told_guessed(later)
 

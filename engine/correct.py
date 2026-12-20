@@ -795,12 +795,17 @@ def review_correction(before: bytes, after: bytes, *, part: str | None = None) -
         marked |= {(corrected.number, e.staff + above, e.onset, e.duration, e.pitch, e.tied, e.grace)
                    for e in _changed_events(original, corrected)}
     ranges = []
-    for number in changed:
+    for number in _with_the_bar_after_an_upbeat(new, changed):
         if ranges and number == ranges[-1][1] + 1:
             ranges[-1] = (ranges[-1][0], number)
         else:
             ranges.append((number, number))
     return CorrectionReview(printed, ranges, [_engrave_marked(after, bounds, marked) for bounds in ranges], descriptions)
+
+
+def _with_the_bar_after_an_upbeat(index: ScoreIndex, changed: list[int]) -> list[int]:
+    upbeat, *rest = index.measures
+    return sorted({*changed, *(bar.number for bar in rest[:1] if upbeat.is_pickup and upbeat.number in changed)})
 
 
 def _time_signature_notes(old: ScoreIndex, new: ScoreIndex) -> dict[int, list[str]]:
