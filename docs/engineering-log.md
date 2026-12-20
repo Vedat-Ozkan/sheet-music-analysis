@@ -6705,6 +6705,21 @@ The additions in 8 of the 33 editions were read one by one: all match the pitch 
 - Checks: the full suite on GitHub for c9fb79f, whose files `main` now holds. Its first run had one failure, `test_a_user_who_chose_the_quick_reading_keeps_it_and_can_still_ask_for_the_careful_one`: it ran across midnight UTC, so a score was counted on one day and looked up on the next. It passed when run again. After the deploy, one public scan was read by homr through the live address in 63 seconds.
 - **NOT RUN:** this exact version on staging or in a real ChatGPT or Claude chat. An earlier version with entries 316 to 318 and 320 was tried in ChatGPT on staging on 18 and 19 December.
 - Entries 322, 323 and 325 to 331 belong to branches that are not merged.
+### 333. A browser that comes back in Claude is recognised, counted and asked for feedback (2026-12-19, branch `claude-returning-users`, nothing deployed)
+
+**Why.** The owner wants to tell returning Claude users apart. Claude sends no code for a person: header names, `_meta` and client info were checked. The upload card, however, has kept a random code in the browser's storage since the daily limits were built. In the stored counts of 17 to 19 December one of 10 codes came back on a second day, with at least 4.5 hours between its uploads.
+
+**Change.** A whole analysis drawn for Claude carries its day and reference in the result's `_meta`. The card sends them with the browser's code (the one the upload card uses) to a new tool only the card can call, `recognise_browser`. The server makes a usage code from it as it does for ChatGPT, so months of use, the first day, the 30 days between questions and the answer follow the same rules and records. An analysis opened again on a later day is not a visit. A suggestion sent from the card marks the browser as answered. ChatGPT's tools are unchanged.
+
+**What it cannot do.** It knows a browser, not a person: another device, another browser or cleared data is new. Claude Code shows no card. Anthropic promises nothing about how long the storage lasts.
+
+**Looked at and left out.** A sign-in without a form: everyone would have to press Connect, and people without a sign-in today would be interrupted. A personal address: setup for each user. Searching earlier chats: the directory policy forbids it. Internet addresses: Claude's calls come from Anthropic's computers.
+
+**Checks.** On staging in claude.ai (00235-mlq and 00236-dh9): two chats gave the same code; with the first day set back by hand, the next drawing opened the box with the question; the answer arrived and was recorded. A card reports only while its tab is visible; a hidden tab first looked as if `_meta` did not arrive, and 00236 sent the day in the ordinary result instead. The calls of the first chat then came in, so `_meta` stayed. 70 tests of the card and the feedback records pass.
+
+**NOT RUN.** Claude's desktop app and phones, a real second day, the full suite, the card's new sentence about what is sent.
+
+**Privacy page.** A row for the Claude usage identifier, which must be live before the server.
 
 ## Reproducing
 

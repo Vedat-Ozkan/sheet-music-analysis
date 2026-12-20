@@ -484,6 +484,46 @@ def test_analysis_card_opens_the_box_with_a_question_for_a_returning_user(page, 
     expect(card.locator("#suggest-form")).to_be_hidden()
 
 
+DRAWN = {"drawn": {"drawn_on": "2026-12-19", "analysis": "a1b2c3d4"}}
+
+
+def test_analysis_card_in_claude_sends_the_code_the_browser_keeps_from_chat_to_chat(page, server):
+    codes = []
+    for _ in range(2):
+        open_card(page, server, "card.html")
+        deliver(page, links(server), DRAWN)
+        deliver(page, links(server), DRAWN)
+        first_sent(page, "tools/call")
+        call, = sent(page, "tools/call")
+        assert call["params"]["name"] == "recognise_browser"
+        assert call["params"]["arguments"] == {"browser": call["params"]["arguments"]["browser"], **DRAWN["drawn"]}
+        codes.append(call["params"]["arguments"]["browser"])
+    assert re.fullmatch(r"[0-9a-f]{32}", codes[0]) and codes[0] == codes[1]
+    card = open_card(page, server, "upload-card.html")
+    assert card.locator("body").evaluate("() => device()") == codes[0]
+
+
+def test_analysis_card_in_claude_asks_a_returning_user_and_says_when_they_answered(page, server):
+    card = open_card(page, server, "card.html")
+    page.evaluate("replies['tools/call'] = { result: { structuredContent: { ask_for_feedback: true } } }")
+    deliver(page, links(server), DRAWN)
+    card.get_by_label("You've used Sheet Music Analysis before.").fill("Louder bass")
+    card.get_by_role("button", name="Send", exact=True).click()
+    expect(card.locator("#suggest-status")).to_have_text("Sent. Thank you; we read every message.")
+    page.wait_for_function("received.filter((m) => m.method === 'tools/call').length === 3")
+    seen, suggestion, answer = [call["params"] for call in sent(page, "tools/call")]
+    assert suggestion == {"name": "send_suggestion", "arguments": {"text": "Louder bass"}}
+    assert answer == {"name": "recognise_browser", "arguments": {**seen["arguments"], "answered": True}}
+
+
+def test_analysis_card_without_a_browser_memory_shows_the_analysis_and_sends_no_code(page, server):
+    page.add_init_script("Object.defineProperty(window, 'localStorage', { get() { throw new Error('blocked'); } })")
+    card = open_card(page, server, "card.html")
+    deliver(page, links(server), DRAWN)
+    expect(card.get_by_role("button", name="Download PDF")).to_be_visible()
+    assert not sent(page, "tools/call")
+
+
 def test_analysis_card_cancel_closes_the_suggestion_form(page, server):
     card = open_card(page, server, "card.html")
     deliver(page, links(server))

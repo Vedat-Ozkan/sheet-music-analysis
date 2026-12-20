@@ -53,7 +53,9 @@
    ]
   },
   "render_analysis": {
-   "_meta": [],
+   "_meta": [
+    "drawn"
+   ],
    "content": [
     "image",
     "text"
@@ -1405,6 +1407,54 @@
    },
    "name": "send_suggestion",
    "title": "Send a suggestion"
+  },
+  {
+   "_meta": {
+    "ui": {
+     "resourceUri": "ui://sheet-music-analysis/card-v3.html",
+     "visibility": [
+      "app"
+     ]
+    }
+   },
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": false,
+    "readOnlyHint": false,
+    "title": "Recognise a returning browser"
+   },
+   "description": "Tells the analysis card whether this browser came back on a later day and may be asked for feedback.",
+   "inputSchema": {
+    "properties": {
+     "analysis": {
+      "title": "Analysis",
+      "type": "string"
+     },
+     "answered": {
+      "default": false,
+      "title": "Answered",
+      "type": "boolean"
+     },
+     "browser": {
+      "title": "Browser",
+      "type": "string"
+     },
+     "drawn_on": {
+      "title": "Drawn On",
+      "type": "string"
+     }
+    },
+    "required": [
+     "browser",
+     "drawn_on",
+     "analysis"
+    ],
+    "title": "recognise_browserArguments",
+    "type": "object"
+   },
+   "name": "recognise_browser",
+   "title": "Recognise a returning browser"
   },
   {
    "_meta": {
