@@ -449,8 +449,9 @@ def _reserve_bracket_room(toolkit, index: ScoreIndex, annotations: AnnotationLis
 def _balance_systems(toolkit, index: ScoreIndex, measures: tuple[int, int] | None, annotations: AnnotationList) -> None:
     if toolkit.getPageCount() != 1:
         return
-    systems = PageLayout(toolkit.renderToSVG(1), index).systems
-    if len(systems) < 2:
+    engraved = PageLayout(toolkit.renderToSVG(1), index)
+    systems = engraved.systems
+    if len(systems) < 2 and not output_checks.crushed(engraved):
         return
     line = max(system.right - system.left for system in systems)
     toolkit.setOptions({"noJustification": True})
@@ -464,11 +465,8 @@ def _balance_systems(toolkit, index: ScoreIndex, measures: tuple[int, int] | Non
     width = dict(bars)
     opening = [starts_natural[id] - width[id] for id in starts_natural if id in width]
     opening = sum(opening) / len(opening) if opening else 0.0
-    fullest = max(
-        sum(width.get(measure.id, 0.0) for measure in system.measures) + (opening if number else 0.0)
-        for number, system in enumerate(systems)
-    )
-    line = max(line, fullest)
+    filled = [sum(width.get(measure.id, 0.0) for measure in system.measures) + (opening if number else 0.0) for number, system in enumerate(systems)]
+    line = max([line, *(length for length in filled if length <= line * MOST_SQUEEZE)])
     number = {segment.id: measure.number for measure in index.measures for segment in measure.segments}
     good, bad = set(), set()
     for annotation in annotations.annotations:

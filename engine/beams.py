@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 from itertools import groupby
 
-from engine.score import musicxml_meter
+from engine.score import musicxml_meter, musicxml_unit
 
 FLAGS = {"eighth": 1, "16th": 2, "32nd": 3, "64th": 4, "128th": 5}
 AFTER_BEAM = {"notations", "lyric", "play", "listen"}
@@ -37,7 +37,7 @@ def beam_score(root: ET.Element) -> None:
     for part in root.findall("part"):
         divisions, meter, reached = Fraction(1), (4, 4), Fraction(0)
         for number, bar in enumerate(part.findall("measure")):
-            divisions = Fraction(bar.findtext("attributes/divisions") or divisions)
+            divisions = musicxml_unit(bar.findtext("attributes/divisions")) or divisions
             meter = musicxml_meter(bar.find("attributes/time")) or meter
             stretches: list[tuple[Fraction, list[ET.Element]]] = []
             latest: dict[str, tuple[Fraction, list[ET.Element]]] = {}
@@ -71,7 +71,7 @@ def _runs(notes: list[ET.Element], onset: Fraction, divisions: Fraction) -> Iter
     for note in notes:
         if note.find("chord") is not None or note.find("grace") is not None:
             continue
-        length = Fraction(note.findtext("duration")) / divisions
+        length = Fraction(note.findtext("duration") or 0) / divisions
         for _ in note.findall("notations/tuplet[@type='start']"):
             tuplets += 1
             inside.append(tuplets)

@@ -1,3 +1,4 @@
+import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -74,3 +75,64 @@ def test_a_blank_number_does_not_stop_a_score_that_changes_its_time_unit(blank):
     holder = ET.SubElement(bar, {"<duration/>": "forward", "<offset/>": "direction"}.get(blank, "attributes"))
     holder.append(ET.fromstring(blank))
     assert len(index(ET.tostring(root)).measures) == len(index(data).measures)
+    assert len(index(without_written_lengths(ET.tostring(root))).measures) == len(index(data).measures)
+
+
+def without_written_lengths(data: bytes) -> bytes:
+    root = ET.fromstring(musicxml_text(data))
+    for note in root.iter("note"):
+        for holder, tags in ((note, ("type", "dot", "time-modification", "beam", "stem")), (note.find("notations"), ("tuplet",))):
+            for tag in tags if holder is not None else ():
+                for element in holder.findall(tag):
+                    holder.remove(element)
+    return ET.tostring(root)
+
+
+def sounding(data: bytes) -> list:
+    found = []
+    for bar in index(data).measures:
+        ends = {}
+        for event in sorted((event for event in bar.events if event.pitch and not event.grace), key=lambda event: event.onset):
+            key = event.staff, event.layer, event.pitch
+            if (held := ends.get(key)) and held[2] and held[1] == event.onset:
+                held[1:] = [event.onset + event.duration, event.tied]
+            else:
+                ends[key] = held = [event.onset, event.onset + event.duration, event.tied]
+                found.append((bar.name, key, held))
+    return sorted((name, key, *held[:2]) for name, key, held in found)
+
+
+def drawn_lengths(data: bytes) -> list[list]:
+    mei = ET.fromstring(load_toolkit(data).getMEI())
+    graces = {note for grace in mei.iter() if grace.get("grace") for note in grace.iter()}
+    name = "{http://www.music-encoding.org/ns/mei}"
+    return [sorted((chord.tag, chord.get("dur") or "", chord.get("dots") or "") for chord in bar.iter() if chord.tag in (f"{name}note", f"{name}rest", f"{name}chord")
+                   and chord not in graces and (chord.get("dur") or chord.get("dur.ppq"))) for bar in mei.iter(f"{name}measure")]
+
+
+TYPED = ["part_writing_bwv303.musicxml", "part_writing_bwv245.14.musicxml", "triplet_mayer.musicxml", "triplet_brahms_fruhlingstrost.musicxml",
+         "export-mozart-k458.musicxml", "export-brahms-118-2.musicxml"]
+
+
+@pytest.mark.parametrize("name", TYPED)
+def test_a_score_without_note_types_reads_and_draws_the_lengths_its_durations_give(name):
+    data = (DATA / name).read_bytes()
+    assert sounding(without_written_lengths(data)) == sounding(data)
+    assert drawn_lengths(without_written_lengths(data)) == drawn_lengths(data)
+
+
+def test_rests_and_long_notes_without_a_type_keep_their_beats_and_are_drawn():
+    def note(length: int, pitch: str = "") -> str:
+        kind = f"<pitch><step>{pitch}</step><octave>4</octave></pitch>" if pitch else "<rest/>"
+        return f"<note>{kind}<duration>{length}</duration></note>"
+
+    bars = [note(3) + note(15, "C") + note(8, "D") + note(4, "E") + note(18, "F"), note(48)]
+    opening = "<attributes><divisions>12</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>"
+    data = ("<score-partwise><part-list><score-part id='P1'><part-name/></score-part></part-list><part id='P1'>"
+            + "".join(f"<measure number='{number}'>{opening if number == 1 else ''}{bar}</measure>" for number, bar in enumerate(bars, 1))
+            + "</part></score-partwise>").encode()
+    assert [(pitch, start * 12, end * 12) for _, (_, _, pitch), start, end in sorted(sounding(data), key=lambda found: found[2])] == [
+        ("C4", 3, 18), ("D4", 18, 26), ("E4", 26, 30), ("F4", 30, 48)]
+    mei = load_toolkit(data).getMEI()
+    assert mei.count("<mRest") == 1
+    assert all("dur=" in element for element in re.findall(r"<(?:note|rest|chord)\b[^>]*>", mei))
