@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import re
 import xml.etree.ElementTree as ET
+from collections import deque
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
+from itertools import takewhile
 
 from engine.score import Event, ScoreIndex
 
@@ -12,7 +14,7 @@ SPACE = 180
 CLEAR = 30
 FARTHEST = 8
 BEAM_PIECES = 12
-OBSTACLES = {"note", "accid", "stem", "flag", "dots"}
+OBSTACLES = {"note", "accid", "stem", "flag", "dots", "clef"}
 
 
 @dataclass
@@ -58,9 +60,11 @@ def clear(toolkit, relayout: Callable[[str], None], index: ScoreIndex) -> None:
     events = {event.id: event for measure in index.measures for event in measure.events}
     original: dict[str, str] = {}
     settled: set[str] = set()
+    stays = set(re.findall(r'<rest\b(?=[^>]*\sstaff=)[^>]*xml:id="([^"]+)"', toolkit.getMEI()))
     for _ in range(3):
         moves = {rest: loc for page in range(1, toolkit.getPageCount() + 1)
-                 for staff in shared_staves(toolkit.renderToSVG(page)) for rest, loc in _moves(staff, events) if rest not in settled}
+                 for staff in shared_staves(toolkit.renderToSVG(page)) for rest, loc in _moves(staff, events, stays) if rest not in settled}
+        stays |= events.keys()
         if not moves:
             return
 
@@ -122,7 +126,7 @@ def _pieces(points: str) -> list[Rect]:
                  left + (right - left) * (n + 1) / BEAM_PIECES, max(at(max, n), at(max, n + 1))) for n in range(BEAM_PIECES)]
 
 
-def _moves(staff: Staff, events: dict[str, Event]) -> Iterator[tuple[str, int]]:
+def _moves(staff: Staff, events: dict[str, Event], stays: set[str]) -> Iterator[tuple[str, int]]:
     placed: list[Rect] = []
     for number, voice in enumerate(staff.voices):
         others = [other for other in staff.voices if other is not voice]
@@ -133,14 +137,17 @@ def _moves(staff: Staff, events: dict[str, Event]) -> Iterator[tuple[str, int]]:
             beyond = _edge(voice, sounding, down)
             clashes = lambda box: (any(box.meets(other) for other in obstacles + placed)
                                    or beyond is not None and (beyond - (box.top if down > 0 else box.bottom)) * down > 0)
+            stands_free = lambda box: not clashes(box) and not any(box.meets(near, CLEAR) for near in voice.drawn + obstacles)
             if clashes(rest.box):
-                lowered = (rest.box.lowered(down * step * SPACE) for step in range(1, FARTHEST + 1))
-                free = next((box for box in lowered if not clashes(box) and not any(box.meets(near, CLEAR) for near in voice.drawn + obstacles)), None)
-                if free:
-                    yield rest.id, round((staff.bottom_line - rest.line - free.top + rest.box.top) / SPACE * 2)
-                    placed.append(free)
-                    continue
-            placed.append(rest.box)
+                steps = range(1, FARTHEST + 1)
+                free = next((box for step in steps if stands_free(box := rest.box.lowered(down * step * SPACE))), rest.box)
+            else:
+                from_middle = round((rest.line - staff.bottom_line) / SPACE + 2) * down if rest.id not in stays else 0
+                inner = takewhile(stands_free, (rest.box.lowered(-down * step * SPACE) for step in range(1, from_middle + 1)))
+                free = deque(inner, maxlen=1).pop() if from_middle > 0 and stands_free(rest.box.lowered(-down * SPACE)) else rest.box
+            if free is not rest.box:
+                yield rest.id, round((staff.bottom_line - rest.line - free.top + rest.box.top) / SPACE * 2)
+            placed.append(free)
 
 
 def _sounding(rest: Rest, others: list[Voice], events: dict[str, Event]) -> list[Rect]:

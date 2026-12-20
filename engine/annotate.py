@@ -6,7 +6,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, TypeVar
 from xml.sax.saxutils import escape
 
-from engine import notation, rests, slurs, tint
+from engine import notation, rests, slurs, stacked_voices, tint
 from engine.errors import UserError
 from engine.annotations import Alternative, AnnotationList, Cadence, Callout, Harmony, NoteRef, NonChordTone, Phrase, Region, VoiceLeading
 from engine.overlay import MeasureGeometry, PageLayout, System
@@ -200,6 +200,7 @@ def render(
             toolkit.select({"measureRange": index.measure_range(*measures)})
         toolkit.redoLayout()
 
+    stacked_voices.part(toolkit, relayout, index)
     rests.clear(toolkit, relayout, index)
     between_staves = slurs.untangle(toolkit, relayout)
 

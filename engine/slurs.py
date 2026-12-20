@@ -30,9 +30,12 @@ MAX_LIFT = 8
 MAX_DEPTH = 13
 GAP = 60
 DEPTH_COST = 5
-OFF_SIDE_COST = 1
-ENDS_IN_NOTES_COST = 2
 STEEP = 2
+OTHER_SHAPE_COST = 1
+LEANING = 4
+NEST_STEPS = 30
+NEST_GAP = 110
+MOST_NEST_ROOM = 3 * UNIT
 
 
 def untangle(toolkit, relayout: Callable[[str], None]) -> dict[str, tuple[str, str]]:
@@ -94,8 +97,11 @@ def redraw(svg: str, between_staves: dict[str, tuple[str, str]]) -> str:
             others = [box for box in boxes if box not in notes[0] and box not in notes[1]]
             if kind == "tie":
                 notes = [[_beside_the_head(boxes, edge)] for boxes, edge in zip(notes, (1, 0))]
-            found = [_clearest(_between(notes, sides), None, others, beams) for sides in ((side, side), (-side, -side) if kind == "tie" else _facing(notes))]
-            a = min(found, key=lambda curve: curve[1] + _ends_in_notes(curve[0], others))[0]
+            shapes = [(side, side), (-side, -side) if kind == "tie" else _facing(notes)]
+            if kind == "slur" and _stems_face(notes) and _facing(notes)[0] == side:
+                shapes.reverse()
+            found = [_clearest(_between(notes, sides), None, others, beams) for sides in shapes]
+            a = min(found, key=lambda curve: curve[1] + (OTHER_SHAPE_COST if curve is not found[0] else 0))[0]
             b = _thinner(a, side)
         elif kind == "slur" and _clearest([(outer, 0)], None, accidentals, [])[1]:
             a = _clearest(_lifted(outer, side, (False, True, True, False)), None, boxes, beams)[0]
@@ -106,7 +112,40 @@ def redraw(svg: str, between_staves: dict[str, tuple[str, str]]) -> str:
             return match.group(0)
         return '{}M{:.0f},{:.0f} C{:.0f},{:.0f} {:.0f},{:.0f} {:.0f},{:.0f} C{:.0f},{:.0f} {:.0f},{:.0f} {:.0f},{:.0f}"'.format(opening, *a, *b[4:6], *b[2:4], *b[:2])
 
-    return HALF.sub(redrawn, svg)
+    return _nested(HALF.sub(redrawn, svg))
+
+
+def _nested(svg: str) -> str:
+    curves = {match.start(): numbers for match in HALF.finditer(svg) if len(numbers := [float(number) for number in re.findall(r"-?\d+(?:\.\d+)?", match.group(5))]) == 14}
+    raised = {place: room for place, outer in curves.items() if (room := max((_room_wanted(outer, inner) for inner in curves.values() if inner is not outer), default=0))}
+
+    def raise_it(match: re.Match) -> str:
+        if match.start() not in raised:
+            return match.group(0)
+        numbers = curves[match.start()]
+        lift = _bow(numbers) * raised[match.start()] * 4 / 3
+        for place in (3, 5, 9, 11):
+            numbers[place] += lift
+        return '{}M{:.0f},{:.0f} C{:.0f},{:.0f} {:.0f},{:.0f} {:.0f},{:.0f} C{:.0f},{:.0f} {:.0f},{:.0f} {:.0f},{:.0f}"'.format(match.group(1), *numbers)
+
+    return HALF.sub(raise_it, svg)
+
+
+def _bow(curve: list[float]) -> int:
+    return 1 if curve[3] + curve[5] > curve[1] + curve[7] else -1
+
+
+def _room_wanted(outer: list[float], inner: list[float]) -> float:
+    side = _bow(outer)
+    if _bow(inner) != side or inner[0] < outer[0] or inner[6] > outer[6] or inner[6] - inner[0] > outer[6] - outer[0] - UNIT:
+        return 0
+    points = [_bezier(step / NEST_STEPS, *outer[:8]) for step in range(NEST_STEPS + 1)]
+    inside = [side * (_height_at(points, x) - y) for x, y in (_bezier(step / NEST_STEPS, *inner[:8]) for step in range(NEST_STEPS + 1))]
+    return min(max(0, NEST_GAP - min(inside)), MOST_NEST_ROOM) if inside[0] > 0 and inside[-1] > 0 else 0
+
+
+def _height_at(points: list[tuple[float, float]], x: float) -> float:
+    return next((ya + (x - xa) * (yb - ya) / (xb - xa or 1) for (xa, ya), (xb, yb) in zip(points, points[1:]) if x <= xb), points[-1][1])
 
 
 def _boxes(pattern: re.Pattern, svg: str) -> list[tuple]:
@@ -153,16 +192,27 @@ def _facing(notes: list[list[tuple]]) -> tuple[int, int]:
     return (1, -1) if first < last else (-1, 1)
 
 
+def _stems_face(notes: list[list[tuple]]) -> bool:
+    upper, lower = sorted(notes, key=lambda boxes: boxes[0][2])
+    return _stem_points(upper) > 0 > _stem_points(lower)
+
+
+def _stem_points(boxes: list[tuple]) -> float:
+    heads = [y + h / 2 for kind, _, y, _, h in boxes if kind == "note"]
+    return next((y + h / 2 - sum(heads) / len(heads) for kind, _, y, _, h in boxes if kind == "stem" and heads), 0)
+
+
 def _between(notes: list[list[tuple]], sides: tuple[int, int]):
     (x0, y0), (x3, y3) = (_end(boxes, side) for boxes, side in zip(notes, sides))
     length = max(1, math.hypot(x3 - x0, y3 - y0) / UNIT)
     least = min(max(1, round(length / 8)), MAX_DEPTH - 1)
     depths = sorted(((a, b) for a in range(least, MAX_DEPTH) for b in range(least, MAX_DEPTH)), key=lambda pair: sum(pair) + abs(pair[0] - pair[1]))
     steep_start = sides[0] * (y3 - y0) > 0
-    for near, far in ((0.25, 0.75), (0.08, 0.6) if steep_start else (0.4, 0.92)):
+    shapes = [(0.25, 0.75), (0.08, 0.6) if steep_start else (0.4, 0.92)]
+    for near, far in shapes if abs(y3 - y0) < LEANING * UNIT else shapes[::-1]:
         for a, b in depths:
             yield [x0, y0, x0 + (x3 - x0) * near, y0 + (y3 - y0) * near + sides[0] * a * UNIT,
-                   x0 + (x3 - x0) * far, y0 + (y3 - y0) * far + sides[1] * b * UNIT, x3, y3], DEPTH_COST * (a + b) / 2 / length + OFF_SIDE_COST * (sides[0] != sides[1])
+                   x0 + (x3 - x0) * far, y0 + (y3 - y0) * far + sides[1] * b * UNIT, x3, y3], DEPTH_COST * (a + b) / 2 / length
 
 
 def _end(boxes: list[tuple], side: int) -> tuple[float, float]:
@@ -191,11 +241,6 @@ def _clearest(curves, ends: list[tuple[float, float]] | None, boxes, beams) -> t
         if not touching:
             break
     return best, fewest
-
-
-def _ends_in_notes(curve: list[float], boxes) -> int:
-    return ENDS_IN_NOTES_COST * sum(any(kind == "note" and bx - CLEAR <= x <= bx + w + CLEAR and by - CLEAR <= y <= by + h + CLEAR for kind, bx, by, w, h in boxes)
-                                    for x, y in (curve[:2], curve[6:]))
 
 
 def _within_reach(curves: list[list[float]], boxes, beams) -> tuple[list, list]:
@@ -381,7 +426,8 @@ def _collisions(svgs: list[str]) -> dict[str, tuple[float, float]]:
         left, right = min(px for px, _ in middle), max(px for px, _ in middle)
         top, bottom = min(py for _, py in middle) - CLEAR, max(py for _, py in middle) + CLEAR
         obstacles = [b for b in boxes if b[1] - CLEAR <= right and left <= b[1] + b[3] + CLEAR and b[2] <= bottom and top <= b[2] + b[4]
-                     and (b[0] != "note" or not any(b[1] - CLEAR <= x <= b[1] + b[3] + CLEAR for x in (x0, x3)))]
+                     and (b[0] != "note" or not any(b[1] - CLEAR <= x <= b[1] + b[3] + CLEAR for x in (x0, x3)))
+                     and not (b[0] == "tie" and b[1] <= x0 and x3 <= b[1] + b[3])]
         near_beams = [beam for beam in beams if min(x for x, _ in beam) <= right and left <= max(x for x, _ in beam)
                       and min(y for _, y in beam) <= bottom and top <= max(y for _, y in beam)]
         for px, py in middle:

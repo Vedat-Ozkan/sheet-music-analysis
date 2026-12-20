@@ -8,6 +8,7 @@ from engine.annotations import AnnotationList
 from engine.overlay import PageLayout
 from engine.render import load_toolkit
 from engine.rests import shared_staves
+from engine.stacked_voices import stacked
 from engine.score import ScoreIndex
 
 DATA = Path(__file__).parent / "data"
@@ -62,3 +63,19 @@ def test_systems_stand_close_with_their_labels_clear(name, bars, monkeypatch):
     gaps = [lower.top() - upper.bottom() for layout in drawn_pages(monkeypatch, data, marks, (numbers[0], numbers[-1]))
             for upper, lower in zip(layout.systems, layout.systems[1:])]
     assert min(gaps) > 100 and median(gaps) < 540, gaps
+
+
+@pytest.mark.parametrize("name", SCORES)
+def test_voices_that_sound_together_have_their_own_heads_and_stems(name, monkeypatch, request):
+    if name == BEAM_FOLLOWS_THE_REST:
+        request.applymarker(pytest.mark.xfail(reason="a wrongly read voice starts its beams on top of its neighbour's", strict=True))
+    index = ScoreIndex(load_toolkit(read(name)).getMEI())
+    events = {event.id: event for measure in index.measures for event in measure.events if event.pitch}
+    assert not [(number, one.id) for number, layout in enumerate(drawn_pages(monkeypatch, read(name), []), 1) for one, _ in stacked(layout.source, events)]
+
+
+def test_a_rest_with_room_stays_inside_the_staff(monkeypatch):
+    layouts = drawn_pages(monkeypatch, read(DEBUSSY), [], (4, 4))
+    upper = next(staff for staff in shared_staves(layouts[0].source))
+    rest = min((rest for voice in upper.voices for rest in voice.rests), key=lambda rest: rest.box.top)
+    assert upper.bottom_line - 4 * 180 <= rest.box.middle <= upper.bottom_line - 180

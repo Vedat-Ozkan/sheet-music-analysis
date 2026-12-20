@@ -11,8 +11,7 @@ from engine.score import ScoreIndex, midi
 
 DATA = Path(__file__).parent / "data"
 SCORES = {
-    "debussy-lente": DATA / "users" / "debussy-la-plus-que-lente.musicxml",
-    "debussy-lente-mended": DATA / "users" / "debussy-la-plus-que-lente-mended.musicxml",
+    "debussy-lente": DATA / "users" / "la-plus-que-lente.musicxml",
     "chopin-ballade": DATA / "chopin_ballade_op23_pdmx.mxl",
     "chopin-nocturne": DATA / "chopin_nocturne_op9_no2_pdmx.mxl",
     "chopin-nocturne-unstated": DATA / "chopin_nocturne_op9_no2.mxl",
@@ -28,6 +27,7 @@ HALF = re.compile(CURVE.pattern.replace('<g id="([^"]+)" class="(?:slur|tie)"', 
 MUSIC = re.compile(r'class="(?:note|stem) bounding-box"[^>]*>\s*<rect x="([-\d.]+)" y="([-\d.]+)" height="([-\d.]+)" width="([-\d.]+)"')
 ACCIDENTAL = re.compile(MUSIC.pattern.replace("(?:note|stem)", "accid"))
 GRAZE = 1
+CROSSED = 8
 STRAIGHT = 0.04
 SPIKE = 0.6
 NEAR_ITS_NOTE = 250
@@ -180,3 +180,22 @@ def test_a_redrawn_slur_starts_and_ends_at_the_same_notes(drawing):
             if any(abs(float(before[place]) - float(after[place])) > NEAR_ITS_END for place in (0, 6)):
                 moved.append(first or later)
     assert not moved
+
+
+def _curve_at(curve, x):
+    points = [slurs._bezier(step / 60, *curve) for step in range(61)]
+    return next((ya + (x - xa) * (yb - ya) / (xb - xa or 1) for (xa, ya), (xb, yb) in zip(points, points[1:]) if xa <= x <= xb), None)
+
+
+def test_a_slur_inside_a_longer_curve_does_not_cross_it(drawing):
+    crossing = []
+    for number, page in enumerate(drawing.finished, 1):
+        curves = [tuple(map(float, numbers)) for _, *numbers in CURVE.findall(page)]
+        for outer in curves:
+            for inner in curves:
+                if inner is outer or not outer[0] <= inner[0] < inner[6] <= outer[6]:
+                    continue
+                apart = [_curve_at(outer, x) - _curve_at(inner, x) for x in (inner[0] + (inner[6] - inner[0]) * step / 20 for step in range(1, 20))]
+                if apart[0] * apart[-1] > 0 and min(apart) < -CROSSED and max(apart) > CROSSED:
+                    crossing.append((number, inner[:2]))
+    assert not crossing
