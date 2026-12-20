@@ -31,6 +31,7 @@ from homr.transformer.vocabulary import EncodedSymbol, _flatten_chords, _group_i
 
 sys.path.append(os.path.dirname(__file__))
 from homr_lengths import in_the_metre
+from number_places import number_in_picture
 
 LEVEL_ENOUGH = 1
 GUESSED_TIME = "guessed-time"
@@ -63,6 +64,7 @@ add_notes, on_time, build = PartBuilder.on_notes, PartBuilder.on_time, PartBuild
 cropped_widths, out_of_level = [], []
 staffs_before_grouping = []
 metres, symbols_in, times_in = {}, defaultdict(list), {}
+printed_numbers, numbers_not_read = [], []
 Boundary = namedtuple("Boundary", "in_place out_of_place joined_at_the_left joined")
 
 
@@ -90,7 +92,7 @@ def open_without_busy_waiting(*args, **kwargs):
     options = onnxruntime.SessionOptions()
     options.intra_op_num_threads = threads
     options.add_session_config_entry("session.intra_op.allow_spinning", "0")
-    model = open_model(*args, sess_options=options, **kwargs)
+    model = open_model(*args, **kwargs | {"sess_options": options})
     model.io_binding = lambda: LastOutputs(model)
     return model
 
@@ -276,6 +278,22 @@ def boundaries_by_place(systems, staffs, page):
     return inside.values(), between.values()
 
 
+def number_printed_beside(system, following, image):
+    top, bottom = system.staffs[0], system.staffs[-1]
+    left = min(staff.min_x for staff in system.staffs)
+    next_top = line_height(following.staffs[0], 0, left) if following else image.shape[0]
+    return number_in_picture(image, left, line_height(top, 0, left), line_height(bottom, -1, left), top.average_unit_size, next_top)
+
+
+def systems_and_their_numbers(debug, systems):
+    found = systems_of_the_page(debug, systems)
+    try:
+        printed_numbers[:] = [number_printed_beside(system, following, debug.original_image) for system, following in zip_longest(found, found[1:])]
+    except Exception as error:
+        numbers_not_read.append(f"{type(error).__name__}: {error}"[-300:])
+    return found
+
+
 def systems_of_the_page(debug, systems):
     staffs = staffs_before_grouping
     grey = cv2.cvtColor(debug.original_image, cv2.COLOR_BGR2GRAY)
@@ -296,7 +314,7 @@ onnxruntime.set_default_logger_severity(3)
 homr.main.autocrop_with_offset = crop_level_and_keep_width
 homr.main.detect_staff = staffs_of_the_music
 homr.main.detect_single_staffs = staffs_of_a_level_page
-homr.main.repair_systems = systems_of_the_page
+homr.main.repair_systems = systems_and_their_numbers
 homr.staff_relations.join_pieces_with_model = join_pieces_and_keep_staffs
 homr.staff_detection._left_page = both_pages_or_none
 homr.transformer.decoder_inference.EncodedSymbol = symbol_with_its_chances
@@ -315,6 +333,8 @@ for image in images:
     printed = io.StringIO()
     symbols_in.clear()
     times_in.clear()
+    printed_numbers.clear()
+    numbers_not_read.clear()
     try:
         with contextlib.redirect_stderr(printed):
             read = process_image(image, config, XmlGeneratorArguments(), meters)
@@ -323,7 +343,8 @@ for image in images:
         mark_guessed_times(score, Path(image).stem)
         score.write(read, encoding="utf-8", xml_declaration=True)
         meters = last_time_signatures(score.getroot())
-        record = {"outcome": "done", **({"metre": "guessed"} if any(times_in.values()) else {})}
+        record = {"outcome": "done", "printed_numbers": list(printed_numbers),
+                  **({"numbers_not_read": numbers_not_read[0]} if numbers_not_read else {}), **({"metre": "guessed"} if any(times_in.values()) else {})}
     except NoStaffDetectedError:
         record = {"outcome": "no music"}
     except Exception as error:

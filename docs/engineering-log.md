@@ -6662,6 +6662,84 @@ These are people's transcriptions of editions, not the prints themselves. Brahms
 
 **Limit.** Claude's scores are stored before they are loaded, so they were never lost, but their log line does not name the stored copy.
 
+### 322. A bar is shaded when one of its staves is not filled, and bars before the first time signature are checked (2026-12-19, branch `fix-shading-gaps`, nothing deployed)
+
+**Seen.** In a user's 12-page piano score, 2/4 was first read at bar 20. Bars 1 to 19 carried no shade, though at least nine of them had lost a staff or part of one. Later bars with an empty staff, and a bar of another user's score whose dotted half note had lost its dot, were unshaded too, because the other hand filled the bar.
+
+**Cause.** `_problem_spots` judged a bar by its longest voice, and dropped every bar that had no known length. Both compare the bar with a time signature and never its staves with each other.
+
+**Change.** Every staff of a bar must be filled, by notes or rests, from the start of the bar to the end of its longest staff. No time signature is needed for that. Parts that stand in different time signatures at the same time are not compared with each other. A staff is excused when
+
+- it is blank through the whole piece (a worksheet with an empty bass staff),
+- it has a whole-bar rest,
+- its own voice goes on in the neighbouring staff, or
+- it is empty and two voices of the neighbouring staff last to the end of the bar, so both hands are written there.
+
+Bars before the first time signature that was read are also compared with the commonest bar length among them, if more than half of them have it. The staff check only shades; it does not take part in choosing between two readings.
+
+**Measured against answer keys.** "Only a rest" means that all notes are right and a printed rest is missing.
+
+| Readings with a key | Bars | Shaded before | Newly shaded | Notes or lengths wrong | Only a rest missing | Bar is right |
+|---|---|---|---|---|---|---|
+| 291, stored 4 November | 10,028 | 1,827 | 335 | 182 | 118 | 35 (10%) |
+| 221, stored 7 November, same pieces | 9,660 | 1,710 | 276 | 136 | 105 | 35 (13%) |
+
+No bar lost its shade. Of the scans' 87 new bars, 1 is right. Run on the 236 correct scores themselves, the new checks shade 17 bars, all in one Debussy song, *Le jet d'eau*. It prints 3/4 for the voice over 9/8 for the piano, and leaves out rests inside the piano part: in bar 2 the left hand starts in the middle of the bar with nothing printed before it. The first is handled (see the review below); the second cannot be told from lost music, so the 17 bars stay shaded.
+
+**Measured on users' readings** (57 from 13 to 19 December, 3,743 bars): 1,519 bars shaded before, 135 more now, 55 of them in the 12-page score. 74 of the new bars were looked at beside the print; 72 could be compared. 70 are misread, about 23 of them by a lost rest only. 2 are right: the print leaves the rest of the staff blank.
+
+277 more stored readings from November and December (11,420 bars, some of them the same score twice) gain 635. The two scores that gain most, 54 and 38 bars, were sampled: all 16 bars looked at are misread.
+
+**What got worse.** More yellow: 3 of the 57 users' readings and 26 of the 291 (mostly single lines of 3 to 7 bars) pass the half at which the chat says that much of the reading is doubtful. Prints that leave out rests get false shading; in the answer-key readings the Debussy song has most of it. An upbeat or a last bar with notes in one hand only, and nothing printed in the other staff, is shaded too.
+
+**Running cost.** The choice between two readings counts bad bars and lets the second reading go on when the first has more than 3. The only part of this change it sees is the bars before the first time signature. Of 666 stored readings, 1 goes from 3 or fewer to more (a single page, 3 to 8).
+
+**Tried and dropped.** Excusing a staff that is blank for one line: it hid bars 1, 2 and 37 of the 12-page score. Taking the commonest length without a majority: a score with bars of every length went from 4 to 73 bad bars. Reporting short bars in a score without any time signature when most bars agree: of 10 new bars on the benchmark 9 were right.
+
+**Still unshaded.** Three lost dots in a 16-bar exercise whose time signature was not read and whose bass staff is blank: nothing on the page is left to compare with.
+
+In the 12-page score, bars 1, 2, 3, 5, 6, 9, 10, 12, 16 and 19 are now shaded. Bars 11, 13, 14 and 15 are still not: each was read at half its length, with nothing in the bar that runs longer. Before the first time signature a short bar is not reported, and three of them would also pass as two halves of one bar.
+
+**Review.** A cold reviewer set 127 newly shaded user bars beside the print: 74 have wrong notes or lengths or a lost staff, 51 have all notes right and only a printed rest missing (45 of them in the 12-page score and its overlapping copies), 2 are right. It found that a correct score with a 3/4 voice over a 9/8 piano had every bar shaded, because the bar's end was taken from the longest staff of all parts. Staves are now compared only within parts of the same bar length, with that score as a test. That changed none of the counts. It also found that two voices excused an empty staff even when one of them was too short; both must now last to the end of the bar. That shades 5 more bars in the 291 readings, all misread, and bar 3 of the 12-page score. The counts above are those after both fixes.
+
+**Checks.** `tests/test_read_pdf.py`: 152 passed, 19 skipped (need the PDF reader). The Chopin Prelude reading in the test data gains bar 11, where the dotted half note of the melody is missing, and the Grieg reading bars 15 and 52, where dots and a grace note are lost; both tests had expected no shade there. The same file's 29 tests on the Chopin, Haydn, Kinkel and engraved pages with the real reader: passed. `tests/test_awkward.py`: passed. Correcting, corrections under review, carried state, triplets, tuplet rests, structured results, the picture check, the ChatGPT flow and the tool's own tests: 295 passed. All of these were run after both fixes. **NOT RUN:** the full suite, `tools/diff_check.py`, the careful-reading and user-PDF tests, real chats, staging, a second review after the fix.
+
+### 323. Bars carry the numbers printed in the user's copy (2026-12-19, branch `fix-printed-numbers`, nothing deployed)
+
+**Seen in a week of users' files.** A page whose print starts at 105 was numbered from 1 (the 105 was read and filed as "lyricist"); excerpts starting at 56, 66, 252 and 279 were numbered from 1; a pickup the print counts as bar 1 was our bar 0, and the other way round; a hymn's bars split over a line end counted twice, 18 bars for 16; one bar the reader invented moved every later number.
+
+**Cause.** No route compared its count with the print. Entry 298 guessed the pickup from where its notes stand, which misses a pickup of one note or of half a bar. A split bar was joined only at a double bar or a repeat sign.
+
+**Finding the numbers.** `engine/number_places.py` looks at the start of each line of music, above it and then below it, no further than half way to the next line. It takes the PDF's own text; when no line has a number there, it reads the picture with the text recogniser that is installed with homr. Places come from the layout in Audiveris's file, scaled by the page width (the interline it logs is wrong on pages it enlarges), and from homr's staves. In a careful reading the chat writes the printed number on the bar line, `no=56`.
+
+**One rule for all routes** (`engine/printed_numbers.py`). A printed number less our count is a move. Moves two numbers share are sure. The longest rising run of numbers is used, where neighbours differ by at most two bars or are both sure. A number alone is used only where it says how the pickup is counted. Between two used numbers the count goes on; bars too many are named 15a, 15b. Nothing is changed when numbers do not agree, when more than two bars before the first number would need letters, or when the numbers start again and the piece does not open at its beginning. Where they start again in a piece that opens at bar 1, only the first movement follows the print and the count runs on as before. Bars before the first number take its move only if no silent bar and no disagreeing number stands before it.
+
+**Split bars.** Two short bars over a line end are one bar if together they fill it, the second is as long as the piece's pickup, and no number is printed at that line.
+
+**Measured** with the real PDF reader; every number found was compared with the number its bar got.
+
+| Files | Changed | Numbers found / equal after |
+|---|---|---|
+| 24 PDFs in `tests/data` | 3: Beethoven Op. 18 No. 4 iii, Fauré "C'est l'extase" (pickup, still missed in entry 298), Bach chorale 269 (split bar, which the print itself calls 14a) | 13 files, 127 / 127; the other 11 print none we could use (4 stray numbers, all rightly ignored) |
+| 22 files of users | 16 | 19 files use the rule with numbers, 249 / 222 (the 27 are later movements of one suite); 2 not used because their numbers start again, 65 / 0; 1 hymn prints none |
+
+Among them: 105-133, 66-118, 252 to 361, 279-306, 56-75, 58-72, pickups 1-101, 1-62 and 0-20. homr on the page that starts at 105: 105-133, all 29 bars. In the 80 stored readings of `tools/diff_check.py pdfwarn` no warning changed.
+
+**Review** by a second session, on the version before the last. It found, and this version fixes: names 4a to 4j where one piece ends and the next begins on a page; bar 1 called 12 after a long rest written as one bar; whole bars with lost beats joined over a line end (three places in two users' files, both checked again: last bars 179 and 148 as before); numbers of the next line read for this one. The test for enlarged pages fails with the old scale.
+
+**Limits.**
+- A print whose numbers start again (a sonata in one file, an excerpt over two movements) keeps our running count after the first movement, since two bars cannot have one name.
+- A single number one or two bars off is believed, also from a scan. A digit misread by one or two would be drawn; not seen in these files.
+- Print that counts a second ending again from the first gives names such as 304a to 304h for the bars in between.
+- A bar whose upper staff was read as empty keeps its split half as "4a".
+- The reader's version name is unchanged, so a PDF read before keeps its old numbers until the stored reading expires, at most 90 days.
+
+**Cost.** 0.3 s where the PDF has its numbers as text, 2 to 7 s where the picture is read; the review measured up to 24 s for 88 lines. Busy PC, not Cloud Run: to be measured on staging before a deploy.
+
+**Together with `fix-careful-kit`** (a split bar's two parts get one m number): that joins the bars first, this names the joined ones; a `no=` on a second part is dropped. Both merged in a throwaway copy: two text conflicts (`note_rules.py`, `reader.md`, keep both sides), 1,381 tests passed, among them a hymn with split bars and printed numbers.
+
+**Checks.** `tests/test_printed_numbers.py`, 32 tests, two with the real PDF reader and one with homr. NOT RUN: a chat reading pages with the new `no=` instruction, the live cards, the other areas of `tools/diff_check.py`, the full suite.
+
 ### 324. A score without written signs is drawn with them (2026-12-19, branch `fix-missing-signs`, nothing deployed)
 
 **Seen.** In MusicXML the sign in front of a note (`<accidental>`) is optional, since the pitch is given separately. We drew such files without one sharp, flat or natural: the page showed F where the file says F sharp, without a warning. 9 of the 26 scores uploaded from 13 to 19 December.
@@ -6685,13 +6763,287 @@ The additions in 8 of the 33 editions were read one by one: all match the pitch 
 
 **Looked at,** before and after: 12 scores, 7 of them the users' files without signs.
 
-**Checks.** `tests/test_signs.py`, 176 passed, 16 skipped (files without signs). It takes the signs out of every score in the test data, draws it, and reads the drawn page back as a player would; pitches must equal those of the file. 15 files are named there as exceptions, 8 of them for the key fault below. On the first version: 2,185 tests of correcting, careful reading, MIDI, piano version, drawing, export and awkward files passed after one fault was fixed (a file with an empty note length stopped loading). **NOT RUN** on the final version: those wider tests, `tools/diff_check.py`, the full suite, real chats.
+**Checks.** `tests/test_signs.py`, 176 passed, 16 skipped (files without signs). It takes the signs out of every score in the test data, draws it, and reads the drawn page back as a player would; pitches must equal those of the file. 15 files are named there as exceptions, 8 of them for the key fault below. On the first version, together with the voices change, two runs of 1,278 and 907 tests (some in both) of correcting, careful reading, MIDI, piano version, drawing, export and awkward files: one failed, a file with an empty note length that stopped loading; fixed, with tests for unreadable values. **NOT RUN** on the final version: those wider tests, `tools/diff_check.py`, the full suite, real chats.
 
 **Found, not changed.**
 - A key change that is not the same in every part is drawn wrongly: Verovio gives all staves the first part's new key, or none. In Dvořák's 9th, second movement, bar 46, the clarinets in A get five sharps instead of two, so their notes read wrongly. Two of the users' 128 scores have such a change. Our signs follow the key in the file, so they do not repair this.
 - Verovio moves a second voice into the octave mark of the first, also where it sounds before the mark (Chopin Ballade 1, bar 233).
 - Files written bar by bar (`score-timewise`) come out empty, as before.
 - Quarter tones without a sign get none, and key signatures given note by note (`key-step`) are not read. None of 1,022 stored scores has such a key; one has quarter tones.
+
+### 325. Five small faults on the drawn page (2026-12-19, branch `fix-page-wording`, nothing deployed)
+
+All five were seen on pages real users got this week.
+
+**1. "See below" with nothing below it.** The key at the foot of the PDF said "see below" beside the numbered circle, but the explanations are only in the chat (3 people in one group of ten, 6 more in another). The PDF now says "explained in the chat". The card keeps "see below", the owner's choice in entry 183: there the chat's text does stand below. The PNG download is the card's picture, so it still says "see below".
+
+**2. 13 and 11 as stacked digits.** `_numeral_chunks` split the figures into single digits, so a 13th chord read like a figured-bass 1 over 3. The figures 10 to 13 are now one number; 65, 43, 42 and the like are stacked as before.
+
+**3. "Bbm" with a letter b.** Keys and numerals had real signs, chord names did not. `text.with_signs` now sets them after a note letter, before a figure inside a chord name (♭9, ♯11) and before a whole numeral (♭VImaj7). The same holds for the words on brackets, arrows and cadence boxes ("B♭ pedal"). The first version took any b or # before a digit or an i, and the review showed it turning "bitonal" into "♭itonal" and a phrase "b1" into "♭1"; ordinary words are now left alone and pinned in a test. The second review found a few more ("bi-tonal", "Theme A (bb2-5)", "Abnormal"), now left alone too. Still changed: "Cb. pedal" for double basses, which looks like C flat, and "a1,b2" without a space. Left plain: lower-case "bb minor", because "bb" also means bars, and a figure standing alone after a space ("V7 b9"). All 119 different labels with a b or # in this week's users' analyses come out without a letter b or # left. The text, MusicXML and log keep the label as the chat wrote it.
+
+**4. The PDF of a reading had no shading.** Not a decision: neither this log nor the changelog mentions it, and the code has made the PDF from the unshaded drawing since the first version. The PDF now shades the bars the card shades, with the line "may be misread from the PDF; check it against the original" at its foot. A reading stored before this keeps its old PDF.
+
+**5. A one-note pickup was bar 1.** `number_packed_pickup` (entry 298) compares how far the first and last notes of the bars lie apart. One note has no such distance, and the rule left those bars alone on purpose: a whole bar with one chord, misread as short, looks the same. The width of the bar tells them apart. When the opening notes stand in one column, the rule now compares the room from the first printed note or rest to the bar line, with the same limit of a third of the next two bars. No known width, no change.
+
+Measured on 375 stored readings with a correct score:
+
+| Bars whose notes stand in one column, two full bars after them | Number | Room against the next bars | Under the limit |
+|---|---|---|---|
+| real pickups (all marked by the reader itself) | 48 | 0.09 to 0.51 | 43 |
+| whole bars that open a piece | 10 | 0.46 to 1.0 | 0 |
+| whole bars anywhere | 178 | from 0.27 | 2, none of them misread as short |
+
+Over 1,128 stored readings (the test data, this week's users and older runs, several of one piece) the only change from `main` is Bach's Allemande from a user. Its first page, compared with the original, is now numbered as printed (bars 1 to 10).
+
+**What the second review found.** The first version measured from the first note and ignored rests before it. A user's choir score (12/8) opens with a full bar of rests and one upbeat note; the reader laid the rests over each other, so the bar is short and its note stands just before the bar line. With its 12/8 read, that version made it bar 0 and every number one too low. It stayed right only because the reader had missed the 12/8. Counting the rest keeps it bar 1. The shape is pinned in a test on our own scan, as users' files stay out of the repository.
+
+**Limits.** The older rule for several notes (entry 298) is unchanged and still ignores rests: a full bar of rests that ends in two or more upbeat notes, misread as short, can become bar 0. Counting rests there lost a real pickup (Tchaikovsky Op. 37 No. 8, which opens with a rest), and the places alone do not tell the two apart. Every pickup these rules make stays shaded. A half-bar pickup with its notes spread out (another user's file, 68 against 146) is still bar 1.
+
+**Checks.** Pickup, text, notation, drawing, ChatGPT flow and same-file tests: 425 passed, 4 skipped. After the correction of the sign rule: the text, pickup, notation and drawing tests, 392 passed, 4 skipped; the ChatGPT flow and awkward-input tests, 449 passed, 2 expected failures. Pages of three users' scores were looked at before and after. A second session reviewed faults 1 to 4; its finding is under 3. A third look, at the pickup rule and the corrected sign rule, found the two faults told above. After fixing them: 413 passed, 4 skipped (pickup, text, notation, drawing, same file) and 449 passed, 2 expected failures (ChatGPT flow, awkward inputs). These last fixes are not reviewed. **NOT RUN:** the full suite (GitHub runs it), `tools/diff_check.py`, real chats.
+
+### 326. Time signatures, upbeats, beams and keys: six faults from the cold reviews (2026-12-19, branch `fix-time-signatures`, nothing deployed)
+
+**Upbeat left in the wrong time signature.** A time signature corrected on bar 1 was written from bar 1 on, so an upbeat before it kept the wrong one and the "worked out" sentence stayed. When the bar after an upbeat is corrected and both stood under the same time signature, the upbeat now changes too. The Dvořák Op. 8 No. 1 scan reading with a guessed 3/4, corrected to 6/8 on bar 1: before, bar 0 in 3/4 and bars 1 to 16 in 6/8; now all in 6/8 and the sentence is gone. The picture to check shows the upbeat with the bar after it; the review found it showed the upbeat alone.
+
+**A MIDI file's upbeat lost without a word.** When most of the length fell on the file's own beat 1, the bar lines were taken as certain, however close another beat came. They are now certain only when beat 1 has 1.5 times the length of every other point, the measure already used for moving them. No bar line moves differently. 217 scores written as MIDI by music21 (150 first files of its Bach collection and our test data, those that could be used):
+
+| | Scores | Before: right / wrong and told / wrong and silent | Now |
+|---|---|---|---|
+| with an upbeat | 143 | 42 / 90 / 11 | 42 / 99 / 2 |
+| no upbeat | 74 | 72 / 2 / 0 | 72 / 2 / 0 |
+
+**What got worse:** pieces without an upbeat whose right bar lines carry the "may start with a few notes" note rose from 34 to 46 of 74. A limit of 1.2 would add about 5 instead of 12, but leave two more lost upbeats silent.
+
+**Beams of the old time signature.** Only rewritten bars were beamed anew. Scores built from a careful reading now carry the mark `built-from-note-lists`, MIDI scores already carried one, and after a corrected time signature all beams of such a score are written again. Dvořák's Silhouette No. 1, page 3, misread as 3/4 and corrected to 6/8, now has the same beams as when read as 6/8 at once. Beams from a print or the user's own file stay. A score of ours that the user changes in another program and sends back may still hold our mark; its beams are then written again too. An upbeat to a later section is not changed with the bar after it. Careful readings stored before this change have no mark and keep their old beams.
+
+**6/16, 9/16 and 12/16.** `is_compound` in `engine/score.py` is now the only rule for beat lengths, beams and missed triplets. The Medtner page in 12/16 is counted in dotted eighths, not sixteenths, so beat numbers and the speed of tempo words change there. `eval/audio.py` keeps its own line, which writes out "/8" time signatures only.
+
+**Keys in words.** "E flat major", "F sharp minor", "A-flat major" and "B flat" are read, also in a student's own analysis, which had a second description of a key; before, they were not.
+
+**Bars refused when sent back.** After a refused correction the chat gets the bars "to edit", but that list left out empty staves, and also the rests at the end of a voice. Either made the next try fail. The list now holds both. One note changed in each bar handed out, refused before and after: Mozart K. 545 scan reading 24 and 7 of 40, Dvořák 2 and 0 of 17, Chopin 4 and 0 of 25. The 7 are bars with a clef or key change inside, a separate limit. A list the chat writes itself without an empty staff is still refused, and the answer then shows the whole bar. **Limit, as before:** for a score with several parts the list counts staves through the whole score, so it is still refused; with a part named, no list is shown.
+
+**Checks.** About 2,000 tests in 19 files for corrections, reading by note list, MIDI, beams, piano version, export, playing, part writing and awkward files pass; one is skipped (40 minutes long). New tests use the Dvořák, Mozart, Chopin, Medtner and Bach files of the test data. `tools/diff_check.py`, four areas, against the release set: 305 inputs, 0 changed. After the review: 318 tests for corrections, reviews of corrections and key reading pass. **NOT RUN:** the full suite, the PDF reader, homr, real chats.
+#### 324, second part: the higher voice of a staff is drawn as the upper one (2026-12-19, same branch, after the signs went live; nothing deployed)
+
+**Seen.** In staves with two voices, rests hung under the low notes and above the high ones, in nearly every bar of three Claude conversations.
+
+**Cause.** Verovio takes the lowest voice number in a bar as the upper voice when it places rests, and draws odd numbers with stems up and even ones with stems down. One user's file numbers the low voice first. Our own careful readings number the left hand 2001 (upper) and 2 (lower): stems right, rests wrong.
+
+**Change, `engine/voices.py`.** For the engraver only, the top voice of a staff gets number 1, the lowest 2, inner ones 3 and up, in every bar, with a hundred of its own for each staff. Which voice is higher is decided by the stems in the file if the two voices point opposite ways in that bar; else by height, if one is above the other wherever both sound; else by height over the whole staff; else by the number. The number of the file stays beside it (`label`), and the chat's voice names and corrections go by that.
+
+**How the order was chosen.** One order for the whole staff, the first version, made bars worse in PDF readings, where the numbers start again in every bar. The rules were then compared on 5,627 two-voice bars of public scores that give opposite stems, with the stems hidden from the rule:
+
+| Upper voice decided by | Right |
+|---|---|
+| lowest number (before) | 94.6% |
+| height over the whole staff | 96.0% |
+| height in the bar if clear, else the staff | 97.8% |
+
+The last rule puts 224 bars right and 44 wrong against the number. Files that give stems do not run that risk.
+
+**Measured** on the users' 128 scores, 2,722 staff-bars with more than one voice: another voice is drawn on top in 701 of them, in 52 scores.
+
+| Staff-bars | Before | After |
+|---|---|---|
+| Upper voice lies below the others all the time | 416 | 87 |
+| Upper voice has its stems down while another has them up | 233 | 6 |
+
+17 staff-bars in 10 scores are worse by height than before. 9 of the 10 are PDF readings.
+
+**Found by the outside review,** fixed with tests: the lowest of three voices got its stems up (a guitar piece of a user), and a slur across two staves grew into an arch over the whole system, because both staves used the numbers 1 and 2.
+
+**Both measured on all 128 scores,** against `main` with the signs: staff-bars with three or more voices whose lowest voice has mostly stems up, 307 before and 287 after, of 842 (most are PDF readings that give their own stems). One score has one more, a bar of a careful reading where the two lower voices sound in turn: before, one of them had its stem the wrong way, now the other. Of 3,598 slurs, 9 became clearly flatter and 7 clearly higher. The 7 were looked at (two are the same slur in a page read twice): ordinary arches, one of them now over the higher voice instead of under it.
+
+**Looked at,** before and after: 20 scores. In an export without stems (bars 7 and 8) the melody now has its stems down because a single higher note stands in the other voice: neither better nor worse.
+
+**Checks.** `tests/test_voices.py`, 21 passed. With both changes: correcting, reading, drawing and awkward files, no failure, but the run was cut off by its time limit at 88%; the five files it had not finished were run again, 207 passed; careful reading and MIDI, 803 passed. After merging `main` (`20dcede`): voices, signs, correcting, careful reading, notes and MIDI, 1,162 passed.; awkward files, drawing, piano version, export, playing and part-writing, 688 passed. `tools/diff_check.py` against `867fc99`: part-writing (40) and export (6) unchanged; of 28 drawings 6 changed, all of Brahms 118/2 and Clair de lune, where a tie now bends to the side of its voice. **NOT RUN:** the full suite, real chats.
+
+**After the review of the combined release.** A time signature corrected on the first full bar also holds for the upbeat when the print counts the upbeat as bar 1 [323]. Left: the beams of such an upbeat, and its beats in the text download, are counted from the start of the bar.
+
+### 327. Legal but unusual MusicXML: a time unit that changes, notes without a type, one line for many bars (2026-12-19, branch `fix-odd-musicxml`, nothing deployed)
+
+**The time unit (`divisions`) changes inside a part.** MusicXML may do that at any bar. The engraver keeps the first unit of each staff but hands over later lengths in the new one, so after the change every note came out at the wrong length and start, and the chord names of the analysis stood in the wrong place. We already wrote one unit per part, but only for PDF readings. That step now runs for every file that is loaded (`engine/lengths.py`, called from `_importable`), and it also rescales the `offset` that places a printed chord name; without that the step itself would have moved those names.
+- A user's five-voice madrigal that goes from 4 to 2 units and back: notes whose start or length differs from the file's own durations 220 of 751 before, 0 after; bars with a wrong start 32 before, 0 after. (Counted as bars that are too short, it was 20 of 74, bars 22 to 41.)
+- Raw PDF readings in the test data, the same count: choral songs page 1 1,329 to 17 of 1,556, page 3 366 to 2 of 637; Haydn 611 to 243 of 796; Kinkel 169 to 118 of 319; Ravel 500 to 285 of 1,112. What is left was there before and was not traced. No bar got worse.
+- Of 274 score files, the people's files hold one that changes its unit.
+- The review found that a blank `<duration/>`, `<offset/>` or `<divisions/>` in such a file stopped it from loading, which it did not before; blanks are now passed over.
+- A bar can now be corrected in such a score; before, the correction was refused because "it would change the timing" of bars nobody touched. The old test expected that refusal and now checks the correction.
+- Known limit: a unit that is not a whole number (`1.5`) is cut to a whole one in a file whose unit changes, so some of its bars are wrong, as they were before. No real file has one.
+- The engraver fills a gap of a third of a beat only approximately (it starts the next note at 1/4 or 11/36 instead of 1/3), so `triplet_hensel` cannot be used to compare two units.
+
+**Notes without a `<type>`.** A file may give only each note's length in units and leave out whether it is a quarter or an eighth. The engraver then draws every note as a black dot without a stem. Worse, it takes every rest without a type for a rest of the whole bar, and our reader passes over those, so all later notes of the bar moved earlier and the analysis worked from wrong notes. The report had seen only the drawing. One guitarist's six files, written by a program:
+
+| file | bars | bars with a note at the wrong time, before | after | notes without a drawn length, after |
+|---|---|---|---|---|
+| Beyond Soundings | 96 | 84 | 0 | 0 |
+| third song | 80 | 21 | 0 | 0 |
+| the other four | 216 | 0 | 0 | 0 |
+
+`write_types` (`engine/lengths.py`) now works the type out from the length, for every file, before engraving. A length no single note can show is cut at the beats into tied notes; thirds, fifths and sevenths of a beat become tuplets with their bracket; a rest as long as the bar stays a whole-bar rest. A score in which types were filled in and that has no beams gets them from `engine/beams.py`. Grace notes have no length, so they are drawn as eighths. A length with any other division (a ninth of a beat) is left as it was. Missing sharps and flats are entry 324; with both branches merged on trial, bars 1 to 8 of Beyond Soundings show stems, rests, ties and F sharps.
+- Test: the types, dots, tuplets and beams are taken out of six public scores, which must then read and draw as before. Three other files were tried and not used, because there the comparison itself fails: Clair de lune (a shared note is dropped or kept by its invisible stem, which the test removes) and two with notes that start inside a triplet but are not written as part of it.
+
+**One line for many bars.** A song of 89 bars with a section name over nearly every bar came out as lines of 1, 12 and 76 bars. When texts over neighbouring bars are wider than their bars, the engraver misjudges how much fits on a line; without the texts the same file gets 5 bars a line. Its bar widths are right. `_balance_systems` uses those widths, but took the fullest line the engraver had made as the measure of a full line, here 14 times the page. Entry 255's hidden labels had the same cause.
+- Lines filled to more than 1.5 times the page no longer set that measure. Ordinary full lines in the test scores reach 1.12, misjudged ones start at 1.67. A single crushed line is now broken up too; before, a page of one line was left alone.
+- **Excerpts** go through the engraver's `smart` mode, which misjudged again and ignored our breaks. When our breaks are not kept, the excerpt is now laid out in `line` mode. That mode loses the last line of an excerpt each time the layout is redone, and crashes when none is left; `ExcerptsKeepTheirLines` (`engine/render.py`) reloads the score before each layout and gives it one spare line to lose.
+- The song now has 4 to 6 bars on every line, whole and in seven excerpts, on the card and in the PDF, with no bar lost.
+- Test: three scores with a section name over every bar, whole and as three excerpts, card and PDF. 8 of the 12 fail on the old code.
+- Why the engraver misjudges the width was not traced; it happens inside the engraver.
+
+**What else changed.** Old and new code over 41 test scores (whole and two excerpts, card and PDF) and 189 people's files (notes only). Notes: only the scores above, the Ravel reading (time unit) and two bars of a nocturne whose rest without a type is now read. Lines: 4 scores. The ballade excerpt and a correction test score lose bars that stood alone on a line; another copy of the nocturne and the Ravel reading, which were close to crushed, are spread out (smallest note spacing 1.02 to 1.65 and 1.04 to 1.5).
+
+### 328. Four faults on the drawn page: bar numbers, the key of the PDF, the bracket of a lower staff, another reading at a page end (2026-12-19, branch `fix-page-layout`, nothing deployed)
+
+Found in the users' files of 13 to 19 December. Each was drawn again with the release set (867fc99) before anything was changed.
+
+| | Cause | Change |
+|---|---|---|
+| No bar numbers at all when the top staff is silent | The PDF reader writes "number every system" on the top part and "none" on all others. `_drop_noteless_parts` (`engine/read_pdf.py`) removes a part without notes, and the engraver looks only at the part that is now the first | The first part that is left gets "system" |
+| Chord labels printed over the key at the foot of the last PDF page | The foot margin was measured from the music. Labels pushed down by a low note or a dynamic sign go below it | `print_pages` (`engine/annotate.py`) measures how far the labels reach into the key's room (`page_key.covered`) and lays the pages out again with that much more margin, at most three times |
+| The bracket for the lower staff of a piano score runs through the upper staff | `_bracket_top` (`engine/overlay.py`) counted the bar lines that join both staves as things of the lower staff | What reaches from inside one staff into the other belongs to neither |
+| A small "I64" at the start of a new page, left over from an "another reading" bracket | Each page knew only its own chord labels. The page after the bracket took its first label for the bracket's end, and drew a piece 20 units wide with the chord again | The end and the chords are looked up among all labels of the piece; a piece that ends where a page begins is closed on the page before and not drawn again |
+
+**Before and after.**
+
+| | Before | After |
+|---|---|---|
+| Bar numbers on the user's full score (11 parts left, 32 bars) | 0 | 7, when the first part says "system" |
+| The same PDF, its first 2 pages read again with the PDF reader | not run | a number on the second system (the first never has one) |
+| Public scores with two staves or more where a bracket for staff 2 over the first bars runs through or above staff 1 | 12 of 12 | 0 of 12 |
+| The two users' piano pieces with such a bracket ("pedal on E", "A pedal") | through the notes | between the staves |
+| Labels over the key: user's piano piece, 2 pages | 2 of 3 labels | 0, still 2 pages |
+| Labels over the key: Brahms, "Frühlingstrost", bars 1-38, a label on each bar | yes | no |
+| "I64" under bar 7 of the choir piece | yes | no; the bracket at bar 5 is unchanged |
+
+**Got worse.** The Brahms example takes 9 printed pages instead of 8: the last system moves to a page of its own. Where labels came closer to the key than the planned gap, without touching it, the PDF is also laid out again: 4 of the part-length excerpts tried, all by 192 units or less and all still 1 page. The larger margin holds for every page of the PDF, because the engraver has one margin for all.
+
+**Still open.** A score read before this change keeps its missing bar numbers until the PDF is read again.
+
+**New checks**, each failing on 867fc99: a reading whose top staff is silent (`tests/test_read_pdf.py`); the bracket of staff 2 on the 13 awkward scores and the key under a full last page (`tests/test_awkward.py`); another reading at a page end, with the next chord at once or a bar later (`tests/test_annotate.py`). 36 test files for drawing, reading, corrections, careful reading, export and the chat flows, with the PDF reader switched on for all but the ten drawing files: 2,541 passed, 7 skipped, 3 expected failures, 0 failed.
+
+`tools/diff_check.py --base 867fc99 render`: 28 inputs, 0 changed.
+
+**Looked at full size:** the user pages of all four faults, before and after.
+
+**NOT RUN:** the full suite in one go (it runs on GitHub), a review by another model, the whole 21-page PDF through the PDF reader, a real Claude or ChatGPT chat.
+
+**After the review of the combined release.** The PDF gets a new layout only when a label reaches into the key, not when it comes close: one user's PDF went from 6 to 7 pages for nothing.
+
+### 329. A line read under a key signature or clef of its own, and a whole line that was not read, are told to the user (2026-12-19, branch `fix-lost-lines`, nothing deployed)
+
+**Seen.** In users' PDF readings: four flats and the bass clef lost for one line and back on the next (18-22 of a song), one of three sharps lost for one line (7-12 of Mozart K. 331, after which the analysis said D major), and the last line of a one-page piece, its closing chord, missing. No bar was shaded and nothing was said.
+
+**Key signature or clef of one line.** `engine/line_signs.py` compares the signs each staff opens its lines with. A line is doubted when a staff opens it with another key signature or clef than it had at the end of the line before, the next line goes back to the old one, and nothing announces it: a real clef change is printed at the end of the line before, so the reading already has it there, and a real key change stands at a double bar. A sign that more lines of the piece open with than the one around it is not doubted. The bars are shaded and named: "Bars 18, 19, 20, 21 and 1 more (shaded) may have wrong notes: the clef or the key signature (the sharps or flats at the start of the line) that I read there is not the one I read on the lines before and after." The owner approved these words on 2026-12-20.
+
+Measured on 383 stored readings (291 benchmark, the users' readings, test data): 33 lines in 19 readings. 31 of them were compared with the print: in 27 the sign is misread, 2 are false (one user's score, where the lines around the named one are the misread ones) and 2 could not be decided (a photographed band score). Without the rule about the more usual sign there were at least 4 more false ones.
+
+**Scans read by homr** are judged by key signature only. homr never writes the clef that stands at the end of a line, so a real one-line change of clef looks like a misread one: 2 of 4 named lines in 44 of its readings were false (found by the review). Now none of the 44 is named, and one misread clef among them is not told either.
+
+**A corrected bar loses this shading.** The key signature itself cannot be corrected in the chat, so the rule would name the line for ever. `correct_bars` takes the bars the user replaced out of it, also when the replacement repeats the bar as it was. It does not ask which part was replaced.
+
+**A whole line not read.** `engine/missing_staves.py` already matched the staves printed on a page with those in the reading (entry 316), but a printed line of which no staff was read belonged to no bar and was dropped. It is now told: "A whole line of music printed after bar 9 in your copy was not read, so that music is left out." No bar is shaded, since those that were read are not in doubt. The owner approved these words on 2026-12-20.
+
+**The first rule for it was wrong, and is replaced.** It took any printed line for a lost one if another line on the page has as many staves. The review of the combined release found the sentence said twice about a user's violin part, at empty staves behind the title and at the foot of page 1. The first measurement could not show it: the stored reading of that part has one page less than its PDF, and such readings were left out without a word. Reading all users' PDFs again found a second false one, a creased photo whose lines our tracing cuts in two, so that the second half of a read line counted as lost.
+
+**Rule now.** A printed line of which no staff was read counts only if one of its staves opens with a clef and has a note head after it, and if it does not stand at the height of a line that was read. The note head alone is not enough, since the letters of a title printed over an empty staff pass for notes. Where a clef stands, the empty staves have no ink at all, and the lost lines have ink in at least 46% of the columns; the limit is 25%. The condition on the number of staves is gone, which adds three right finds.
+
+| Readings compared | Told | Right | False |
+|---|---|---|---|
+| 93 users' PDFs read again with the real reader (1 more is refused as too small) | 2 | 2 | 0 |
+| 291 stored benchmark readings | 15 | 15 | 0 |
+| 43 PDFs of the test data read again with the real reader (3 more are refused as too small) | 2 | 2 | 0 |
+
+The two users' pieces are the one-page piece (after bar 9) and a photographed Mozart page. On that page the last line is missing, as told, but the first is missing too and is not mentioned: the lines stand at equal distances, so the match cannot say which of them were read. All 15 benchmark finds are a short last line that the reader dropped. One more such line is not told, a Webern ending of hollow notes only, because only filled note heads are looked for.
+
+**Cost.** Looking for clefs and note heads takes about 0.6 s a page here with four jobs at a time (median of 1,165 pages; 95% under 1.2 s), in the staff check that every reading by our reader already goes through. On Cloud Run: not measured.
+
+**Still not told.** The song of eight lines of which one was read: its staff lines are so pale that our own tracing finds two of them. More than 3 staves missing on a page, so a lost line of a quartet. A wrong sign that stays for several lines, stands on the last line, or changes at a double bar. Readings by homr, which have no layout.
+
+**Double sharps read as naturals: tried, left out.** The user's PDF draws its signs as plain shapes, so no font names them. A rule on the notes alone (a natural on a step the key signature sharpens, beside the sharpened step above) finds bars of that user's nocturne, but also 49 bars in 236 correct scores and 48 in the 291 benchmark readings, so nearly all its warnings would be false.
+
+**Review.** A second session found the false clefs of homr's readings and the shading that could not be cleared; both are fixed with tests. Left as they are: a tie in the rule about the usual sign still counts against the line (Poulenc, bars 16-18); bars of the line in which the doubted staff has no note are shaded too (21 of 175); and the sentence "The shaded bars (...)" names only the bars whose beats do not add up.
+
+**Checks.** After the merge of `fix-shading-gaps`, with the real PDF reader: `tests/test_read_pdf.py`, `tests/test_correct.py` and `tests/test_correct_flow.py`: 250 passed; `tests/test_read_user_pdfs.py`: 6 passed. Without it: careful reading, the ChatGPT flow, homr's readings, the awkward files, pickups and the review of corrections: 1,443 passed, 25 skipped (need homr or the PDF reader), 2 expected failures. The new tests white out the last line of the Chopin prelude's PDF and read it, and correct two bars of the K. 155 quartet reading through the server's tool. The user's one-page piece, read again, is told its missing line after bar 9, and the song's first page was looked at: bars 18-22 are shaded and no others. **NOT RUN:** the full suite, `tools/diff_check.py`, homr itself, staging, real chats, a second review after the fixes; 84 of the 291 benchmark PDFs were not compared for missing lines. Readings stored before this change are not checked again for missing lines; they are read anew only when the reader's version name changes.
+
+### 330. A careful reading that stopped goes on instead of starting again at page 1 (2026-12-19, branch `fix-resume-reading`, nothing deployed)
+
+**Seen in the logs of 13 to 19 December.** A ChatGPT user (u-02e29f8f) asked twice to go on with two readings under way, with the readings' own ids; both calls were refused, and the steps then given began at page 1. A Claude reading of 6 pages had every page checked at least once and was never handed in; asked for again, it would have begun at page 1.
+
+**Cause.** The server remembered which reading of a PDF was under way only from its first hand-in, and only for readings in groups. Notes that a Claude helper had checked were stored, but used only when a hand-in named that page's helper as stopped or left the page out. `careful_reading` did not know a reading's own id.
+
+**Change.**
+
+- The reading under way is remembered from its first steps, for every length, until a reading in one go is stored, or until no page of a reading in groups is awaited or has to be read again. `careful_reading` then gives the same reading id again.
+- Claude: the steps name the pages whose checked notes are kept, and `look_at_page`, step instructions, gives them to the page's new helper, who compares them with the page and completes them. They are not put in the score as they are: a checked list fits the rules but can stop in the middle of the page. A page that was handed in or sent back gets no earlier notes, because its second reading must not lean on the first.
+- ChatGPT: the server has no notes before a hand-in there, because they are written and checked in the chat's sandbox. The steps say that note lists still in the sandbox are kept, except for pages sent back, and that a page whose file says NOT READ is read again. This helps only in the same sandbox.
+- Pages sent back and not yet answered again are named first, with the reason they were sent back, and only they are read before the reading goes on.
+- `careful_reading` with a running reading's own id goes on with that reading. With a finished one's it names the finished score and offers the steps only for another reading.
+- The question "carefully or quickly?" says which pages are kept. A file asked for again with pages kept gets this question when more than an hour has passed since the question, the last `careful_reading` or the last hand-in; before, it went to the quick reading without a word. So a user who says "just read it quickly" more than an hour into a reading, with no hand-in in between, is asked once more.
+
+**Whose file.** In ChatGPT, the user's code. Claude sends none: there it is the file's own id, or the same file sent again from the same browser (the device code of the upload card). A reading from a caller without either is never offered to anyone.
+
+**Limits.** In Claude, nothing is found again for a file opened from a link a second time, from another browser, or when the careful reading was asked for with the quick reading's score_id, which people with the same file share; the reading's own id still works in these cases. Two chats of one person about one file now share one reading.
+
+**Review.** A second session found two faults that blocked the merge, both about pages sent back. In ChatGPT the steps told the chat to hand in a finished page file as it was, so a doubted page came back unread and the user was told of a second reading that never took place. And a reading in groups whose last group was sent back counted as finished, so it began again at page 1. Both had one cause: nothing recorded which pages still had to be read again. The record of a reading in groups now holds them. Two smaller findings are fixed too: the quick reading promised after a refused hand-in was answered with a question, and the id of a finished reading gave steps without saying that it was finished.
+
+**Checks.** End-to-end tests: in Claude, a 4-page scan whose first page was checked is asked for again in the same chat, in a new chat from the same browser, from another browser and from none, then handed in; in ChatGPT, a 7-page PDF on a later day, by the same and by another user; the quick reading after a refused hand-in; the own id; a page sent back in one go, and in groups of both products, asked for with the own id and with the PDF's. The nine test files this change can touch: 1,144 passed, 3 skipped. The reviewer's scripts for the two blocking faults now go on with the same reading. **NOT RUN:** the full suite, real Claude and ChatGPT chats, staging, the two picture tests that need homr, a second review of the fixes; whether a helper that goes on from kept notes reads as well as one that starts fresh is not measured.
+
+No tool description changed, so the golden wire files are as they were.
+
+### 331. What stands around the notes in a careful reading (2026-12-19, branch `fix-careful-kit`, nothing deployed)
+
+**Why.** On six users' pages the careful reading had 179 of 180 bars right in their notes. What was lost stood around the notes: chord names in the wrong place (13 bars), words under tied notes (8 lost, 2 moved), endings marked "1.2." (2), bars split over the end of a line and numbered as two (3 pairs), trills (4) and pause signs (2 bars).
+
+**Cause.** Only the chord names were a reading fault. For the rest, the note format had no way to write the sign, or the reader was never asked for it.
+
+**Change.**
+- *Endings.* `ending=1,2` is a bracket marked "1.2."; the passage under it is played both times.
+- *Words.* A syllable under a note that continues a tie is written with `~` before it, `~la`. At a page turn, a syllable the reader had put under a note tied in from the page before was thrown away; it now stays on its note.
+- *Split bars.* The two parts of a bar split by the end of a line or a double bar line are written with the same bar number and become one bar, as at a page turn. Two parts that do not add up to a full bar are refused. Two short bars with different numbers stay two bars, as before. The printed-number work (entry 323) does not cover this: it needs numbers on the page, and the hymn prints none.
+- *Chord names.* The reader is told how to find the place: the note or rest under the left edge of the name, or else the first one to its right, not the nearest beat.
+- *Chords tied in part.* On Clair de lune the reader wrote one tie sign for a whole chord (`F4+Ab4~`), which ties only the last note: 20 chords, 29 lost ties. The instructions now show a tied chord, and the kit's `check` asks about every chord that is tied in part when the next chord has an untied note again.
+- *Back to the key signature.* A sign earlier in the bar was forgotten on a later note in the same place. `check` listed only notes that depart from the key signature; it now also asks about one that goes back to it after another sign in the same bar.
+- *Trills and pauses.* `tr` and `fm` are written on the note, like the staccato dot, and `fm` also on a rest. The marks line the builder already took (`x: tr@2:F#5`) was not used for this: it counts in quarter notes where the rest of the format counts in units, it reaches only the first instrument of a score, and a pause written there was accepted and then dropped without a word.
+
+**Length of the reader's instructions.** `kit/reader.md` goes from 13,773 to 14,328 bytes. The list of signs to read, which the format section repeats, was cut to one sentence.
+
+**Checks.** The bass page's corrections written by hand into the stored answer (7 bars), and the hymn's answer with its split bars given one number, were built, drawn and looked at: "cono", "mo", "tus", "yo" and "la" stand under their notes, the bracket says "1.2.", and the hymn has bars 0 to 16 (before: 0 to 19). The chord rule was tried by eye on two lines of the bass page: it gives the printed place for all six names that had been moved. The two reminders were run on the 24 answers in the users' folder: 23 lines about ties, of which 20 are the lost ties of Clair de lune, 1 is a lost tie on another page and 2 are right readings; 24 lines about signs, of which 5 are the 5 known errors, 12 are in bars the judges found right, and 7 are on pages not judged yet. The tests of careful readings, corrections, chord names and the picture check pass, with `tests/test_awkward.py`, also after the review (1,367 passed, 1 skipped: the 40-minute length pin, 2 expected failures). Every stored careful answer (1,247 builds: 1,244 different pages and 3 whole pieces) was built with the old and the new code: the same 801 build, with the same notes, words, chord names and bar lines, and the same 446 are refused, 426 of them because they were written before the format had page numbers.
+
+**Found by the review.** A bar split by a line end or a page turn, with words and an octave line, was refused although the note list was right: the notes under the words were counted with the octave signs still in the line. The page turn had this fault before; the new split bars would have met it too. The signs are now left out of the count, and the page builds. Two pause signs on one staff, one for each voice, were stacked above it; the lower voice's now stands below.
+
+**Limits.** When one part of a split bar has a second voice and the other has not, the missing part is drawn with a rest that is not printed, as already happens at a page turn. A split bar whose second part starts a new key signature, time signature or ending bracket still becomes two bars, so the bars after it are numbered one too high, and nobody is told. Correcting a bar in the chat drops its pause signs, because the notes the chat is given do not show them. Verses 2 to 5 of a hymn, double and final bar lines, and one note head with two stems are still not asked for.
+
+**NOT RUN.** No reader has read a page with the new instructions, so whether Sonnet now places the chord names, writes the new signs and corrects a bar after a reminder is not known. The full suite (left to GitHub).
+
+### 332. Release of 19 December: server 00077-qcq (2026-12-19)
+
+| What | Pull requests | Commit | Live as | Roll back to |
+|---|---|---|---|---|
+| Website: privacy page of 19 December, slideshow start and transition, three corrected pictures | #121 in #122 | 20dcede | published 20:56 New York time, before the server | |
+| Server (`SCAN_READER=homr`, `CAREFUL_READING=chatgpt,claude`, `ASK_FOR_FEEDBACK=`): entries 308 to 313, 315 to 321 and 324 | #116 to #120 in #122 | 20dcede | 00077-qcq, 20:58 New York time | 00076-hn7 |
+
+- The entries named above still say "nothing deployed"; they were written before this release.
+- The question to returning users was off at first. OpenAI published all 11 tools, `send_feedback` among them, the same evening after a Rescan, and `ASK_FOR_FEEDBACK=yes` made 00078-2q5 from the same image. Going back to 00077-qcq switches the question off. Days of first use are recorded from 00077-qcq on.
+- Checks: the full suite on GitHub for c9fb79f, whose files `main` now holds. Its first run had one failure, `test_a_user_who_chose_the_quick_reading_keeps_it_and_can_still_ask_for_the_careful_one`: it ran across midnight UTC, so a score was counted on one day and looked up on the next. It passed when run again. After the deploy, one public scan was read by homr through the live address in 63 seconds.
+- **NOT RUN:** this exact version on staging or in a real ChatGPT or Claude chat. An earlier version with entries 316 to 318 and 320 was tried in ChatGPT on staging on 18 and 19 December.
+- Entries 322, 323 and 325 to 331 belong to branches that are not merged.
+
+### 333. A browser that comes back in Claude is recognised, counted and asked for feedback (2026-12-19, branch `claude-returning-users`, nothing deployed)
+
+**Why.** The owner wants to tell returning Claude users apart. Claude sends no code for a person: header names, `_meta` and client info were checked. The upload card, however, has kept a random code in the browser's storage since the daily limits were built. In the stored counts of 17 to 19 December one of 10 codes came back on a second day, with at least 4.5 hours between its uploads.
+
+**Change.** A whole analysis drawn for Claude carries its day and reference in the result's `_meta`. The card sends them with the browser's code (the one the upload card uses) to a new tool only the card can call, `recognise_browser`. The server makes a usage code from it as it does for ChatGPT, so months of use, the first day, the 30 days between questions and the answer follow the same rules and records. An analysis opened again on a later day is not a visit. A suggestion sent from the card marks the browser as answered. ChatGPT's tools are unchanged.
+
+**After the review of the combined release.** The server signs the day and reference it gives the card, and refuses a code that comes without them: before, 30 invented browsers were counted and asked without any drawing. The codes start with `claude-`, so `tools/usage_report.py` counts browsers used with Claude apart from ChatGPT users. The privacy page says when the code is sent.
+
+**What it cannot do.** It knows a browser, not a person: another device, another browser or cleared data is new. Claude Code shows no card. Anthropic promises nothing about how long the storage lasts.
+
+**Looked at and left out.** A sign-in without a form: everyone would have to press Connect, and people without a sign-in today would be interrupted. A personal address: setup for each user. Searching earlier chats: the directory policy forbids it. Internet addresses: Claude's calls come from Anthropic's computers.
+
+**Checks.** On staging in claude.ai (00235-mlq and 00236-dh9): two chats gave the same code; with the first day set back by hand, the next drawing opened the box with the question; the answer arrived and was recorded. A card reports only while its tab is visible; a hidden tab first looked as if `_meta` did not arrive, and 00236 sent the day in the ordinary result instead. The calls of the first chat then came in, so `_meta` stayed. 70 tests of the card and the feedback records pass.
+
+**NOT RUN.** Claude's desktop app and phones, a real second day, the full suite, the card's new sentence about what is sent.
+
+**Privacy page.** A row for the Claude usage identifier, which must be live before the server.
 
 ## Reproducing
 

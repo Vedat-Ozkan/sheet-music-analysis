@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from engine import from_notes, midi_score, piano
-from engine.beams import FLAGS, beam_score
+from engine.beams import FLAGS, beam_anew, beam_score
 
 DATA = Path(__file__).parent / "data"
 SIGNS = {"begin": "(", "continue": "-", "end": ")", "forward hook": ">", "backward hook": "<", None: "."}
@@ -46,10 +46,7 @@ def beamable(root):
 
 def beamed_by_us(edition):
     ours = copy.deepcopy(edition)
-    for note in ours.iter("note"):
-        for beam in note.findall("beam"):
-            note.remove(beam)
-    beam_score(ours)
+    beam_anew(ours)
     return ours
 
 

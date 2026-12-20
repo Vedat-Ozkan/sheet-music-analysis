@@ -39,7 +39,7 @@ If the tool prints `system N: SKIPPED`, it made no crops for that system: it tra
 - Red labels (`?` in the list). `off`: the head is not centred on a line or space. `ledger`: the ledger lines could not be counted. `touching`: heads touch, as in stacked chords and seconds; such heads can also be mislabelled, doubled or missing. Zoom on every one.
 - Heads without a label. The tool does not label hollow heads (half and whole notes), grace notes, and now and then a filled head. Read them in a zoom. The first grace note of a group may be a chord.
 - Labels on things that are not notes: clefs, key and time signatures, text. Ignore them.
-- Accidentals, dots, ties, slurs, staccato dots, accents, words, chord symbols, rests, beams, flags, the triplet 3, clef changes: the tool sees none of these. Read them by eye, and zoom when a sign is small or crowded.
+- Accidentals, dots, ties, slurs, staccato dots, accents, trills, pauses, words, chord symbols, rests, beams, flags, the triplet 3, clef changes: the tool sees none of these. Read them by eye, and zoom when a sign is small or crowded.
 - A note printed between the staves is listed under the nearer staff, in that staff's clef.
 
 ## 5. Zoom
@@ -69,7 +69,7 @@ After every system:
 The check uses the same rules as the server that builds the score from your file. Each error says where it is and what to fix; fix every one.
 
 - `adds up to`: the voice does not fill its bar. Read the rhythm again. Never change `len` to make it fit.
-- `NOTE len=…`: allowed only for a pickup bar, the two parts of a bar that a repeat sign splits, and a bar that the page turn splits (at the end or the start of your page).
+- `NOTE len=…`: allowed only for a pickup bar, the two parts of a bar that a repeat sign, a double bar line or the end of a line splits, and a bar that the page turn splits (at the end or the start of your page).
 - `departs from the key signature`: point to the printed accidental for each one (on the note or earlier in the bar). A note tied from the note before is not listed: it keeps that note's pitch. Each staff is compared with its own key signature, the one its latest `t:` line gives or else `ks=`. If there is no accidental, the pitch is wrong, or the staff prints another key signature and needs its `t:` line (reader.md).
 - `entries for … sung notes`: the words line does not have one entry for each sung note of its voice. Count again.
 - `cannot be written as one note`: no single printed note has that length. Read the note value again; a note held across a beat is written as tied notes.

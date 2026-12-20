@@ -119,6 +119,10 @@ class Measure:
         return self.index == 1 and self.number == 0
 
     @property
+    def is_upbeat(self) -> bool:
+        return self.is_pickup or (self.index == 1 and self.is_short)
+
+    @property
     def pickup_padding(self) -> Fraction:
         return self.full_length - self.length if self.is_pickup and self.full_length is not None else Fraction(0)
 
@@ -175,13 +179,14 @@ def pitch_class(name: str) -> int:
 
 KEY_LETTER = re.compile(r"(?P<letter>[A-Ga-g])(?P<signs>[#♯]{0,2}|[b♭]{0,2}|-{0,2})")
 KEY_IN_WORDS = re.compile(r"(?P<letter>[A-Ga-g])(?P<signs>[#♯]{0,2}|[b♭]{0,2}|-{1,2}(?=\s))(?:\s*(?P<mode>(?i:major|minor|maj|min))|(?P<m>m))")
+SIGN_IN_WORDS = re.compile(r"(?<=^[A-Ga-g])[ -]?(flat|sharp)\b", re.IGNORECASE)
 GERMAN_KEY = re.compile(r"(?P<letter>[A-Ha-h])(?P<signs>is|es|(?<=[AEae])s|[#♯b♭])?[- ]?(?P<mode>(?i:dur|moll))")
 GERMAN_SIGNS = {"is": "#", "es": "b", "s": "b", "#": "#", "♯": "#", "b": "b", "♭": "b"}
 PLAIN_SIGNS = str.maketrans("♭♯-", "b#b")
 
 
 def read_key(written: str | None) -> str | None:
-    text = (written or "").strip().removesuffix(":").strip()
+    text = SIGN_IN_WORDS.sub(lambda sign: "b" if sign[1].lower() == "flat" else "#", (written or "").strip().removesuffix(":").strip())
     if letters := KEY_LETTER.fullmatch(text):
         return letters["letter"] + letters["signs"].translate(PLAIN_SIGNS)
     if words := KEY_IN_WORDS.fullmatch(text):
@@ -205,10 +210,12 @@ NOTE_TYPE_LENGTH = {"whole": 4, "half": 2, "quarter": 1, "eighth": Fraction(1, 2
                     "16th": Fraction(1, 4), "32nd": Fraction(1, 8), "64th": Fraction(1, 16)}
 
 
+def is_compound(count: int, unit: int) -> bool:
+    return unit >= 8 and count > 3 and count % 3 == 0
+
+
 def beat_length(count: int, unit: int) -> Fraction:
-    if unit == 8 and count > 3 and count % 3 == 0:
-        return Fraction(3, 2)
-    return Fraction(4, unit)
+    return Fraction(12 if is_compound(count, unit) else 4, unit)
 
 
 def bar_length(count: int, unit: int) -> Fraction:
@@ -240,6 +247,13 @@ def musicxml_meter(time: ET.Element | None) -> tuple[int, int] | None:
     return read_meter(zip((beats.text for beats in time.findall("beats")), (unit.text for unit in time.findall("beat-type"))))
 
 
+def musicxml_unit(divisions: str | None) -> Fraction | None:
+    try:
+        return Fraction(divisions) or None
+    except (TypeError, ValueError):
+        return None
+
+
 def _whole(label: str) -> bool:
     return label.lstrip("-").isdigit()
 
@@ -249,7 +263,7 @@ def _printed_number(name: str) -> int | None:
     return int(digits.group(0)) if digits else None
 
 
-def _letters(count: int) -> str:
+def letters(count: int) -> str:
     letters = ""
     while count:
         count, rest = divmod(count - 1, 26)
@@ -449,7 +463,8 @@ class ScoreIndex:
         for staff in element.findall(f"{MEI}staff"):
             number = int(staff.get("n", "1"))
             for position, layer in enumerate(staff.findall(f"{MEI}layer"), start=1):
-                self._layer = int(layer.get("n")) if layer.get("n", "").isdigit() else position
+                voice = layer.get("label") or layer.get("n", "")
+                self._layer = int(voice) if voice.isdigit() else position
                 self._read_layer(layer, measure, number, Fraction(0))
         if self._meter_is_a_sum and full is not None and abs(measure.content_length - full) <= TOLERANCE:
             incomplete = False
@@ -553,7 +568,7 @@ class ScoreIndex:
                 names.append(str(measure.number))
             else:
                 extra += 1
-                names.append(f"{base}{_letters(extra)}")
+                names.append(f"{base}{letters(extra)}")
         return names
 
     @property

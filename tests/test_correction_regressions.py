@@ -110,14 +110,13 @@ def test_tie_cannot_cross_rest_or_different_attack():
         assert ET.fromstring(result).find('.//tie') is None
 
 
-def test_normalization_does_not_change_untouched_imported_timing():
+def test_a_bar_is_corrected_in_a_score_that_changes_its_time_unit():
     original = score(note() + '<attributes><divisions>2</divisions></attributes>' + note('D', 4))
     root = ET.fromstring(original)
     ET.SubElement(root.find('part'), 'measure', number='2').extend(ET.fromstring('<body>' + note('E', 8, 'whole') + '</body>'))
-    original = ET.tostring(root)
-    assert index(original).measure(1).events[-1].duration == 4
-    with pytest.raises(correct.NotCorrectable, match="would change the timing of bar 1, which was not corrected"):
-        correct.replace_bars(original, 'N1 div=2 ts=4/4 ks=0\nm2 len=8\n1.1: 8 F4')
+    corrected = index(correct.replace_bars(ET.tostring(root), 'N1 div=2 ts=4/4 ks=0\nm2 len=8\n1.1: 8 F4'))
+    assert [(event.pitch, event.onset, event.duration) for measure in corrected.measures for event in measure.events] == [
+        ('C4', 0, 2), ('D4', 2, 2), ('F4', 0, 4)]
 
 
 FILES = sorted((ROOT / 'spike/omr/truth').glob('*.mxl')) + sorted((ROOT / 'tests/data').glob('*.mxl'))

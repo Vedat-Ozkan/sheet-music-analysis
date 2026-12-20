@@ -204,8 +204,6 @@ def _respell(p: pitch.Pitch, flat_key: bool) -> pitch.Pitch:
 def _beat(signature: meter.TimeSignature | None) -> float:
     if signature is None:
         return 1.0
-    if signature.denominator == 8 and signature.numerator % 3 == 0:
-        return 1.5
     try:
         return float(signature.beatDuration.quarterLength)
     except meter.TimeSignatureException:

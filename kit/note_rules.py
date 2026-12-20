@@ -9,9 +9,10 @@ MAX_BAR_LENGTH = 64
 MAX_OPEN_SLURS = 16
 HEADING = 'The note list must start with a "N1 page=… div=… ts=… ks=…" line, where page= is the page\'s number in the PDF'
 HEADER = re.compile(r"N1 page=([1-9][0-9]*) div=([1-9][0-9]*) ts=([^\s?]*)(\??) ks=(\S+)")
-BAR_LINE = re.compile(r"m(0|[1-9][0-9]*) len=([0-9]+)((?: (?:ts|ks|rep|ending)=\S+)*)")
+BAR_LINE = re.compile(r"m(0|[1-9][0-9]*) len=([0-9]+)((?: (?:ts|ks|rep|ending|no)=\S+)*)")
 REPEATS = ("start", "end", "both")
-ENDING = re.compile(r"[1-9]")
+PRINTED_NUMBER = re.compile(r"[1-9][0-9]{0,3}")
+ENDING = re.compile(r"[1-9](?:,[1-9])*")
 INSTRUMENT = re.compile(r"([1-9][0-9]*)=(\S.*)")
 STAFF_KEY = re.compile(r"t: ([1-9][0-9]*) ks=(\S+)(?: sounds=[-+]?[0-9]+)?")
 METER = re.compile(r"[1-9][0-9]*/[1-9][0-9]*")
@@ -23,7 +24,7 @@ CLEF = re.compile(r"clef=(G|F|C|T)(?:([_^])(8|15))?")
 OCTAVE_LINE = re.compile(r"(8va|8vb|15ma|15mb)\(|\)(8va|8vb|15ma|15mb)")
 LINE_OCTAVES = {"8va": 1, "8vb": -1, "15ma": 2, "15mb": -2}
 NAMED_PITCH = re.compile(r"([A-G](?:#+|b+)?)([0-9])")
-MARKED = re.compile(r"(\(*)(.+?)([.>]*)(\)*)")
+MARKED = re.compile(r"(\(*)(.+?)((?:[.>]|tr|fm)*)(\)*)")
 PITCH = re.compile(r"[A-G](?:#+|b+)?[0-9]~?")
 MARK = re.compile(
     r"(?P<pedal>P[du])@(?P<at1>[\d.]+)"
@@ -278,9 +279,13 @@ def _bar_problems(bars: list[dict], div: int) -> list[str]:
     held, open_slurs, taken, octaves, open_lines = {}, {}, 0, {}, {}
     for bar in bars:
         name, length, full = bar["name"], Fraction(bar["units"], div), _full(bar["meter"])
-        if previous is not None and int(name) <= int(previous):
-            found.append(f"Bar {name}: bar numbers go up from one bar to the next, and m{previous} comes before it")
-        previous = name
+        second_part = previous is not None and int(name) == int(previous[0])
+        if second_part and previous[1] + length != full:
+            found.append(f"Bar {name}: only the two parts of a bar split by the end of a line or a double bar line have one number, and "
+                         f"together they last {full} quarter notes, not {previous[1] + length}")
+        elif previous is not None and int(name) < int(previous[0]):
+            found.append(f"Bar {name}: bar numbers go up from one bar to the next, and m{previous[0]} comes before it")
+        previous = name, full if second_part else length
         if length > MAX_BAR_LENGTH:
             found.append(f"Bar {name}: len= makes this bar longer than {MAX_BAR_LENGTH} quarter notes")
         if length != full and (not length or (length * 32).denominator != 1):
@@ -310,11 +315,8 @@ def _bar_problems(bars: list[dict], div: int) -> list[str]:
                 if voice not in voices:
                     found.append(f"Bar {name}: the words line {label} needs its voice line {label[:-1]} before it")
                     continue
-                sung = _sung(voices[voice][1], held.get(voice + ("before",), False))
-                if len(tokens) != sung:
-                    found.append(f"Bar {name}, {label}: {len(tokens)} entries for {sung} sung notes; write one entry for "
-                                 "each note that is not a rest, a grace note or the continuation of a tie, and _ where no "
-                                 "syllable is printed")
+                found += word_problems(f"Bar {name}, {label}", tokens, [group[:2] for group in voices[voice][1]],
+                                       held.get(voice + ("before",), False))
             else:
                 staff, number = map(int, VOICE_LABEL.fullmatch(label).groups())
                 if staff > MAX_STAVES or number > MAX_VOICES:
@@ -364,7 +366,9 @@ def _bar_line_problems(changes: dict[str, str]) -> list[str]:
     if changes.get("rep", "start") not in REPEATS:
         found.append(f"A repeat sign is written rep=start, rep=end or rep=both, not rep={changes['rep']}")
     if not ENDING.fullmatch(changes.get("ending", "1")):
-        found.append(f"An ending is written ending=1, ending=2 and so on, not ending={changes['ending']}")
+        found.append(f"An ending is written ending=1, ending=2 and so on, or ending=1,2 for a bracket marked 1.2., not ending={changes['ending']}")
+    if not PRINTED_NUMBER.fullmatch(changes.get("no", "1")):
+        found.append(f"The bar number printed at a bar is written no=12, not no={changes['no']}")
     return found
 
 
@@ -414,15 +418,39 @@ def _held_after(groups: list[tuple], held: bool) -> bool:
     return held
 
 
-def _sung(groups: list[tuple], held: bool) -> int:
-    sung = 0
-    for names, grace, _, _ in groups:
+def word_places(notes: list[tuple[str, bool]], held: bool) -> list[tuple[int, bool]]:
+    places = []
+    for position, (names, grace) in enumerate(notes):
         if grace or names == "r":
-            held = held and grace
+            held = held and bool(grace)
             continue
-        sung += not held
+        places.append((position, held))
         held = "~" in names
-    return sung
+    return places
+
+
+def placed_words(words: list[str], notes: list[tuple[str, bool]], held: bool) -> list[tuple[int, str]] | None:
+    left, placed = word_places(notes, held), []
+    for word in words:
+        under_a_tie = word.startswith("~")
+        while left and left[0][1] and not under_a_tie:
+            left.pop(0)
+        if not left or left[0][1] != under_a_tie:
+            return None
+        placed.append((left.pop(0)[0], word.removeprefix("~")))
+    return placed if all(continues for _, continues in left) else None
+
+
+def word_problems(where: str, words: list[str], notes: list[tuple[str, bool]], held: bool) -> list[str]:
+    if placed_words(words, notes, held) is not None:
+        return []
+    written = sum(not word.startswith("~") for word in words)
+    sung = sum(not continues for _, continues in word_places(notes, held))
+    if written == sung:
+        return [f"{where}: an entry that starts with ~ stands for a note that continues a tie, right after the entry of the "
+                "note that starts the tie; there is no such note here"]
+    return [f"{where}: {written} entries for {sung} sung notes; write one entry for each note that is not a rest, a grace note "
+            "or the continuation of a tie, and _ where no syllable is printed"]
 
 
 def _mark_problems(tokens: list[str]) -> list[str]:

@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import tempfile
 import xml.etree.ElementTree as ET
+from collections import Counter, defaultdict
 from itertools import combinations
 
 import numpy as np
@@ -12,6 +13,7 @@ MOST_UNREAD = 3
 FEWEST_READ = 3
 FIT_WITHIN = 0.5
 LINE_FILL, LINE_NEAR, LINE_FAR, LINE_ALONE = 0.8, 2, 16, 2
+CLEF_FROM, CLEF_TO, CLEF_FILL = 0.5, 3.5, 0.25
 NEIGHBOUR_FILL, BAR_LINE_INK, FEWEST_BAR_LINES = 0.3, 0.95, 2
 
 
@@ -31,6 +33,7 @@ def printed_staves(data: bytes, *numbers: int) -> list[dict | None]:
                 continue
             pages.append({"space": float(np.median([system["sp"] for system in systems])),
                           "systems": [{"tops": [float(staff["L"][0][_middle(system)]) for staff in system["staves"]],
+                                       "music": _staves_with_music(image, system),
                                        "one_line": _one_line_staves(image < 0.5, systems, index)}
                                       for index, system in enumerate(systems)]})
     return pages
@@ -38,6 +41,24 @@ def printed_staves(data: bytes, *numbers: int) -> list[dict | None]:
 
 def _middle(system: dict) -> int:
     return (system["x0"] + system["x1"]) // 2
+
+
+def _staves_with_music(image: np.ndarray, system: dict) -> list[bool]:
+    from kit import notetool
+
+    space = system["sp"]
+    flat, places, _, bottoms = notetool.rectify(image, system, notetool.S, system["x0"], min(image.shape[1], int(system["x1"] + space)))
+    after_the_clef = system["x0"] + notetool.CLEF_ROOM * space
+    with_notes = {head["staff"] for head in notetool.find_heads(flat, bottoms)
+                  if places[min(int(head["x"]), len(places) - 1)] >= after_the_clef}
+    return [index in with_notes and _opens_with_a_clef(image < 0.5, staff, space) for index, staff in enumerate(system["staves"])]
+
+
+def _opens_with_a_clef(ink: np.ndarray, staff: dict, space: float) -> bool:
+    columns = np.arange(int(staff["x0"] + CLEF_FROM * space), int(staff["x0"] + CLEF_TO * space))
+    lines = staff["L"][:, columns]
+    between = ((lines[:-1] + lines[1:]) / 2).round().astype(int)
+    return bool(ink[between, columns].any(0).mean() >= CLEF_FILL)
 
 
 def _one_line_staves(ink: np.ndarray, systems: list[dict], index: int) -> int:
@@ -117,11 +138,37 @@ def _staff_tops(prints: list, staves: list[int], bottom: float) -> list[float] |
 
 
 def systems_without_a_staff(printed: dict, read: list[dict]) -> list[list[int]]:
+    matched = _matched(printed, read)
+    if matched is None:
+        return []
+    left_out, read_in = matched
+    missing = {group: system["one_line"] + left_out[group] for group, system in enumerate(printed["systems"])}
+    systems = sorted({system for group, found in read_in.items() if missing[group] for system in found})
+    return [read[system]["positions"] for system in systems]
+
+
+def bars_read_before_a_left_out_line(printed: dict, read: list[dict]) -> list[int]:
+    matched = _matched(printed, read)
+    if matched is None:
+        return []
+    _, read_in = matched
+    systems = printed["systems"]
+    left_out = [group for group, system in enumerate(systems) if group not in read_in and any(system["music"])
+                and not any(_side_by_side(system, systems[other], printed["space"]) for other in read_in)]
+    return sorted({max((read[system]["positions"][-1] for earlier in range(group) for system in read_in.get(earlier, ())),
+                       default=read[0]["positions"][0] - 1) for group in left_out})
+
+
+def _side_by_side(system: dict, other: dict, space: float) -> bool:
+    return system["tops"][0] < other["tops"][-1] + 4 * space and other["tops"][0] < system["tops"][-1] + 4 * space
+
+
+def _matched(printed: dict, read: list[dict]) -> tuple[Counter, dict[int, set[int]]] | None:
     shown = [(top, group) for group, system in enumerate(printed["systems"]) for top in system["tops"]]
     found = [(top, system) for system, laid_out in enumerate(read) for top in laid_out["tops"]]
     unread = len(shown) - len(found)
     if not 0 <= unread <= MOST_UNREAD or len(found) < FEWEST_READ:
-        return []
+        return None
     heights = np.stack([[top for top, _ in found], np.ones(len(found))], 1)
     best = None
     for left_out in combinations(range(len(shown)), unread):
@@ -131,18 +178,22 @@ def systems_without_a_staff(printed: dict, read: list[dict]) -> list[list[int]]:
         if scale > 0 and (best is None or error < best[0]):
             best = (error, left_out)
     if best is None or best[0] >= FIT_WITHIN * printed["space"]:
-        return []
-    left_out = best[1]
-    kept_groups = [group for index, (_, group) in enumerate(shown) if index not in left_out]
-    missing = {group: printed["systems"][group]["one_line"] for group in range(len(printed["systems"]))}
-    for index in left_out:
-        missing[shown[index][1]] += 1
-    systems = sorted({system for group, (_, system) in zip(kept_groups, found) if missing[group]})
-    return [read[system]["positions"] for system in systems]
+        return None
+    read_in = defaultdict(set)
+    kept_groups = [group for index, (_, group) in enumerate(shown) if index not in best[1]]
+    for group, (_, system) in zip(kept_groups, found):
+        read_in[group].add(system)
+    return Counter(shown[index][1] for index in best[1]), read_in
 
 
 def positions_without_a_staff(printed: list[dict | None], read: list[list[dict]]) -> list[int]:
-    if len(printed) != len(read):
-        return []
-    return sorted({position for page, systems in zip(printed, read) if page
+    return sorted({position for page, systems in _pages_to_compare(printed, read)
                    for positions in systems_without_a_staff(page, systems) for position in positions})
+
+
+def positions_before_left_out_lines(printed: list[dict | None], read: list[list[dict]]) -> list[int]:
+    return [position for page, systems in _pages_to_compare(printed, read) for position in bars_read_before_a_left_out_line(page, systems)]
+
+
+def _pages_to_compare(printed: list[dict | None], read: list[list[dict]]) -> list[tuple[dict, list[dict]]]:
+    return [(page, systems) for page, systems in zip(printed, read) if page] if len(printed) == len(read) else []

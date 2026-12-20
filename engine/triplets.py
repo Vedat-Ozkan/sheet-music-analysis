@@ -2,7 +2,7 @@ import itertools
 import xml.etree.ElementTree as ET
 from fractions import Fraction
 
-from engine.score import NOTE_TYPE_LENGTH, bar_length, musicxml_meter
+from engine.score import NOTE_TYPE_LENGTH, bar_length, is_compound, musicxml_meter
 
 _SHORT = {'eighth', '16th', '32nd'}
 
@@ -179,7 +179,7 @@ def infer_triplets(score: bytes) -> bytes:
                 else:
                     beats, unit = meter
                     full = bar_length(beats, unit)
-                    compound = unit >= 8 and beats >= 6 and beats % 3 == 0
+                    compound = is_compound(beats, unit)
             if full is None or compound or measure.get('implicit') == 'yes' or measure.get('number') == '0':
                 continue
             targets = _backup_targets(measure)

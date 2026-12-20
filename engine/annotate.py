@@ -11,7 +11,7 @@ from engine.errors import UserError
 from engine.annotations import Alternative, AnnotationList, Cadence, Callout, Harmony, NoteRef, NonChordTone, Phrase, Region, VoiceLeading
 from engine.overlay import PageLayout
 from engine import output_checks
-from engine.render import PAPER, VEROVIO_OPTIONS, Engraving, check_range, incoming_ties, load_toolkit, score_index, shorten_ties
+from engine.render import PAPER, VEROVIO_OPTIONS, Engraving, break_before, check_range, incoming_ties, load_toolkit, score_index, shorten_ties
 from engine.score import PositionError, ScoreIndex
 
 if TYPE_CHECKING:
@@ -31,6 +31,7 @@ PRINT_OPTIONS = {"pageHeight": PAGE_HEIGHT, "pageMarginTop": PRINT_MARGIN, "page
 ONE_PAGE_BARS = 32
 THIN_LINE = 0.67
 MOST_SQUEEZE = 1.12
+MISJUDGED_LINE = 1.5
 SQUEEZE_COST = 2.75
 
 ANNOTATED_OPTIONS = {
@@ -185,10 +186,7 @@ def render(
         toolkit.redoLayout()
 
     def relayout(mei: str) -> None:
-        toolkit.loadData(mei)
-        if measures:
-            toolkit.select({"measureRange": index.measure_range(*measures)})
-        toolkit.redoLayout()
+        _lay_out(toolkit, mei, index, measures)
 
     slurs.untangle(toolkit, relayout)
     _move_text_off_stems(toolkit, relayout)
@@ -217,11 +215,8 @@ def render(
     spanned_bars = set().union(*(layout.spanned_bars for layout in drawn))
     with_key = key and results is None
 
-    def print_pages() -> list[str]:
-        left = min(system.left for layout in drawn for system in layout.systems)
-        right = max(system.right for layout in drawn for system in layout.systems) - (PRINT_RIGHT_MARGIN - SIDE_MARGIN) * UNIT
-        guide = page_key.height(drawn, left, right) if with_key else 0.0
-        toolkit.setOptions({**PRINT_OPTIONS, "pageMarginBottom": round(FOOT_MARGIN + guide / UNIT + KEY_GAP) if guide else PRINT_MARGIN})
+    def print_with(bottom_margin: int) -> list[PageLayout]:
+        toolkit.setOptions({**PRINT_OPTIONS, "pageMarginBottom": bottom_margin})
         toolkit.redoLayout()
         printed = draw_pages()
         shift, _, height = output_checks.page_frame(printed[0])
@@ -233,6 +228,20 @@ def render(
             toolkit.redoLayout()
             printed = draw_pages()
             toolkit.setOptions({key: options[key] for key in ("pageWidth", "pageHeight", "scale")})
+        return printed
+
+    def print_pages() -> list[str]:
+        left = min(system.left for layout in drawn for system in layout.systems)
+        right = max(system.right for layout in drawn for system in layout.systems) - (PRINT_RIGHT_MARGIN - SIDE_MARGIN) * UNIT
+        guide = page_key.height(drawn, left, right) if with_key else 0.0
+        room = round(FOOT_MARGIN + guide / UNIT + KEY_GAP) if guide else PRINT_MARGIN
+        printed = print_with(room)
+        for _ in range(3):
+            covered = page_key.covered(printed[-1], guide, FOOT_MARGIN * UNIT) if guide else 0.0
+            if covered <= 0:
+                break
+            room += math.ceil(covered / UNIT)
+            printed = print_with(room)
         output_checks.report(output_checks.SYSTEM_INSIDE_PAGE, output_checks.systems_off_the_page(printed), "PDF")
         output_checks.check_drawing(printed, "PDF", analysed)
         for layout in printed:
@@ -446,11 +455,19 @@ def _reserve_bracket_room(toolkit, index: ScoreIndex, annotations: AnnotationLis
     toolkit.loadData(mei)
 
 
+def _lay_out(toolkit, mei: str, index: ScoreIndex, measures: tuple[int, int] | None) -> None:
+    toolkit.loadData(mei)
+    if measures:
+        toolkit.select({"measureRange": index.measure_range(*measures)})
+    toolkit.redoLayout()
+
+
 def _balance_systems(toolkit, index: ScoreIndex, measures: tuple[int, int] | None, annotations: AnnotationList) -> None:
     if toolkit.getPageCount() != 1:
         return
-    systems = PageLayout(toolkit.renderToSVG(1), index).systems
-    if len(systems) < 2:
+    engraved = PageLayout(toolkit.renderToSVG(1), index)
+    systems = engraved.systems
+    if len(systems) < 2 and not output_checks.crushed(engraved):
         return
     line = max(system.right - system.left for system in systems)
     toolkit.setOptions({"noJustification": True})
@@ -464,11 +481,8 @@ def _balance_systems(toolkit, index: ScoreIndex, measures: tuple[int, int] | Non
     width = dict(bars)
     opening = [starts_natural[id] - width[id] for id in starts_natural if id in width]
     opening = sum(opening) / len(opening) if opening else 0.0
-    fullest = max(
-        sum(width.get(measure.id, 0.0) for measure in system.measures) + (opening if number else 0.0)
-        for number, system in enumerate(systems)
-    )
-    line = max(line, fullest)
+    filled = [sum(width.get(measure.id, 0.0) for measure in system.measures) + (opening if number else 0.0) for number, system in enumerate(systems)]
+    line = max([line, *(length for length in filled if length <= line * MISJUDGED_LINE)])
     number = {segment.id: measure.number for measure in index.measures for segment in measure.segments}
     good, bad = set(), set()
     for annotation in annotations.annotations:
@@ -488,17 +502,13 @@ def _balance_systems(toolkit, index: ScoreIndex, measures: tuple[int, int] | Non
     worded = {found.group(1) for found in re.finditer(r'<measure\b[^>]*xml:id="([^"]+)"(?:(?!</measure>).)*?<verse\b', mei, flags=re.S)}
     rigid = {position for position, (id, _) in enumerate(bars) if id in worded}
     starts = _breaks([width for _, width in bars], line, penalty, opening, opening if measures else 0.0, rigid)
-    for position in starts:
-        start = mei.index(f'xml:id="{bars[position][0]}"')
-        start = mei.rindex("<measure", 0, start)
-        if opening := re.search(r"<ending\b[^>]*>\s*\Z", mei[:start]):
-            start = opening.start()
-        mei = mei[:start] + "<sb />" + mei[start:]
+    line_starts = [bars[position][0] for position in starts]
+    mei = break_before(mei, line_starts)
     toolkit.setOptions({"breaks": "smart" if measures else "line", "breaksSmartSb": 0.3, "minLastJustification": 0})
-    toolkit.loadData(mei)
-    if measures:
-        toolkit.select({"measureRange": index.measure_range(*measures)})
-    toolkit.redoLayout()
+    _lay_out(toolkit, mei, index, measures)
+    if measures and [system.measures[0].id for system in PageLayout(toolkit.renderToSVG(1), index).systems[1:]] != line_starts:
+        toolkit.setOptions({"breaks": "line"})
+        _lay_out(toolkit, mei, index, measures)
 
 
 def _breaks(widths: list[float], line: float, penalty: list[float], opening: float = 0.0, first_opening: float = 0.0,

@@ -608,6 +608,60 @@ def zoom_picture(img, systems, sy, j, scale, x0, x1, y0, y1, clef, out_file):
     print(f'{out_file}: x {x0}-{x1}, guide lines belong to staff {next(k for k, other in enumerate(systems, 1) if other is sy)}.{j + 1}')
 
 
+def partly_tied(voices):
+    found, before = [], {}
+    for bar, lines in voices:
+        for label in set(before) - {label for label, _ in lines}:
+            del before[label]
+        for label, tokens in lines:
+            for token in tokens:
+                sign = note_rules.MARKED.fullmatch(token)
+                if token.isdigit() or note_rules.CLEF.fullmatch(token) or note_rules.OCTAVE_LINE.fullmatch(token) or sign[2].startswith(('g', 'u')):
+                    continue
+                names = sign[2].split('+')
+                struck = {name.rstrip('~') for name in names}
+                where, chord = before.get(label, ('', []))
+                loose = [name for name in chord if '~' not in name and name in struck]
+                if loose and any('~' in name for name in chord):
+                    found.append(f"{where} {label}: {'+'.join(chord)} ties only {' and '.join(name[:-1] for name in chord if '~' in name)}; the next chord "
+                                 f"has {' and '.join(loose)} again: look for an arc at each, and write ~ after each pitch that has one")
+                before[label] = (bar, names)
+    return found
+
+
+def back_to_the_key(voices, signatures):
+    found, held = [], set()
+    for (bar, lines), signature in zip(voices, signatures):
+        written = []
+        for label, tokens in lines:
+            staff, at, duration = int(label.split('.')[0]), 0, 0
+            for token in tokens:
+                if token.isdigit():
+                    duration = int(token)
+                    continue
+                if note_rules.CLEF.fullmatch(token) or note_rules.OCTAVE_LINE.fullmatch(token):
+                    continue
+                names = note_rules.MARKED.fullmatch(token)[2]
+                grace = names.startswith(('g', 'u'))
+                for name in names.lstrip('gu').split('+') if names != 'r' else []:
+                    pitch = name.rstrip('~')
+                    if not note_rules.NAMED_PITCH.fullmatch(pitch):
+                        continue
+                    if grace or (label, pitch) not in held:
+                        written.append((at, not grace, label, staff, pitch))
+                if not grace:
+                    held = {(voice, name) for voice, name in held if voice != label} | {(label, name[:-1]) for name in names.split('+') if name.endswith('~')}
+                    at += duration
+        last = {}
+        for _, _, label, staff, pitch in sorted(written, key=lambda note: note[:2]):
+            place, sign = (staff, pitch[0], pitch[-1]), pitch[1:-1]
+            if sign != last.get(place, sign) and sign == signature(staff).get(pitch[0], ''):
+                earlier = f'{pitch[0]}{last[place]}{pitch[-1]}'
+                found.append(f'{bar} {label}: {pitch} comes after {earlier} in this bar: find the sign printed at this {pitch}; without one it is {earlier}')
+            last[place] = sign
+    return found
+
+
 def check(a):
     text = open(a.file).read()
     found = note_rules.problems(text)
@@ -620,12 +674,14 @@ def check(a):
         div = int(head[1])
 
         full, opening, bar = div * 4 * int(head[2]) // int(head[3]), head[4], None
-        keys, sig, clefs, figures, tied = {}, key_accidentals(opening), {}, {}, {}
+        keys, sig, clefs, figures, tied, voices, signatures = {}, key_accidentals(opening), {}, {}, {}, [], []
         for line in filter(None, map(str.strip, lines[1:])):
             if stated := note_rules.staff_key(line):
                 keys[stated[0]] = key_accidentals(stated[1])
+                if signatures:
+                    signatures[-1] = (lambda staff, own=dict(keys), key=sig: own.get(staff, key))
                 continue
-            m = re.fullmatch(r'(m\d+) len=(\d+)((?: (?:ts=[1-9]\d*/[1-9]\d*|ks=(?:0|[1-7][sf])|rep=\S+|ending=\S+))*)', line)
+            m = re.fullmatch(r'(m\d+) len=(\d+)((?: (?:ts=[1-9]\d*/[1-9]\d*|ks=(?:0|[1-7][sf])|rep=\S+|ending=\S+|no=\S+))*)', line)
             if m:
                 bar, length = m[1], int(m[2])
                 for kind, value in re.findall(r'(ts|ks)=(\S+)', m[3]):
@@ -634,11 +690,14 @@ def check(a):
                     else:
                         full = div * 4 * int(value.split('/')[0]) // int(value.split('/')[1])
                 if length != full:
-                    print(f'{bar}: NOTE len={length} but a full bar is {full}; only a pickup, a bar split by a repeat sign or a bar split by the page turn may be shorter')
+                    print(f'{bar}: NOTE len={length} but a full bar is {full}; only a pickup or a bar split in two may be shorter: by a repeat sign, by the page turn, or by the end of a line or a double bar line (its second part then takes the same number)')
+                voices.append((bar, []))
+                signatures.append(lambda staff, own=dict(keys), key=sig: own.get(staff, key))
                 continue
             m = re.fullmatch(r'(\d+\.\d+):(.*)', line)
             if not m or bar is None:
                 continue
+            voices[-1][1].append((m[1], m[2].split()))
             staff = int(m[1].split('.')[0])
             staff_sig = keys.get(staff, sig)
             figure = ' '.join(t for t in m[2].split() if not note_rules.CLEF.fullmatch(t))
@@ -656,10 +715,12 @@ def check(a):
                     if acc != staff_sig.get(letter, '') and (grace or name not in tied.get(m[1], ())):
                         print(f'{bar} {m[1]}: {name} departs from the key signature: find its printed accidental')
                         notes += 1
-                if t.strip('().>') == 'r':
+                if (sign := note_rules.MARKED.fullmatch(t)) and sign[2] == 'r':
                     tied[m[1]] = set()
                 elif pitches and not grace:
                     tied[m[1]] = {name for name, _, _, held in pitches if held}
+        for reminder in [] if found else partly_tied(voices) + back_to_the_key(voices, signatures):
+            print(reminder)
         for (voice, figure), bars in sorted(figures.items(), key=lambda item: -len(item[1]))[:1]:
             if len(bars) >= SAME_FIGURE_BARS:
                 print(f"{voice}: SAME FIGURE in {len(bars)} bars ({', '.join(bars)}): {figure[:80]}. {SAME_FIGURE}")

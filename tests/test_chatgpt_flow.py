@@ -10,6 +10,7 @@ from pathlib import Path
 
 import anyio
 import pikepdf
+import pypdfium2
 import pytest
 from mcp.client.client import Client
 from PIL import Image
@@ -705,8 +706,11 @@ def test_a_tap_on_the_analyse_button_is_logged_without_the_score(server, capsys)
 
 
 def shaded_pixels(result):
-    page = Image.open(io.BytesIO(base64.b64decode(result.content[0].data))).convert("RGB")
-    return sum(count for count, colour in page.getcolors(1 << 24)
+    return shade_count(Image.open(io.BytesIO(base64.b64decode(result.content[0].data))))
+
+
+def shade_count(page):
+    return sum(count for count, colour in page.convert("RGB").getcolors(1 << 24)
                if all(abs(a - b) <= 2 for a, b in zip(colour, SHADE)))
 
 
@@ -735,6 +739,14 @@ def test_bars_shaded_in_the_reading_stay_shaded_on_the_analysis(server):
     elsewhere = call("render_analysis", {"score_id": score_id, "annotations": {"annotations": marks}, "measure_range": "1-4"})
     assert "shaded bars (" not in text_of(elsewhere) and shaded_pixels(elsewhere) == 0
     assert elsewhere.structured_content["shaded_bars"] == [] and elsewhere.structured_content["caption"] == "Analysis of bars 1–4"
+
+
+def test_the_readings_pdf_shades_the_bars_the_card_shades_and_says_why(server):
+    reading = call("read_pdf", ATTACHED)
+    printed = pypdfium2.PdfDocument(server.get("files/" + reading.structured_content["pdf_url"].rsplit("/", 1)[1]))
+    assert reading.structured_content["shaded_bars"]
+    assert sum(shade_count(page.render(scale=2).to_pil()) for page in printed) > 1000
+    assert "may be misread from the PDF" in printed[len(printed) - 1].get_textpage().get_text_range()
 
 
 def test_a_musicxml_score_is_never_shaded(server):

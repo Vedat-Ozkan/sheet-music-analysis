@@ -115,6 +115,12 @@ def test_a_pickup_the_file_does_not_mark_is_found_and_the_user_is_told():
     assert assumed_in(rebuilt) == [midi_score.PICKUP_UNCLEAR]
 
 
+def test_an_upbeat_hidden_by_notes_about_as_long_on_the_files_first_beat_is_told():
+    rebuilt = midi_score.rebuild(midi_of("part_writing_bwv168.6.musicxml"))
+    first = score_of(rebuilt).parts[0].getElementsByClass("Measure")[0]
+    assert (first.number, first.duration.quarterLength) == (1, 4) and assumed_in(rebuilt) == [midi_score.PICKUP_UNCLEAR]
+
+
 def test_a_clear_pickup_starts_the_score_and_an_unclear_one_leaves_the_bars_as_the_file_has_them():
     prelude, nocturne = midi_score.rebuild(PRELUDE.read_bytes()), midi_score.rebuild(NOCTURNE.read_bytes())
     prelude_first = score_of(prelude).parts[0].getElementsByClass("Measure")[0]

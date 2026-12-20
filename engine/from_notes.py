@@ -9,13 +9,16 @@ from fractions import Fraction
 
 from engine import correct, notes
 from engine.errors import UserError
+from engine.printed_numbers import as_printed
+from engine.read_pdf import with_fact
 from engine.reduce import midi
+from engine.render import NUMBERED_AS_PRINTED
 from engine.score import Measure, alteration
 from kit import note_rules
 
 REST_TYPES = ("whole", "half", "quarter", "eighth", "16th", "32nd", "64th", "128th")
 DIVISIONS = 32
-BAR_LINE = re.compile(r"m\d+ len=(?P<length>\d+)(?P<changes>(?: (?:ts|ks|rep|ending)=\S+)*)")
+BAR_LINE = re.compile(r"m\d+ len=(?P<length>\d+)(?P<changes>(?: (?:ts|ks|rep|ending|no)=\S+)*)")
 CHORD_NAME = re.compile(r"(?P<root>[A-G])(?P<sign>[#b♯♭]?)(?P<kind>.*?)(?:/(?P<bass>[A-G])(?P<bass_sign>[#b♯♭]?))?")
 TRANSPOSING_NAME = re.compile(r"\bin [a-g](?:[b#♭♯]|[- ](?:flat|sharp))?\b|\bhorns?\b|\bsaxophones?\b|\bcor anglais\b",
                               re.IGNORECASE)
@@ -85,13 +88,11 @@ def hand_in(pages: list[str]) -> HandIn:
         except UserError as error:
             raise notes.NotesError(f"Page {number}: {error}") from error
     joined = _join(pages)
-    return HandIn(_named_bars(_with_instruments(joined.text, joined.instruments, joined.keys, joined.printed), joined.names),
-                  joined.doubts, joined.bars, joined.notes, joined.written)
+    score = _named_bars(_with_instruments(joined.text, joined.instruments, joined.keys, joined.printed), joined.names)
+    return HandIn(with_fact(score, NUMBERED_AS_PRINTED) if joined.numbered_as_printed else score, joined.doubts, joined.bars, joined.notes, joined.written)
 
 
 def _named_bars(score: bytes, names: list[str]) -> bytes:
-    if all(name.isdigit() for name in names):
-        return score
     root = ET.fromstring(score)
     for part in root.iter("part"):
         for measure, name in zip(part.findall("measure"), names):
@@ -244,6 +245,7 @@ class _Bar:
     continues: bool = False
     keys: dict[int, str] = field(default_factory=dict)
     opens_page: bool = False
+    second_part: bool = False
 
 
 @dataclass
@@ -275,6 +277,7 @@ class _Joined:
     bars: dict[int, list[int]]
     notes: list[str]
     written: dict[int, list[int]]
+    numbered_as_printed: bool
 
 
 def join_pages(pages: list[str]) -> str:
@@ -317,8 +320,11 @@ def _join(pages: list[str]) -> _Joined:
                 printed.setdefault(place, HAND.sub("", name))
     bars, places = _joined(read, div, meter, key)
     _sounding(bars, div)
-    names = _bar_names(bars, div, meter)
-    numbers = [int(name.rstrip("a")) for name in names]
+    counted = _bar_names(bars, div, meter)
+    printed_names = _numbered_as_printed(counted, bars, div, meter)
+    names = printed_names or counted
+    bars_left_over = any(not name.isdigit() and not bar.continues for name, bar in zip(names, bars))
+    numbers = [int(name.rstrip("a")) for name in (counted if bars_left_over else names)]
     concert = any(re.match(r"i:\s*concert\b", line.strip()) for page in pages for line in page.splitlines())
     keys, printed_apart, split = _staff_keys(bars, key, instruments)
     doubts += _register_doubts(bars, [page.number for page in read])
@@ -327,7 +333,7 @@ def _join(pages: list[str]) -> _Joined:
     return _Joined(_bars_as_text(bars, div, meter, key), names, instruments, printed, keys, doubts,
                    {page.number: sorted({number for number, bar in zip(numbers, bars) if page.number in bar.pages}) for page in read},
                    said + [DRAWN_WITH_THE_TOP_KEY.format(name=name) for name in split],
-                   {page: [numbers[place] for place in kept] for page, kept in places.items()})
+                   {page: [numbers[place] for place in kept] for page, kept in places.items()}, printed_names is not None)
 
 
 def _disagreed(page: int, against: int, said: str) -> str:
@@ -443,7 +449,7 @@ def _placed(bar: _Bar, places: dict[int, int], left_out: set[int]) -> _Bar:
 
 
 def _page_bars(number: int, lines: list[str], scale: int, meter: str, key: str) -> list[_Bar]:
-    bars, opening_keys = [], {}
+    bars, opening_keys, name = [], {}, None
     for line in lines:
         label, _, body = line.partition(":")
         if stated := note_rules.staff_key(line):
@@ -456,7 +462,8 @@ def _page_bars(number: int, lines: list[str], scale: int, meter: str, key: str) 
             changes = {name: value for name, value in opening.items() if value} | dict(
                 part.split("=", 1) for part in found["changes"].split())
             bars.append(_Bar(int(found["length"]) * scale, changes, pages={number},
-                             keys=opening_keys if not bars else {}, opens_page=not bars))
+                             keys=opening_keys if not bars else {}, opens_page=not bars, second_part=line.split()[0] == name))
+            name = line.split()[0]
         elif not bars:
             raise notes.NotesError(f"Page {number}: a voice line needs a bar line like 'm3 len=96' before it")
         elif label == "x":
@@ -476,16 +483,16 @@ def _joined(pages: list[_Page], div: int, meter: str, key: str) -> tuple[list[_B
     for page in pages:
         for position, bar in enumerate(page.bars):
             turn = position == 0 and bool(bars)
-            if bars and (turn or _repeat_between(bars[-1], bar)) and _completes(bars[-1], bar, div, meter, key):
+            if turn:
+                bar = replace(bar, words={label: _words_after_the_turn(bars[-1].voices.get(label), bar.voices.get(label), words, div)
+                                          for label, words in bar.words.items()})
+            if bars and (turn or bar.second_part or _repeat_between(bars[-1], bar)) and _completes(bars[-1], bar, div, meter, key):
                 if _repeat_between(bars[-1], bar):
                     bars.append(replace(bar, continues=True))
                 else:
                     bars[-1] = _one_bar(bars[-2] if len(bars) > 1 else None, bars[-1], bar, div)
                 places.setdefault(page.number, []).append(len(bars) - 1)
                 continue
-            if turn:
-                bar = replace(bar, words={label: _words_after_the_turn(bars[-1].voices.get(label), bar.voices.get(label), words, div)
-                                          for label, words in bar.words.items()})
             meter, key = bar.changes.get("ts", meter), bar.changes.get("ks", key)
             bars.append(bar)
             places.setdefault(page.number, []).append(len(bars) - 1)
@@ -510,6 +517,13 @@ def _bar_names(bars: list[_Bar], div: int, meter: str) -> list[str]:
             names.append(str(number))
             number += 1
     return names
+
+
+def _numbered_as_printed(names: list[str], bars: list[_Bar], div: int, meter: str) -> list[str] | None:
+    printed = {position: int(bar.changes["no"]) for position, bar in enumerate(bars) if "no" in bar.changes}
+    first_line = next((position for position in printed if position), len(bars))
+    silent = {position for position, bar in enumerate(bars) if not any(correct.sung_notes(body, div, False) for body in bar.voices.values())}
+    return as_printed(names, printed, first_line, bool(bars) and _short(bars[0], div, meter), silent)
 
 
 def _sounding(bars: list[_Bar], div: int) -> None:
@@ -572,10 +586,8 @@ def _one_bar(previous: _Bar | None, before: _Bar, after: _Bar, div: int) -> _Bar
     for label in [*before.words, *(label for label in after.words if label not in before.words)]:
         tied_in = bool(previous and label in previous.voices and correct.ends_tied(previous.voices[label], div, False))
         tied_across = label in before.voices and correct.ends_tied(before.voices[label], div, tied_in)
-        first = before.words.get(label) or _unsung(before.voices.get(label), div, tied_in)
-        second = (_words_after_the_turn(before.voices.get(label), after.voices.get(label), after.words[label], div)
-                  if label in after.words else _unsung(after.voices.get(label), div, tied_across))
-        words[label] = " ".join(filter(None, (first, second)))
+        words[label] = " ".join(correct.word_for_every_note(bar.voices[label], div, bar.words.get(label, ""), tied)
+                                for bar, tied in ((before, tied_in), (after, tied_across)) if label in bar.voices)
     chord_symbols = before.chord_symbols + [(symbol, before.length + at) for symbol, at in after.chord_symbols]
     sides = (before.changes.get("rep") in ("start", "both"), after.changes.get("rep") in ("end", "both"))
     changes = {name: value for name, value in before.changes.items() if name != "rep"} | (
@@ -589,11 +601,7 @@ def _words_after_the_turn(before: str | None, after: str | None, words: str, div
     tied_in = bool(before and correct.ends_tied(before, div, False))
     if not after or not tied_in or correct.sung_notes(after, div, True) == correct.sung_notes(after, div, False):
         return words
-    return " ".join(words.split()[1:])
-
-
-def _unsung(body: str | None, div: int, tied_into: bool) -> str:
-    return " ".join("_" * (correct.sung_notes(body, div, tied_into) if body else 0))
+    return "~" + words.removeprefix("_")
 
 
 def _bars_as_text(bars: list[_Bar], div: int, meter: str, key: str) -> str:
@@ -621,6 +629,8 @@ def _bars_as_text(bars: list[_Bar], div: int, meter: str, key: str) -> str:
 
 def _empty_score(measures: list[Measure], marks: list[dict[str, str]], staves: int, clefs: dict[int, str]) -> bytes:
     root = ET.Element("score-partwise", version="4.0")
+    facts = ET.SubElement(ET.SubElement(root, "identification"), "miscellaneous")
+    ET.SubElement(facts, "miscellaneous-field", name=correct.MADE_FROM_NOTES)
     ET.SubElement(ET.SubElement(ET.SubElement(root, "part-list"), "score-part", id="P1"), "part-name")
     part = ET.SubElement(root, "part", id="P1")
     meter = key = None
@@ -675,7 +685,7 @@ def _bar_line(bar: ET.Element, side: str, repeat: bool, ending: str | None, kind
     if repeat:
         ET.SubElement(line, "bar-style").text = "heavy-light" if side == "left" else "light-heavy"
     if ending:
-        ET.SubElement(line, "ending", number=ending, type=kind).text = ending + "."
+        ET.SubElement(line, "ending", number=ending.replace(",", ", "), type=kind).text = ending.replace(",", ".") + "."
     if repeat:
         ET.SubElement(line, "repeat", direction="forward" if side == "left" else "backward")
 

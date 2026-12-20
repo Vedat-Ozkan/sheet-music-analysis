@@ -98,6 +98,7 @@ class Record:
     score_id: str | None = None
     shown: dict[int, str] = field(default_factory=dict)
     answer: str | None = None
+    sent_back: list[int] = field(default_factory=list)
 
     @classmethod
     def load(cls, raw: bytes | None) -> Record:

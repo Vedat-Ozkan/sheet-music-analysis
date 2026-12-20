@@ -106,7 +106,8 @@ def _read_scan(data: bytes, homr: str, passes: list[dict], audiveris: str = ours
             with_other_staves.append(number)
     if len(with_other_staves) > len(read):
         raise HomrFailed(f"our reader found other staves on pages {with_other_staves} than homr on the other pages")
-    musicxml = joined_pages([page for _, page in sorted(read.items())])
+    numbers = {record["page"]: record.get("printed_numbers", []) for record in records}
+    musicxml = joined_pages([page for _, page in sorted(read.items())], [numbers[number] for number in sorted(read)])
     if ours.guessed_times(ET.fromstring(musicxml)):
         musicxml = ours.with_fact(musicxml, ours.GUESSED_METRE)
     return PdfReading(musicxml, len(images), True, sorted(without_music + with_other_staves), passes,
@@ -134,7 +135,9 @@ def _read_by_ours(data: bytes, page: int, audiveris: str, deadline: float, passe
             return None
         raise HomrFailed(f"page {page}: our reader did not read it either: {error}") from error
     passes += [record | {"page": page} for record in reading.passes]
-    return ET.fromstring(reading.musicxml)
+    score = ET.fromstring(reading.musicxml)
+    ours.without_fact(score, ours.NUMBERED_AS_PRINTED)
+    return score
 
 
 def _read_images(homr: str, images: dict[int, Path], env: dict, deadline: float) -> list[dict]:
@@ -148,11 +151,12 @@ def _read_images(homr: str, images: dict[int, Path], env: dict, deadline: float)
     return [{"reader": "homr", "page": page, "outcome": unread, **records.get(str(image), {})} for page, image in images.items()]
 
 
-def joined_pages(pages: list[ET.Element]) -> bytes:
+def joined_pages(pages: list[ET.Element], numbers: list[list[int | None]] | None = None) -> bytes:
     if any(page.find("part/measure") is None for page in pages):
         raise HomrFailed("a page without bars")
     widths = _bar_widths(pages[0])
     layouts = [_layout(page) for page in pages]
+    printed, bars_before = {}, 0
     for number, page in enumerate(pages, start=1):
         unusual = 2 * layouts.count(_layout(page)) <= len(pages)
         doubtful = _make_staves_equally_long(page)
@@ -161,6 +165,10 @@ def joined_pages(pages: list[ET.Element]) -> bytes:
                 for part, bar in enumerate(bars, start=1):
                     ours.mark_doubtful(bar, f"{number}-{part}-{position}")
         _without_comments(page)
+        lines = list(map(len, _lines_of_music(page.find("part"))))
+        if numbers and len(numbers[number - 1]) == len(lines):
+            printed |= {bars_before + sum(lines[:line]): found for line, found in enumerate(numbers[number - 1]) if found}
+        bars_before += sum(lines)
         for part in page.iter("part"):
             bars = part.findall("measure")
             for name, bar in enumerate(bars, start=0 if bars[0].get("number") == "0" else 1):
@@ -168,7 +176,8 @@ def joined_pages(pages: list[ET.Element]) -> bytes:
                 if name:
                     bar.attrib.pop("implicit", None)
                 regroup_voices(bar)
-    return _opening_numbered(ours.repaired(ours.clean(ours.join_movements([_archive(page) for page in pages]))), widths)
+    joined = ours.repaired(ours.clean(ours.join_movements([_archive(page) for page in pages])))
+    return ours.numbered_as_printed(_opening_numbered(joined, widths), printed)
 
 
 def chance_of_a_right_bar(bars: tuple[ET.Element, ...]) -> float:

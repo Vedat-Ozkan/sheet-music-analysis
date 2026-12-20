@@ -144,6 +144,7 @@ class PageLayout:
         self.texts: list[tuple[str, Box]] = []
         self.numerals: dict[tuple[int, float], tuple[int, float, float, float, float]] = {}
         self.numeral_seq: list[tuple] = []
+        self.chord_places: list[tuple[int, float]] = []
         self._callout_x: dict[int, list[float]] = {}
         self.cadence_bottom: dict[int, float] = {}
         self.numeral_tops: dict[int, float] = {}
@@ -426,14 +427,17 @@ class PageLayout:
             else:
                 last_system, x1 = self.x_of(end)
                 x1 -= gap
-                if x1 - self._content_left(last_system) < 250 and last_system.index > first_system.index:
+                if x1 - self._content_left(last_system) < 250 and (last_system.index > first_system.index or not starts):
+                    if last_system.index == 0:
+                        return []
                     last_system = self.systems[last_system.index - 1]
                     x1 = last_system.right - gap
             ends = True
         except NotOnPage:
             if self.index.measure(end.measure).last_index < self.index.locate_segment(self.systems[0].measures[0].id)[1].index:
                 raise
-            last_system, x1, ends = self.systems[-1], self.systems[-1].right, False
+            last_system, ends = self.systems[-1], self._stops_with_the_page(end)
+            x1 = last_system.right - (gap if ends else 0)
         pieces = []
         for system in self.systems[first_system.index : last_system.index + 1]:
             is_first, is_last = system is first_system, system is last_system
@@ -447,6 +451,12 @@ class PageLayout:
                 )
             )
         return [piece for piece in pieces if piece.x1 > piece.x0]
+
+    def _stops_with_the_page(self, end) -> bool:
+        measure = self.index.measure(end.measure)
+        _, last_drawn = self.index.locate_segment(self.systems[-1].measures[-1].id)
+        first_onset = min((event.onset for event in measure.events), default=0)
+        return end.beat is not None and measure.segments[0].index == last_drawn.index + 1 and measure.offset_of(end.beat) <= first_onset
 
     def _add(self, tag: str, parent: ET.Element | None = None, **attributes) -> ET.Element:
         names = {key.replace("_", "-"): str(value) for key, value in attributes.items()}
@@ -482,6 +492,7 @@ class PageLayout:
             return [a for a in annotations.annotations if isinstance(a, cls) and annotations.visible(kind, a, view, role)]
 
         harmonies = sorted(shown("harmony", Harmony), key=lambda h: (self.index.measure(h.at.measure).index, h.at.beat))
+        self.chord_places = [(h.at.measure, h.at.beat) for h in harmonies]
         if annotations.style != "current":
             active = None
             keys = {}
@@ -640,7 +651,8 @@ class PageLayout:
             system, x = self.x_of(cadence.at)
         except NotOnPage:
             return
-        width = text.width(cadence.label, LABEL_SIZE) + 2 * NUMERAL_SIZE * 0.2
+        label = text.with_signs(cadence.label)
+        width = text.width(label, LABEL_SIZE) + 2 * NUMERAL_SIZE * 0.2
         height = LABEL_SIZE * 0.66 + 2 * NUMERAL_SIZE * 0.12
         moment = (self.index.measure(cadence.at.measure).index, cadence.at.beat)
         before = [item[2:] for item in self.numeral_seq if item[0][0] < moment[0] or (item[0][0] == moment[0] and item[0][1] <= moment[1] + 1e-6)]
@@ -656,7 +668,7 @@ class PageLayout:
         left = centre - width / 2
         self._add("rect", x=round(left), y=round(top), width=round(width), height=round(height),
                   fill="#ffffff", stroke=INK, stroke_width=LINE)
-        self._text(centre, top + height / 2 + LABEL_SIZE * 0.33, cadence.label, LABEL_SIZE, anchor="middle")
+        self._text(centre, top + height / 2 + LABEL_SIZE * 0.33, label, LABEL_SIZE, anchor="middle")
         self._reserve(system, Box(left, top, width, height), pad=30)
         self.shown.add(("cadence", cadence.label))
         self.cadence_bottom[system.index] = max(self.cadence_bottom.get(system.index, -1e9), top + height)
@@ -716,8 +728,9 @@ class PageLayout:
             except PositionError:
                 continue
             entry = unique.setdefault((mark.kind, first.id, second.id if second else None), [mark, []])
-            if mark.label and mark.label not in entry[1]:
-                entry[1].append(mark.label)
+            label = text.with_signs(mark.label or "")
+            if label and label not in entry[1]:
+                entry[1].append(label)
         entries = sorted(unique.values(), key=lambda entry: entry[0].kind != "bracket")
         pairs: dict[tuple, list] = {}
         for entry in entries:
@@ -1166,7 +1179,7 @@ class PageLayout:
         if end.beat is None:
             return end
         where = lambda measure, beat: (self.index.measure(measure).index, beat)
-        after = [at for at in self.numerals if where(*at) > where(end.measure, end.beat)]
+        after = [at for at in self.chord_places if where(*at) > where(end.measure, end.beat)]
         if not after:
             return RangeEnd(measure=end.measure)
         measure, beat = min(after, key=lambda at: where(*at))
@@ -1187,14 +1200,17 @@ class PageLayout:
         tokens = rest.split()
         where = lambda measure, beat: (self.index.measure(measure).index, beat)
         last = where(alternative.end.measure, alternative.end.beat if alternative.end.beat is not None else math.inf)
-        chords = [entry for at, entry in sorted(self.numerals.items(), key=lambda item: where(*item[0])) if where(alternative.start.measure, alternative.start.beat) <= where(*at) <= last and entry[0] in rows]
+        replaced = dict.fromkeys(at for at in self.chord_places if where(alternative.start.measure, alternative.start.beat) <= where(*at) <= last)
+        chords = [self.numerals.get(at) for at in replaced]
         if len(chords) != len(tokens):
+            if not pieces[0].starts:
+                return
             piece, _ = rows[min(rows)]
             step = (piece.x1 - piece.x0) / (len(tokens) + 1)
             chords = [(piece.system.index, piece.x0 + step * (n + 1)) for n in range(len(tokens))]
         space = text.width(" ", LABEL_SIZE)
         for n, (token, chord) in enumerate(zip(tokens, chords)):
-            if token == "-":
+            if token == "-" or chord is None or chord[0] not in rows:
                 continue
             system_index, centre = chord[0], chord[1]
             piece, y = rows[system_index]
@@ -1219,7 +1235,7 @@ class PageLayout:
             for piece in pieces:
                 self._span(piece.system, piece.x0, piece.x1)
         tick = -150 if below else 150
-        string = phrase.label
+        string = text.with_signs(phrase.label)
         size = PHRASE_LETTER_SIZE if re.fullmatch(r"[A-Za-z][′']?", string) else LABEL_SIZE
         label_width = text.width(string, size)
         label_y = 90 + size * 0.75 if below else -90
@@ -1258,7 +1274,8 @@ class PageLayout:
             return piece.system.top(piece.x0, piece.x1)
         above = max(higher)
         middle = (above + line) / 2
-        own = [b.y for b in piece.system.content if b.right > piece.x0 and b.x < piece.x1 and b.cy > middle and b.y < line]
+        joins_staves = lambda box: box.y < above and box.bottom > line
+        own = [b.y for b in piece.system.content if b.right > piece.x0 and b.x < piece.x1 and b.cy > middle and b.y < line and not joins_staves(b)]
         return min([line] + own)
 
     def to_svg(self) -> str:
