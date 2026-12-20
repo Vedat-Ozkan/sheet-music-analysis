@@ -27,6 +27,7 @@ from engine.errors import UserError
 from engine.score import TOLERANCE, Measure, PositionError, ScoreIndex, midi
 from engine.signs import write_signs
 from engine.text import FONT_DIR, FONT_FILES, MAIN as TEXT_FONT
+from engine.voices import number_from_the_top
 
 if TYPE_CHECKING:
     import verovio
@@ -390,6 +391,7 @@ def _tidy(toolkit: verovio.toolkit, musicxml: str, names: dict[str, str], keep_p
     patched = _clefs_before_barlines(patched)
     patched = _name_drawn_bars(patched, bar_names)
     patched = _unbeam_noteless(patched)
+    patched = number_from_the_top(patched)
     if patched != mei:
         toolkit.loadData(patched)
 

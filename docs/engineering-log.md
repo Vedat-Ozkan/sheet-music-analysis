@@ -6685,7 +6685,7 @@ The additions in 8 of the 33 editions were read one by one: all match the pitch 
 
 **Looked at,** before and after: 12 scores, 7 of them the users' files without signs.
 
-**Checks.** `tests/test_signs.py`, 176 passed, 16 skipped (files without signs). It takes the signs out of every score in the test data, draws it, and reads the drawn page back as a player would; pitches must equal those of the file. 15 files are named there as exceptions, 8 of them for the key fault below. On the first version: 2,185 tests of correcting, careful reading, MIDI, piano version, drawing, export and awkward files passed after one fault was fixed (a file with an empty note length stopped loading). **NOT RUN** on the final version: those wider tests, `tools/diff_check.py`, the full suite, real chats.
+**Checks.** `tests/test_signs.py`, 176 passed, 16 skipped (files without signs). It takes the signs out of every score in the test data, draws it, and reads the drawn page back as a player would; pitches must equal those of the file. 15 files are named there as exceptions, 8 of them for the key fault below. On the first version, together with the voices change, two runs of 1,278 and 907 tests (some in both) of correcting, careful reading, MIDI, piano version, drawing, export and awkward files: one failed, a file with an empty note length that stopped loading; fixed, with tests for unreadable values. **NOT RUN** on the final version: those wider tests, `tools/diff_check.py`, the full suite, real chats.
 
 **Found, not changed.**
 - A key change that is not the same in every part is drawn wrongly: Verovio gives all staves the first part's new key, or none. In Dvořák's 9th, second movement, bar 46, the clarinets in A get five sharps instead of two, so their notes read wrongly. Two of the users' 128 scores have such a change. Our signs follow the key in the file, so they do not repair this.
@@ -6790,6 +6790,40 @@ No tool description changed, so the golden wire files are as they were.
 **Bars refused when sent back.** After a refused correction the chat gets the bars "to edit", but that list left out empty staves, and also the rests at the end of a voice. Either made the next try fail. The list now holds both. One note changed in each bar handed out, refused before and after: Mozart K. 545 scan reading 24 and 7 of 40, Dvořák 2 and 0 of 17, Chopin 4 and 0 of 25. The 7 are bars with a clef or key change inside, a separate limit. A list the chat writes itself without an empty staff is still refused, and the answer then shows the whole bar. **Limit, as before:** for a score with several parts the list counts staves through the whole score, so it is still refused; with a part named, no list is shown.
 
 **Checks.** About 2,000 tests in 19 files for corrections, reading by note list, MIDI, beams, piano version, export, playing, part writing and awkward files pass; one is skipped (40 minutes long). New tests use the Dvořák, Mozart, Chopin, Medtner and Bach files of the test data. `tools/diff_check.py`, four areas, against the release set: 305 inputs, 0 changed. After the review: 318 tests for corrections, reviews of corrections and key reading pass. **NOT RUN:** the full suite, the PDF reader, homr, real chats.
+#### 324, second part: the higher voice of a staff is drawn as the upper one (2026-12-19, same branch, after the signs went live; nothing deployed)
+
+**Seen.** In staves with two voices, rests hung under the low notes and above the high ones, in nearly every bar of three Claude conversations.
+
+**Cause.** Verovio takes the lowest voice number in a bar as the upper voice when it places rests, and draws odd numbers with stems up and even ones with stems down. One user's file numbers the low voice first. Our own careful readings number the left hand 2001 (upper) and 2 (lower): stems right, rests wrong.
+
+**Change, `engine/voices.py`.** For the engraver only, the top voice of a staff gets number 1, the lowest 2, inner ones 3 and up, in every bar, with a hundred of its own for each staff. Which voice is higher is decided by the stems in the file if the two voices point opposite ways in that bar; else by height, if one is above the other wherever both sound; else by height over the whole staff; else by the number. The number of the file stays beside it (`label`), and the chat's voice names and corrections go by that.
+
+**How the order was chosen.** One order for the whole staff, the first version, made bars worse in PDF readings, where the numbers start again in every bar. The rules were then compared on 5,627 two-voice bars of public scores that give opposite stems, with the stems hidden from the rule:
+
+| Upper voice decided by | Right |
+|---|---|
+| lowest number (before) | 94.6% |
+| height over the whole staff | 96.0% |
+| height in the bar if clear, else the staff | 97.8% |
+
+The last rule puts 224 bars right and 44 wrong against the number. Files that give stems do not run that risk.
+
+**Measured** on the users' 128 scores, 2,722 staff-bars with more than one voice: another voice is drawn on top in 701 of them, in 52 scores.
+
+| Staff-bars | Before | After |
+|---|---|---|
+| Upper voice lies below the others all the time | 416 | 87 |
+| Upper voice has its stems down while another has them up | 233 | 6 |
+
+17 staff-bars in 10 scores are worse by height than before. 9 of the 10 are PDF readings.
+
+**Found by the outside review,** fixed with tests: the lowest of three voices got its stems up (a guitar piece of a user), and a slur across two staves grew into an arch over the whole system, because both staves used the numbers 1 and 2.
+
+**Both measured on all 128 scores,** against `main` with the signs: staff-bars with three or more voices whose lowest voice has mostly stems up, 307 before and 287 after, of 842 (most are PDF readings that give their own stems). One score has one more, a bar of a careful reading where the two lower voices sound in turn: before, one of them had its stem the wrong way, now the other. Of 3,598 slurs, 9 became clearly flatter and 7 clearly higher. The 7 were looked at (two are the same slur in a page read twice): ordinary arches, one of them now over the higher voice instead of under it.
+
+**Looked at,** before and after: 20 scores. In an export without stems (bars 7 and 8) the melody now has its stems down because a single higher note stands in the other voice: neither better nor worse.
+
+**Checks.** `tests/test_voices.py`, 21 passed. With both changes: correcting, reading, drawing and awkward files, no failure, but the run was cut off by its time limit at 88%; the five files it had not finished were run again, 207 passed; careful reading and MIDI, 803 passed. After merging `main` (`20dcede`): voices, signs, correcting, careful reading, notes and MIDI, 1,162 passed.; awkward files, drawing, piano version, export, playing and part-writing, 688 passed. `tools/diff_check.py` against `867fc99`: part-writing (40) and export (6) unchanged; of 28 drawings 6 changed, all of Brahms 118/2 and Clair de lune, where a tie now bends to the side of its voice. **NOT RUN:** the full suite, real chats.
 
 ## Reproducing
 
