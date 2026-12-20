@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from engine.errors import UnknownView, UserError
+from engine.errors import UnknownView
 from engine.score import read_key
 
 View = Literal["harmony", "voice_leading", "form"]
