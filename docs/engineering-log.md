@@ -6666,7 +6666,7 @@ These are people's transcriptions of editions, not the prints themselves. Brahms
 
 **Bars refused when sent back.** After a refused correction the chat gets the bars "to edit", but that list left out empty staves, and also the rests at the end of a voice. Either made the next try fail. The list now holds both. One note changed in each bar handed out, refused before and after: Mozart K. 545 scan reading 24 and 7 of 40, Dvořák 2 and 0 of 17, Chopin 4 and 0 of 25. The 7 are bars with a clef or key change inside, a separate limit. A list the chat writes itself without an empty staff is still refused, and the answer then shows the whole bar. **Limit, as before:** for a score with several parts the list counts staves through the whole score, so it is still refused; with a part named, no list is shown.
 
-**Checks.** About 2,000 tests in 19 files for corrections, reading by note list, MIDI, beams, piano version, export, playing, part writing and awkward files pass; one is skipped (40 minutes long). New tests use the Dvořák, Mozart, Chopin, Medtner and Bach files of the test data. **NOT RUN:** the full suite, the PDF reader, homr, real chats.
+**Checks.** About 2,000 tests in 19 files for corrections, reading by note list, MIDI, beams, piano version, export, playing, part writing and awkward files pass; one is skipped (40 minutes long). New tests use the Dvořák, Mozart, Chopin, Medtner and Bach files of the test data. `tools/diff_check.py`, four areas, against the release set: 305 inputs, 0 changed. After the review: 318 tests for corrections, reviews of corrections and key reading pass. **NOT RUN:** the full suite, the PDF reader, homr, real chats.
 
 ## Reproducing
 
