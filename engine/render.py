@@ -25,7 +25,7 @@ from PIL import Image, ImageChops
 
 from engine.broken_marks import mend_marks
 from engine.errors import UserError
-from engine.score import TOLERANCE, Measure, PositionError, ScoreIndex, midi
+from engine.score import TOLERANCE, Event, Measure, PositionError, ScoreIndex, midi
 from engine.signs import write_signs
 from engine.text import FONT_DIR, FONT_FILES, MAIN as TEXT_FONT
 
@@ -963,18 +963,33 @@ def _spread_ties(mei: str) -> str:
         for match in re.finditer(r'<(chord|note)\b[^>]*\bstaff="(\d+)"(?:[^>]*/>|.*?</\1>)', mei, flags=re.S)
         for id in re.findall(r'xml:id="([^"]+)"', match.group(0))
     }
+    sounding: dict[tuple[int, int], list[Event]] = {}
+    for event in events.values():
+        sounding.setdefault((event.measure, drawn_on.get(event.id, event.staff)), []).append(event)
     groups: dict[tuple, list[tuple[int, str]]] = {}
+    below_a_voice = []
     for tie, first in re.findall(r'<tie\b(?![^>]*curvedir)[^>]*xml:id="([^"]+)"[^>]*startid="#([^"]+)"', mei):
         if first in events:
             note = events[first]
-            groups.setdefault((note.measure, drawn_on.get(first, note.staff), note.onset), []).append((midi(note.pitch), tie))
+            staff = drawn_on.get(first, note.staff)
+            if _is_below_a_voice(note, sounding[note.measure, staff]):
+                below_a_voice.append(tie)
+            groups.setdefault((note.measure, staff, note.onset), []).append((midi(note.pitch), tie))
+    sides = {}
     for ties in groups.values():
         if len(ties) < 2:
             continue
         ties.sort()
-        for (_, tie), side in ((ties[0], "below"), (ties[-1], "above")):
-            mei = mei.replace(f'<tie xml:id="{tie}"', f'<tie xml:id="{tie}" curvedir="{side}"', 1)
+        sides |= {ties[0][1]: "below", ties[-1][1]: "above"}
+    for tie, side in (sides | dict.fromkeys(below_a_voice, "below")).items():
+        mei = mei.replace(f'<tie xml:id="{tie}"', f'<tie xml:id="{tie}" curvedir="{side}"', 1)
     return mei
+
+
+def _is_below_a_voice(note: Event, on_staff: list[Event]) -> bool:
+    top = max((midi(e.pitch), -e.layer) for e in on_staff if e.layer == note.layer and e.onset == note.onset)
+    others = [(midi(e.pitch), -e.layer) for e in on_staff if e.layer != note.layer and e.onset <= note.onset + note.duration and note.onset < e.onset + e.duration]
+    return bool(others) and min(others) > top
 
 
 def _slurs_to_chords(mei: str) -> str:

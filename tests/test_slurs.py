@@ -1,0 +1,102 @@
+import re
+from pathlib import Path
+
+import pytest
+
+from engine import slurs
+from engine.annotate import ANNOTATED_OPTIONS
+from engine.render import load_toolkit
+from engine.score import ScoreIndex, midi
+
+DATA = Path(__file__).parent / "data"
+SCORES = {
+    "debussy-lente": DATA / "users" / "debussy-la-plus-que-lente.musicxml",
+    "chopin-ballade": DATA / "chopin_ballade_op23_pdmx.mxl",
+    "chopin-nocturne": DATA / "chopin_nocturne_op9_no2_pdmx.mxl",
+    "chopin-nocturne-unstated": DATA / "chopin_nocturne_op9_no2.mxl",
+    "brahms": DATA / "export-brahms-118-2.musicxml",
+    "haydn": DATA / "piano" / "haydn-104.mxl",
+    "schubert-song": DATA / "pdf_warnings" / "schubert_die_stadt.mxl",
+    "dvorak": DATA / "homr" / "dvorak-op8-1-p1.musicxml",
+    "medtner": DATA / "homr" / "medtner-op26-2-p1.musicxml",
+}
+CURVE = re.compile(r'<g id="([^"]+)" class="(?:slur|tie)"[^>]*>(?:\s*<g id="bbox-[^"]*"[^>]*>.*?</g>)?\s*<path d="M([-\d.]+),([-\d.]+) C([-\d.]+),([-\d.]+) ([-\d.]+),([-\d.]+) ([-\d.]+),([-\d.]+)', re.S)
+STRAIGHT = 0.04
+
+
+class Drawing:
+    def __init__(self, path):
+        toolkit = load_toolkit(path.read_bytes(), ANNOTATED_OPTIONS)
+        self.stated = {tag["xml:id"]: tag for tag in map(_attributes, re.findall(r"<slur\b[^>]*/>", toolkit.getMEI()))}
+        self.ties = [_attributes(tag) for tag in re.findall(r"<tie\b[^>]*/>", toolkit.getMEI())]
+
+        def relayout(mei):
+            toolkit.loadData(mei)
+            toolkit.redoLayout()
+
+        slurs.untangle(toolkit, relayout)
+        mei = toolkit.getMEI()
+        self.drawn_sides = {tag["xml:id"]: tag.get("curvedir") for tag in map(_attributes, re.findall(r"<slur\b[^>]*/>", mei))}
+        pages = [toolkit.renderToSVG(page) for page in range(1, toolkit.getPageCount() + 1)]
+        self.curves = {id: _bows(*map(float, numbers)) for page in pages for id, *numbers in CURVE.findall(page)}
+        self.events = {event.id: event for measure in ScoreIndex(mei).measures for event in measure.events if event.pitch}
+        for chord in re.finditer(r'<chord\b[^>]*xml:id="([^"]+)".*?</chord>', mei, flags=re.S):
+            notes = [self.events[id] for id in re.findall(r'<note\b[^>]*xml:id="([^"]+)"', chord.group(0)) if id in self.events]
+            if notes:
+                self.events[chord.group(1)] = notes[0]
+        self.moved = {id for tag in re.finditer(r'<(chord|note)\b[^>]*\bstaff="\d+"(?:[^>]*/>|.*?</\1>)', mei, flags=re.S)
+                      for id in re.findall(r'xml:id="([^"]+)"', tag.group(0))}
+
+    def ends(self, tag):
+        return [self.events.get(tag.get(key, "")[1:]) for key in ("startid", "endid")]
+
+
+def _attributes(tag):
+    return dict(re.findall(r'([\w:]+)="([^"]*)"', tag))
+
+
+def _bows(x0, y0, x1, y1, x2, y2, x3, y3):
+    length = ((x3 - x0) ** 2 + (y3 - y0) ** 2) ** 0.5
+    return [((x3 - x0) * (y - y0) - (y3 - y0) * (x - x0)) / length**2 for x, y in ((x1, y1), (x2, y2))]
+
+
+@pytest.fixture(scope="module", params=list(SCORES))
+def drawing(request):
+    path = SCORES[request.param]
+    if not path.exists():
+        pytest.skip(f"{path.name} is not on this computer")
+    return Drawing(path)
+
+
+def test_a_slur_over_a_barline_stays_on_the_side_the_file_states(drawing):
+    moved = []
+    for id, tag in drawing.stated.items():
+        first, last = drawing.ends(tag)
+        if "curvedir" in tag and first and last and first.measure < last.measure and id in drawing.curves and drawing.drawn_sides[id] != "mixed":
+            if (sum(drawing.curves[id]) > 0) != (tag["curvedir"] == "below"):
+                moved.append(f"bar {first.measure}, staff {first.staff}: {tag['curvedir']} in the file")
+    assert not moved
+
+
+def test_a_slur_between_staves_is_a_curve(drawing):
+    straight = []
+    for id, tag in drawing.stated.items():
+        first, last = drawing.ends(tag)
+        if first and last and first.staff != last.staff and id in drawing.curves:
+            if max(map(abs, drawing.curves[id])) < STRAIGHT:
+                straight.append(f"bar {first.measure}: {drawing.curves[id]}")
+    assert not straight
+
+
+def test_a_tie_under_another_voice_curves_away_from_it(drawing):
+    crossing = []
+    for tag in drawing.ties:
+        note, last = drawing.ends(tag)
+        if not note or not last or tag["xml:id"] not in drawing.curves or tag["startid"][1:] in drawing.moved:
+            continue
+        same_staff = [e for e in drawing.events.values() if e.measure == note.measure and e.staff == note.staff and e.id not in drawing.moved]
+        chord = [e for e in same_staff if e.layer == note.layer and e.onset == note.onset]
+        above = [e for e in same_staff if e.layer != note.layer and e.duration > 0 and e.onset <= note.onset + note.duration and e.onset + e.duration > note.onset]
+        if above and min((midi(e.pitch), -e.layer) for e in above) > max((midi(e.pitch), -e.layer) for e in chord) and sum(drawing.curves[tag["xml:id"]]) < 0:
+            crossing.append(f"bar {note.measure}, staff {note.staff}: {note.pitch}")
+    assert not crossing
