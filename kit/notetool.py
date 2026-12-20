@@ -418,7 +418,7 @@ def key_signs(img, sy, j):
             signs.append(('#', pair[0]))
             k += 2
             continue
-        right = bare[y:y + h, x + w + 2:x + w + int(0.7 * S)]
+        right = bare[y:y + h, x + w + 2:min(x + w + int(0.7 * S), pair[0] - 1 if pair else len(bare[0]))]
         upper, lower = right[:h // 3].mean(), right[-(h // 3):].mean()
         if not (lower > 0.15 and upper < 0.5 * lower):
             break

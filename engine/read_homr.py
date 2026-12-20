@@ -12,7 +12,7 @@ import time
 import xml.etree.ElementTree as ET
 import zipfile
 from dataclasses import dataclass, field
-from itertools import cycle, pairwise
+from itertools import pairwise
 from pathlib import Path
 from statistics import median
 
@@ -31,7 +31,6 @@ SMALLEST_USEFUL_SPACING = 3.5
 WIDEST_PICKUP = 0.7
 TOO_TALL = 3
 LONGEST_SLUR = 8
-SLUR_NUMBERS = 16
 READER = f"homr-1.0-c9e60c0-a8-else-{ours.READER}"
 RENDER_PAGES = Path(__file__).with_name("homr_pages.py")
 READ_IMAGES = Path(__file__).with_name("homr_read.py")
@@ -325,7 +324,7 @@ def pair_slurs(part: ET.Element) -> None:
                              for slur in notations.findall("slur")]
     ends.sort(key=lambda end: end[:2])
     opened: list[tuple] = []
-    numbers = cycle(range(1, SLUR_NUMBERS + 1))
+    pairs = []
     for end in ends:
         place, starts, staff, voice, notations, slur = end
         if starts:
@@ -337,11 +336,16 @@ def pair_slurs(part: ET.Element) -> None:
             notations.remove(slur)
             continue
         opened.remove(start)
-        number = str(next(numbers))
-        for sign in (start[5], slur):
-            sign.set("number", number)
+        pairs.append((start[0], place, start[5], slur))
     for *_, notations, slur in opened:
         notations.remove(slur)
+    sounding: list[tuple] = []
+    for first, last, *signs in sorted(pairs, key=lambda pair: pair[0]):
+        sounding = [(end, number) for end, number in sounding if end >= first]
+        number = min(set(range(1, len(sounding) + 2)) - {number for _, number in sounding})
+        sounding.append((last, number))
+        for sign in signs:
+            sign.set("number", str(number))
 
 
 def regroup_voices(measure: ET.Element) -> None:

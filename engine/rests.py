@@ -68,9 +68,7 @@ def merge(toolkit, relayout: Callable[[str], None], index: ScoreIndex) -> None:
 
 
 def _covers(other: Event, rest: Event) -> bool:
-    if (other.onset, other.duration) == (rest.onset, rest.duration):
-        return other.layer < rest.layer
-    return other.onset <= rest.onset and rest.onset + rest.duration <= other.onset + other.duration
+    return (other.onset, other.duration) == (rest.onset, rest.duration) and other.layer < rest.layer
 
 
 def clear(toolkit, relayout: Callable[[str], None], index: ScoreIndex) -> None:

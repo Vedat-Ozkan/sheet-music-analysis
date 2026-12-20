@@ -753,3 +753,9 @@ def test_a_plain_note_before_the_same_note_with_a_double_flat_has_it_too():
     read_homr.carry_double_flats(bar)
     assert [(note.findtext("pitch/alter", "0"), note.findtext("accidental")) for note in bar] == [
         ("-2", "flat-flat"), ("-2", "flat-flat"), ("0", "natural")]
+
+
+def test_slurs_open_at_once_never_share_a_number():
+    part = slurred([("start",), *[("start",), ("stop",)] * 17, ("stop",)])
+    read_homr.pair_slurs(part)
+    assert slurs_of(part)[0] == (0, 35) and len(slurs_of(part)) == 18

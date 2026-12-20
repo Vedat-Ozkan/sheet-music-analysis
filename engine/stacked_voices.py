@@ -13,6 +13,8 @@ from engine.score import Event, ScoreIndex
 STEMS_APART = 90
 TOUCH = 25
 SAME_PLACE = 20
+A_STEP = 90
+BESIDE = 0.8
 STEP = 1024
 
 
@@ -87,7 +89,9 @@ def _sounds(group: ET.Element, layer: int, events: dict[str, Event], grouped: bo
 
 
 def _stacked(one: Sound, other: Sound) -> bool:
-    if any(head.meets(near, -TOUCH / 2) and abs(head.left - near.left) > SAME_PLACE for head in one.heads for near in other.heads):
+    touching = [(head, near) for head in one.heads for near in other.heads if head.meets(near, -TOUCH / 2) and abs(head.left - near.left) > SAME_PLACE]
+    if touching and not all(abs(abs(head.middle - near.middle) - A_STEP) < A_STEP / 2 and abs(head.left - near.left) >= BESIDE * (head.right - head.left)
+                            for head, near in touching):
         return True
     return bool(one.stem and other.stem and one.stem_up == other.stem_up and SAME_PLACE < abs(one.stem.left - other.stem.left) < STEMS_APART
                 and one.stem.top < other.stem.bottom and other.stem.top < one.stem.bottom)

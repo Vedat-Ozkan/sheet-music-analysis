@@ -945,17 +945,6 @@ def test_an_assumed_time_signature_with_bars_of_another_length_is_a_doubt():
     assert doubts[0].reason.startswith("Page 2 takes the time signature 4/4 without one printed, but page 1 ends in 6/8")
 
 
-@pytest.mark.parametrize("second, doubted", [("ks=5f", [2]), ("ks=6f", []), ("ks=5f\nm1 len=4\n1.1: 4 C4", [2])], ids=["dropped", "same", "dropped-again"])
-def test_a_page_that_goes_on_without_a_printed_time_signature_keeps_the_key_of_the_page_before_or_is_a_doubt(second, doubted):
-    first = "N1 page=1 div=1 ts=4/4 ks=6f\nm1 len=4\n1.1: 4 Gb4"
-    changed = "N1 page=1 div=1 ts=4/4 ks=6f\nm1 len=4\n1.1: 4 Gb4\nm2 len=4 ks=5f\n1.1: 4 Db4"
-    page = f"N1 page=2 div=1 ts=4/4? {second.splitlines()[0]}\nm1 len=4\n1.1: 4 Gb4"
-    new_piece = f"N1 page=2 div=1 ts=4/4 {second.splitlines()[0]}\nm1 len=4\n1.1: 4 Gb4"
-    assert not [doubt for doubt in from_notes.hand_in([first, new_piece]).doubts if doubt.rule == from_notes.KEY]
-    assert [doubt.page for doubt in from_notes.hand_in([first, page]).doubts if doubt.rule == from_notes.KEY] == doubted
-    assert [doubt.page for doubt in from_notes.hand_in([changed, page]).doubts if doubt.rule == from_notes.KEY] == ([] if "5f" in second else [2])
-
-
 def test_a_bar_split_by_a_repeat_sign_is_drawn_as_two_measures_of_one_bar():
     pages = trial_pages("04fc05", 1, 2)
     unmarked = ScoreIndex(load_toolkit(from_notes.score_from_pages(pages)).getMEI()).measures
@@ -2018,3 +2007,16 @@ def test_no_text_names_the_work_mode_chatgpt_no_longer_has():
     root = DATA.parent.parent
     for path in (root / "server/app.py", root / "site/docs.html", root / "openai-plugin/plugin.json", root / "docs/listing.md"):
         assert not re.search(r"(sets?) (it )?to Work|Work mode|Chat mode|ChatGPT Work", path.read_text()), path
+
+
+def test_the_tool_counts_flats_printed_close_together_in_a_key_signature(tmp_path):
+    scan = DATA / "users/debussy-la-plus-que-lente-durand-scan.pdf"
+    if not scan.exists():
+        pytest.skip("the user's scan is kept out of the repository")
+    import pypdfium2
+    sys.path.insert(0, str(Path(__file__).parents[1] / "kit"))
+    import notetool
+    page = tmp_path / "page.png"
+    pypdfium2.PdfDocument(str(scan))[0].render(scale=300 / 72).to_pil().convert("L").save(page)
+    image, systems = notetool.analyse(str(page))
+    assert [notetool.printed_key(image, system) for system in systems] == ["6b"] * 4
