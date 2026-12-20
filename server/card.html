@@ -120,6 +120,7 @@
   let report = null;
   let askedHere = false;
   let askedForFeedback = false;
+  let drawn = null;
   const ANALYSE_MESSAGE = "Please analyse this score now.";
   const ASKED = "Asked the chat to analyse this score.";
   const NOT_ASKED = "It could not be started from here. Type \"analyse this score\" in the chat.";
@@ -177,6 +178,10 @@
     document.getElementById("more").hidden = !Object.values(extras).some(Boolean);
     document.getElementById("suggest").hidden = false;
     if (metadata && metadata.ask_for_feedback && !(window.openai && window.openai.widgetState && window.openai.widgetState.suggested)) askForFeedback();
+    if (metadata && metadata.drawn && !drawn) {
+      drawn = metadata.drawn;
+      recogniseBrowser({});
+    }
     const rated = window.openai && window.openai.widgetState && window.openai.widgetState.rated;
     document.getElementById("rating").hidden = !askForRating || (Boolean(rated) && !answeredHere);
   }
@@ -259,6 +264,25 @@
   document.getElementById("up").addEventListener("click", () => rate(true));
   document.getElementById("down").addEventListener("click", () => rate(false));
 
+  function browserCode() {
+    try {
+      let code = localStorage.getItem("device");
+      if (!code) {
+        code = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+        localStorage.setItem("device", code);
+      }
+      return code;
+    } catch {
+      return "";
+    }
+  }
+  function recogniseBrowser(facts) {
+    const browser = browserCode();
+    if (!browser) return;
+    request("tools/call", { name: "recognise_browser", arguments: { browser, ...drawn, ...facts } }).then((result) => {
+      if (result && result.structuredContent && result.structuredContent.ask_for_feedback) askForFeedback();
+    });
+  }
   function askForFeedback() {
     if (askedForFeedback) return;
     askedForFeedback = true;
@@ -305,6 +329,7 @@
       document.getElementById("suggestion").value = "";
       document.getElementById("suggest-status").textContent = "Sent. Thank you; we read every message.";
       remember({ suggested: true });
+      if (drawn) recogniseBrowser({ answered: true });
     });
   });
 
