@@ -1011,6 +1011,15 @@ def test_each_slur_ends_where_the_nearest_open_one_fits(bars, slurs):
     assert slurs_of(part) == slurs
 
 
+def test_a_slur_from_a_grace_note_ends_on_the_note_it_leads_to():
+    part = slurred([("start",), ("stop",)], [()], [("start",), ("stop",)])
+    for bar in (part[0], part[2]):
+        bar[0].remove(bar[0].find("duration"))
+        bar[0].insert(0, ET.Element("grace"))
+    read_homr.pair_slurs(part)
+    assert slurs_of(part) == [(0, 1), (3, 4)]
+
+
 def test_a_page_repeats_no_clef_or_time_that_still_holds():
     first, second = page(PICKUP), page(PICKUP)
     second.find("part/measure/attributes/time").set("id", f"{pdf_reader.CARRIED_TIME}-2-P1-1")
