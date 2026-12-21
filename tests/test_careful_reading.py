@@ -2068,10 +2068,16 @@ def test_the_stretch_is_not_carried_far_beyond_the_notes_it_was_learnt_from():
     assert notes == ["G1", "G2"]
 
 
-def test_a_second_squeezed_by_the_stretch_stays_two_heads():
-    sys.path.insert(0, str(Path(__file__).parents[1] / "kit"))
-    import notetool
-    S = notetool.S
-    heads = [dict(shape=(7, 0), staff=0, x=100.0, y=200.0, step=12.0),
-             dict(shape=(7, 1), staff=0, x=100.0 + 0.82 * S, y=200.0 - 0.85 * S / 2, step=12.765)]
-    assert len(notetool._one_per_head(heads)) == 2
+def test_a_second_whose_heads_touch_across_the_stem_stays_two_heads():
+    notes = _measured_pitches(DATA / "heads/schulhoff-strait-scan-second-touching-across-the-stem.png", 0, 1, 5300, 5420, "F")
+    assert notes == ["B3", "C4", "E4", "G3"]
+
+
+def test_a_third_beside_the_stem_is_two_heads():
+    notes = _measured_pitches(DATA / "heads/medtner-op26-4-scan-third-beside-the-stem.png", 0, 0, 2010, 2080, "G")
+    assert notes == ["D5", "F4", "F5", "G4"]
+
+
+def test_a_head_cut_in_two_by_a_slur_is_one_head():
+    notes = _measured_pitches(DATA / "heads/liszt-orage-scan-head-cut-by-a-slur.png", 0, 1, 1480, 1530, "F")
+    assert notes == ["A2"]
