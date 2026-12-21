@@ -16,7 +16,7 @@ from engine.check_analysis import as_text as student_check
 from engine.export import export_musicxml
 from engine.part_writing import applies, as_text, check
 from engine.performance import marked_index, perform
-from engine.overlay import S
+from engine.overlay import NotOnPage, S
 from engine.read_pdf import problem_spots
 from engine.render import Engraving, ScoreError, load_toolkit, musicxml_file, require_notes
 from engine.score import PositionError, ScoreIndex
@@ -404,12 +404,21 @@ def test_bracket_for_the_second_staff_stays_below_the_first_staff(request, name)
     data, index = load(name)
     bars = [measure.number for measure in index.measures if measure.number > 0][:4]
     region = {"type": "region", "start": {"measure": bars[0]}, "end": {"measure": bars[-1]}, "staff": 2, "label": "pedal"}
-    page = render(data, AnnotationList.model_validate({"annotations": [region]}), measures=(bars[0], bars[-1]))
+    marks = AnnotationList.model_validate({"annotations": [region]})
+    page = render(data, marks, measures=(bars[0], bars[-1]))
+    drawn = 0
     for layout in page.layouts:
+        try:
+            pieces = layout.segments(marks.annotations[0].start, marks.annotations[0].end)
+        except NotOnPage:
+            pieces = []
         brackets = [float(re.findall(r"L[-\d]+,([-\d]+)", path.get("d"))[0]) for path in layout.over if path.get("stroke-dasharray") == "110 70"]
-        for system, line in zip(layout.systems, brackets):
-            first_staff = [measure.numbered[1].bottom for measure in system.measures if {1, 2} <= measure.numbered.keys()]
-            assert line > max(first_staff, default=-1e9), (name, system.index)
+        assert len(brackets) == len(pieces), (name, len(brackets), len(pieces))
+        drawn += len(brackets)
+        for piece, line in zip(pieces, brackets):
+            first_staff = [measure.numbered[1].bottom for measure in piece.system.measures if {1, 2} <= measure.numbered.keys()]
+            assert line > max(first_staff, default=-1e9), (name, piece.system.index)
+    assert drawn, name
 
 
 @score_ids
