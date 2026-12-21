@@ -172,7 +172,8 @@ def level_staff(mark: Phrase | Region | Callout) -> int:
 def _reach(mark: Phrase | Region | Callout, index: ScoreIndex) -> tuple[tuple, tuple, list[str]]:
     if isinstance(mark, Callout):
         measure = index.measure(mark.at.measure)
-        return (measure.index, Fraction(0)), (measure.index, measure.length), [segment.id for segment in measure.segments]
+        offset = measure.offset_of(mark.at.beat)
+        return (measure.index, offset), (measure.index, offset + measure.beat_length), [measure.segment_at(offset).id]
     start = index.measure(mark.start.measure)
     begin = (start.index, start.offset_of(mark.start.beat))
     if drawn_as_letter(mark):
@@ -225,6 +226,7 @@ class PageLayout:
         self.shown: set[tuple[str, str]] = set()
         self.spanned_bars: set[int] = set()
         self._ground: dict[int, list[Box]] = {}
+        self._engraved: dict[int, int] = {}
         self._levels = Levels()
         self._remove("fing")
         rooms = self._rooms()
@@ -242,6 +244,7 @@ class PageLayout:
                 measure.rooms[min(below, key=lambda staff: measure.numbered[staff].y)] = room
         self._strip_bounding_boxes()
         self._drop_foreign_boxes()
+        self._engraved = {system.index: len(system.content) for system in self.systems}
         self.under = ET.Element(f"{S}g", {"class": "analysis-under"})
         self.over = ET.SubElement(self.canvas, f"{S}g", {"class": "analysis-over"})
         self.canvas.insert(0, self.under)
@@ -250,6 +253,10 @@ class PageLayout:
             key=lambda measure: measure.index,
             default=None,
         )
+
+    def _paper_top(self) -> float:
+        offset = re.search(r"translate\(([-\d.]+),\s*([-\d.]+)\)", self.canvas.get("transform", ""))
+        return -float(offset[2]) if offset else 0.0
 
     def _rooms(self) -> list[tuple[str, Box]]:
         found = []
@@ -1373,8 +1380,10 @@ class PageLayout:
         rooms = [m.rooms[staff] for m in measures if staff in m.rooms]
         if staff == 1 and rooms:
             top, bottom = min(room.y for room in rooms), min(room.bottom for room in rooms)
-            ground = min([bottom] + [box.y for box in content if box.right >= x0 and box.x <= x1 and top <= box.y < bottom])
-            return max(ground, top + needed)
+            engraved = self._engraved.get(system.index, len(content))
+            ground = min([bottom] + [box.y for number, box in enumerate(content) if box.right >= x0 and box.x <= x1 and box.y < bottom
+                                     and (number >= engraved or box.y >= top)])
+            return ground if ground - needed >= self._paper_top() else max(ground, top + needed)
         if not measures or any(staff not in m.numbered for m in measures):
             return system.top(x0, x1, content)
         line = min(m.numbered[staff].y for m in measures)
