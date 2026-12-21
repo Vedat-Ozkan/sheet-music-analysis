@@ -89,6 +89,8 @@ def main() -> None:
             elif "pages" in data:
                 counts["pdf reads"] += 1
                 counts["pdf pages"] += data["pages"]
+        elif event == "render_analysis" and data.get("view") == "clean":
+            counts["clean copies"] += 1
         elif event == "render_analysis":
             counts["piano renders" if data.get("piano") else "renders"] += 1
             if "view" in data:
@@ -106,7 +108,7 @@ def main() -> None:
         spans = ", ".join(f"{k} x{v}" for k, v in ranges[key].items())
         print(
             f"{key[0]}  {key[1]:8}  users {len(users[key]) if users[key] else '?'}  drafts {counts['drafts']}  renders {counts['renders']}  "
-            f"piano {counts['piano renders']}  pdf reads {counts['pdf reads']} ({counts['pdf pages']} pages, "
+            f"piano {counts['piano renders']}  clean copies {counts['clean copies']}  pdf reads {counts['pdf reads']} ({counts['pdf pages']} pages, "
             f"{counts['pdf cached']} cached, {counts['pdf busy']} busy, {counts['pdf still reading']} still reading)  limits {counts['limits']}  errors {counts['errors']}"
             f"  views [{views}]  ranges [{spans}]"
         )

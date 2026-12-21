@@ -57,7 +57,7 @@ from engine import check_analysis, ledger, midi_score, output_checks, page_pictu
 from engine.annotate import AnnotationError, by_number, leave_out_rejected, render
 from engine.performance import marked_index, performance_text, unclear_tempos
 from engine.annotations import AnnotationList, view_named
-from engine.errors import NothingToDraw, UserError
+from engine.errors import MarksOnACleanCopy, NothingToDraw, UserError
 from engine.file_kind import PICTURES, kind_of
 from engine.export import export_midi, export_musicxml, export_romantext
 from server import careful_pages
@@ -1105,18 +1105,26 @@ MOSTLY_DOUBTFUL = 0.5
 
 
 NOTHING_TO_DRAW = (
-    "Nothing is drawn: the annotation list is empty, and a drawn analysis needs at least one mark. The reading card "
-    "or the score itself shows the score without marks; the notes for an analysis come from draft_analysis with "
-    "score_id {score_id}."
+    "Nothing is drawn: the annotation list is empty. This score can be drawn in two ways.\n"
+    "Clean copy, the score with no marks: render_analysis with score_id {score_id}, view \"clean\" and an empty annotation list.\n"
+    "Analysis: draft_analysis with score_id {score_id} gives the notes, and render_analysis draws the marks written from them.\n"
+    "If the user has already said clearly which one they want, no question is needed and that one is drawn. Otherwise:\n"
+    "Question for the user: \"Would you like a clean copy of your score, with nothing added to it, or an analysis, with "
+    "the chords and other explanations marked on the score?\""
 )
+MARKS_ON_A_CLEAN_COPY = (
+    "Nothing is drawn: a clean copy has no marks, and the annotation list has {marks}. The same list with view \"all\" draws "
+    "the analysis. For a user who asked for a copy without analysis, view \"clean\" with an empty annotation list draws it."
+)
+CLEAN_COPY = "This is a clean copy: no marks are drawn on it, and no analysis or commentary goes with it."
 
 
-VIEW_NAMES = {"all": "", "harmony": ", harmony only", "voice_leading": ", voice leading only", "form": ", form only"}
+VIEW_NAMES = {"all": "", "harmony": ", harmony only", "voice_leading": ", voice leading only", "form": ", form only", "clean": ""}
 
 
 def card_caption(named: tuple[str, str] | None, view: str, piano: bool) -> str:
     bars = f"bars {named[0]}–{named[1]}" if named and named[0] != named[1] else f"bar {named[0]}" if named else "the whole score"
-    return f"Analysis of {bars}{VIEW_NAMES[view]}" + (", piano reduction" if piano else "")
+    return f"{'Clean copy' if view == 'clean' else 'Analysis'} of {bars}{VIEW_NAMES[view]}" + (", piano reduction" if piano else "")
 
 
 KEY_ON_PAGE = ("The page has a guide to the marks at its foot (under the last page the card shows, at the end of the last page "
@@ -1135,6 +1143,8 @@ def callouts_text(numbers: list[int]) -> str:
 
 SHADED_ON_PAGE = ("Note for the user: \"The shaded bars ({bars}) may have been misread, so their analysis may "
                   "be wrong; if a bar was misread, tell me what it should be and I can correct it.\"")
+SHADED_ON_A_CLEAN_COPY = ("Note for the user: \"The shaded bars ({bars}) may have been misread, so check them against your own "
+                          "copy; if a bar was misread, tell me what it should be and I can correct it.\"")
 
 
 CHORD_GAPS = ("Bars without a chord mark: {bars} ({marked} of the {needed} drawn bars that have a chord to name have one). "
@@ -1205,10 +1215,11 @@ async def draw(score: bytes, annotations: AnnotationList, index: ScoreIndex, mea
         "Analysis as text). A bar is its printed number or, for a bar the printed copy does not number (such as a "
         "second-time ending), the name the draft gives it, such as \"16a\"; measure_range takes the same, e.g. "
         "\"16a-20\". One call draws any length, a whole piece included, as one PDF. view is one of all, harmony, "
-        "voice_leading, form. annotations.style: abrsm (letter inversions, Ib, Vc, as in ABRSM exams) or figured_bass; "
-        "left out, standard Roman numerals. piano=true draws the same annotation list (written for the original score) "
-        "on a two-staff piano reduction. A position that does not exist in the score is listed in the error, one line "
-        "per problem."
+        "voice_leading, form, clean. view clean is for a user who wants a copy of the score without analysis: with an empty "
+        "annotation list and the score_id of any score it draws no marks. annotations.style: abrsm (letter inversions, "
+        "Ib, Vc, as in ABRSM exams) or figured_bass; left out, standard Roman numerals. piano=true draws the same "
+        "annotation list (written for the original score) on a two-staff piano reduction. A position that does not exist "
+        "in the score is listed in the error, one line per problem."
     ),
     annotations=stores("Draw the analysis on the score"),
     meta={"openai/outputTemplate": CARD_URI},
@@ -1228,7 +1239,10 @@ async def render_analysis(
         score, _ = await resolve_score(None, score_id, source)
         named = parse_measures(measure_range)
         view = view_named(view)
-        if not asked:
+        clean = view == "clean"
+        if clean and asked:
+            raise MarksOnACleanCopy(MARKS_ON_A_CLEAN_COPY.format(marks=asked))
+        if not clean and not asked:
             raise NothingToDraw(NOTHING_TO_DRAW.format(score_id=clean_id(score_id)))
         with stage("parse"):
             index = await in_turn(lambda: score_index(score))
@@ -1266,7 +1280,8 @@ async def render_analysis(
             links = {"image_url": publish(image, "png"), "pdf_url": publish(pdf, "pdf")}
             if musicxml is not None:
                 links["musicxml_url"] = publish(musicxml, "musicxml")
-            links["worksheet_url"] = publish_worksheet(score, measures, piano)
+            if not clean:
+                links["worksheet_url"] = publish_worksheet(score, measures, piano)
             for name, kind, make in (("midi", "MIDI", lambda: export_midi(score, measures)),
                                      ("romantext", "RomanText", lambda: export_romantext(score, annotations.model_dump(), measures))):
                 try:
@@ -1280,7 +1295,8 @@ async def render_analysis(
         return links
     links = await in_turn(publish_all)
     pdf_url = links["pdf_url"]
-    caption = f"Analysis, measures {measure_range}, view {view}" + (", piano reduction" if piano else "")
+    caption = ((f"Clean copy, measures {measure_range}" if clean else f"Analysis, measures {measure_range}, view {view}")
+               + (", piano reduction" if piano else ""))
     more_pages = (f"\nThe card shows the first {CARD_PAGES} of the {engraving.page_count} pages; the PDF has them all."
                   if engraving.page_count > CARD_PAGES else "")
     in_range = {measure.number for measure in index.select(*(measures or (None, None)))}
@@ -1297,20 +1313,21 @@ async def render_analysis(
         left_out.insert(0, partial["warning"].rstrip())
     if stretches:
         left_out.append(chord_gaps_text(stretches, needed))
-    left_out.append(callouts_text(engraving.callouts))
-    if engraving.preview.key_drawn:
+    left_out.append(CLEAN_COPY if clean else callouts_text(engraving.callouts))
+    if engraving.preview.key_drawn and not clean:
         left_out.append(KEY_ON_PAGE)
     if shaded:
-        left_out.append(SHADED_ON_PAGE.format(bars=", ".join(map(str, shaded))))
+        left_out.append((SHADED_ON_A_CLEAN_COPY if clean else SHADED_ON_PAGE).format(bars=", ".join(map(str, shaded))))
     unread = [key for key in dict.fromkeys(annotations.harmony_keys()) if not read_key(key)]
     if unread and "romantext_url" not in links:
         left_out.append(NO_TEXT_DOWNLOAD.format(keys=" and ".join(f"\u201c{key}\u201d" for key in unread)))
-    rating_due, feedback_due = await rating_is_due(ctx), not partial and await feedback_is_due()
+    rating_due, feedback_due = not clean and await rating_is_due(ctx), not partial and await feedback_is_due()
     return structured_result(
         "".join(f"{note}\n\n" for note in left_out)
         + f"{caption}, shown in a card. PDF: {pdf_url}\nPNG: {links['image_url']}{more_pages}\n"
         + (export_warning or musicxml_text(links["musicxml_url"], annotations)) + downloads_text(links)
-        + await how_to_start(score_id, source, chatgpt_route(*request_parts(ctx))) + (FEEDBACK_QUESTION if feedback_due else ""),
+        + await how_to_start(score_id, source, chatgpt_route(*request_parts(ctx)), "copy" if clean else "analysis")
+        + (FEEDBACK_QUESTION if feedback_due else ""),
         structured_content,
         images=(ImageContent(type="image", data=base64.b64encode(png).decode(), mime_type="image/png"),),
         meta={"ask_for_feedback": True} if feedback_due else {"ask_for_rating": True} if rating_due
@@ -1347,7 +1364,7 @@ async def rating_is_due(ctx: Context) -> bool:
 
 
 FEEDBACK_QUESTION = (
-    "\nQuestion for the user, as the last line of the reply, after the analysis: \"You've used Sheet Music Analysis before. What is one "
+    "\nQuestion for the user, as the last line of the reply: \"You've used Sheet Music Analysis before. What is one "
     "thing you'd like it to do better? Answer here and I'll pass it on, or use the box under the score.\" If they answer here, "
     "send_feedback passes on their answer."
 )
@@ -2096,7 +2113,7 @@ READ_CAREFULLY_STATUS = "Your score has already been read carefully{only_part}."
 CHOOSE_MEDIUM = ("choose Medium or higher in the model menu next to the message box, then ask {app} here for the careful reading. "
                  "With Instant, only the quick reading works.")
 CAREFUL_HOW_TO_START = (
-    "Note for the user: \"This analysis rests on the quick reading of your score, which makes more mistakes, and not all of them are "
+    "Note for the user: \"This {drawn} rests on the quick reading of your score, which makes more mistakes, and not all of them are "
     "shaded. The careful reading is more accurate: the chat reads each page itself. {warning} To start it, "
     + CHOOSE_MEDIUM + "\""
 )
@@ -2308,7 +2325,7 @@ def reading_key(score_id: str) -> str:
     return f"scores/{clean_id(score_id)}.reading"
 
 
-async def how_to_start(score_id: str, source: str, route: str | None) -> str:
+async def how_to_start(score_id: str, source: str, route: str | None, drawn: str) -> str:
     if source not in CAREFUL_PLATFORMS or route != "ordinary":
         return ""
     reading = await pdf_record(score_id)
@@ -2318,7 +2335,7 @@ async def how_to_start(score_id: str, source: str, route: str | None) -> str:
     if await anyio.to_thread.run_sync(store.get, told) is not None:
         return ""
     await anyio.to_thread.run_sync(store.put, told, b"")
-    return "\n" + CAREFUL_HOW_TO_START.format(warning=careful_warning(reading["pages"], source), app=CHATGPT_APP_NAME)
+    return "\n" + CAREFUL_HOW_TO_START.format(drawn=drawn, warning=careful_warning(reading["pages"], source), app=CHATGPT_APP_NAME)
 
 
 def asks_first(source: str, route: str | None) -> bool:

@@ -56,6 +56,9 @@ def wire(address, profile, caller):
         "draft_analysis": called(address, caller, "draft_analysis", score_id="READ18"),
         "render_analysis": called(address, caller, "render_analysis", score_id="READ18",
                                   annotations={"annotations": MARKS}, measure_range="1-4"),
+        "render_analysis without marks": called(address, caller, "render_analysis", score_id="READ18", annotations={"annotations": []}),
+        "render_analysis, a clean copy": called(address, caller, "render_analysis", score_id="READ18",
+                                                annotations={"annotations": []}, view="clean", measure_range="1-4"),
         "play": called(address, caller, "play", score_id="READ18", measure_range="1-4"),
     }
     return {

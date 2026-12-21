@@ -67,6 +67,32 @@
     "shaded_bars",
     "worksheet_url"
    ]
+  },
+  "render_analysis without marks": {
+   "_meta": [],
+   "content": [
+    "text"
+   ],
+   "isError": true,
+   "order_words": [],
+   "structuredContent": []
+  },
+  "render_analysis, a clean copy": {
+   "_meta": [],
+   "content": [
+    "image",
+    "text"
+   ],
+   "isError": false,
+   "order_words": [],
+   "structuredContent": [
+    "caption",
+    "image_url",
+    "midi_url",
+    "musicxml_url",
+    "pdf_url",
+    "shaded_bars"
+   ]
   }
  },
  "initialize": {
@@ -218,7 +244,7 @@
     "readOnlyHint": false,
     "title": "Draw the analysis on the score"
    },
-   "description": "Draws an analysis on the engraved score and shows the page to the user in a card. Takes the score_id from draft_analysis and an annotation list; returns the page as an image, with PNG, PDF and MusicXML links (the MusicXML opens in MuseScore, Sibelius or Dorico) and the card's other downloads (Blank worksheet, MIDI, Analysis as text). A bar is its printed number or, for a bar the printed copy does not number (such as a second-time ending), the name the draft gives it, such as \"16a\"; measure_range takes the same, e.g. \"16a-20\". One call draws any length, a whole piece included, as one PDF. view is one of all, harmony, voice_leading, form. annotations.style: abrsm (letter inversions, Ib, Vc, as in ABRSM exams) or figured_bass; left out, standard Roman numerals. piano=true draws the same annotation list (written for the original score) on a two-staff piano reduction. A position that does not exist in the score is listed in the error, one line per problem.",
+   "description": "Draws an analysis on the engraved score and shows the page to the user in a card. Takes the score_id from draft_analysis and an annotation list; returns the page as an image, with PNG, PDF and MusicXML links (the MusicXML opens in MuseScore, Sibelius or Dorico) and the card's other downloads (Blank worksheet, MIDI, Analysis as text). A bar is its printed number or, for a bar the printed copy does not number (such as a second-time ending), the name the draft gives it, such as \"16a\"; measure_range takes the same, e.g. \"16a-20\". One call draws any length, a whole piece included, as one PDF. view is one of all, harmony, voice_leading, form, clean. view clean is for a user who wants a copy of the score without analysis: with an empty annotation list and the score_id of any score it draws no marks. annotations.style: abrsm (letter inversions, Ib, Vc, as in ABRSM exams) or figured_bass; left out, standard Roman numerals. piano=true draws the same annotation list (written for the original score) on a two-staff piano reduction. A position that does not exist in the score is listed in the error, one line per problem.",
    "inputSchema": {
     "properties": {
      "annotations": {

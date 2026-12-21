@@ -20,10 +20,13 @@ def chopin(tmp_path, monkeypatch):
     app.store.put("scores/ABC", CHOPIN.read_bytes())
 
 
-def renders(chats: list[str]) -> list[bool]:
+ONE_CHORD = {"annotations": [{"type": "harmony", "at": {"measure": 1, "beat": 1}, "label": "I", "key": "C"}]}
+
+
+def renders(chats: list[str], annotations: dict = ONE_CHORD, **arguments) -> list[bool]:
     async def call():
         async with Client(app.mcp) as client:
-            results = [await client.call_tool("render_analysis", {"score_id": "ABC", "measure_range": "1-1", "annotations": {"annotations": [{"type": "harmony", "at": {"measure": 1, "beat": 1}, "label": "I", "key": "C"}]}},
+            results = [await client.call_tool("render_analysis", {"score_id": "ABC", "measure_range": "1-1", "annotations": annotations, **arguments},
                                               meta={"openai/session": chat}) for chat in chats]
         return [bool(result.meta and result.meta.get("ask_for_rating")) for result in results]
 
@@ -32,6 +35,11 @@ def renders(chats: list[str]) -> list[bool]:
 
 def test_a_chat_is_asked_for_a_rating_once_at_its_third_analysis(chopin):
     assert renders(["chat-1", "chat-1", "chat-2", "chat-1", "chat-1"]) == [False, False, False, True, False]
+
+
+def test_a_clean_copy_is_not_counted_as_an_analysis_and_not_rated(chopin):
+    assert renders(["chat-1", "chat-1", "chat-1"], annotations={"annotations": []}, view="clean") == [False] * 3
+    assert renders(["chat-1", "chat-1", "chat-1"]) == [False, False, True]
 
 
 def test_a_rating_is_logged_and_the_tool_is_only_for_the_card(capsys):

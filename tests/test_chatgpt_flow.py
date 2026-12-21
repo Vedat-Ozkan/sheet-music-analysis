@@ -123,12 +123,52 @@ def test_a_music_file_that_cannot_be_made_never_costs_the_reading(server, monkey
     assert [line["export_error"] for line in logged(capsys, "read_pdf") if "export_error" in line] == ["ValueError"]
 
 
-def test_drawing_with_no_marks_is_refused_and_points_to_the_analysis(server):
+CLEAN = {"annotations": {"annotations": []}, "view": "clean"}
+ONE_CHORD = {"annotations": [{"type": "harmony", "at": {"measure": 1, "beat": 1}, "label": "i", "key": "e"}]}
+
+
+def test_drawing_with_no_marks_draws_nothing_and_asks_whether_a_copy_or_the_analysis_is_wanted(server, capsys):
     score_id = score_id_of(call("read_pdf", ATTACHED))
     result = call("render_analysis", {"score_id": score_id, "annotations": {"annotations": []}, "measure_range": "1-4"})
-    assert result.is_error and result.content[0].type == "text"
-    assert text_of(result).startswith("Nothing is drawn: the annotation list is empty, and a drawn analysis needs at least one mark.")
-    assert f"the notes for an analysis come from draft_analysis with score_id {score_id}." in text_of(result)
+    assert result.is_error and [part.type for part in result.content] == ["text"]
+    text = text_of(result)
+    assert text.startswith("Nothing is drawn: the annotation list is empty.")
+    assert f'render_analysis with score_id {score_id}, view "clean" and an empty annotation list' in text
+    assert f"draft_analysis with score_id {score_id}" in text
+    assert "no question is needed" in text and 'Question for the user: "Would you like a clean copy' in text
+    assert logged(capsys, "render_analysis")[-1]["error"] == "NothingToDraw" and charged(server, "render") == 0
+
+
+def test_marks_sent_with_the_clean_copy_are_not_dropped_silently(server, capsys):
+    score_id = score_id_of(call("read_pdf", ATTACHED))
+    result = call("render_analysis", {"score_id": score_id, "annotations": ONE_CHORD, "view": "clean"})
+    assert result.is_error and [part.type for part in result.content] == ["text"]
+    assert text_of(result).startswith("Nothing is drawn: a clean copy has no marks, and the annotation list has 1.")
+    assert logged(capsys, "render_analysis")[-1]["error"] == "MarksOnACleanCopy" and charged(server, "render") == 0
+
+
+def test_a_clean_copy_is_drawn_without_marks_and_without_a_word_of_analysis(server, monkeypatch, capsys):
+    score_id = score_id_of(call("read_pdf", ATTACHED))
+    drawings = []
+    monkeypatch.setattr(app, "render", lambda *args, **kwargs: drawings.append(render(*args, **kwargs)) or drawings[-1])
+    result = call("render_analysis", {"score_id": score_id, **CLEAN, "measure_range": "17-20"})
+    assert not result.is_error and [part.type for part in result.content] == ["image", "text"]
+    links = result.structured_content
+    assert sorted(links) == ["caption", "image_url", "midi_url", "musicxml_url", "pdf_url", "shaded_bars"]
+    assert (links["caption"], links["shaded_bars"]) == ("Clean copy of bars 17\u201320", [18])
+    text = text_of(result)
+    assert "Clean copy, measures 17-20, shown in a card." in text and app.CLEAN_COPY in text
+    assert 'Note for the user: "The shaded bars (18) may have been misread, so check them against your own copy;' in text
+    for words in ("their analysis", "callout", "Bars without a chord mark", "Blank worksheet", "Analysis as text", "harmony labels", "view clean"):
+        assert words not in text
+    [drawing] = drawings
+    assert tint.FLAG_BAR in drawing.svgs[0] and 'class="page-key"' in drawing.svgs[-1]
+    line = logged(capsys, "render_analysis")[-1]
+    assert (line["outcome"], line["view"], line["annotations"], line["harmony"]) == ("ok", "clean", 0, 0)
+    assert "chords_missing" not in line or line["chords_missing"] is None
+    assert charged(server, "render") == 1
+    kept = server.get(f"files/{links['musicxml_url'].rsplit('/', 1)[1]}")
+    assert bars_and_notes(kept) == bars_and_notes(server.get(f"scores/{score_id}")) and b"<harmony" not in kept
 
 
 def test_marks_that_fit_are_drawn_and_the_rest_are_listed(server):
