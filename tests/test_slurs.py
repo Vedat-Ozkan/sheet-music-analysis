@@ -213,3 +213,20 @@ def test_a_slur_between_staves_keeps_a_space_clear_of_the_beam_under_it():
             if heights := slurs._crossings(beam, x):
                 gaps.append(max(min(heights) - y, y - max(heights)))
     assert min(gaps) > slurs.UNIT
+
+
+def test_a_slur_carried_into_a_line_keeps_its_arc_when_room_is_reserved_above_it():
+    score = DAMAGED["choral-songs"].read_bytes()
+    index = ScoreIndex(load_toolkit(score).getMEI())
+    bars = [measure.number for measure in index.measures if 16 <= measure.number <= 40]
+    numerals = [{"type": "harmony", "at": {"measure": bar, "beat": 1}, "label": "V", "key": "C"} for bar in bars]
+    region = {"type": "region", "start": {"measure": bars[0]}, "end": {"measure": bars[-1]}, "label": "a"}
+
+    def highest_slur(marks):
+        page = render(score, AnnotationList.model_validate({"annotations": marks}), measures=(bars[0], bars[-1])).svgs[0]
+        line = next(part for part in page.split('class="system"')[1:] if f'id="{index.measure(37).id}"' in part)
+        top = float(re.search(r'<path d="M[-\d.]+ ([-\d.]+)', line).group(1))
+        return max(top - min(float(y) for y in re.findall(r",([-\d.]+)", path)) for _, _, path in
+                   re.findall(r'<g (?:id="([^"]+)" class="slur"|class="slur id-([^" ]+) spanning")[^>]*>\s*<path d="([^"]+)"', line))
+
+    assert highest_slur(numerals + [region]) < highest_slur(numerals) + slurs.UNIT

@@ -147,6 +147,15 @@ def test_a_section_is_named_in_any_excerpt_that_shows_part_of_it(chopin, chopin_
     assert "ornamented repeat" in render(chopin, chopin_annotations, measures=measures, view="form").svgs[0]
 
 
+def test_an_excerpt_that_draws_the_pickup_names_its_section_over_the_pickup():
+    score = (Path(__file__).parent / "data" / "chopin_prelude_op28_no4_reading.musicxml").read_bytes()
+    section = AnnotationList.model_validate({"annotations": [
+        {"type": "phrase", "start": {"measure": 0}, "end": {"measure": 3}, "label": "A"}]})
+    boxes = [re.search(r'<rect x="(\d+)"[^>]*/><text[^>]*>A<', render(score, section, measures=measures, view="form").svgs[0])[1]
+             for measures in [(0, 3), (1, 3)]]
+    assert boxes[0] == boxes[1]
+
+
 def test_fault_arrow_words_are_the_ones_part_writing_emits():
     from engine import part_writing
     from engine.annotations import FAULT_ARROW_LABELS

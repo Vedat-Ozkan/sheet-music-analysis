@@ -87,6 +87,7 @@ SCANS = {
     "users/exam-own-staves-page-with-scanned-excerpts.pdf", "users/piano-engraved-systems-pasted-as-pictures.pdf",
     "users/piano-vocal-six-page-scan-mostly-shaded.pdf",
     "users/claude-2026-12-09-aria-scan.pdf", "users/ballade-preview-picture-too-small.pdf",
+    "users/debussy-la-plus-que-lente-durand-scan.pdf",
     "users/hymn-phone-photo-tilted-measuring-crashed.pdf",
     "users/trombone-duet-soft-staff-lines-traced-wrong.pdf",
     "users/picture/fc91f4.pdf", "users/trio-four-staves-scan-mostly-shaded.pdf",

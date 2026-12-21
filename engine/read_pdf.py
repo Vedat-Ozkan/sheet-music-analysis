@@ -33,7 +33,7 @@ from engine.errors import UserError
 from engine.missing_staves import positions_without_a_staff, printed_staves, read_staves
 from engine.overlay import S, Box, PageLayout
 from engine.render import Engraving, ScoreError, load_toolkit, read_by_homr, score_index, xml_text
-from engine.score import NOTE_TYPE_LENGTH, TOLERANCE, ScoreIndex, bar_length, musicxml_meter
+from engine.score import GUESSED_TIME, NOTE_TYPE_LENGTH, TOLERANCE, ScoreIndex, bar_length, musicxml_meter
 from engine.triplets import infer_triplets
 from engine.tuplet_rests import infer_tuplet_rests
 
@@ -80,7 +80,7 @@ INSTRUMENT_NAMES = sorted({kind().instrumentName for _, kind in inspect.getmembe
 SAME_BAR_WIDTH = 0.02
 PICKUP_SPREAD = 1 / 3
 ASSUMED_PICKUP, GUESSED_METRE = "assumed-pickup", "guessed-metre"
-GUESSED_TIME, CARRIED_TIME = "guessed-time", "carried-time"
+CARRIED_TIME = "carried-time"
 DOUBTFUL, UNREAD_STAFF = "doubtful", "unread-staff"
 DOUBLE_BARS = {"light-light", "light-heavy", "heavy-light", "heavy-heavy"}
 _SWITCH = "org.audiveris.omr.sheet.ProcessingSwitches."
