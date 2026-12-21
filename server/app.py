@@ -1122,6 +1122,8 @@ MARKS_ON_A_CLEAN_COPY = (
 MAY_BE_MISSING = "Note for the user: \"The title, words, slurs and some signs of your score may be missing.\""
 MAY_BE_MISSING_CAREFULLY = ("Note for the user: \"The title, the signs for loud and soft, and some other signs of your score may "
                             "be missing.\"")
+LEFT_OUT_FOR_PIANO = ("Note for the user: \"This piano version leaves out the title, words, slurs, pedal marks and some other signs "
+                      "of your score.\"")
 CLEAN_COPY = "This is a clean copy: no marks are drawn on it, and no analysis or commentary goes with it."
 
 
@@ -1203,7 +1205,9 @@ async def shaded_bars(score_id: str) -> list[int]:
     return json.loads(await anyio.to_thread.run_sync(store.get, shaded_key(score_id)) or b"[]")
 
 
-async def what_may_be_missing(score_id: str) -> str:
+async def what_may_be_missing(score_id: str, piano: bool) -> str:
+    if piano:
+        return LEFT_OUT_FOR_PIANO
     if "pdf_digest" in await pdf_record(score_id):
         return MAY_BE_MISSING
     if await anyio.to_thread.run_sync(store.get, doubted_key(score_id)) is not None:
@@ -1358,7 +1362,7 @@ async def render_analysis(
     if besides:
         sentence = page_key.may_be_misread(index, besides)
         left_out.append(MORE_IN_THE_FILES.format(bars=sentence[0].lower() + sentence[1:]))
-    if clean and (missing := await what_may_be_missing(score_id)):
+    if clean and (missing := await what_may_be_missing(score_id, piano)):
         left_out.append(missing)
     unread = [key for key in dict.fromkeys(annotations.harmony_keys()) if not read_key(key)]
     if unread and "romantext_url" not in links:

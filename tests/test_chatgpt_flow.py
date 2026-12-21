@@ -229,6 +229,16 @@ def test_a_clean_copy_of_a_reading_says_what_may_be_missing_and_one_of_a_music_f
     assert "may be missing" not in text_of(call("render_analysis", {"score_id": score_id, "annotations": ONE_CHORD}))
 
 
+def test_a_clean_piano_version_says_what_it_leaves_out_whatever_the_score_came_from(server):
+    leaves_out = 'Note for the user: "This piano version leaves out the title, words, slurs, pedal marks and some other signs of your score."'
+    server.put("scores/TYPED", NOCTURNE)
+    for score_id in ("TYPED", score_id_of(call("read_pdf", ATTACHED))):
+        drawn = text_of(call("render_analysis", {"score_id": score_id, "piano": True, "measure_range": "1-4", **CLEAN}))
+        assert leaves_out in drawn and "may be missing" not in drawn
+        assert "leaves out" not in text_of(call("render_analysis", {"score_id": score_id, "measure_range": "1-4", **CLEAN}))
+        assert "leaves out" not in text_of(call("render_analysis", {"score_id": score_id, "piano": True, "measure_range": "1-4", "annotations": ONE_CHORD}))
+
+
 FILES_HOLD_MORE = "The downloaded files hold more bars than the card shows. Of those, "
 
 
