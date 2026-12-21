@@ -265,13 +265,15 @@ def test_a_head_stays_where_moving_it_would_touch_a_glyph_that_stays():
     assert left_edges(after, "low", "high") == left_edges(drawn, "low", "high")
 
 
-def test_a_tie_from_a_head_set_back_into_the_column_moves_with_its_bounds():
-    toolkit = engraved([[LOW + REST, HIGH + '<note xml:id="next" pname="g" oct="4" dur="4"/><rest dur="2"/>']], '<tie xml:id="tie" startid="#high" endid="#next"/>')
+@pytest.mark.parametrize("kind, control", [("tie", '<tie xml:id="curve" startid="#high" endid="#next"/>'),
+                                           ("slur", '<slur xml:id="curve" startid="#high" endid="#next" curvedir="below"/>')], ids=["a tie", "a slur from the stem end"])
+def test_a_curve_from_a_head_set_back_into_the_column_moves_with_its_bounds(kind, control):
+    toolkit = engraved([[LOW + REST, HIGH + '<note xml:id="next" pname="g" oct="4" dur="4"/><rest dur="2"/>']], control)
     before = toolkit.renderToSVG(1)
     after = stacked_voices.into_columns(toolkit, 1, ScoreIndex(toolkit.getMEI()))
-    tie = lambda svg: [float(x) for x in re.search(r'<g id="tie" class="tie">\s*<path d="M(-?[\d.]+),.*?<rect x="(-?[\d.]+)"', svg, re.S).groups()]
+    curve = lambda svg: [float(x) for x in re.search(rf'<g id="curve" class="{kind}">\s*<path d="M(-?[\d.]+),.*?<rect x="(-?[\d.]+)"', svg, re.S).groups()]
     shift = left_edges(after, "high")[0] - left_edges(before, "high")[0]
-    assert shift and tie(after) == [x + shift for x in tie(before)]
+    assert shift and curve(after) == [x + shift for x in curve(before)]
 
 
 def test_a_rest_with_room_stays_inside_the_staff(monkeypatch):
