@@ -338,6 +338,7 @@ def rectify(img, sy, scale, xa, xb):
 STRETCH_SAMPLES = 3
 TWIN_MOST = 0.85
 SAMPLE_GAP = 0.75
+FIT_SPAN = 1
 
 
 def ledger_steps(ink, cx, out, edge, sign):
@@ -390,13 +391,14 @@ def find_heads(R, bottoms):
                     seen = ledger_steps(ink, int(cx), out, bottoms[j] / 2 - (4 * s if step > 4 else 0), -1 if step > 4 else 1) if out > 1.5 else None
                     counted = seen is not None and abs(seen - out) < 1.3
                     if counted and abs(seen - out) < SAMPLE_GAP:
-                        stretch.setdefault((j, step > 4), []).append(seen / out)
+                        stretch.setdefault((j, step > 4), []).append((out, seen))
                     heads.append(dict(x=2 * cx, y=2 * cy, staff=j, step=8 + (seen if counted else out) if step > 4 else -(seen if counted else out),
                                       loose=out > 1.5 and not counted, out=out, above=step > 4, shape=(k, len(heads))))
     for h in heads:
         found = stretch.get((h['staff'], h['above']), [])
-        if h['loose'] and len(found) >= STRETCH_SAMPLES:
-            out = h['out'] * float(np.median(found))
+        if h['loose'] and len(found) >= STRETCH_SAMPLES and np.ptp([o for o, _ in found]) >= FIT_SPAN:
+            scale, shift = np.polyfit(*zip(*found), 1)
+            out = h['out'] * scale + shift
             h['step'] = 8 + out if h['above'] else -out
     heads = _one_per_head(heads)
     for h in heads:
