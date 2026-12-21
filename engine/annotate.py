@@ -12,7 +12,7 @@ from engine.annotations import Alternative, AnnotationList, Cadence, Callout, Ha
 from engine.overlay import MeasureGeometry, PageLayout, System
 from engine import output_checks
 from engine.render import PAPER, VEROVIO_OPTIONS, Engraving, RememberedPages, check_range, incoming_ties, load_toolkit, score_index, shorten_ties
-from engine.score import PositionError, ScoreIndex
+from engine.score import Measure, PositionError, ScoreIndex
 
 if TYPE_CHECKING:
     from engine.comparison import Label
@@ -29,6 +29,7 @@ KEY_GAP = 40
 PRINT_OPTIONS = {"pageHeight": PAGE_HEIGHT, "pageMarginTop": PRINT_MARGIN, "pageMarginRight": PRINT_RIGHT_MARGIN, "adjustPageHeight": False,
                  "justifyVertically": True, "justificationMaxVertical": 0.03, "justificationBraceGroup": 0.15, "justificationStaff": 0.4}
 ONE_PAGE_BARS = 32
+PRINT_FITS = 4
 THIN_LINE = 0.67
 MOST_SQUEEZE = 1.12
 SQUEEZE_COST = 2.75
@@ -172,7 +173,7 @@ def render(
     shaded_bars = [number for number in shaded_bars or [] if any(measure.number == number for measure in index.measures)]
     check(annotations, index)
     if measures:
-        annotations = _sections_from(measures[0], annotations, index)
+        annotations = _sections_from(index.select(*measures)[0], annotations, index)
     analysed = bool(annotations.annotations) or student_labels is not None
     results = None
     if student_labels is not None:
@@ -248,20 +249,22 @@ def render(
         toolkit.setOptions({**PRINT_OPTIONS, "pageMarginBottom": round(FOOT_MARGIN + guide / UNIT + KEY_GAP) if guide else PRINT_MARGIN})
         toolkit.redoLayout()
         printed = draw_pages()
-        above = max(top - layout.systems[0].top() - shift for layout in printed for shift, top, _ in [output_checks.page_frame(layout)])
-        if above > 0:
-            toolkit.setOptions({"pageMarginTop": math.ceil(toolkit.getOptions()["pageMarginTop"] + above / UNIT)})
+        before = toolkit.getOptions()
+        for _ in range(PRINT_FITS):
+            options = toolkit.getOptions()
+            above = reach_above_paper(printed)
+            shift, _, height = output_checks.page_frame(printed[0])
+            larger = output_checks.tallest_system(printed) / (height - shift - max(above, 0) - options["pageMarginBottom"] * UNIT)
+            if above <= 0 and larger <= 1:
+                break
+            if above > 0:
+                toolkit.setOptions({"pageMarginTop": math.ceil(options["pageMarginTop"] + above / UNIT)})
+            if larger > 1:
+                toolkit.setOptions({"pageWidth": round(options["pageWidth"] * larger), "pageHeight": round(options["pageHeight"] * larger),
+                                    "scale": options["scale"] / larger})
             toolkit.redoLayout()
             printed = draw_pages()
-        shift, _, height = output_checks.page_frame(printed[0])
-        options = toolkit.getOptions()
-        larger = output_checks.tallest_system(printed) / (height - shift - options["pageMarginBottom"] * UNIT)
-        if larger > 1:
-            toolkit.setOptions({"pageWidth": round(options["pageWidth"] * larger), "pageHeight": round(options["pageHeight"] * larger),
-                                "scale": options["scale"] / larger})
-            toolkit.redoLayout()
-            printed = draw_pages()
-            toolkit.setOptions({key: options[key] for key in ("pageWidth", "pageHeight", "scale")})
+        toolkit.setOptions({key: before[key] for key in ("pageWidth", "pageHeight", "scale")})
         output_checks.report(output_checks.SYSTEM_INSIDE_PAGE, output_checks.systems_off_the_page(printed), "PDF")
         output_checks.check_drawing(printed, "PDF", analysed)
         for layout in printed:
@@ -284,12 +287,16 @@ def render(
                      preview_key_drawn=preview_key, callouts=callouts, spanned_bars=spanned_bars)
 
 
-def _sections_from(first: int, annotations: AnnotationList, index: ScoreIndex) -> AnnotationList:
-    where = index.measure(first).index
+def reach_above_paper(layouts: list[PageLayout]) -> float:
+    return max((top - system.top() - shift for layout in layouts for shift, top, _ in [output_checks.page_frame(layout)]
+                for system in layout.systems), default=0.0)
+
+
+def _sections_from(first: Measure, annotations: AnnotationList, index: ScoreIndex) -> AnnotationList:
     return annotations.model_copy(update={"annotations": [
-        annotation.model_copy(update={"start": Position(measure=first)})
+        annotation.model_copy(update={"start": Position(measure=first.number)})
         if isinstance(annotation, Phrase) and annotation.label
-        and index.measure(annotation.start.measure).index < where <= index.measure(annotation.end.measure).index
+        and index.measure(annotation.start.measure).index < first.index <= index.measure(annotation.end.measure).index
         else annotation
         for annotation in annotations.annotations]})
 

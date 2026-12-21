@@ -173,6 +173,7 @@ class PageLayout:
         self._last_measure = max(
             (measure for measure in index.measures if any(segment.id in self.measures for segment in measure.segments)),
             key=lambda measure: measure.index,
+            default=None,
         )
 
     def _visit(self, group: ET.Element, system: System, measure: MeasureGeometry | None, staff: int | None = None) -> None:
@@ -415,7 +416,7 @@ class PageLayout:
             first_system, x0 = self.x_of(start)
             starts = True
         except NotOnPage:
-            if self.index.measure(start.measure).index > self._last_measure.index:
+            if self._last_measure is None or self.index.measure(start.measure).index > self._last_measure.index:
                 raise
             first_system, x0, starts = self.systems[0], self._content_left(self.systems[0]), False
         try:
