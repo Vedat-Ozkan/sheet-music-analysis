@@ -213,6 +213,69 @@ def test_the_delivered_check_reports_a_rehearsal_box_reaching_into_a_mark(monkey
     assert output_checks.marks_unfitted(layout)
 
 
+def test_the_delivered_check_reports_a_text_of_the_next_line_reaching_into_a_mark(monkeypatch):
+    score = (DATA / "mozart-k545-1-simulated-scan-reading.musicxml").read_bytes()
+    layout = drawn_layouts(score, [{"type": "callout", "at": {"measure": 2}, "number": 1}], (1, 4), monkeypatch)["PDF"][0]
+    assert not output_checks.marks_unfitted(layout)
+    _, system, mark = layout.level_marks[0]
+    layout.score_texts.setdefault(system + 1, []).append(Box(mark.x, mark.y, mark.width, mark.height))
+    assert output_checks.marks_unfitted(layout)
+
+
+def test_a_fit_whose_corrected_layout_hides_a_staff_below_the_top_keeps_the_measured_staves_and_reports_it(caplog, monkeypatch):
+    score = (DATA / "mozart-k545-1-simulated-scan-reading.musicxml").read_bytes()
+    marks = [{"type": "region", "start": {"measure": 1}, "end": {"measure": 2}, "staff": 1, "label": " ".join(["extended tonic pedal"] * 8)}]
+
+    def shown(layouts):
+        return [(measure.id, sorted(measure.numbered)) for layout in layouts for system in layout.systems for measure in system.measures]
+
+    measured = {output: shown(layouts) for output, layouts in drawn_layouts(score, marks, (1, 4), monkeypatch).items()}
+    with_rooms = annotate._with_rooms
+
+    def without_staff_2_in_bar_2(mei, staves, heights):
+        mei = with_rooms(mei, staves, heights)
+        second = mei.index("<measure ", mei.index("<measure ") + 1)
+        end = mei.index("</measure>", second)
+        return mei[:second] + re.sub(r'<staff\b[^>]*\bn="2".*?</staff>', "", mei[second:end], flags=re.S) + mei[end:] if heights else mei
+
+    monkeypatch.setattr(annotate, "_with_rooms", without_staff_2_in_bar_2)
+    caplog.set_level("WARNING", logger="engine.output_checks")
+    delivered = {output: shown(layouts) for output, layouts in drawn_layouts(score, marks, (1, 4), monkeypatch).items()}
+    assert delivered == measured
+    assert {(output_checks.MARKS_FIT, "card"), (output_checks.MARKS_FIT, "PDF")} <= failed_rules(caplog)
+
+
+DENSE_STACK = [{"type": "region", "start": {"measure": 1}, "end": {"measure": 2}, "staff": 1, "label": f"layer {number}"} for number in range(60)]
+
+
+def test_the_first_room_for_a_dense_stack_is_no_taller_than_the_page(monkeypatch):
+    score = (DATA / "mozart-k545-1-simulated-scan-reading.musicxml").read_bytes()
+    toolkit = load_toolkit(score, annotate.ANNOTATED_OPTIONS)
+    options = toolkit.getOptions()
+    usable = (options["pageHeight"] - options["pageMarginTop"] - options["pageMarginBottom"]) * annotate.UNIT
+    heights = []
+    spacer = annotate._room_spacer
+    monkeypatch.setattr(annotate, "_room_spacer", lambda staff, height, top: (heights.append(height), spacer(staff, height, top))[1])
+    annotate._reserve_bracket_room(toolkit, ScoreIndex(toolkit.getMEI()), AnnotationList.model_validate({"annotations": DENSE_STACK}))
+    assert heights and max(heights) <= usable
+
+
+def test_a_fit_that_falls_back_keeps_the_room_no_taller_than_the_printed_page(monkeypatch):
+    score = (DATA / "mozart-k545-1-simulated-scan-reading.musicxml").read_bytes()
+    with_rooms = annotate._with_rooms
+
+    def with_a_moved_break(mei, staves, heights):
+        mei = with_rooms(mei, staves, heights)
+        second = mei.index("<measure ", mei.index("<measure ") + 1)
+        return mei[:second] + "<sb />" + mei[second:] if heights else mei
+
+    monkeypatch.setattr(annotate, "_with_rooms", with_a_moved_break)
+    printed = drawn_layouts(score, DENSE_STACK, (1, 4), monkeypatch)["PDF"]
+    usable = (annotate.PRINT_OPTIONS["pageHeight"] - annotate.PRINT_MARGIN - annotate.FOOT_MARGIN) * annotate.UNIT
+    assert [round(room.height) for layout in printed for measure in layout.measures.values() for room in measure.rooms.values()
+            if room.height > usable] == []
+
+
 REHEARSAL_BOX = 512
 
 
