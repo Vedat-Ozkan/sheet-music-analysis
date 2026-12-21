@@ -105,8 +105,8 @@ def redraw(svg: str, between_staves: dict[str, tuple[str, str, bool]]) -> str:
                 shapes = [_facing(notes)]
             else:
                 shapes.append(_facing(notes))
-            found = [(_clearest([(outer, 0)], None, others, beams), 0)]
-            found += [(_clearest(_between(notes, sides), None, others, beams), int(sides[0] != sides[1])) for sides in shapes]
+            found = [(_clearest([(outer, 0)], None, others, beams, kind == "slur"), 0)]
+            found += [(_clearest(_between(notes, sides), None, others, beams, kind == "slur"), int(sides[0] != sides[1])) for sides in shapes]
             a = min(found, key=lambda pair: pair[0][1] + _ends_against_a_head(pair[0][0], others) + pair[1])[0][0]
             b = _thinner(a, side)
         elif kind == "slur" and _clearest([(outer, 0)], None, accidentals, [])[1]:
@@ -236,7 +236,7 @@ def _end(boxes: list[tuple], side: int) -> tuple[float, float]:
     return x + w / 2, y + h + GAP if side > 0 else y - GAP
 
 
-def _clearest(curves, ends: list[tuple[float, float]] | None, boxes, beams) -> tuple[list[float], int]:
+def _clearest(curves, ends: list[tuple[float, float]] | None, boxes, beams, clearance: bool = False) -> tuple[list[float], float]:
     curves = list(curves)
     boxes, beams = _within_reach([curve for curve, _ in curves], boxes, beams)
     best, fewest, taken, xs = None, None, [], None
@@ -250,8 +250,13 @@ def _clearest(curves, ends: list[tuple[float, float]] | None, boxes, beams) -> t
         touching = cost
         for t, x, heights in taken:
             y = _bezier(t, *curve)[1]
-            if any(top <= y <= bottom for top, bottom in heights) and all(math.hypot(x - ex, y - ey) > UNIT for ex, ey in fixed):
+            if any(math.hypot(x - ex, y - ey) <= UNIT for ex, ey in fixed):
+                continue
+            gap = min(max(top - y, y - bottom) for top, bottom in heights)
+            if gap <= 0:
                 touching += 1
+            if clearance:
+                touching += max(0, 1 - max(0, gap) / UNIT) * STEP / UNIT
         if fewest is None or touching < fewest:
             best, fewest = curve, touching
         if not touching:

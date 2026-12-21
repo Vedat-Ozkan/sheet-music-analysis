@@ -5,7 +5,8 @@ from pathlib import Path
 import pytest
 
 from engine import slurs
-from engine.annotate import ANNOTATED_OPTIONS
+from engine.annotate import ANNOTATED_OPTIONS, render
+from engine.annotations import AnnotationList
 from engine.render import load_toolkit
 from engine.score import ScoreIndex, midi
 
@@ -199,3 +200,16 @@ def test_a_slur_inside_a_longer_curve_does_not_cross_it(drawing):
                 if apart[0] * apart[-1] > 0 and min(apart) < -CROSSED and max(apart) > CROSSED:
                     crossing.append((number, inner[:2]))
     assert not crossing
+
+
+def test_a_slur_between_staves_keeps_a_space_clear_of_the_beam_under_it():
+    page = render(SCORES["chopin-ballade"].read_bytes(), AnnotationList(annotations=[])).print_pages()[5]
+    curve, = [tuple(map(float, numbers)) for id, *numbers in CURVE.findall(page) if id == "a14sgxd0"]
+    _, beams = slurs._obstacles(page)
+    gaps = []
+    for step in range(20, 81):
+        x, y = slurs._bezier(step / 100, *curve)
+        for beam in beams:
+            if heights := slurs._crossings(beam, x):
+                gaps.append(max(min(heights) - y, y - max(heights)))
+    assert min(gaps) > slurs.UNIT
