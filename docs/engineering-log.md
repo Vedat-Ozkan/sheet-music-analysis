@@ -6759,6 +6759,37 @@ The additions in 8 of the 33 editions were read one by one: all match the pitch 
 
 **Review of 329's rules** by two other models found eight places drawn worse than before. Seven are put right, looked at again in pictures. The eighth stays: Chopin's Ballade bar 179, where two stems stand a hair apart just as in bars 34 and 42 to 44 of the Debussy, and are moved apart the same way. A note in a beam or tuplet is no longer moved, and two notes of the same length are no longer moved apart; rests keep clear of staccato dots; a slur between staves leaves the side the file states when that curve runs into more notes, or starts against another note's head. With the bracket gone, some lines of music stood closer than half a staff; the layout now guarantees that gap (`SYSTEM_GAP` 240 to 420). The stacking test uses the engine's own detector, so it does not see overlaps the rule leaves alone, such as Ravel *Oiseaux tristes*. 50 of the 72 changed pages are not reviewed yet.
 
+### 331. homr: a bar with an unsure accidental is shaded; context checks tried and dropped (2026-12-21, branch `doubt-shading`, nothing deployed)
+
+**Problem.** Astra's review: on the 28 scans with correct scores, shading caught 78.6% of wrong bars (precision 76.3%), but only 47% of bars whose only fault is an accidental. Measured again here from fresh homr readings of all 44 scans the formula was fitted on, plus the 7 scans read once on 2026-12-15 and never used for the shading (Liszt S. 160/2, Medtner Op. 35/3, Rachmaninoff Op. 42 var. 8, 9, 12, Mendelssohn Op. 44/3 ii, Pleyel B. 309 i), and the user's Durand Debussy. The 28-scan numbers reproduce Astra's exactly.
+
+**homr's second choice.** homr's decoder gives, for every note, scores for seven sounding accidentals (none, natural, sharp, flat, double sharp, double flat, no note); the printed signs are worked out afterwards from those pitches and the key. In the Debussy, the double flat is the runner-up in bars 7 and 23 (0.6% and 0.4%) and for one of the two notes in bar 58 (0.06%): homr was sure, as the owner was told. Over 31,076 compared notes, 370 have a wrong accidental; for 216 of them the right accidental is the runner-up, but at 1% or more for only 147, against 872 right notes at that level. Of 102 notes that should carry a double sign, 27 have it as runner-up.
+
+**Kept: an unsure accidental shades its bar.** The most useful form of the runner-up is already in homr's certainty comment: the least certain accidental of the bar. A bar where it is under 0.9 is now shaded, beside the formula. As a rule this does what a "runner-up at least 10%" rule does (same bars within a few), so homr's output is unchanged. Bars shaded, recall of wrong bars, accidental-only wrong bars caught:
+
+| Scans | Before | Now |
+|---|---|---|
+| 28 with Astra's numbers | 44.7%, 78.6%, 53/112 (47%) | 47.4%, 82.5%, 81/112 (72%) |
+| All 44 | 42.9%, 75.5%, 70/167 (42%) | 45.7%, 79.5%, 109/167 (65%) |
+| 7 never used | 50.4%, 80.0%, 13/20 | 51.3%, 81.2%, 14/20 |
+
+At an equal share of shaded bars (formula refitted on work-grouped folds, leave one opus out), the rule keeps overall recall level (45% shaded: 77.4% to 78.2%) and moves accidental recall from 46% to 65%. The 0.9 was chosen on the 44; the 7 unused scans gain little because few of their faults are accidentals. Debussy: bar 64 (A flat read as natural, 62% sure) is now shaded; 7, 23, 58 and 70 stay unshaded; 36 of 148 bars shaded, before 30.
+
+**Tried and dropped, each compared with lowering the cutoff by the same number of bars (28 scans, unshaded bars):** after repairs, a note off the key, the same letter with two accidentals in a bar, the same note changing accidental in a bar, a tie that changes accidental (never fires: homr keeps tied notes alike), a chord with one letter in two accidentals; after joining, a clef change, a jump of an octave or more in a staff's middle note, a gap inside a voice, a tie with no end. Each caught fewer wrong bars than the lower cutoff, for example clef changes 16 against 44, voice gaps 10 against 18, range jumps 37 against 82; the accidental checks catch more accidentals but cost 7 to 10 points of overall recall at equal shading. Since none was kept, marks still come from homr's numbers before our repairs. Also no gain: putting the runner-up or the chance of a double sign into the formula (under one point).
+
+**Refit and calibration.** Fitted again on the 44 fresh readings, the formula's weights are the shipped ones to four places. On work-grouped folds, predicted and observed chances agree within 0.06 in every band. On the 7 unused scans they do not between 0.3 and 0.7: 113 bars at 0.3-0.5 were predicted 42% right and were 11% right; 24 at 0.5-0.6, 55% against 38%. The cutoff stays 0.51; the owner chooses. With the new rule, share shaded, recall and right among unshaded bars:
+
+| Cutoff | 28 scans | 7 unused |
+|---|---|---|
+| 0.45 | 42.7%, 77.4%, 82.9% | 44.6%, 71.2%, 72.2% |
+| 0.51 (now) | 47.4%, 82.5%, 85.5% | 51.3%, 81.2%, 79.4% |
+| 0.55 | 49.6%, 84.5%, 86.7% | 52.7%, 83.3%, 81.1% |
+| 0.60 | 53.1%, 87.5%, 88.4% | 55.4%, 86.2%, 83.5% |
+| 0.65 | 55.2%, 88.8%, 89.1% | 57.1%, 88.3%, 85.4% |
+| 0.70 | 55.9%, 89.2%, 89.4% | 58.0%, 89.2%, 86.2% |
+
+**Checks.** `tests/test_read_homr.py` with homr and the PDF reader set: 83 passed (the new case failed before the change); `tests/test_awkward.py`: 396 passed; `tools/diff_check.py --base HEAD pdfwarn`: 80 readings, 0 changed (stored readings keep their marks). The saved pages of all 52 scans joined again with the new code give the numbers above. **NOT RUN:** the full suite, staging, real chats.
+
 ## Reproducing
 
 ```bash

@@ -38,6 +38,7 @@ CERTAINTY = re.compile("cost of the lengths, least certain length, pitch, accide
 RIGHT_BARS = json.loads(Path(__file__).with_name("homr_right_bars.json").read_text())
 NO_STAVES = ours.KNOWN_PROBLEMS["No regularly spaced lines found"]
 TIMED = {"note", "backup", "forward"}
+SURE_ACCIDENTAL = 0.9
 
 
 class HomrFailed(Exception):
@@ -159,7 +160,7 @@ def joined_pages(pages: list[ET.Element]) -> bytes:
         unusual = 2 * layouts.count(_layout(page)) <= len(pages)
         doubtful = _make_staves_equally_long(page)
         for position, bars in enumerate(zip(*(part.findall("measure") for part in page.findall("part"))), start=1):
-            if unusual or position in doubtful or chance_of_a_right_bar(bars) < RIGHT_BARS["limit"]:
+            if unusual or position in doubtful or chance_of_a_right_bar(bars) < RIGHT_BARS["limit"] or unsure_of_an_accidental(bars):
                 for part, bar in enumerate(bars, start=1):
                     ours.mark_doubtful(bar, f"{number}-{part}-{position}")
         _without_comments(page)
@@ -178,9 +179,17 @@ def joined_pages(pages: list[ET.Element]) -> bytes:
     return ET.tostring(score, encoding="utf-8", xml_declaration=True)
 
 
-def chance_of_a_right_bar(bars: tuple[ET.Element, ...]) -> float:
+def _certainties(bars: tuple[ET.Element, ...]) -> list[list[float]]:
     found = [CERTAINTY.search(comment.text) for bar in bars for comment in bar if comment.tag is ET.Comment]
-    certainties = [[float(number) for number in certainty[1].split()] for certainty in found if certainty]
+    return [[float(number) for number in certainty[1].split()] for certainty in found if certainty]
+
+
+def unsure_of_an_accidental(bars: tuple[ET.Element, ...]) -> bool:
+    return any(accidental < SURE_ACCIDENTAL for *_, accidental in _certainties(bars))
+
+
+def chance_of_a_right_bar(bars: tuple[ET.Element, ...]) -> float:
+    certainties = _certainties(bars)
     if len(certainties) < len(bars):
         return 0
     return 1 / (1 + math.exp(-RIGHT_BARS["start"] - sum(map(math.prod, zip(RIGHT_BARS["weights"], signs_of_doubt(certainties))))))

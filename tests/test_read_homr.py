@@ -286,8 +286,9 @@ def test_our_reader_gets_the_whole_scan_when_it_cannot_read_the_one_page(tmp_pat
 
 
 @pytest.mark.parametrize("certainty, doubted", [(LIKELY_RIGHT, False), (CERTAINTY.format("30 0.97 0.99 0.99"), True),
-                                                (CERTAINTY.format("0 0.5 0.5 0.5"), True), (None, True)],
-                         ids=["sure", "lengths-do-not-fit", "symbols-unsure", "no-certainty"])
+                                                (CERTAINTY.format("0 0.5 0.5 0.5"), True), (None, True),
+                                                (CERTAINTY.format("0 0.97 0.99 0.85"), True), (CERTAINTY.format("0 0.97 0.99 0.95"), False)],
+                         ids=["sure", "lengths-do-not-fit", "symbols-unsure", "no-certainty", "an-accidental-unsure", "accidentals-sure"])
 def test_a_bar_is_doubted_by_what_homr_was_sure_of(certainty, doubted):
     musicxml = joined_pages([page(PICKUP, certainty)])
     bars = [measure.number for measure in score_index(musicxml).measures]
