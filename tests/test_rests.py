@@ -55,16 +55,16 @@ def test_rests_stand_clear_of_the_other_voices_notes(name, monkeypatch, request)
     assert not touching
 
 
-@pytest.mark.parametrize("name, bars", [(DEBUSSY, (1, 75)), ("chopin_nocturne_op9_no2.mxl", (1, 34)), ("triplet_hensel.musicxml", (1, 24)),
-                                        ("movements/choral-songs-02-invalid-page-1.mxl", (16, 40))])
-def test_systems_stand_close_with_their_labels_clear(name, bars, monkeypatch):
+@pytest.mark.parametrize("name, bars, floor", [(DEBUSSY, (1, 75), 300), ("chopin_nocturne_op9_no2.mxl", (1, 34), 300), ("triplet_hensel.musicxml", (1, 24), 300),
+                                               ("movements/choral-songs-02-invalid-page-1.mxl", (16, 40), 100)])
+def test_systems_stand_close_with_their_labels_clear(name, bars, floor, monkeypatch):
     data = read(name)
     numbers = [measure.number for measure in ScoreIndex(load_toolkit(data).getMEI()).measures if bars[0] <= measure.number <= bars[1]]
     marks = [{"type": "harmony", "at": {"measure": bar, "beat": 1}, "label": "V", "key": "C"} for bar in numbers]
     marks.append({"type": "region", "start": {"measure": numbers[0]}, "end": {"measure": numbers[-1]}, "label": "a"})
     gaps = [lower.top() - upper.bottom() for layout in drawn_pages(monkeypatch, data, marks, (numbers[0], numbers[-1]))
             for upper, lower in zip(layout.systems, layout.systems[1:])]
-    assert min(gaps) > 100 and median(gaps) < 540, gaps
+    assert min(gaps) > floor and median(gaps) < 540, gaps
 
 
 @pytest.mark.parametrize("name", SCORES)
