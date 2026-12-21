@@ -335,7 +335,13 @@ def length_as_written(bar):
 
 
 def trust_the_upbeats_all_parts_share(parts):
-    for bars in zip(*map(in_bars, parts)):
-        if len({length_as_written(bar) for bar in bars if timed_in(bar)}) == 1:
-            for symbol in (symbol for bar in bars for symbol in timed_in(bar) if getattr(symbol, "may_be_an_upbeat", False)):
-                symbol.cost_of_the_bar = 0
+    in_parts = [in_bars(chords) for chords in parts]
+    if len({len(bars) for bars in in_parts}) > 1:
+        return
+    for bars in zip(*in_parts):
+        read = [(bar, length_as_written(bar)) for bar in bars if timed_in(bar)]
+        shared = {length for bar, length in read if has(bar, "note_")} or {length for _, length in read}
+        if len(shared) == 1:
+            for symbol in (symbol for bar, length in read if length in shared for symbol in timed_in(bar)):
+                if getattr(symbol, "may_be_an_upbeat", False):
+                    symbol.cost_of_the_bar = 0
