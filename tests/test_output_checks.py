@@ -45,17 +45,16 @@ def test_a_system_taller_than_the_page_is_fitted_onto_it(name, monkeypatch):
 
 
 @pytest.mark.parametrize("path", [*CORPUS, *sorted(TALL.glob("*.m*"))], ids=lambda path: path.stem)
-def test_brackets_stacked_over_every_line_keep_each_printed_system_inside_its_page(path, caplog):
+def test_brackets_stacked_over_every_line_keep_each_printed_system_inside_its_page(path, caplog, monkeypatch):
     score = path.read_bytes()
     bars = [bar.number for bar in ScoreIndex(load_toolkit(score).getMEI()).measures if not bar.is_pickup]
     marks = [{"type": "region", "start": {"measure": bars[first]}, "end": {"measure": bars[min(first + span, len(bars) - 1)]}, "staff": 1,
               "label": f"region {first} {span}"} for first in range(0, len(bars), 3) for span in (1, 2, 3)]
-    failed = drawn_failures(score, marks, caplog)
-    assert not {(output_checks.LABEL_INSIDE_PAGE, "PDF"), (output_checks.SYSTEM_INSIDE_PAGE, "PDF")} & failed
+    assert stacking_faults(score, marks, caplog, monkeypatch) == []
 
 
 @pytest.mark.parametrize("path", [*CORPUS, *sorted(TALL.glob("*.m*"))], ids=lambda path: path.stem)
-def test_a_phrase_over_a_region_over_a_callout_on_every_line_stays_inside_the_printed_page(path, caplog):
+def test_a_phrase_over_a_region_over_a_callout_on_every_line_stays_inside_the_printed_page(path, caplog, monkeypatch):
     score = path.read_bytes()
     bars = [bar.number for bar in ScoreIndex(load_toolkit(score).getMEI()).measures if not bar.is_pickup]
     groups = [(bars[first], bars[min(first + 3, len(bars) - 1)]) for first in range(0, len(bars), 4)]
@@ -63,8 +62,55 @@ def test_a_phrase_over_a_region_over_a_callout_on_every_line_stays_inside_the_pr
         {"type": "callout", "at": {"measure": first}, "number": number},
         {"type": "region", "start": {"measure": first}, "end": {"measure": last}, "label": "pedal on G"},
         {"type": "phrase", "start": {"measure": first}, "end": {"measure": last}, "label": "transition F → C"})]
-    failed = drawn_failures(score, marks, caplog)
-    assert not {(output_checks.LABEL_INSIDE_PAGE, "PDF"), (output_checks.SYSTEM_INSIDE_PAGE, "PDF")} & failed
+    assert stacking_faults(score, marks, caplog, monkeypatch) == []
+
+
+def stacking_faults(score: bytes, marks: list[dict], caplog, monkeypatch, measures=None) -> list[tuple]:
+    caplog.set_level("WARNING", logger="engine.output_checks")
+    drawn = drawn_layouts(score, marks, measures, monkeypatch)
+    faults = sorted((rule, output) for rule, output in failed_rules(caplog)
+                    if output == "PDF" and rule in (output_checks.LABEL_INSIDE_PAGE, output_checks.SYSTEM_INSIDE_PAGE))
+    for output, layouts in drawn.items():
+        for page, layout in enumerate(layouts, 1):
+            faults += [("a mark crosses the score's text", output, page, round(box.x), round(box.y)) for _, system, box in layout.level_marks
+                       for text in layout.score_texts.get(system, []) if crossing(box, text)]
+            faults += [("two marks overlap", output, page) for _ in layout.clashes()]
+    return faults
+
+
+def crossing(a, b) -> bool:
+    return min(a.right, b.right) > max(a.x, b.x) and min(a.bottom, b.bottom) > max(a.y, b.y)
+
+
+@pytest.mark.parametrize("path", [TALL / "4a3d12-orchestra.musicxml", DATA / "movements" / "choral-songs-02-invalid-page-1.mxl"],
+                         ids=["hidden-top-staff", "resting-top-staff"])
+def test_the_room_for_marks_stands_over_the_top_staff_shown_on_each_line(path, monkeypatch):
+    if not path.exists():
+        pytest.skip(f"{path} is a user's file kept out of the repository")
+    score = path.read_bytes()
+    bars = [bar.number for bar in ScoreIndex(load_toolkit(score).getMEI()).measures if not bar.is_pickup]
+    marks = [{"type": "region", "start": {"measure": first}, "end": {"measure": bars[min(number + 3, len(bars) - 1)]}, "label": "pedal on G"}
+             for number, first in enumerate(bars) if number % 4 == 0]
+    misplaced = []
+    for output, layouts in drawn_layouts(score, marks, None, monkeypatch).items():
+        for page, layout in enumerate(layouts, 1):
+            for _, number, box in layout.level_marks:
+                system = layout.systems[number]
+                top_line = min(lines.y for measure in system.measures for lines in measure.numbered.values())
+                for measure in system.measures:
+                    room = measure.rooms.get(1)
+                    if measure.x1 > box.x + 90 and measure.x0 < box.right - 90 and (room is None or room.bottom > top_line + 1):
+                        misplaced.append((output, page, measure.id))
+    assert misplaced == []
+
+
+def test_two_long_labels_on_neighbouring_beats_do_not_overlap(caplog, monkeypatch):
+    score = (DATA / "mozart-k545-1-simulated-scan-reading.musicxml").read_bytes()
+    marks = [{"type": "region", "start": {"measure": 1, "beat": 1}, "end": {"measure": 1, "beat": 2}, "staff": 1,
+              "label": "extended tonic pedal with a prolonged upper neighbour"},
+             {"type": "region", "start": {"measure": 1, "beat": 2}, "end": {"measure": 1, "beat": 3}, "staff": 1,
+              "label": "extended dominant pedal with a prolonged upper neighbour"}]
+    assert stacking_faults(score, marks, caplog, monkeypatch, (1, 4)) == []
 
 
 def test_the_printed_key_goes_on_the_last_page_with_music_when_pages_without_music_stand_around_it():

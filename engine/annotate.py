@@ -9,7 +9,7 @@ from xml.sax.saxutils import escape
 from engine import notation, rests, slurs, stacked_voices, tint
 from engine.errors import UserError
 from engine.annotations import Alternative, AnnotationList, Cadence, Callout, Harmony, NoteRef, NonChordTone, Phrase, Position, Region, VoiceLeading
-from engine.overlay import MeasureGeometry, PageLayout, System, level_staff, levels_above
+from engine.overlay import Levels, MeasureGeometry, PageLayout, System, level_staff, levels_above
 from engine import output_checks
 from engine.render import PAPER, VEROVIO_OPTIONS, Engraving, RememberedPages, check_range, incoming_ties, load_toolkit, score_index, shorten_ties
 from engine.score import Measure, PositionError, ScoreIndex
@@ -37,6 +37,8 @@ WIDEST_SPACING = 16
 HALF_SPACE = 90
 SPACER_OVERLAP = {True: 0, False: 460}
 POINT = 31
+ROOM_ROUNDS = 3
+TOP_ROOM = re.compile(r'<tempo\b[^>]*type="analysis-room top-room"[^>]*\bstaff="(?P<staff>\d+)"[^>]*>\s*<rend\b[^>]*\bfontsize="(?P<size>[\d.]+)pt"')
 LABEL_ON_BEAT_1 = re.compile(r'<harm\b(?=[^>]*\btstamp="1")[^>]*\btype="analysis-room"')
 
 ANNOTATED_OPTIONS = {
@@ -212,13 +214,14 @@ def render(
 
     _move_text_off_stems(toolkit, relayout)
     set_page_height(ONE_PAGE_HEIGHT)
+    fitted = [_fit_rooms(toolkit, relayout, index, page_svg, annotations, view, role) if results is None else None]
 
     def draw_pages() -> list[PageLayout]:
         layouts = []
         for page in range(1, toolkit.getPageCount() + 1):
             layout = PageLayout(page_svg(page), index)
             if results is None:
-                layout.draw(annotations, view, role)
+                layout.draw(annotations, view, role, fitted[0])
             else:
                 check_display.draw(layout, results, page == toolkit.getPageCount())
             layouts.append(layout)
@@ -228,7 +231,7 @@ def render(
     if results is not None:
         _make_room_for_checks(toolkit, relayout, index, page_svg, results)
     else:
-        drawn = _make_room_for_codes(toolkit, relayout, index, page_svg, annotations, view, role)
+        drawn = _make_room_for_codes(toolkit, relayout, index, page_svg, annotations, view, role, fitted[0])
     drawn = _part_systems(toolkit, relayout, draw_pages, drawn or draw_pages())
     if paged:
         set_page_height(VEROVIO_OPTIONS["pageHeight"])
@@ -249,6 +252,7 @@ def render(
             guide = page_key.height(drawn, min(system.left for system in systems), right)
         toolkit.setOptions({**PRINT_OPTIONS, "pageMarginBottom": round(FOOT_MARGIN + guide / UNIT + KEY_GAP) if guide else PRINT_MARGIN})
         toolkit.redoLayout()
+        fitted[0] = _fit_rooms(toolkit, relayout, index, page_svg, annotations, view, role)
         printed = draw_pages()
         shift, _, height = output_checks.page_frame(printed[0])
         options = toolkit.getOptions()
@@ -258,6 +262,7 @@ def render(
             toolkit.setOptions({"pageWidth": round(options["pageWidth"] * options["scale"] / scale),
                                 "pageHeight": round(options["pageHeight"] * options["scale"] / scale), "scale": scale})
             toolkit.redoLayout()
+            fitted[0] = _fit_rooms(toolkit, relayout, index, page_svg, annotations, view, role)
             printed = draw_pages()
             toolkit.setOptions({key: options[key] for key in ("pageWidth", "pageHeight", "scale")})
         output_checks.report(output_checks.SYSTEM_INSIDE_PAGE, output_checks.systems_off_the_page(printed), "PDF")
@@ -309,7 +314,7 @@ def _make_room_for_checks(toolkit, relayout, index, page_svg, results) -> None:
         relayout(check_display.with_room(base, lines, bottom_staff))
 
 
-def _make_room_for_codes(toolkit, relayout, index, page_svg, annotations, view, role) -> list[PageLayout] | None:
+def _make_room_for_codes(toolkit, relayout, index, page_svg, annotations, view, role, levels) -> list[PageLayout] | None:
     if not any(isinstance(a, VoiceLeading) and a.label for a in annotations.annotations):
         return None
     base = toolkit.getMEI()
@@ -321,7 +326,7 @@ def _make_room_for_codes(toolkit, relayout, index, page_svg, annotations, view, 
         layouts = []
         for page in range(1, toolkit.getPageCount() + 1):
             layout = PageLayout(page_svg(page), index)
-            layout.draw(annotations, view, role)
+            layout.draw(annotations, view, role, levels)
             layouts.append(layout)
             for event, place, short, first in layout.code_room:
                 measure = index.measure(event.measure)
@@ -507,16 +512,9 @@ def _reserve_bracket_room(toolkit, index: ScoreIndex, annotations: AnnotationLis
         if isinstance(alternative, Alternative):
             for segment in spanned(alternative.start, alternative.end):
                 added.setdefault(segment, []).append(f'<dir staff="{bottom_staff}" tstamp="1" place="below" type="analysis-room">-<lb/>-</dir>')
-    levels = levels_above(annotations, index)
-    highest: dict[tuple[str, int], int] = {}
-    for mark in annotations.annotations:
-        for segment in levels.covered.get(id(mark), []):
-            place = segment, level_staff(mark)
-            highest[place] = max(highest.get(place, 0), levels.level[id(mark)])
-    for (segment, staff), level in highest.items():
-        height = levels.below(staff, level + 1)
-        added.setdefault(segment, []).append(f'<tempo staff="{staff}" tstamp="1" place="above" '
-                                             f'type="analysis-room"><rend fontsize="{math.ceil(height / POINT)}pt">-</rend></tempo>')
+    for (segment, staff), height in _room_heights(annotations, levels_above(annotations, index)).items():
+        added.setdefault(segment, []).append(f'<tempo staff="{staff}" tstamp="1" place="above" type="analysis-room{" top-room" if staff == 1 else ""}">'
+                                             f'<rend fontsize="{math.ceil(height / POINT)}pt">-</rend></tempo>')
     below = {at(mark.at) for mark in annotations.annotations if isinstance(mark, Cadence) or isinstance(mark, Harmony) and mark.function}
     for segment in below:
         added.setdefault(segment, []).append(f'<dir staff="{bottom_staff}" tstamp="1" place="below" type="analysis-room">-<lb/>-</dir>')
@@ -526,6 +524,60 @@ def _reserve_bracket_room(toolkit, index: ScoreIndex, annotations: AnnotationLis
         end = mei.index("</measure>", mei.index(f'xml:id="{measure_id}"'))
         mei = mei[:end] + "".join(dirs) + mei[end:]
     toolkit.loadData(mei)
+
+
+def _room_heights(annotations: AnnotationList, levels: Levels) -> dict[tuple[str, int], float]:
+    highest: dict[tuple[str, int], int] = {}
+    for mark in annotations.annotations:
+        for segment in levels.covered.get(id(mark), []):
+            place = segment, level_staff(mark)
+            highest[place] = max(highest.get(place, 0), levels.level[id(mark)])
+    return {(segment, staff): levels.below(staff, level + 1) for (segment, staff), level in highest.items()}
+
+
+def _fit_rooms(toolkit, relayout, index: ScoreIndex, page_svg, annotations: AnnotationList, view: str, role: str | None) -> Levels:
+    apart: frozenset[frozenset[int]] = frozenset()
+    levels = levels_above(annotations, index)
+    if not levels.level:
+        return levels
+    extra: dict[str, float] = {}
+    for _ in range(ROOM_ROUNDS):
+        layouts = [PageLayout(page_svg(page), index) for page in range(1, toolkit.getPageCount() + 1)]
+        for layout in layouts:
+            layout.draw(annotations, view, role, levels)
+        clashes = frozenset().union(*(layout.clashes() for layout in layouts)) - apart
+        for layout in layouts:
+            for measure_id, short in layout.room_shortfall().items():
+                extra[measure_id] = extra.get(measure_id, 0.0) + short
+        if clashes:
+            apart |= clashes
+            levels = levels_above(annotations, index, apart)
+        tops = {measure_id: staff for layout in layouts for measure_id, staff in layout.top_staves().items()}
+        rooms = {segment: (tops.get(segment, 1), height + extra.get(segment, 0.0))
+                 for (segment, staff), height in _room_heights(annotations, levels).items() if staff == 1}
+        mei = _with_rooms(toolkit.getMEI(), rooms)
+        if mei is None:
+            return levels
+        relayout(mei)
+    return levels
+
+
+def _with_rooms(mei: str, rooms: dict[str, tuple[int, float]]) -> str | None:
+    changed = False
+    for measure_id, (staff, height) in rooms.items():
+        start = mei.find(f'xml:id="{measure_id}"')
+        if start < 0:
+            continue
+        end = mei.index("</measure>", start)
+        room = TOP_ROOM.search(mei, start, end)
+        if room is None:
+            continue
+        size = math.ceil(height / POINT)
+        if int(room["staff"]) == staff and math.ceil(float(room["size"])) == size:
+            continue
+        changed = True
+        mei = mei[:room.start("staff")] + str(staff) + mei[room.end("staff"):room.start("size")] + str(size) + mei[room.end("size"):]
+    return mei if changed else None
 
 
 def _balance_systems(toolkit, index: ScoreIndex, measures: tuple[int, int] | None, annotations: AnnotationList) -> None:
