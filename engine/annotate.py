@@ -214,7 +214,16 @@ def render(
 
     _move_text_off_stems(toolkit, relayout)
     set_page_height(ONE_PAGE_HEIGHT)
-    fitted = [_fit_rooms(toolkit, relayout, index, page_svg, annotations, view, role) if results is None else None]
+    fitted: list[Levels | None] = [None]
+    apart: set[frozenset[int]] = set()
+
+    def fit() -> tuple[list[PageLayout] | None, bool]:
+        if results is not None:
+            return None, False
+        fitted[0], layouts, changed = _fit_rooms(toolkit, relayout, index, page_svg, annotations, view, role, apart)
+        return layouts, changed
+
+    fit()
 
     def draw_pages() -> list[PageLayout]:
         layouts = []
@@ -235,6 +244,10 @@ def render(
     drawn = _part_systems(toolkit, relayout, draw_pages, drawn or draw_pages())
     if paged:
         set_page_height(VEROVIO_OPTIONS["pageHeight"])
+    refitted, changed = fit()
+    if refitted is not None:
+        drawn = refitted
+    elif paged or changed:
         drawn = draw_pages()
     output_checks.check_drawing(drawn, "card", analysed)
     for layout in drawn:
@@ -252,8 +265,7 @@ def render(
             guide = page_key.height(drawn, min(system.left for system in systems), right)
         toolkit.setOptions({**PRINT_OPTIONS, "pageMarginBottom": round(FOOT_MARGIN + guide / UNIT + KEY_GAP) if guide else PRINT_MARGIN})
         toolkit.redoLayout()
-        fitted[0] = _fit_rooms(toolkit, relayout, index, page_svg, annotations, view, role)
-        printed = draw_pages()
+        printed = fit()[0] or draw_pages()
         shift, _, height = output_checks.page_frame(printed[0])
         options = toolkit.getOptions()
         larger = output_checks.tallest_system(printed) / (height - shift - options["pageMarginBottom"] * UNIT)
@@ -262,8 +274,7 @@ def render(
             toolkit.setOptions({"pageWidth": round(options["pageWidth"] * options["scale"] / scale),
                                 "pageHeight": round(options["pageHeight"] * options["scale"] / scale), "scale": scale})
             toolkit.redoLayout()
-            fitted[0] = _fit_rooms(toolkit, relayout, index, page_svg, annotations, view, role)
-            printed = draw_pages()
+            printed = fit()[0] or draw_pages()
             toolkit.setOptions({key: options[key] for key in ("pageWidth", "pageHeight", "scale")})
         output_checks.report(output_checks.SYSTEM_INSIDE_PAGE, output_checks.systems_off_the_page(printed), "PDF")
         output_checks.check_drawing(printed, "PDF", analysed)
@@ -535,12 +546,13 @@ def _room_heights(annotations: AnnotationList, levels: Levels) -> dict[tuple[str
     return {(segment, staff): levels.below(staff, level + 1) + LABEL_PAD for (segment, staff), level in highest.items()}
 
 
-def _fit_rooms(toolkit, relayout, index: ScoreIndex, page_svg, annotations: AnnotationList, view: str, role: str | None) -> Levels:
-    apart: frozenset[frozenset[int]] = frozenset()
-    levels = levels_above(annotations, index)
+def _fit_rooms(toolkit, relayout, index: ScoreIndex, page_svg, annotations: AnnotationList, view: str, role: str | None,
+               apart: set[frozenset[int]]) -> tuple[Levels, list[PageLayout] | None, bool]:
+    levels = levels_above(annotations, index, frozenset(apart))
     if not levels.level:
-        return levels
+        return levels, None, False
     extra: dict[str, float] = {}
+    changed = False
     for _ in range(ROOM_ROUNDS):
         layouts = [PageLayout(page_svg(page), index) for page in range(1, toolkit.getPageCount() + 1)]
         for layout in layouts:
@@ -554,14 +566,15 @@ def _fit_rooms(toolkit, relayout, index: ScoreIndex, page_svg, annotations: Anno
                     extra[measure_id] = extra.get(measure_id, 0.0) + short
         if clashes:
             apart |= clashes
-            levels = levels_above(annotations, index, apart)
+            levels = levels_above(annotations, index, frozenset(apart))
         rooms = {segment: (tops.get(segment, 1), height + extra.get(segment, 0.0))
                  for (segment, staff), height in _room_heights(annotations, levels).items() if staff == 1}
         mei = _with_rooms(mei, rooms)
         if mei is None:
-            return levels
+            return levels, None if clashes else layouts, changed
         relayout(mei)
-    return levels
+        changed = True
+    return levels, None, changed
 
 
 def _room_staff(mei: str, measure_id: str) -> int | None:
