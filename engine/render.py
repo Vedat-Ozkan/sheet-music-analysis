@@ -137,6 +137,7 @@ def parse_measures(measure_range: str | None) -> tuple[str, str] | None:
 class Engraving:
     svgs: list[str]
     preview_svgs: list[str] | None = field(default=None, kw_only=True)
+    unshaded_svgs: list[str] | None = field(default=None, kw_only=True)
     print_pages: Callable[[], list[str]] | None = field(default=None, kw_only=True, repr=False, compare=False)
     key_drawn: bool = field(default=False, kw_only=True)
     preview_key_drawn: bool = field(default=False, kw_only=True)
@@ -146,6 +147,10 @@ class Engraving:
     @property
     def preview(self) -> Engraving:
         return replace(self, svgs=self.preview_svgs, preview_svgs=None, key_drawn=self.preview_key_drawn) if self.preview_svgs else self
+
+    @property
+    def unshaded(self) -> Engraving | None:
+        return Engraving(self.unshaded_svgs) if self.unshaded_svgs else None
 
     @property
     def page_count(self) -> int:

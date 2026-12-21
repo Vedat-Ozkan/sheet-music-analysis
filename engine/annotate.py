@@ -214,6 +214,7 @@ def render(
     callouts = sorted({int(number) for layout in drawn for kind, number in layout.shown if kind == "callout"})
     spanned_bars = set().union(*(layout.spanned_bars for layout in drawn))
     with_key = key and results is None
+    unshaded_print = view == "clean" and with_key
 
     def print_with(bottom_margin: int) -> list[PageLayout]:
         toolkit.setOptions({**PRINT_OPTIONS, "pageMarginBottom": bottom_margin})
@@ -233,7 +234,8 @@ def render(
     def print_pages() -> list[str]:
         left = min(system.left for layout in drawn for system in layout.systems)
         right = max(system.right for layout in drawn for system in layout.systems) - (PRINT_RIGHT_MARGIN - SIDE_MARGIN) * UNIT
-        guide = page_key.height(drawn, left, right) if with_key else 0.0
+        notice = page_key.misread(drawn, index, shaded_bars) if unshaded_print else ""
+        guide = page_key.height(drawn, left, right, notice=notice) if with_key else 0.0
         room = round(FOOT_MARGIN + guide / UNIT + KEY_GAP) if guide else PRINT_MARGIN
         printed = print_with(room)
         for _ in range(3):
@@ -244,10 +246,11 @@ def render(
             printed = print_with(room)
         output_checks.report(output_checks.SYSTEM_INSIDE_PAGE, output_checks.systems_off_the_page(printed), "PDF")
         output_checks.check_drawing(printed, "PDF", analysed)
-        for layout in printed:
-            tint.flag_bars(layout, index, shaded_bars)
+        if not unshaded_print:
+            for layout in printed:
+                tint.flag_bars(layout, index, shaded_bars)
         if guide:
-            page_key.draw(printed, printed[-1], foot=FOOT_MARGIN * UNIT)
+            page_key.draw(printed, printed[-1], foot=FOOT_MARGIN * UNIT, notice=notice)
         return [layout.to_svg() for layout in printed]
 
     if not with_key:
@@ -256,11 +259,16 @@ def render(
     shown = drawn[:preview_pages]
     preview_key = page_key.draw(shown, shown[-1], page_key.SCREEN_SIZE)
     preview = [*pages[: len(shown) - 1], shown[-1].to_svg(), *pages[len(shown) :]]
+    unshaded = None
+    if unshaded_print and (notice := page_key.misread(shown, index, shaded_bars)):
+        plain = draw_pages()[:preview_pages]
+        page_key.draw(plain, plain[-1], page_key.SCREEN_SIZE, notice=notice)
+        unshaded = [layout.to_svg() for layout in plain]
     if len(drawn) == len(shown):
-        return Engraving(preview, preview_svgs=preview, print_pages=print_pages, key_drawn=preview_key, preview_key_drawn=preview_key,
+        return Engraving(preview, preview_svgs=preview, unshaded_svgs=unshaded, print_pages=print_pages, key_drawn=preview_key, preview_key_drawn=preview_key,
                          callouts=callouts, spanned_bars=spanned_bars)
     key_drawn = page_key.draw(drawn, drawn[-1])
-    return Engraving([*pages[:-1], drawn[-1].to_svg()], preview_svgs=preview, print_pages=print_pages, key_drawn=key_drawn,
+    return Engraving([*pages[:-1], drawn[-1].to_svg()], preview_svgs=preview, unshaded_svgs=unshaded, print_pages=print_pages, key_drawn=key_drawn,
                      preview_key_drawn=preview_key, callouts=callouts, spanned_bars=spanned_bars)
 
 

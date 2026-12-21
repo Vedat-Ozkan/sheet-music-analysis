@@ -5,6 +5,7 @@ import re
 from dataclasses import asdict, dataclass, field, fields, replace
 
 from engine.from_notes import Doubt
+from engine.text import listed
 from kit import note_rules
 
 WITHOUT_NOTES = re.compile(r"\s*(?:(NOT READ) page=([1-9]\d*):|(NO MUSIC) page=([1-9]\d*)\b)")
@@ -37,15 +38,7 @@ def parsed(text: str) -> Answer | None:
 
 
 def page_runs(numbers: list[int]) -> str:
-    runs: list[list[int]] = []
-    for number in numbers:
-        if runs and number == runs[-1][-1] + 1:
-            runs[-1].append(number)
-        else:
-            runs.append([number])
-    named = [name for run in runs for name in ([f"{run[0]} to {run[-1]}"] if len(run) > 2 else map(str, run))]
-    listed = named[0] if len(named) == 1 else f"{', '.join(named[:-1])} and {named[-1]}"
-    return f"page{'s' * (len(numbers) > 1)} {listed}"
+    return f"page{'s' * (len(numbers) > 1)} {listed(numbers)}"
 
 
 @dataclass

@@ -1116,6 +1116,9 @@ MARKS_ON_A_CLEAN_COPY = (
     "Nothing is drawn: a clean copy has no marks, and the annotation list has {marks}. The same list with view \"all\" draws "
     "the analysis. For a user who asked for a copy without analysis, view \"clean\" with an empty annotation list draws it."
 )
+MAY_BE_MISSING = "Note for the user: \"The title, words, slurs and some signs of your score may be missing.\""
+MAY_BE_MISSING_CAREFULLY = ("Note for the user: \"The title, the signs for loud and soft, and some other signs of your score may "
+                            "be missing.\"")
 CLEAN_COPY = "This is a clean copy: no marks are drawn on it, and no analysis or commentary goes with it."
 
 
@@ -1192,6 +1195,13 @@ def shaded_key(score_id: str) -> str:
 
 async def shaded_bars(score_id: str) -> list[int]:
     return json.loads(await anyio.to_thread.run_sync(store.get, shaded_key(score_id)) or b"[]")
+
+
+async def what_may_be_missing(score_id: str) -> str:
+    if "pdf_digest" in await pdf_record(score_id):
+        return MAY_BE_MISSING
+    read_carefully = await anyio.to_thread.run_sync(store.get, shaded_key(score_id)) is not None
+    return MAY_BE_MISSING_CAREFULLY if read_carefully else ""
 
 
 async def draw(score: bytes, annotations: AnnotationList, index: ScoreIndex, measures: tuple[int, int] | None, view: str,
@@ -1278,6 +1288,8 @@ async def render_analysis(
             image, pdf = engraving.preview.png(1, width=1400, colors=256, pages=CARD_PAGES), engraving.pdf()
         with stage("publish"):
             links = {"image_url": publish(image, "png"), "pdf_url": publish(pdf, "pdf")}
+            if engraving.unshaded:
+                links["page_url"] = publish(engraving.unshaded.png(1, width=1400, colors=256, pages=CARD_PAGES), "png")
             if musicxml is not None:
                 links["musicxml_url"] = publish(musicxml, "musicxml")
             if not clean:
@@ -1318,13 +1330,15 @@ async def render_analysis(
         left_out.append(KEY_ON_PAGE)
     if shaded:
         left_out.append((SHADED_ON_A_CLEAN_COPY if clean else SHADED_ON_PAGE).format(bars=", ".join(map(str, shaded))))
+    if clean and (missing := await what_may_be_missing(score_id)):
+        left_out.append(missing)
     unread = [key for key in dict.fromkeys(annotations.harmony_keys()) if not read_key(key)]
     if unread and "romantext_url" not in links:
         left_out.append(NO_TEXT_DOWNLOAD.format(keys=" and ".join(f"\u201c{key}\u201d" for key in unread)))
     rating_due, feedback_due = not clean and await rating_is_due(ctx), not partial and await feedback_is_due()
     return structured_result(
         "".join(f"{note}\n\n" for note in left_out)
-        + f"{caption}, shown in a card. PDF: {pdf_url}\nPNG: {links['image_url']}{more_pages}\n"
+        + f"{caption}, shown in a card. PDF: {pdf_url}\nPNG: {links.get('page_url', links['image_url'])}{more_pages}\n"
         + (export_warning or musicxml_text(links["musicxml_url"], annotations)) + downloads_text(links)
         + await how_to_start(score_id, source, chatgpt_route(*request_parts(ctx)), "copy" if clean else "analysis")
         + (FEEDBACK_QUESTION if feedback_due else ""),

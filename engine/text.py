@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -18,6 +19,17 @@ FILES = {
 }
 FONT_FILES = [str(path) for path in sorted(FONT_DIR.glob("*.ttf"))]
 MEASURE_SIZE = 200
+
+
+def listed(numbers: list[int], name: Callable[[int], object] = str) -> str:
+    runs: list[list[int]] = []
+    for number in numbers:
+        if runs and number == runs[-1][-1] + 1:
+            runs[-1].append(number)
+        else:
+            runs.append([number])
+    named = [words for run in runs for words in ([f"{name(run[0])} to {name(run[-1])}"] if len(run) > 2 else [str(name(number)) for number in run])]
+    return named[0] if len(named) == 1 else f"{', '.join(named[:-1])} and {named[-1]}"
 
 
 @lru_cache

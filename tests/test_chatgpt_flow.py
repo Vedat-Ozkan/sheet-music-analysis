@@ -154,7 +154,7 @@ def test_a_clean_copy_is_drawn_without_marks_and_without_a_word_of_analysis(serv
     result = call("render_analysis", {"score_id": score_id, **CLEAN, "measure_range": "17-20"})
     assert not result.is_error and [part.type for part in result.content] == ["image", "text"]
     links = result.structured_content
-    assert sorted(links) == ["caption", "image_url", "midi_url", "musicxml_url", "pdf_url", "shaded_bars"]
+    assert sorted(links) == ["caption", "image_url", "midi_url", "musicxml_url", "page_url", "pdf_url", "shaded_bars"]
     assert (links["caption"], links["shaded_bars"]) == ("Clean copy of bars 17\u201320", [18])
     text = text_of(result)
     assert "Clean copy, measures 17-20, shown in a card." in text and app.CLEAN_COPY in text
@@ -169,6 +169,61 @@ def test_a_clean_copy_is_drawn_without_marks_and_without_a_word_of_analysis(serv
     assert charged(server, "render") == 1
     kept = server.get(f"files/{links['musicxml_url'].rsplit('/', 1)[1]}")
     assert bars_and_notes(kept) == bars_and_notes(server.get(f"scores/{score_id}")) and b"<harmony" not in kept
+
+
+def kept_file(server, url):
+    return server.get(f"files/{url.rsplit('/', 1)[1]}")
+
+
+def is_shaded(picture):
+    return any(count > 200 and red > 240 and red - blue > 25
+               for count, (red, _, blue) in picture.convert("RGB").getcolors(picture.width * picture.height))
+
+
+def downloads(server, score_id, view="clean", annotations=CLEAN["annotations"], bars="all"):
+    drawn = call("render_analysis", {"score_id": score_id, "annotations": annotations, "view": view, "measure_range": bars})
+    links = drawn.structured_content
+    pdf = pypdfium2.PdfDocument(kept_file(server, links["pdf_url"]))
+    words = " ".join(" ".join(page.get_textpage().get_text_range() for page in pdf).split())
+    pictures = {name: Image.open(io.BytesIO(kept_file(server, links[name]))) for name in ("image_url", "page_url") if name in links}
+    return drawn, words, {"pdf": any(is_shaded(page.render(scale=1).to_pil()) for page in pdf)} | {
+        name: is_shaded(picture) for name, picture in pictures.items()}
+
+
+def test_the_downloads_of_a_clean_copy_name_the_doubtful_bar_at_the_foot_and_only_the_card_shades_it(server):
+    score_id = score_id_of(call("read_pdf", ATTACHED))
+    drawn, words, shaded = downloads(server, score_id)
+    assert shaded == {"image_url": True, "page_url": False, "pdf": False}
+    assert words.endswith("Bar 18 may have been misread; check it against your own copy.")
+    assert f"PNG: {drawn.structured_content['page_url']}\n" in text_of(drawn)
+    _, words, shaded = downloads(server, score_id, "all", ONE_CHORD)
+    assert shaded == {"image_url": True, "pdf": True} and "check it against the original" in words
+
+
+def test_a_long_list_of_doubtful_bars_is_written_out_in_full_at_the_foot(server):
+    score_id = score_id_of(call("read_pdf", ATTACHED))
+    server.put(app.shaded_key(score_id), json.dumps([1, 2, 3, 5, 7, 9, 10, 12, 14, 16, 18, 20, 22, 24]).encode())
+    _, words, shaded = downloads(server, score_id)
+    assert words.endswith("Bars 1 to 3, 5, 7, 9, 10, 12, 14, 16, 18, 20, 22 and 24 may have been misread; check them against your own copy.")
+    assert shaded == {"image_url": True, "page_url": False, "pdf": False}
+    _, words, _ = downloads(server, score_id, bars="4-8")
+    assert words.endswith("Bars 5 and 7 may have been misread; check them against your own copy.")
+
+
+def test_a_clean_copy_without_doubtful_bars_has_no_line_at_the_foot(server):
+    score_id = score_id_of(call("read_pdf", ATTACHED))
+    drawn, words, shaded = downloads(server, score_id, bars="1-8")
+    assert "misread" not in words and shaded == {"image_url": False, "pdf": False}
+    assert f"PNG: {drawn.structured_content['image_url']}\n" in text_of(drawn)
+
+
+def test_a_clean_copy_of_a_reading_says_what_may_be_missing_and_one_of_a_music_file_does_not(server):
+    missing = 'Note for the user: "The title, words, slurs and some signs of your score may be missing."'
+    score_id = score_id_of(call("read_pdf", ATTACHED))
+    server.put("scores/TYPED", READING)
+    assert missing in text_of(call("render_analysis", {"score_id": score_id, **CLEAN}))
+    assert "missing" not in text_of(call("render_analysis", {"score_id": "TYPED", **CLEAN}))
+    assert "may be missing" not in text_of(call("render_analysis", {"score_id": score_id, "annotations": ONE_CHORD}))
 
 
 def test_marks_that_fit_are_drawn_and_the_rest_are_listed(server):
