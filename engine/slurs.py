@@ -19,6 +19,7 @@ MARK = re.compile(BOX.pattern.replace("stem|note|tupletNum|tie", "dynam|tempo|di
 SIGN = re.compile(BOX.pattern.replace("stem|note|tupletNum|tie", "accid|artic|clef|rest"))
 OWN = re.compile(BOX.pattern.replace("stem|note|tupletNum|tie", "note|stem|artic|accid"))
 LINE = re.compile(r'<polyline\b[^>]*points="([^"]+)"')
+ROOM = re.compile(r'<g id="([^"]+)" class="[^"]*\banalysis-room\b')
 POLYGON = re.compile(r'<polygon points="([^"]+)"')
 SVG = "{http://www.w3.org/2000/svg}"
 END_ZONE = 0.15
@@ -64,11 +65,12 @@ def untangle(toolkit, relayout: Callable[[str], None]) -> dict[str, tuple[str, s
 def redraw(svg: str, between_staves: dict[str, tuple[str, str, bool]]) -> str:
     right_edge = max(map(float, STAFF_LINE.findall(svg)), default=0.0)
     over_a_line_break = set(OVER_A_LINE_BREAK.findall(svg)) | {id for id, (_, last, _) in between_staves.items() if f'id="{last}"' not in svg}
-    boxes, beams = _obstacles(svg)
-    signs = _boxes(SIGN, svg)
+    drawn = _without_rooms(svg)
+    boxes, beams = _obstacles(drawn)
+    signs = _boxes(SIGN, drawn)
     accidentals = [box for box in signs if box[0] == "accid"]
-    boxes += signs + _boxes(MARK, svg)
-    for points in LINE.findall(svg):
+    boxes += signs + _boxes(MARK, drawn)
+    for points in LINE.findall(drawn):
         line = [tuple(map(float, point.split(","))) for point in points.split()]
         boxes += [("line", min(xa, xb), min(ya, yb), abs(xb - xa), abs(yb - ya)) for (xa, ya), (xb, yb) in zip(line, line[1:])]
 
@@ -161,6 +163,12 @@ def _height_at(points: list[tuple[float, float]], x: float) -> float:
 
 def _boxes(pattern: re.Pattern, svg: str) -> list[tuple]:
     return [(kind, *map(float, (x, y, w, h))) for kind, x, y, h, w in pattern.findall(svg)]
+
+
+def _without_rooms(svg: str) -> str:
+    for id in ROOM.findall(svg):
+        svg = svg.replace(_group(svg, id), "", 1)
+    return svg
 
 
 def _group(svg: str, id: str) -> str:
