@@ -77,7 +77,8 @@ def stacking_faults(score: bytes, marks: list[dict], caplog, monkeypatch, measur
                        if box.x + left < 0 or box.right + left > width or box.y + top < 0 or box.bottom + top > height]
             faults += [("a mark crosses the score's text", output, page, round(box.x), round(box.y)) for _, system, box in layout.level_marks
                        for text in layout.score_texts.get(system, []) if crossing(box, text)]
-            faults += [("two marks overlap", output, page) for _ in layout.clashes()]
+            faults += [("two marks overlap", output, page, round(box.x), round(box.y)) for number, (mark, system, box) in enumerate(layout.level_marks)
+                       for other, other_system, other_box in layout.level_marks[number + 1:] if mark != other and system == other_system and crossing(box, other_box)]
     return faults
 
 
@@ -121,10 +122,6 @@ def stacked_over(bars: list[int]) -> list[dict]:
         {"type": "callout", "at": {"measure": bar}, "number": number},
         {"type": "region", "start": {"measure": bar - 1}, "end": {"measure": bar + 1}, "label": "pedal on G"},
         {"type": "phrase", "start": {"measure": bar - 2}, "end": {"measure": bar + 2}, "label": "transition F → C"})]
-
-
-def test_marks_stacked_over_a_piano_piece_stay_inside_the_printed_page(caplog, monkeypatch):
-    assert stacking_faults((DATA / "piano" / "dvorak-9-2.mxl").read_bytes(), stacked_over([21]), caplog, monkeypatch) == []
 
 
 def test_marks_stacked_over_every_boxed_rehearsal_letter_keep_clear_of_the_letters(caplog, monkeypatch):

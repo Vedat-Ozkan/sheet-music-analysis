@@ -6,7 +6,7 @@ import re
 import statistics
 import xml.etree.ElementTree as ET
 
-from engine.overlay import S, Box, PageLayout
+from engine.overlay import LABEL_PAD, S, Box, PageLayout
 from engine.render import PAPER
 from engine.score import pitch_class, read_key
 
@@ -78,6 +78,12 @@ def _too_tall(sheets: float):
         width, _, _, height = _frame(layout)
         return height > width * PAPER[1] / PAPER[0] * sheets * 1.01
     return broken
+
+
+def marks_unfitted(layout: PageLayout) -> bool:
+    width, left, top, height = _frame(layout)
+    return (any(need - LABEL_PAD > layout.measures[measure_id].rooms[1].height for measure_id, need in layout.room_needs().items())
+            or any(box.x + left < 0 or box.right + left > width or box.y + top < 0 or box.bottom + top > height for _, _, box in layout.level_marks))
 
 
 def _label_outside(layout: PageLayout) -> bool:
