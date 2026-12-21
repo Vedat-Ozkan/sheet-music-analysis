@@ -1115,6 +1115,34 @@ def test_a_short_opening_bar_costs_nothing_only_when_every_part_is_as_short(othe
     assert first[1]["cost"] == second[1]["cost"] == 0
 
 
+PIANO_FULL = together(voice("note_4", "note_4", "note_4", beam=False), voice("note_2.", position="lower"))
+PIANO_SHORT = together(voice("note_4", "note_4", beam=False), voice("note_2", position="lower"))
+TWO_QUARTERS = voice("note_4", "note_4", beam=False)
+
+
+@with_homr
+def test_no_short_bar_is_trusted_when_the_parts_do_not_have_the_same_number_of_bars():
+    piano = ["timeSignature3/4", ("barline", PIANO_FULL + PIANO_FULL), ("doublebarline", PIANO_FULL), ("barline", PIANO_SHORT), ("barline", PIANO_FULL)]
+    song = ["timeSignature3/4", QUARTERS, ("doublebarline", QUARTERS[1]), ("barline", TWO_QUARTERS), QUARTERS, QUARTERS]
+    piano_read, song_read = parts_read([[piano, song]])
+    assert (len(piano_read), len(song_read)) == (4, 5)
+    assert piano_read[2]["lengths"] == ["note_4", "note_2", "note_4"] and song_read[2]["lengths"] == ["note_4", "note_4"]
+    assert piano_read[2]["cost"] > 0 and song_read[2]["cost"] > 0
+
+
+@with_homr
+@pytest.mark.parametrize("song, others, trusted", [
+    ([[("rest_1", "_", "upper")]], [], True), ([[("rest_4", "_", "upper")]], [], True),
+    ([[("rest_4", "_", "upper")]], [QUARTERS[1]], False),
+], ids=["a-whole-bar-rest", "a-rest-as-short", "a-rest-as-short-beside-a-full-part"])
+def test_a_part_that_only_rests_neither_confirms_nor_contradicts_an_upbeat(song, others, trusted):
+    upbeat = together(voice("note_4"), voice("note_4", position="lower"))
+    parts = [["timeSignature3/4", ("barline", upbeat), ("barline", PIANO_FULL)], ["timeSignature3/4", ("barline", song), QUARTERS],
+             *(["timeSignature3/4", ("barline", bar), QUARTERS] for bar in others)]
+    piano_read, *_ = parts_read([parts])
+    assert piano_read[0]["lengths"] == ["note_4", "note_4"] and (piano_read[0]["cost"] == 0) == trusted
+
+
 @with_homr
 def test_a_short_opening_bar_that_the_other_parts_fill_is_doubted():
     trio = DATA / "users/trio-four-staves-scan-mostly-shaded.pdf"
