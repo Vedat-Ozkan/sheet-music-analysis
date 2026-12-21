@@ -4,7 +4,7 @@ What changed for users, newest first. Numbers in brackets are entries in `docs/e
 
 ## Unreleased
 
-- Not released yet: a labelled section is named by a boxed letter where it starts instead of a line over every bar; when several voices of a staff rest at the same time for the same length, one rest is drawn [337].
+- Not released yet: a section labelled by a letter is named by a boxed letter where it starts instead of a line over every bar, and an excerpt that starts inside a section shows its name; when several voices of a staff rest at the same time for the same length, one rest is drawn [337].
 - Not released yet: in the careful reading of a scan, the reader is told when the key signature it wrote differs from the one printed, also on prints whose flats stand close together; before, such pages could be read a flat short without a warning [337].
 - Not released yet: drawn pages are easier to read: rests no longer sit on top of the other voice's notes, slurs stay on the side the score gives them and curve between the two hands, crescendo and diminuendo signs no longer overlap, and lines of music stand closer together [336].
 - Not released yet: notes after a clef change in the middle of a bar are drawn at the right height in every voice; before, some stood at the wrong height [336].
