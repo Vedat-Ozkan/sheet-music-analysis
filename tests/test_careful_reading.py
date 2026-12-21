@@ -2081,3 +2081,9 @@ def test_a_third_beside_the_stem_is_two_heads():
 def test_a_head_cut_in_two_by_a_slur_is_one_head():
     notes = _measured_pitches(DATA / "heads/liszt-orage-scan-head-cut-by-a-slur.png", 0, 1, 1480, 1530, "F")
     assert notes == ["A2"]
+
+
+@pytest.mark.xfail(strict=True, reason="one inked head-sized oval spans both heads of this second, so they are merged; waits for a head-shape model that resolves a whole cluster at once")
+def test_a_second_whose_heads_overlap_side_by_side_stays_two_heads():
+    notes = _measured_pitches(DATA / "heads/liszt-orage-scan-head-cut-by-a-slur.png", 0, 0, 2170, 2260, "G")
+    assert notes == ["A4", "A5", "B5", "D5"]
