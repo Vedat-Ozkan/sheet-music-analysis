@@ -342,7 +342,7 @@ def pair_slurs(part: ET.Element) -> None:
                 if element.find("chord") is None:
                     onset, time = time, time + _duration(element)
                 for notations in element.findall("notations"):
-                    ends += [((number, onset), slur.get("type") != "stop", element.findtext("staff"), element.findtext("voice"), notations, slur, len(ends))
+                    ends += [((number, onset, element.find("grace") is None), slur.get("type") != "stop", element.findtext("staff"), element.findtext("voice"), notations, slur, len(ends))
                              for slur in notations.findall("slur")]
     ends.sort(key=lambda end: end[:2])
     opened: list[tuple] = []
