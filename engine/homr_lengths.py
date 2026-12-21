@@ -202,9 +202,9 @@ def printed_metre(sign):
     return int(beats) * WHOLE // int(beat_type) if beats else None
 
 
-def estimated_metre(bars):
+def estimated_metre(bars, fewest):
     ways = [ways_to_read(bar) for bar in bars if is_solvable(bar) and not has(bar, *WHOLE_BAR_RESTS)]
-    if len(ways) < FEWEST_SURE_BARS:
+    if len(ways) < fewest:
         return None
     likely = {length for of_bar in ways for length in sorted(of_bar, key=lambda length: of_bar[length][0])[:3]}
 
@@ -279,7 +279,7 @@ def in_the_metre(chords, metre):
         signs = [symbol for chord in bars[0] for symbol in chord if symbol.rhythm.startswith(SIGN)]
         metre = printed_metre(signs[-1]) if signs else metre
         if metre is None:
-            if metre := estimated_metre(bars):
+            if metre := estimated_metre(bars, 1 if signs else FEWEST_SURE_BARS):
                 if not signs:
                     signs = [EncodedSymbol(f"{SIGN}/{8 if beats_are_three_eighths(bars, metre) else 4}")]
                     written.append(signs)

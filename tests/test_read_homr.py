@@ -364,31 +364,33 @@ def note(token, beam="_"):
     symbol.chances[0][solver.TOKENS[token]] = 20
     return [symbol]
 solver.MOST_FOR_A_BAR = {most_ways}
-bars = [chord for _ in range(6) for chord in (*[note(*one) for one in {notes}], [EncodedSymbol("barline")])]
+bars = [chord for _ in range({count}) for chord in (*[note(*one) for one in {notes}], [EncodedSymbol("barline")])]
 sign = [[EncodedSymbol({sign!r})]] if {sign!r} else []
 before = {before} and int({before} * solver.WHOLE)
 chords, metre = solver.in_the_metre(sign + bars, before)
 symbols = [symbol for chord in chords for symbol in chord]
-print(json.dumps(dict(metre=metre / solver.WHOLE, guessed=[s.rhythm for chord in chords for s in chord if getattr(s, "guessed", False)], signs=[s.rhythm for s in symbols if s.rhythm.startswith("time")],
+print(json.dumps(dict(metre=metre and metre / solver.WHOLE, guessed=[s.rhythm for chord in chords for s in chord if getattr(s, "guessed", False)], signs=[s.rhythm for s in symbols if s.rhythm.startswith("time")],
                       lengths=[s.rhythm for s in symbols if solver.is_timed(s)],
-                      costs=[float(s.cost_of_the_bar) for s in symbols if solver.is_timed(s)])))
+                      costs=[float(getattr(s, "cost_of_the_bar", 0)) for s in symbols if solver.is_timed(s)])))
 """
 
 
-def solved(sign=None, before=None, most_ways=20, notes=(("note_4",),) * 3) -> dict:
-    script = SOLVE.format(engine=str(read_homr.READ_IMAGES.parent), sign=sign, before=before, most_ways=most_ways, notes=notes)
+def solved(sign=None, before=None, most_ways=20, notes=(("note_4",),) * 3, count=6) -> dict:
+    script = SOLVE.format(engine=str(read_homr.READ_IMAGES.parent), sign=sign, before=before, most_ways=most_ways, notes=notes, count=count)
     return json.loads(subprocess.run([HOMR, "-c", script], capture_output=True, check=True).stdout)
 
 
 @with_homr
-@pytest.mark.parametrize("sign, before, metre, signs, guessed", [
-    (None, 0.5, 0.5, [], []), ("timeSignature2/4", 0.75, 0.5, ["timeSignature2/4"], []), ("timeSignature3/4", 0.5, 0.75, ["timeSignature3/4"], []),
-    ("timeSignature/4", 0.5, 0.75, ["timeSignature3/4"], ["timeSignature3/4"]), (None, None, 0.75, ["timeSignature3/4"], ["timeSignature3/4"]),
-], ids=["carried-on", "printed", "printed-anew", "printed-without-beats", "nothing-printed"])
-def test_bars_are_solved_and_doubted_in_the_metre_the_score_shows(sign, before, metre, signs, guessed):
-    read = solved(sign, before)
+@pytest.mark.parametrize("sign, before, count, metre, signs, guessed", [
+    (None, 0.5, 6, 0.5, [], []), ("timeSignature2/4", 0.75, 6, 0.5, ["timeSignature2/4"], []), ("timeSignature3/4", 0.5, 6, 0.75, ["timeSignature3/4"], []),
+    ("timeSignature/4", 0.5, 6, 0.75, ["timeSignature3/4"], ["timeSignature3/4"]), (None, None, 6, 0.75, ["timeSignature3/4"], ["timeSignature3/4"]),
+    ("timeSignature/4", 0.5, 2, 0.75, ["timeSignature3/4"], ["timeSignature3/4"]), (None, None, 3, None, [], []),
+], ids=["carried-on", "printed", "printed-anew", "printed-without-beats", "nothing-printed",
+        "printed-without-beats-over-two-bars", "nothing-printed-over-three-bars"])
+def test_bars_are_solved_and_doubted_in_the_metre_the_score_shows(sign, before, count, metre, signs, guessed):
+    read = solved(sign, before, count=count)
     assert (read["metre"], read["signs"], read["guessed"]) == (metre, signs, guessed)
-    assert all((cost == 0) == (metre == 0.75) for cost in read["costs"])
+    assert all((cost == 0) == (metre in (0.75, None)) for cost in read["costs"])
 
 
 def beamed(*tokens: str) -> list[tuple[str, str]]:

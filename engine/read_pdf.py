@@ -1621,7 +1621,7 @@ def _drop_restated_signs(part: ET.Element) -> None:
             for attributes in measure.findall("attributes"):
                 for sign in attributes.findall(tag):
                     state = [(child.tag, child.text) for child in sign]
-                    staff = sign.get("number")
+                    staff = sign.get("number", "1" if tag == "clef" else None)
                     if staff is None:
                         restated = whole == state and all(other == state for other in per_staff.values())
                         whole, per_staff = state, {number: state for number in per_staff}

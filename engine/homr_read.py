@@ -411,7 +411,7 @@ for place, image in enumerate(waiting, start=1):
             read = process_image(image, config, XmlGeneratorArguments(), meters)
         score = ET.parse(read, parser=ET.XMLParser(target=ET.TreeBuilder(insert_comments=True)))
         write_certainty(score)
-        if not any(metres.values()):
+        if not (time_signs.page or any(metres.values())):
             without_times(score)
         if time_signs.unmeasured:
             waiting[place:place] = pages_without_a_sign

@@ -495,6 +495,23 @@ def test_clean_drops_a_key_that_only_restates_the_current_one():
     assert clean(zipped(reading)).count(b"<key") == 1
 
 
+def test_clean_drops_a_clef_or_time_signature_a_new_page_only_states_again():
+    def bar(number, *signs):
+        clefs = "".join(f'<clef{f" number={chr(34)}{staff}{chr(34)}" if staff else ""}><sign>{sign}</sign><line>{line}</line></clef>'
+                        for staff, sign, line in signs if sign != "time")
+        time = "<time><beats>4</beats><beat-type>4</beat-type></time>" if any(sign == "time" for _, sign, _ in signs) else ""
+        rests = "".join(f"<note><rest/><duration>4</duration><voice>{staff}</voice><staff>{staff}</staff></note>{'<backup><duration>4</duration></backup>' if staff == 1 else ''}"
+                        for staff in (1, 2))
+        return f'<measure number="{number}"><attributes><divisions>1</divisions>{time}{clefs}</attributes>{rests}</measure>'
+    bars = [bar(1, (None, "time", 0), ("1", "G", 2), ("2", "F", 4)), bar(2, ("2", "G", 2)),
+            bar(3, (None, "time", 0), ("1", "G", 2), ("2", "G", 2)), bar(4, (None, "F", 4)), bar(5, ("2", "F", 4))]
+    score = ('<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>'
+             f'<part id="P1">{"".join(bars).replace("<attributes><divisions>1</divisions>", "<attributes><divisions>1</divisions><staves>2</staves>", 1)}</part></score-partwise>')
+    part = ET.fromstring(clean(zipped(score.encode()))).find("part")
+    assert [len(measure.findall("attributes/clef")) for measure in part.iter("measure")] == [2, 1, 0, 1, 1]
+    assert [len(measure.findall("attributes/time")) for measure in part.iter("measure")] == [1, 0, 0, 0, 0]
+
+
 def test_clean_keeps_the_home_key_returning_after_a_single_staff_key():
     raw = (Path(__file__).parent / "data/pdf_warnings/schubert_die_stadt_ly_raw.mxl").read_bytes()
     part = ET.fromstring(clean(raw)).findall("part")[1]
