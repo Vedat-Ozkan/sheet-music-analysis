@@ -22,7 +22,7 @@ TOLERANCE = Fraction(1, 96)
 CHORD_SYMBOL = re.compile(r"[A-G]|N\.?C\.?$")
 BEAT_DENOMINATOR = 96
 POSITION_DENOMINATOR = 960
-GUESSED_TIME = "guessed-time"
+GUESSED_TIME, CARRIED_TIME = "guessed-time", "carried-time"
 
 
 class PositionError(UserError):

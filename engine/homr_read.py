@@ -30,12 +30,12 @@ from homr.resize import calc_target_image_size
 from homr.staff_parsing import _assign_parts
 from homr.transformer.vocabulary import EncodedSymbol, _flatten_chords, _group_into_chords
 
-sys.path.append(os.path.dirname(__file__))
+sys.path += [os.path.dirname(__file__), os.path.dirname(os.path.dirname(__file__))]
 from homr_lengths import SIGN, has, in_the_metre, is_unmeasured, printed_metre, with_tuplets_doubted
 from number_places import number_in_picture
+from engine.score import CARRIED_TIME, GUESSED_TIME
 
 LEVEL_ENOUGH = 1
-GUESSED_TIME, CARRIED_TIME = "guessed-time", "carried-time"
 LEFT_OF_THE_MUSIC = 3
 SHORT_STAFF = 0.75
 STAFF_ENDS = 4
