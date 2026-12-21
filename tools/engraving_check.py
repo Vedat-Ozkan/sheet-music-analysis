@@ -16,6 +16,8 @@ from __future__ import annotations
 import argparse
 import json
 import re
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from engine.annotate import render
@@ -41,36 +43,6 @@ PIECES = {
     "dvorak-9-2": (MCTL + "dv2/sheet.xml", (5, 12)),
 }
 
-_layouts: list[PageLayout] = []
-_init, _text, _numerals = PageLayout.__init__, PageLayout._text, PageLayout._draw_harmonies
-
-
-def _watch_init(self, svg, *args, **kwargs):
-    _init(self, svg, *args, **kwargs)
-    self.source = svg
-    self.music = [box for system in self.systems for box in system.content]
-    self.labels = []
-    _layouts.append(self)
-
-
-def _watch_text(self, x, y, string, size, **kwargs):
-    box = _text(self, x, y, string, size, **kwargs)
-    if kwargs.get("fill") != "#ffffff" and not getattr(self, "in_numerals", False):
-        self.labels.append((string, box))
-    return box
-
-
-def _watch_numerals(self, *args, **kwargs):
-    self.in_numerals = True
-    try:
-        return _numerals(self, *args, **kwargs)
-    finally:
-        self.in_numerals = False
-
-
-PageLayout.__init__, PageLayout._text, PageLayout._draw_harmonies = _watch_init, _watch_text, _watch_numerals
-
-
 def _whole_label(drawing):
     def watched(layout, *args, **kwargs):
         layout.in_numerals = True
@@ -81,8 +53,32 @@ def _whole_label(drawing):
     return watched
 
 
-check_display._numeral = _whole_label(check_display._numeral)
-check_display._key = _whole_label(check_display._key)
+@contextmanager
+def watching() -> Iterator[list[PageLayout]]:
+    layouts: list[PageLayout] = []
+    init, text, numerals = PageLayout.__init__, PageLayout._text, PageLayout._draw_harmonies
+    numeral, key = check_display._numeral, check_display._key
+
+    def watch_init(self, svg, *args, **kwargs):
+        init(self, svg, *args, **kwargs)
+        self.source = svg
+        self.music = [box for system in self.systems for box in system.content]
+        self.labels = []
+        layouts.append(self)
+
+    def watch_text(self, x, y, string, size, **kwargs):
+        box = text(self, x, y, string, size, **kwargs)
+        if kwargs.get("fill") != "#ffffff" and not getattr(self, "in_numerals", False):
+            self.labels.append((string, box))
+        return box
+
+    PageLayout.__init__, PageLayout._text, PageLayout._draw_harmonies = watch_init, watch_text, _whole_label(numerals)
+    check_display._numeral, check_display._key = _whole_label(numeral), _whole_label(key)
+    try:
+        yield layouts
+    finally:
+        PageLayout.__init__, PageLayout._text, PageLayout._draw_harmonies = init, text, numerals
+        check_display._numeral, check_display._key = numeral, key
 
 
 def _touches(a: Box, b: Box, gap: float = 0.0) -> bool:
@@ -131,18 +127,18 @@ def check(name: str, tag: str, style: str = "current") -> dict:
     score = fetch(name, source) if isinstance(source, str) else source.read_bytes()
     annotations = AnnotationList.model_validate_json((EXAMPLES / f"{name}.json").read_text())
     annotations = annotations.model_copy(update={"style": style})
-    _layouts.clear()
-    page = render(score, annotations, measures=bars)
+    with watching() as layouts:
+        page = render(score, annotations, measures=bars)
     folder = OUT / tag
     folder.mkdir(parents=True, exist_ok=True)
     (folder / f"{name}.png").write_bytes(page.png(1))
     (folder / f"{name}.pdf").write_bytes(page.pdf())
-    return collisions(page.page_count)
+    return collisions(layouts[-page.page_count:])
 
 
-def collisions(page_count: int) -> dict:
+def collisions(pages: list[PageLayout]) -> dict:
     overlapping, tight = [], []
-    for layout in _layouts[-page_count:]:
+    for layout in pages:
         labels = layout.labels + layout.harmony_labels
         for i, (string, box) in enumerate(labels):
             others = layout.music + [other for j, (_, other) in enumerate(labels) if j != i]
@@ -150,8 +146,8 @@ def collisions(page_count: int) -> dict:
                 overlapping.append(string)
             elif any(_touches(box, other, LABEL_PAD / 2) for other in others):
                 tight.append(string)
-    music = [hit for layout in _layouts[-page_count :] for hit in music_collisions(layout.source)]
-    return {"labels": sum(len(layout.labels) + len(layout.harmony_labels) for layout in _layouts[-page_count:]), "overlapping": overlapping, "tight": tight, "music": music}
+    music = [hit for layout in pages for hit in music_collisions(layout.source)]
+    return {"labels": sum(len(layout.labels) + len(layout.harmony_labels) for layout in pages), "overlapping": overlapping, "tight": tight, "music": music}
 
 
 def main() -> None:
