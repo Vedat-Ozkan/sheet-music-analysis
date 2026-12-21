@@ -336,6 +336,8 @@ def rectify(img, sy, scale, xa, xb):
 
 
 STRETCH_SAMPLES = 3
+TWIN_MOST = 0.85
+SAMPLE_GAP = 0.75
 
 
 def ledger_steps(ink, cx, out, edge, sign):
@@ -354,7 +356,7 @@ def _one_per_head(heads):
     kept = []
     for h in heads:
         twin = next((o for o in kept if o['shape'][0] == h['shape'][0] and o['staff'] == h['staff'] and abs(o['step'] - h['step']) < 0.8
-                     and abs(o['x'] - h['x']) > 0.4 * S), None)
+                     and 0.4 * S < abs(o['x'] - h['x']) < TWIN_MOST * S), None)
         if twin:
             twin['step'] = (twin['step'] + h['step']) / 2
         else:
@@ -370,7 +372,7 @@ def find_heads(R, bottoms):
     stems = cv2.morphologyEx((small < 0.85).astype(np.uint8), cv2.MORPH_OPEN, np.ones((30, 1), np.uint8))
     n, lab, stat, _ = cv2.connectedComponentsWithStats(core)
     heads, usual = [], np.median([a for _, _, w, h, a in stat[1:] if 8 <= h <= 20 and w <= 24] or [0])
-    stretch = []
+    stretch = {}
     for k, (x, y, w, h, area) in enumerate(stat[1:], 1):
         if h < 8 or w > 44 or w > 24 and h < 18 or h <= 20 and area < 0.7 * usual:
             continue
@@ -387,15 +389,15 @@ def find_heads(R, bottoms):
                     out = step - 8 if step > 4 else -step
                     seen = ledger_steps(ink, int(cx), out, bottoms[j] / 2 - (4 * s if step > 4 else 0), -1 if step > 4 else 1) if out > 1.5 else None
                     counted = seen is not None and abs(seen - out) < 1.3
-                    if counted:
-                        stretch.append(seen / out)
+                    if counted and abs(seen - out) < SAMPLE_GAP:
+                        stretch.setdefault((j, step > 4), []).append(seen / out)
                     heads.append(dict(x=2 * cx, y=2 * cy, staff=j, step=8 + (seen if counted else out) if step > 4 else -(seen if counted else out),
                                       loose=out > 1.5 and not counted, out=out, above=step > 4, shape=(k, len(heads))))
-    if len(stretch) >= STRETCH_SAMPLES:
-        for h in heads:
-            if h['loose']:
-                out = h['out'] * float(np.median(stretch))
-                h['step'] = 8 + out if h['above'] else -out
+    for h in heads:
+        found = stretch.get((h['staff'], h['above']), [])
+        if h['loose'] and len(found) >= STRETCH_SAMPLES:
+            out = h['out'] * float(np.median(found))
+            h['step'] = 8 + out if h['above'] else -out
     heads = _one_per_head(heads)
     for h in heads:
         r = round(h['step'])

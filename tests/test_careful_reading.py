@@ -2022,19 +2022,35 @@ def test_the_tool_counts_flats_printed_close_together_in_a_key_signature(tmp_pat
     assert [notetool.printed_key(image, system) for system in systems] == ["6b"] * 4
 
 
-def test_the_tool_finds_each_head_of_a_chord_whose_heads_run_together_above_the_staff(tmp_path):
-    scan = DATA / "users/debussy-la-plus-que-lente-durand-scan.pdf"
+BENCHMARK_SCANS = Path("/home/kema/sheet-music-gate/homr-prod-2026-12-15/final-test/pieces")
+
+
+def _measured_pitches(tmp_path, scan, page_index, system_index, staff, x0, x1, clef):
     if not scan.exists():
-        pytest.skip("the user's scan is kept out of the repository")
+        pytest.skip("the scan is kept out of the repository")
     import pypdfium2
     sys.path.insert(0, str(Path(__file__).parents[1] / "kit"))
     import notetool
     page = tmp_path / "page.png"
-    pypdfium2.PdfDocument(str(scan))[2].render(scale=300 / 72).to_pil().convert("L").save(page)
+    pypdfium2.PdfDocument(str(scan))[page_index].render(scale=300 / 72).to_pil().convert("L").save(page)
     image, systems = notetool.analyse(str(page))
-    system = systems[4]
+    system = systems[system_index]
     pad = int(system["sp"])
     flat, xs, _, bottoms = notetool.rectify(image, system, notetool.S, max(0, system["x0"] - pad), min(image.shape[1], system["x1"] + pad))
-    chord = [notetool.pitch(round(head["step"]), "G") for head in notetool.find_heads(flat, bottoms)
-             if head["staff"] == 0 and 400 < xs[min(int(head["x"]), len(xs) - 1)] < 520]
-    assert sorted(chord) == ["B5", "C6", "E5", "E6", "G5"]
+    return sorted(notetool.pitch(round(head["step"]), clef) for head in notetool.find_heads(flat, bottoms)
+                  if head["staff"] == staff and x0 < xs[min(int(head["x"]), len(xs) - 1)] < x1)
+
+
+def test_the_tool_finds_each_head_of_a_chord_whose_heads_run_together_above_the_staff(tmp_path):
+    chord = _measured_pitches(tmp_path, DATA / "users/debussy-la-plus-que-lente-durand-scan.pdf", 2, 4, 0, 400, 520, "G")
+    assert chord == ["B5", "C6", "E5", "E6", "G5"]
+
+
+def test_the_tool_keeps_both_heads_of_a_second_on_either_side_of_the_stem(tmp_path):
+    chord = _measured_pitches(tmp_path, BENCHMARK_SCANS / "liszt-orage.pdf", 1, 0, 1, 2240, 2310, "F")
+    assert chord == ["A2", "B2", "C2", "C3", "D2", "F2"]
+
+
+def test_a_ledger_line_hidden_under_a_head_does_not_move_the_other_notes_beyond_the_staff(tmp_path):
+    notes = _measured_pitches(tmp_path, BENCHMARK_SCANS / "liszt-chapelle.pdf", 1, 0, 1, 300, 1260, "F")
+    assert notes == ["B3"] * 15 + ["E4"] * 15 + ["G3"] * 15
