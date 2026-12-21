@@ -5,6 +5,8 @@ What changed for users, newest first. Numbers in brackets are entries in `docs/e
 ## Unreleased
 
 - Not released yet: you can ask for a clean copy of your score, newly drawn with no analysis on it, with PDF, MusicXML and MIDI downloads. When it is not clear whether you want a copy or the analysis, the chat asks; before, a request for a plain copy was refused. Bars that may be misread are shaded on the card only; the downloaded page names them in a line at its foot. For a copy made from a PDF, scan or photo, you are told what may be missing [347].
+- Not released yet: when none of the marks of an analysis would be on the page, for example because they belong to other bars, you no longer get a page without marks; the chat is told why and can ask what you want [347].
+- Not released yet: when you ask for some bars only, the chat also names bars that may be misread elsewhere in the MusicXML file, which always holds the whole score; the card speaks only of the shaded bars it shows [347].
 - Not released yet: pages with a single line of music, such as songs, chants and solo parts, are read in more cases; before, some were refused because few bar lines showed that the lines do not belong together [334].
 - Not released yet: in a scan of more than one page, no clef or time signature is drawn again in the middle of a line where a new page begins; a scan of only a few bars gets no invented time signature, and its note lengths stay as printed [334].
 - Not released yet: music without a time signature, such as chant, keeps its printed note lengths and gets no invented time signature, and correct bars are no longer shaded for it [334].
