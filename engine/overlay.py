@@ -1439,12 +1439,19 @@ class PageLayout:
 
     def room_needs(self) -> dict[str, float]:
         needs: dict[str, float] = {}
-        for _, number, box in self.level_marks:
-            for measure in self.systems[number].measures:
-                room = measure.rooms.get(1)
-                if room and measure.x1 > box.x + MARK_GAP and measure.x0 < box.right - MARK_GAP:
-                    needs[measure.id] = max(needs.get(measure.id, 0.0), room.bottom - box.y + LABEL_PAD)
+        for system in self.systems:
+            roomed = [measure for measure in system.measures if 1 in measure.rooms]
+            if not roomed:
+                continue
+            base = min(roomed, key=lambda measure: measure.rooms[1].bottom)
+            tops = [box.y for _, number, box in self.level_marks if number == system.index]
+            if tops and base.rooms[1].bottom - min(tops) + LABEL_PAD > base.rooms[1].height:
+                needs[base.id] = base.rooms[1].bottom - min(tops) + LABEL_PAD
         return needs
+
+    def marks_above_room(self) -> bool:
+        return any(box.y < min(measure.rooms[1].y for measure in self.systems[number].measures if 1 in measure.rooms)
+                   for _, number, box in self.level_marks if any(1 in measure.rooms for measure in self.systems[number].measures))
 
     def top_staves(self) -> dict[str, int]:
         return {measure.id: min(staff for other in system.measures for staff in other.numbered)

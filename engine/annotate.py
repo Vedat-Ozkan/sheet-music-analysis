@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import math
 import re
 from collections.abc import Callable
@@ -22,6 +23,7 @@ ONE_PAGE_HEIGHT = 60000
 UNIT = 10
 PAGE_HEIGHT = round(VEROVIO_OPTIONS["pageWidth"] * PAPER[1] / PAPER[0])
 SIDE_MARGIN = 50
+log = logging.getLogger(__name__)
 PRINT_MARGIN = 130
 PRINT_RIGHT_MARGIN = 70
 FOOT_MARGIN = 70
@@ -38,6 +40,7 @@ HALF_SPACE = 90
 SPACER_OVERLAP = {True: 0, False: 460}
 POINT = 31
 ROOM_LINE = 390
+ROOM_CORRECTIONS = 2
 ROOM_LINE_SIZE = 10
 ROOM_TOP_SIZE = 16
 TOP_ROOM = re.compile(r'<tempo\b(?=[^>]*type="analysis-room top-room")[^>]*\bstaff="(?P<staff>\d+)".*?</tempo>', flags=re.S)
@@ -562,10 +565,14 @@ def _fit_marks(toolkit, relayout, index: ScoreIndex, page_svg, annotations: Anno
         mei = _with_rooms(mei, tops, {})
         relayout(mei)
         layouts = drawn()
-    needs = {measure_id: need for layout in layouts for measure_id, need in layout.room_needs().items()}
-    fitted = _with_rooms(mei, tops, needs)
-    if fitted != mei:
-        relayout(fitted)
+    for correction in range(ROOM_CORRECTIONS):
+        needs = {measure_id: need for layout in layouts for measure_id, need in layout.room_needs().items()}
+        if not needs:
+            break
+        if correction:
+            log.info("marks refitted once more on %s pages, %d rooms still short", output, len(needs))
+        mei = _with_rooms(mei, tops, needs)
+        relayout(mei)
         layouts = drawn()
     moved = _line_starts(layouts) != lines
     output_checks.report(output_checks.MARKS_FIT, [number for number, layout in enumerate(layouts, 1) if moved or output_checks.marks_unfitted(layout)], output)
