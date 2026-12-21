@@ -23,9 +23,6 @@ A_1024TH_NOTE = 1 / 256
 SAME_COLUMN = 20
 BESIDE = 0.8
 HALF_SPACE = 90
-OFF_THE_COLUMN_A_THIRD_AWAY = {DEBUSSY, "awkward/kinkel-op8-5-trennung-reading.musicxml", "movements/choral-songs-02-invalid-page-3.mxl",
-                               "pdf_warnings/kinkel_trennung_variant0.mxl", "pdf_warnings/haydn_she_never_told_variant0.mxl",
-                               "pdf_warnings/haydn_she_never_told_variant1.mxl", "pdf_warnings/haydn_she_never_told_variant2.mxl"}
 
 
 def read(name):
@@ -90,17 +87,27 @@ def stem_of(group):
     return next((_box(part) for part in group if part.get("class") == "stem"), None)
 
 
-def overlapping(svg, times):
+def together(svg, times):
     for staff in ET.fromstring(svg).iter(f"{SVG}g"):
         voices = [[note for note in drawn_notes(layer) if note[0] in times] for layer in staff if layer.get("class") == "layer"]
         for one, other in combinations(voices, 2):
-            for (first, first_box, first_stem, first_up, first_beamed), (second, second_box, second_stem, second_up, second_beamed) in product(one, other):
-                (start, end), (other_start, other_end) = times[first], times[second]
-                longer_beamed = first_beamed if end - start > other_end - other_start else second_beamed
-                if start == pytest.approx(other_start) and end != pytest.approx(other_end) and not longer_beamed and (
-                        crowded(first_box, second_box, BESIDE * min(first_box.right - first_box.left, second_box.right - second_box.left))
-                        or first_stem and second_stem and first_up == second_up and crowded(first_stem, second_stem, HALF_SPACE)):
-                    yield first, second
+            yield from ((first, second) for first, second in product(one, other) if times[first[0]][0] == pytest.approx(times[second[0]][0]))
+
+
+def overlapping(svg, times):
+    for (first, first_box, first_stem, first_up, first_beamed), (second, second_box, second_stem, second_up, second_beamed) in together(svg, times):
+        (start, end), (other_start, other_end) = times[first], times[second]
+        longer_beamed = first_beamed if end - start > other_end - other_start else second_beamed
+        if end != pytest.approx(other_end) and not longer_beamed and (
+                crowded(first_box, second_box, BESIDE * min(first_box.right - first_box.left, second_box.right - second_box.left))
+                or first_stem and second_stem and first_up == second_up and crowded(first_stem, second_stem, HALF_SPACE)):
+            yield first, second
+
+
+def off_the_column(svg, times):
+    for (first, first_box, first_stem, first_up, _), (second, second_box, second_stem, second_up, _) in together(svg, times):
+        if not (first_stem and second_stem and first_up == second_up) and abs(first_box.middle - second_box.middle) > 1.5 * HALF_SPACE and crowded(first_box, second_box, BESIDE * min(first_box.right - first_box.left, second_box.right - second_box.left)):
+            yield first, second
 
 
 def crowded(one, other, apart):
@@ -108,11 +115,15 @@ def crowded(one, other, apart):
 
 
 @pytest.mark.parametrize("name", SCORES)
-def test_a_longer_note_on_its_own_stands_clear_of_the_shorter_one_beside_it(name, monkeypatch, request):
-    if name in OFF_THE_COLUMN_A_THIRD_AWAY:
-        request.applymarker(pytest.mark.xfail(reason="heads of two voices a third apart are set part of a head off the column; the longer note does not step aside", strict=True))
+def test_a_longer_note_on_its_own_stands_clear_of_the_shorter_one_beside_it(name, monkeypatch):
     times = sounding(load_toolkit(read(name)))
     assert not [(number, pair) for number, layout in enumerate(drawn_pages(monkeypatch, read(name), []), 1) for pair in overlapping(layout.source, times)]
+
+
+@pytest.mark.parametrize("name", SCORES)
+def test_heads_a_third_or_more_apart_with_stems_apart_share_a_column_or_stand_beside(name, monkeypatch):
+    times = sounding(load_toolkit(read(name)))
+    assert not [(number, pair) for number, layout in enumerate(drawn_pages(monkeypatch, read(name), []), 1) for pair in off_the_column(layout.source, times)]
 
 
 def sounding(toolkit):
