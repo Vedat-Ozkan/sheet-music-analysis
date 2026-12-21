@@ -678,7 +678,10 @@ def _balance_systems(toolkit, index: ScoreIndex, measures: tuple[int, int] | Non
     mei = break_before(mei, line_starts)
     toolkit.setOptions({"breaks": "smart" if measures else "line", "breaksSmartSb": 0.3, "minLastJustification": 0})
     _lay_out(toolkit, mei, index, measures)
-    if measures and [system.measures[0].id for system in PageLayout(toolkit.renderToSVG(1), index).systems[1:]] != line_starts:
+    engraved = PageLayout(toolkit.renderToSVG(1), index).systems
+    faulty = any(len(system.measures) == 1 for system in engraved[:-1]) or any(
+        sum(width.get(measure.id, 0.0) for measure in system.measures) > line * MISJUDGED_LINE for system in engraved)
+    if measures and faulty and [system.measures[0].id for system in engraved[1:]] != line_starts:
         toolkit.setOptions({"breaks": "line"})
         _lay_out(toolkit, mei, index, measures)
 
