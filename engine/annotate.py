@@ -254,8 +254,9 @@ def render(
         options = toolkit.getOptions()
         larger = output_checks.tallest_system(printed) / (height - shift - options["pageMarginBottom"] * UNIT)
         if larger > 1:
-            toolkit.setOptions({"pageWidth": round(options["pageWidth"] * larger), "pageHeight": round(options["pageHeight"] * larger),
-                                "scale": options["scale"] / larger})
+            scale = max(1, math.floor(options["scale"] / larger))
+            toolkit.setOptions({"pageWidth": round(options["pageWidth"] * options["scale"] / scale),
+                                "pageHeight": round(options["pageHeight"] * options["scale"] / scale), "scale": scale})
             toolkit.redoLayout()
             printed = draw_pages()
             toolkit.setOptions({key: options[key] for key in ("pageWidth", "pageHeight", "scale")})
