@@ -74,7 +74,8 @@ def test_a_mostly_doubtful_reading_opens_the_reply_with_a_warning(monkeypatch, t
 
     result = anyio.run(call)
     text = " ".join(part.text for part in result.content if part.type == "text")
-    shaded = len(result.structured_content["shaded_bars"])
+    shaded = len(anyio.run(app.shaded_bars, text.split()[1]))
+    assert 0 < len(result.structured_content["shaded_bars"]) < shaded
     assert f'Warning for the user: "Much of this reading is doubtful: {shaded} of its 16 bars' in text
     assert text.index("Much of this reading is doubtful") < text.index("Note for the user about the reading")
 
