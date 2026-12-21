@@ -42,6 +42,28 @@ def test_a_drawing_after_a_check_is_not_kept(chopin, chopin_annotations, tmp_pat
     assert not [layout for layout in gc.get_objects() if isinstance(layout, PageLayout)]
 
 
+def test_the_engraving_check_looks_at_the_pages_kept_when_the_fit_rolls_back(tmp_path, monkeypatch):
+    from engine import annotate
+    from tools import engraving_check
+    score, examples = tmp_path / 'chopin.mxl', tmp_path / 'examples'
+    score.write_bytes((ROOT / PIECES['chopin'][0]).read_bytes())
+    examples.mkdir()
+    (examples / 'chopin.json').write_text((ROOT / PIECES['chopin'][1]).read_text())
+    monkeypatch.setattr(engraving_check, 'OUT', tmp_path)
+    monkeypatch.setattr(engraving_check, 'EXAMPLES', examples)
+    monkeypatch.setitem(engraving_check.PIECES, 'chopin', (score, (1, 8)))
+    line_starts = annotate._line_starts
+    asked = []
+    monkeypatch.setattr(annotate, '_line_starts', lambda layouts: asked.append(1) or [*line_starts(layouts), len(asked)])
+    delivered, checked = [], []
+    check_drawing = annotate.output_checks.check_drawing
+    monkeypatch.setattr(annotate.output_checks, 'check_drawing',
+                        lambda layouts, output, analysed: (delivered.extend(layouts) if output == 'card' else None, check_drawing(layouts, output, analysed)))
+    collisions = engraving_check.collisions
+    monkeypatch.setattr(engraving_check, 'collisions', lambda pages: (checked.extend(pages), collisions(pages))[1])
+    engraving_check.check('chopin', 'rolled-back')
+    assert len(asked) > 1 and delivered and list(map(id, checked)) == list(map(id, delivered))
+
 def normal_height(name):
     score, annotations, *_ = passage(name)
     return Image.open(io.BytesIO(render(score, annotations, measures=(1, 8)).png())).height
