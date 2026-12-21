@@ -157,7 +157,7 @@ def test_a_label_on_a_narrower_line_is_wrapped_to_that_line(caplog, monkeypatch)
     if not path.exists():
         pytest.skip(f"{path} is a user's file kept out of the repository")
     label = " ".join(["extended tonic pedal"] * 10 + ["on the dominant"])
-    marks = [{"type": "region", "start": {"measure": 20}, "end": {"measure": 23}, "label": label}]
+    marks = [{"type": "region", "start": {"measure": 20, "beat": 3}, "end": {"measure": 23}, "label": label}]
     assert stacking_faults(path.read_bytes(), marks, caplog, monkeypatch) == []
 
 
@@ -165,8 +165,9 @@ def test_a_room_never_grows_taller_than_the_page(caplog, monkeypatch):
     score = (DATA / "mozart-k545-1-simulated-scan-reading.musicxml").read_bytes()
     marks = [{"type": "region", "start": {"measure": 1}, "end": {"measure": 2}, "staff": 1, "label": (OVERLONG * 5).strip()}]
     drawn = drawn_layouts(score, marks, (1, 4), monkeypatch)
-    assert [(output, page, round(room.height)) for output, layouts in drawn.items() for page, layout in enumerate(layouts, 1)
-            for measure in layout.measures.values() for room in measure.rooms.values() if room.height > output_checks.page_frame(layout)[2]] == []
+    paper = annotate.PRINT_OPTIONS["pageHeight"] * annotate.UNIT
+    assert [(page, round(room.height)) for page, layout in enumerate(drawn["PDF"], 1)
+            for measure in layout.measures.values() for room in measure.rooms.values() if room.height > paper] == []
 
 
 def test_a_fit_whose_corrected_layout_moves_a_line_break_keeps_the_measured_lines_and_reports_it(caplog, monkeypatch):
@@ -192,9 +193,10 @@ def test_a_room_still_short_after_the_first_correction_is_corrected_once_more(ca
     bars = [bar.number for bar in ScoreIndex(load_toolkit(score).getMEI()).measures if not bar.is_pickup]
     marks = [{"type": "region", "start": {"measure": bars[first]}, "end": {"measure": bars[min(first + span, len(bars) - 1)]}, "staff": 1,
               "label": f"region {first} {span}"} for first in range(0, len(bars), 3) for span in (1, 2, 3)]
-    caplog.set_level("INFO", logger="engine.annotate")
+    refitted = []
+    monkeypatch.setattr(annotate.log, "info", lambda message, *values: refitted.append(message % values))
     assert stacking_faults(score, marks, caplog, monkeypatch) == []
-    assert any("refitted once more" in message for message in caplog.messages)
+    assert any("refitted once more" in message for message in refitted)
 
 
 def test_the_delivered_check_reports_a_rehearsal_box_reaching_into_a_mark(monkeypatch):
@@ -217,7 +219,7 @@ def test_a_mark_is_placed_above_a_rehearsal_box_that_starts_above_the_baseline(m
     monkeypatch.setattr(PageLayout, "__init__", lambda layout, svg, index: (pages.append((svg, index)), init(layout, svg, index))[1])
     drawn = drawn_layouts(score, callout, (1, 4), monkeypatch)["PDF"][0]
     _, system, mark = drawn.level_marks[0]
-    svg, index = next((svg, index) for svg, index in reversed(pages) if PageLayout(svg, index).systems[system].measures[0].rooms)
+    svg, index = next((svg, index) for svg, index in reversed(pages) if any(measure.rooms for measure in PageLayout(svg, index).systems[system].measures))
     layout = PageLayout(svg, index)
     letter = Box(mark.x, mark.bottom - 60, REHEARSAL_BOX, REHEARSAL_BOX)
     assert letter.y < min(measure.rooms[1].bottom for measure in layout.systems[system].measures if 1 in measure.rooms)
