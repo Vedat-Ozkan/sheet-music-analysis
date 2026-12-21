@@ -1397,8 +1397,9 @@ class PageLayout:
         if staff == 1 and rooms:
             top, bottom = min(room.y for room in rooms), min(room.bottom for room in rooms)
             engraved = self._engraved.get(system.index, len(content))
-            return min([bottom] + [box.y for number, box in enumerate(content) if box.y < bottom and (number >= engraved or box.bottom > top)
-                                   and any(1 in m.rooms and m.x0 < box.right and box.x < m.x1 for m in system.measures)])
+            return min([bottom] + [box.y for number, box in enumerate(content) if box.y < bottom
+                                   and any(1 in m.rooms and m.x0 < box.right and box.x < m.x1 and (number >= engraved or m.rooms[1].y <= box.y < m.rooms[1].bottom)
+                                           for m in system.measures)])
         if not measures or any(staff not in m.numbered for m in measures):
             return system.top(x0, x1, content)
         line = min(m.numbered[staff].y for m in measures)
@@ -1419,7 +1420,7 @@ class PageLayout:
             for measure in self.systems[system_index].measures:
                 room = measure.rooms.get(1)
                 if room and measure.x1 > box.x + MARK_GAP and measure.x0 < box.right - MARK_GAP and box.y < room.y:
-                    short[measure.id] = max(short.get(measure.id, 0.0), room.y - box.y)
+                    short[measure.id] = max(short.get(measure.id, 0.0), room.y + LABEL_PAD - box.y)
         return short
 
     def top_staves(self) -> dict[str, int]:

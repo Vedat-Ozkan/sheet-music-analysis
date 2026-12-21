@@ -9,7 +9,7 @@ from xml.sax.saxutils import escape
 from engine import notation, rests, slurs, stacked_voices, tint
 from engine.errors import UserError
 from engine.annotations import Alternative, AnnotationList, Cadence, Callout, Harmony, NoteRef, NonChordTone, Phrase, Position, Region, VoiceLeading
-from engine.overlay import Levels, MeasureGeometry, PageLayout, System, level_staff, levels_above
+from engine.overlay import LABEL_PAD, Levels, MeasureGeometry, PageLayout, System, level_staff, levels_above
 from engine import output_checks
 from engine.render import PAPER, VEROVIO_OPTIONS, Engraving, RememberedPages, check_range, incoming_ties, load_toolkit, score_index, shorten_ties
 from engine.score import Measure, PositionError, ScoreIndex
@@ -37,7 +37,7 @@ WIDEST_SPACING = 16
 HALF_SPACE = 90
 SPACER_OVERLAP = {True: 0, False: 460}
 POINT = 31
-ROOM_ROUNDS = 3
+ROOM_ROUNDS = 4
 TOP_ROOM = re.compile(r'<tempo\b[^>]*type="analysis-room top-room"[^>]*\bstaff="(?P<staff>\d+)"[^>]*>\s*<rend\b[^>]*\bfontsize="(?P<size>[\d.]+)pt"')
 LABEL_ON_BEAT_1 = re.compile(r'<harm\b(?=[^>]*\btstamp="1")[^>]*\btype="analysis-room"')
 
@@ -532,7 +532,7 @@ def _room_heights(annotations: AnnotationList, levels: Levels) -> dict[tuple[str
         for segment in levels.covered.get(id(mark), []):
             place = segment, level_staff(mark)
             highest[place] = max(highest.get(place, 0), levels.level[id(mark)])
-    return {(segment, staff): levels.below(staff, level + 1) for (segment, staff), level in highest.items()}
+    return {(segment, staff): levels.below(staff, level + 1) + LABEL_PAD for (segment, staff), level in highest.items()}
 
 
 def _fit_rooms(toolkit, relayout, index: ScoreIndex, page_svg, annotations: AnnotationList, view: str, role: str | None) -> Levels:
@@ -546,20 +546,28 @@ def _fit_rooms(toolkit, relayout, index: ScoreIndex, page_svg, annotations: Anno
         for layout in layouts:
             layout.draw(annotations, view, role, levels)
         clashes = frozenset().union(*(layout.clashes() for layout in layouts)) - apart
-        for layout in layouts:
-            for measure_id, short in layout.room_shortfall().items():
-                extra[measure_id] = extra.get(measure_id, 0.0) + short
+        tops = {measure_id: staff for layout in layouts for measure_id, staff in layout.top_staves().items()}
+        mei = toolkit.getMEI()
+        if all(_room_staff(mei, measure_id) in (None, staff) for measure_id, staff in tops.items()):
+            for layout in layouts:
+                for measure_id, short in layout.room_shortfall().items():
+                    extra[measure_id] = extra.get(measure_id, 0.0) + short
         if clashes:
             apart |= clashes
             levels = levels_above(annotations, index, apart)
-        tops = {measure_id: staff for layout in layouts for measure_id, staff in layout.top_staves().items()}
         rooms = {segment: (tops.get(segment, 1), height + extra.get(segment, 0.0))
                  for (segment, staff), height in _room_heights(annotations, levels).items() if staff == 1}
-        mei = _with_rooms(toolkit.getMEI(), rooms)
+        mei = _with_rooms(mei, rooms)
         if mei is None:
             return levels
         relayout(mei)
     return levels
+
+
+def _room_staff(mei: str, measure_id: str) -> int | None:
+    start = mei.find(f'xml:id="{measure_id}"')
+    room = TOP_ROOM.search(mei, start, mei.index("</measure>", start)) if start >= 0 else None
+    return int(room["staff"]) if room else None
 
 
 def _with_rooms(mei: str, rooms: dict[str, tuple[int, float]]) -> str | None:
