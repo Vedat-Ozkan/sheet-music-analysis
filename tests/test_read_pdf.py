@@ -21,7 +21,7 @@ from engine import tint
 from engine.overlay import Box, PageLayout
 from engine.performance import marked_index
 from engine.missing_staves import printed_staves, read_staves, systems_without_a_staff
-from engine.read_pdf import MOST_DRAWN_PIXELS, MUSIC_LOOKAHEAD, has_staves, pages_to_read, unread_pages, drawn_pixels, enlarged_for_interline, file_facts, is_scan, page_width_height, without_oversize_pages, text_meaning, PREVIEW_OPTIONS, SETTINGS, AudiverisRun, RawReading, ReadError, ScanTooSmall, audiveris_facts, audiveris_options, audiveris_read, bars_without_a_staff, clean, join_movements, notice, number_bars, open_pdf, preview, problem_spots, _problem_spots, read_pdf, uses_leland, without_slurs
+from engine.read_pdf import CARRIED_TIME, MOST_DRAWN_PIXELS, MUSIC_LOOKAHEAD, has_staves, pages_to_read, unread_pages, drawn_pixels, enlarged_for_interline, file_facts, is_scan, page_width_height, without_oversize_pages, text_meaning, PREVIEW_OPTIONS, SETTINGS, AudiverisRun, RawReading, ReadError, ScanTooSmall, audiveris_facts, audiveris_options, audiveris_read, bars_without_a_staff, clean, join_movements, notice, number_bars, open_pdf, preview, problem_spots, _problem_spots, read_pdf, uses_leland, without_slurs
 from engine.render import engrave, load_toolkit, noteless_beams
 from engine.score import ScoreIndex
 from engine.triplets import infer_triplets
@@ -378,20 +378,26 @@ def test_clean_drops_a_key_that_only_restates_the_current_one():
     assert clean(zipped(reading)).count(b"<key") == 1
 
 
-def test_clean_drops_a_clef_or_time_signature_stated_again_but_keeps_a_time_signature_after_a_double_bar():
-    def bar(number: int, time: str, clefs: str, barline: str = "") -> str:
+def test_clean_drops_a_clef_stated_again_and_a_time_signature_only_when_the_reader_carried_it_over():
+    def bar(number: int, time: str, clefs: str = "") -> str:
         rests = "".join(f"<note><rest/><duration>4</duration><voice>{staff}</voice><staff>{staff}</staff></note>" for staff in (1, 2))
         return (f'<measure number="{number}"><attributes><divisions>1</divisions>{time}{clefs}</attributes>'
-                f'{rests.replace("</note><note>", "</note><backup><duration>4</duration></backup><note>")}{barline}</measure>')
-    cut, plain = ('<time symbol="cut"><beats>2</beats><beat-type>2</beat-type></time>', "<time><beats>2</beats><beat-type>2</beat-type></time>")
+                f'{rests.replace("</note><note>", "</note><backup><duration>4</duration></backup><note>")}</measure>')
+
+    def time(carried: bool, inside: str = "", symbol: str = "") -> str:
+        return f'<time{f" id={chr(34)}{CARRIED_TIME}-2-P1-1{chr(34)}" if carried else ""}{symbol}><beats>2</beats><beat-type>2</beat-type>{inside}</time>'
+
+    def counted_as(beats: int) -> str:
+        return f"<interchangeable><time-relation>equals</time-relation><beats>{beats}</beats><beat-type>4</beat-type></interchangeable>"
     treble, bass = '<clef number="1"><sign>G</sign><line>2</line></clef>', '<clef number="2"><sign>F</sign><line>4</line></clef>'
-    double = '<barline location="right"><bar-style>light-light</bar-style></barline>'
-    bars = [bar(1, cut, treble + bass), bar(2, plain, "<clef><sign>G</sign><line>2</line></clef>"), bar(3, plain, bass, double), bar(4, plain, bass)]
+    bars = [bar(1, time(False, symbol=' symbol="cut"'), treble + bass), bar(2, time(True), "<clef><sign>G</sign><line>2</line></clef>"),
+            bar(3, time(True), bass), bar(4, time(False), bass), bar(5, time(True, counted_as(2))), bar(6, time(True, counted_as(3))),
+            bar(7, time(True, counted_as(3)))]
     score = ('<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>'
              f'<part id="P1">{"".join(bars).replace("</divisions>", "</divisions><staves>2</staves>", 1)}</part></score-partwise>')
     part = ET.fromstring(clean(zipped(score.encode()))).find("part")
-    assert [len(measure.findall("attributes/time")) for measure in part.iter("measure")] == [1, 1, 0, 1]
-    assert [len(measure.findall("attributes/clef")) for measure in part.iter("measure")] == [2, 0, 0, 0]
+    assert [len(measure.findall("attributes/time")) for measure in part.iter("measure")] == [1, 1, 0, 1, 1, 1, 0]
+    assert [len(measure.findall("attributes/clef")) for measure in part.iter("measure")] == [2, 0, 0, 0, 0, 0, 0]
 
 
 def test_clean_keeps_the_home_key_returning_after_a_single_staff_key():

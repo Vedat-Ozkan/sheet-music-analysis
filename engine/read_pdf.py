@@ -80,7 +80,7 @@ INSTRUMENT_NAMES = sorted({kind().instrumentName for _, kind in inspect.getmembe
 SAME_BAR_WIDTH = 0.02
 PICKUP_SPREAD = 1 / 3
 ASSUMED_PICKUP, GUESSED_METRE = "assumed-pickup", "guessed-metre"
-GUESSED_TIME = "guessed-time"
+GUESSED_TIME, CARRIED_TIME = "guessed-time", "carried-time"
 DOUBTFUL, UNREAD_STAFF = "doubtful", "unread-staff"
 DOUBLE_BARS = {"light-light", "light-heavy", "heavy-light", "heavy-heavy"}
 _SWITCH = "org.audiveris.omr.sheet.ProcessingSwitches."
@@ -1475,9 +1475,8 @@ def _advance(element: ET.Element) -> int:
 
 def _drop_restated_signs(part: ET.Element) -> None:
     for tag in ("key", "clef", "time"):
-        whole, per_staff, after_a_double_bar = None, {}, False
+        whole, per_staff = None, {}
         for measure in part.iter("measure"):
-            section_starts = tag == "time" and (after_a_double_bar or _double_bar(measure, "left"))
             for attributes in measure.findall("attributes"):
                 for sign in attributes.findall(tag):
                     state = _meaning(sign)
@@ -1488,19 +1487,15 @@ def _drop_restated_signs(part: ET.Element) -> None:
                     else:
                         restated = per_staff.get(staff, whole) == state
                         per_staff[staff] = state
-                    if restated and not section_starts:
+                    if restated and (tag != "time" or sign.get("id", "").startswith(CARRIED_TIME)):
                         attributes.remove(sign)
                 if len(attributes) == 0:
                     measure.remove(attributes)
-            after_a_double_bar = _double_bar(measure, "right")
 
 
-def _meaning(sign: ET.Element) -> list[tuple[str, str | None]]:
-    return sorted((name, value) for name, value in sign.attrib.items() if name not in ("number", "id")) + [(child.tag, child.text) for child in sign]
-
-
-def _double_bar(measure: ET.Element, side: str) -> bool:
-    return any(barline.get("location", "right") == side and barline.findtext("bar-style") in DOUBLE_BARS for barline in measure.findall("barline"))
+def _meaning(sign: ET.Element) -> tuple:
+    return (sign.tag, (sign.text or "").strip(), sorted((name, value) for name, value in sign.attrib.items() if name not in ("number", "id")),
+            [_meaning(child) for child in sign])
 
 
 def _one_division(part: ET.Element) -> None:

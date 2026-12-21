@@ -344,6 +344,15 @@ def test_homr_reads_a_real_scan():
 
 
 @with_homr
+def test_a_time_signature_homr_carries_onto_the_next_page_is_not_stated_again():
+    scan = DATA / "users/debussy-la-plus-que-lente-durand-scan.pdf"
+    if not scan.exists():
+        pytest.skip("users' files are kept out of the repository")
+    reading = read_homr.read_pdf(pdf_reader.only_pages(scan.read_bytes(), [1, 2]), HOMR, "/audiveris/is/not/here")
+    assert reading.pages == 2 and len(list(ET.fromstring(reading.musicxml).iter("time"))) == 1
+
+
+@with_homr
 def test_homr_fills_the_bars_of_a_real_scan_and_doubts_only_some_of_them():
     musicxml = read_homr.read_pdf(SCAN.read_bytes(), HOMR, "/audiveris/is/not/here").musicxml
     measures = score_index(musicxml).measures
@@ -739,6 +748,7 @@ def test_each_slur_ends_where_the_nearest_open_one_fits(bars, slurs):
 
 def test_a_page_repeats_no_clef_or_time_that_still_holds():
     first, second = page(PICKUP), page(PICKUP)
+    second.find("part/measure/attributes/time").set("id", f"{pdf_reader.CARRIED_TIME}-2-P1-1")
     bars = len(second.findall("part/measure"))
     score = ET.fromstring(joined_pages([first, second]))
     opening = score.findall("part/measure")[bars]
@@ -775,9 +785,8 @@ def test_a_slur_from_one_staff_to_the_other_keeps_both_ends():
     assert slurs_of(part) == [(0, 2)]
 
 
-def test_a_page_after_a_double_bar_keeps_its_time_signature():
+def test_a_page_that_prints_its_time_signature_again_keeps_it():
     first, second = page(PICKUP), page(PICKUP)
-    ET.SubElement(ET.SubElement(first.findall("part/measure")[-1], "barline", location="right"), "bar-style").text = "light-light"
     bars = len(second.findall("part/measure"))
     opening = ET.fromstring(joined_pages([first, second])).findall("part/measure")[bars]
     assert opening.findall("attributes/time") and not opening.findall("attributes/clef")
