@@ -82,7 +82,11 @@ def _too_tall(sheets: float):
 
 def marks_unfitted(layout: PageLayout) -> bool:
     width, left, top, height = _frame(layout)
+    marks = layout.level_marks
     return (layout.marks_above_room()
+            or any(_overlap(box, text) for _, system, box in marks for text in layout.score_texts.get(system, []))
+            or any(_overlap(box, other_box) for number, (mark, system, box) in enumerate(marks) for other, other_system, other_box in marks[number + 1:]
+                   if mark != other and system == other_system)
             or any(box.x + left < 0 or box.right + left > width or box.y + top < 0 or box.bottom + top > height for _, _, box in layout.level_marks))
 
 

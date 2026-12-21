@@ -560,22 +560,29 @@ def _fit_marks(toolkit, relayout, index: ScoreIndex, page_svg, annotations: Anno
     layouts = drawn()
     lines = _line_starts(layouts)
     tops = {measure_id: staff for layout in layouts for measure_id, staff in layout.top_staves().items()}
+    options = toolkit.getOptions()
+    usable = (options["pageHeight"] - options["pageMarginTop"] - options["pageMarginBottom"]) * UNIT
     mei = toolkit.getMEI()
+    changes = []
     if any(_room_staff(mei, measure_id) not in (None, staff) for measure_id, staff in tops.items()):
-        mei = _with_rooms(mei, tops, {})
-        relayout(mei)
-        layouts = drawn()
-    for correction in range(ROOM_CORRECTIONS):
-        needs = {measure_id: need for layout in layouts for measure_id, need in layout.room_needs().items()}
-        if not needs:
-            break
-        if correction:
-            log.info("marks refitted once more on %s pages, %d rooms still short", output, len(needs))
-        mei = _with_rooms(mei, tops, needs)
-        relayout(mei)
-        layouts = drawn()
-    moved = _line_starts(layouts) != lines
-    output_checks.report(output_checks.MARKS_FIT, [number for number, layout in enumerate(layouts, 1) if moved or output_checks.marks_unfitted(layout)], output)
+        changes.append({})
+    changes += [None] * ROOM_CORRECTIONS
+    for number, heights in enumerate(changes):
+        if heights is None:
+            heights = {measure_id: need for layout in layouts for measure_id, need in layout.room_needs(usable).items()}
+            if not heights:
+                break
+            if number and changes[number - 1] is None:
+                log.info("marks refitted once more on %s pages, %d rooms still short", output, len(heights))
+        changed = _with_rooms(mei, tops, heights)
+        relayout(changed)
+        fresh = drawn()
+        if _line_starts(fresh) != lines or {measure_id: staff for layout in fresh for measure_id, staff in layout.top_staves().items()} != tops:
+            relayout(mei)
+            output_checks.report(output_checks.MARKS_FIT, list(range(1, len(layouts) + 1)), output)
+            return layouts
+        mei, layouts = changed, fresh
+    output_checks.report(output_checks.MARKS_FIT, [number for number, layout in enumerate(layouts, 1) if output_checks.marks_unfitted(layout)], output)
     return layouts
 
 

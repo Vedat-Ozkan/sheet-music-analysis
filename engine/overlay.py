@@ -1372,12 +1372,14 @@ class PageLayout:
                 self._span(piece.system, piece.x0, piece.x1)
         tick = -150 if below else 150
         staff = level_staff(phrase) if not below else 0
-        lines, size = wrapped(phrase.label, _bracket_label_size(phrase.label), pieces[0].system.right - pieces[0].system.left) if pieces else ([], 0.0)
-        label_width = max((text.width(line, size) for line in lines), default=0.0)
-        wide = [piece for piece in pieces if piece.x1 - piece.x0 >= label_width + 2 * LABEL_PAD]
+        fitted = {id(piece): wrapped(phrase.label, _bracket_label_size(phrase.label), piece.system.right - piece.system.left) for piece in pieces}
+        widest = {id(piece): max((text.width(line, size) for line in lines), default=0.0) for piece in pieces for lines, size in [fitted[id(piece)]]}
+        wide = [piece for piece in pieces if piece.x1 - piece.x0 >= widest[id(piece)] + 2 * LABEL_PAD]
         labelled = wide or ([max(pieces, key=lambda piece: piece.x1 - piece.x0)] if pieces else [])
 
         def label_at(piece: Segment, y: float) -> list[tuple[str, float, float]]:
+            lines, size = fitted[id(piece)]
+            label_width = widest[id(piece)]
             middle = min(max((piece.x0 + piece.x1) / 2, piece.system.left + label_width / 2), piece.system.right - label_width / 2)
             if below:
                 return [(line, middle, y + MARK_GAP + size * ASCENT + number * size * LEADING) for number, line in enumerate(lines)]
@@ -1386,6 +1388,7 @@ class PageLayout:
         def shape(piece: Segment, y: float) -> list[Box]:
             boxes = [Box(piece.x0 - LINE / 2, min(y, y + tick) - LINE / 2, piece.x1 - piece.x0 + LINE, abs(tick) + LINE)]
             if piece in labelled:
+                size = fitted[id(piece)][1]
                 boxes += [Box(x - text.width(line, size) / 2, baseline - size * ASCENT, text.width(line, size), size) for line, x, baseline in label_at(piece, y)]
             return boxes
 
@@ -1403,7 +1406,7 @@ class PageLayout:
             self._add("path", d=path, fill="none", stroke=INK, stroke_width=LINE * 2 if below else LINE, stroke_linejoin="round", **style)
             box = Box(piece.x0, min(y, y + tick), piece.x1 - piece.x0, abs(tick))
             if piece in labelled:
-                labels = [self._text(x, baseline, line, size, anchor="middle") for line, x, baseline in label_at(piece, y)]
+                labels = [self._text(x, baseline, line, fitted[id(piece)][1], anchor="middle") for line, x, baseline in label_at(piece, y)]
                 top, bottom = min([box.y] + [label.y for label in labels]), max([box.bottom] + [label.bottom for label in labels])
                 box = Box(piece.x0, top, piece.x1 - piece.x0, bottom - top)
             piece.system.content.append(box)
@@ -1437,7 +1440,7 @@ class PageLayout:
         middle = (max(higher) + line) / 2
         return min([line] + [b.y for b in content if b.right > x0 and b.x < x1 and b.cy > middle and b.y < line])
 
-    def room_needs(self) -> dict[str, float]:
+    def room_needs(self, usable: float) -> dict[str, float]:
         needs: dict[str, float] = {}
         for system in self.systems:
             roomed = [measure for measure in system.measures if 1 in measure.rooms]
@@ -1445,8 +1448,11 @@ class PageLayout:
                 continue
             base = min(roomed, key=lambda measure: measure.rooms[1].bottom)
             tops = [box.y for _, number, box in self.level_marks if number == system.index]
-            if tops and base.rooms[1].bottom - min(tops) + LABEL_PAD > base.rooms[1].height:
-                needs[base.id] = base.rooms[1].bottom - min(tops) + LABEL_PAD
+            cap = usable - (system.bottom() - base.rooms[1].bottom)
+            needs.update({measure.id: cap for measure in roomed if measure.rooms[1].height > cap})
+            need = min(base.rooms[1].bottom - min(tops) + LABEL_PAD, cap) if tops else 0.0
+            if need > base.rooms[1].height:
+                needs[base.id] = need
         return needs
 
     def marks_above_room(self) -> bool:
