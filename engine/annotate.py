@@ -9,7 +9,7 @@ from xml.sax.saxutils import escape
 from engine import notation, rests, slurs, stacked_voices, tint
 from engine.errors import UserError
 from engine.annotations import Alternative, AnnotationList, Cadence, Callout, Harmony, NoteRef, NonChordTone, Phrase, Position, Region, VoiceLeading
-from engine.overlay import MeasureGeometry, PageLayout, System, level_staff, levels_above, top_sounding_staff
+from engine.overlay import MeasureGeometry, PageLayout, System, level_staff, levels_above
 from engine import output_checks
 from engine.render import PAPER, VEROVIO_OPTIONS, Engraving, RememberedPages, check_range, incoming_ties, load_toolkit, score_index, shorten_ties
 from engine.score import Measure, PositionError, ScoreIndex
@@ -515,7 +515,7 @@ def _reserve_bracket_room(toolkit, index: ScoreIndex, annotations: AnnotationLis
             highest[place] = max(highest.get(place, 0), levels.level[id(mark)])
     for (segment, staff), level in highest.items():
         height = levels.below(staff, level + 1)
-        added.setdefault(segment, []).append(f'<tempo staff="{top_sounding_staff(index, segment) if staff == 1 else staff}" tstamp="1" place="above" '
+        added.setdefault(segment, []).append(f'<tempo staff="{staff}" tstamp="1" place="above" '
                                              f'type="analysis-room"><rend fontsize="{math.ceil(height / POINT)}pt">-</rend></tempo>')
     below = {at(mark.at) for mark in annotations.annotations if isinstance(mark, Cadence) or isinstance(mark, Harmony) and mark.function}
     for segment in below:

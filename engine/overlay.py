@@ -184,11 +184,6 @@ def _reach(mark: Phrase | Region | Callout, index: ScoreIndex) -> tuple[tuple, t
                            if start.index <= segment.index <= end.last_index]
 
 
-def top_sounding_staff(index: ScoreIndex, segment_id: str) -> int:
-    measure, _ = index.locate_segment(segment_id)
-    return min((event.staff for event in measure.events), default=1)
-
-
 def levels_above(annotations: AnnotationList, index: ScoreIndex) -> Levels:
     levels = Levels()
     taken: dict[tuple[int, int], list[tuple[tuple, tuple]]] = {}
@@ -247,7 +242,7 @@ class PageLayout:
             below = [staff for staff, lines in (measure.numbered.items() if measure else []) if lines.y >= room.bottom - 1]
             if below:
                 staff = min(below, key=lambda staff: measure.numbered[staff].y)
-                measure.rooms[1 if staff == top_sounding_staff(index, measure_id) else staff] = room
+                measure.rooms[staff] = room
         self._strip_bounding_boxes()
         self._drop_foreign_boxes()
         self._engraved = {system.index: len(system.content) for system in self.systems}
@@ -1391,11 +1386,11 @@ class PageLayout:
                                      and (number >= engraved or box.y >= top)])
             return ground if ground - needed >= self._paper_top() else max(ground, top + needed)
         if not measures or any(staff not in m.numbered for m in measures):
-            return system.top(x0, x1, content)
+            return max(system.top(x0, x1, content), self._paper_top() + needed)
         line = min(m.numbered[staff].y for m in measures)
         higher = [box.bottom for m in measures for box in m.lines if box.bottom < m.numbered[staff].y]
         if not higher:
-            return system.top(x0, x1, content)
+            return max(system.top(x0, x1, content), self._paper_top() + needed)
         middle = (max(higher) + line) / 2
         return min([line] + [b.y for b in content if b.right > x0 and b.x < x1 and b.cy > middle and b.y < line])
 
