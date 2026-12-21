@@ -137,17 +137,19 @@ def _curves_to_follow(svg: str, mei: str, sound: Sound, beside: Sound) -> list[t
         attached[ids.get("xml:id")] = ids.get("startid"), ids.get("endid")
     near = Rect(min(head.left for head in sound.heads) - 2 * A_STEP, min(head.top for head in sound.heads) - 2 * A_STEP,
                 max(head.right for head in sound.heads) + 2 * A_STEP, max(head.bottom for head in sound.heads) + 2 * A_STEP)
+    own, other = {sound.id, *sound.notes}, {beside.id, *beside.notes}
     follow = []
     for curve, spanning, path in CURVE.findall(svg):
         xs, ys = (list(map(float, values)) for values in zip(*re.findall(r"(-?[\d.]+),(-?[\d.]+)", path)))
         for at_start, x, y in ((True, xs[0], ys[0]), (False, xs[3], ys[3])):
             end = attached.get(curve or spanning, (None, None))[0 if at_start else 1]
-            if not near.left < x < near.right or end and not near.top < y < near.bottom:
-                continue
-            if spanning or end not in {sound.id, *sound.notes, beside.id, *beside.notes}:
-                return None
-            if end in {sound.id, *sound.notes}:
+            beside_x = near.left < x < near.right
+            if end in own:
+                if spanning or not beside_x:
+                    return None
                 follow.append((curve, at_start))
+            elif beside_x and (not end or near.top < y < near.bottom) and (spanning or end not in other):
+                return None
     return follow
 
 
