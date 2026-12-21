@@ -6773,11 +6773,32 @@ The additions in 8 of the 33 editions were read one by one: all match the pitch 
 | All 44 | 42.9%, 75.5%, 70/167 (42%) | 45.7%, 79.5%, 109/167 (65%) |
 | 7 never used | 50.4%, 80.0%, 13/20 | 51.3%, 81.2%, 14/20 |
 
-At an equal share of shaded bars (formula refitted on work-grouped folds, leave one opus out), the rule keeps overall recall level (45% shaded: 77.4% to 78.2%) and moves accidental recall from 46% to 65%. The 0.9 was chosen on the 44; the 7 unused scans gain little because few of their faults are accidentals. Debussy: bar 64 (A flat read as natural, 62% sure) is now shaded; 7, 23, 58 and 70 stay unshaded; 36 of 148 bars shaded, before 30.
+**Held out, at matched shading.** The 0.9 was chosen on the 44 scans, so the table above is in-sample for the limit. Two held-out tests:
+- 44 scans, nested by opus: for each opus left out, the formula was refitted and the limit chosen (0.5 to 0.95, or none) on the other opuses; the cutoff of the pooled held-out chances was then set to shade exactly as many bars as the formula alone at 0.51 (1,235 of 2,884 both sides). Wrong bars caught 929 to 943 of 1,241 (74.9% to 76.0%), accidental-only 69 to 104 of 167 (41% to 62%). The limit chosen was 0.9 for 8 opuses and 0.8 or 0.85 for the other 8, so 0.9 is a tuned value, not a settled one.
+- 7 never-used scans, weights and 0.9 fixed on the 44, cutoff 0.498 against 0.51 so both shade 226 of 448 bars: wrong bars caught 192 to 195 of 240, accidental-only 13 to 14 of 20. Too few accidental faults there to confirm the gain, so on unseen editions it is still exploratory.
 
-**Tried and dropped, each compared with lowering the cutoff by the same number of bars (28 scans, unshaded bars):** after repairs, a note off the key, the same letter with two accidentals in a bar, the same note changing accidental in a bar, a tie that changes accidental (never fires: homr keeps tied notes alike), a chord with one letter in two accidentals; after joining, a clef change, a jump of an octave or more in a staff's middle note, a gap inside a voice, a tie with no end. Each caught fewer wrong bars than the lower cutoff, for example clef changes 16 against 44, voice gaps 10 against 18, range jumps 37 against 82; the accidental checks catch more accidentals but cost 7 to 10 points of overall recall at equal shading. Since none was kept, marks still come from homr's numbers before our repairs. Also no gain: putting the runner-up or the chance of a double sign into the formula (under one point).
+**Tried and dropped.** Each check was compared, on the bars of the 28 scans that are unshaded now, with shading the same number of extra bars ranked by the formula's chance (a ranking, not one cutoff: a cutoff can shade a different count where chances tie). Wrong bars caught by the check against by the ranking, then accidental-only bars:
 
-**Refit and calibration.** Fitted again on the 44 fresh readings, the formula's weights are the shipped ones to four places. On work-grouped folds, predicted and observed chances agree within 0.06 in every band. On the 7 unused scans they do not between 0.3 and 0.7: 113 bars at 0.3-0.5 were predicted 42% right and were 11% right; 24 at 0.5-0.6, 55% against 38%. The cutoff stays 0.51; the owner chooses. With the new rule, share shaded, recall and right among unshaded bars:
+| Check | Bars | Wrong caught | Accidental-only |
+|---|---|---|---|
+| Note off the key (after repairs) | 592 | 113 vs 159 (-5.3 points of 873) | 54 vs 45 |
+| Same letter with two accidentals in a bar | 231 | 62 vs 93 (-3.6) | 36 vs 31 |
+| Same note changes accidental in a bar | 223 | 59 vs 90 (-3.6) | 35 vs 29 |
+| Signed head a second from an unsigned head in a chord | 32 | 11 vs 14 (-0.3) | 8 vs 4 |
+| One letter with two accidentals in a chord | 3 | 2 vs 1 (+0.1) | 2 vs 0 |
+| Double sign homr's runner-up at 1% or more | 11 | 9 vs 6 (+0.3) | 6 vs 1 |
+| Clef change after joining | 94 | 16 vs 44 (-3.2) | 3 vs 12 |
+| Clef change at a line start | 15 | 5 vs 8 (-0.3) | 1 vs 2 |
+| Middle note jumps an octave | 197 | 37 vs 82 (-5.2) | 10 vs 24 |
+| Middle note jumps 15 semitones | 106 | 24 vs 50 (-3.0) | 8 vs 12 |
+| Gap inside a voice | 45 | 10 vs 18 (-0.9) | 0 vs 4 |
+| Tie start with no stop on the same pitch | 56 | 15 vs 25 (-1.1) | 3 vs 4 |
+
+The accidental checks find more accidental faults but fewer wrong bars. Two checks won, on small samples: chord letters (Liszt Orage bar 49 and Medtner Op. 35/1 bar 73 wrong, Medtner Op. 34/1 bar 100 right) and the double-sign runner-up. With the kept rule both wrong chord-letter bars are shaded, so that check would add only the right bar; the double-sign check would add 5 bars, 3 of them wrong (1 accidental-only). Neither kept.
+
+**Ties measured with matched ends.** Each tie start was matched with the note at its end time on the same staff (within two semitones, so a respelled or wrong note is found too), both on the pages as homr wrote them (before our repairs) and after joining: 1,408 of 1,450 tie starts have a note to end on. A tie whose accidental changes and a tie to a respelled note: 0 bars, before and after repairs; an end note without a tie mark: 2 bars; a tie to another note: 1 bar. A tie with no note to end on: 15 bars of the 28 scans, all wrong, 14 already shaded. Not worth a rule. **Not measured:** where homr placed an accidental against the heads of a chord. homr does not find signs on the page; it gives each note a sounding pitch and a head position, and the signs are worked out from the pitches, so there is no sign position to compare.
+
+**Refit and calibration.** Fitted again on the 44 fresh readings, the formula's weights are the shipped ones to four places. On work-grouped folds, predicted and observed chances agree within 0.06 in every band. On the 7 unused scans they do not between 0.3 and 0.7: 113 bars at 0.3-0.5 were predicted 42% right and were 11% right; 24 at 0.5-0.6, 55% against 38%. A different cutoff does not change these chances, only how many bars are shaded: a higher cutoff catches more wrong bars at the cost of more shading. The cutoff stays 0.51; the owner chooses. With the new rule, share shaded, recall and right among unshaded bars:
 
 | Cutoff | 28 scans | 7 unused |
 |---|---|---|
@@ -6788,7 +6809,9 @@ At an equal share of shaded bars (formula refitted on work-grouped folds, leave 
 | 0.65 | 55.2%, 88.8%, 89.1% | 57.1%, 88.3%, 85.4% |
 | 0.70 | 55.9%, 89.2%, 89.4% | 58.0%, 89.2%, 86.2% |
 
-**Checks.** `tests/test_read_homr.py` with homr and the PDF reader set: 83 passed (the new case failed before the change); `tests/test_awkward.py`: 396 passed; `tools/diff_check.py --base HEAD pdfwarn`: 80 readings, 0 changed (stored readings keep their marks). The saved pages of all 52 scans joined again with the new code give the numbers above. **NOT RUN:** the full suite, staging, real chats.
+**Before and after on the same pages.** The saved homr pages of all 52 scans (44, the 7 never used, the Durand Debussy) joined at eab7685 and at this branch: 91 bars change, all from unshaded to shaded, none the other way. Of them 40 are wrong in accidentals only, 13 wrong otherwise (7 pitch, 2 mixed, 2 rests or ties, 1 staff, 1 unmatched in the reference), 32 right; 6 are in the Debussy, where the checked copy covers bars 1-75: bar 64 wrong in an accidental, 3 and 5 in rests or ties, 17 and 55 right, 136 not checked. Every changed bar was listed with its unsure note and the faults against the reference. Pages looked at full size: the Medtner Op. 34/3 preview before and after (page 2) against its scan; bar 42, newly shaded, prints F and C double sharps that the reading has as naturals, and bars 43 and 45, with the same fault, stay unshaded. The other changed bars were not looked at as pages.
+
+**Checks.** `tests/test_read_homr.py` with homr and the PDF reader set: 83 passed (the new case failed before the change); `tests/test_awkward.py`: 396 passed. `tools/diff_check.py pdfwarn` does not apply: it reads stored readings whose marks are already written, so it cannot see this change. **NOT RUN:** the full suite, staging, real chats.
 
 ## Reproducing
 
