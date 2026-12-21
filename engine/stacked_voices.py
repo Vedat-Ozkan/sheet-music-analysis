@@ -8,7 +8,7 @@ from fractions import Fraction
 from itertools import combinations
 
 from engine.rests import SVG, Rect, _box
-from engine.score import Event, ScoreIndex
+from engine.score import MEI, XML_ID, Event, ScoreIndex
 
 STEMS_APART = 90
 TOUCH = 25
@@ -47,7 +47,7 @@ def part(toolkit, relayout: Callable[[str], None], index: ScoreIndex) -> None:
 
 def _step_aside(mei: str, id: str) -> str:
     start = re.search(rf'<(\w+)\b[^>]*xml:id="{re.escape(id)}"[^>]*?(/?)>', mei)
-    if mei.rfind("<tuplet", 0, start.start()) > mei.rfind("</tuplet>", 0, start.start()):
+    if _in_tuplet(mei, id):
         return mei
     end = start.end()
     if not start.group(2):
@@ -60,6 +60,11 @@ def _step_aside(mei: str, id: str) -> str:
     whole = _written(start.group(0))
     shortened = f'<tuplet num="{whole.numerator * STEP}" numbase="{whole.numerator * STEP - whole.denominator}" num.visible="false" bracket.visible="false">'
     return f'{mei[:start.start()]}<space dur="{STEP}"/>{shortened}{mei[start.start():end]}</tuplet>{mei[end:]}'
+
+
+def _in_tuplet(mei: str, id: str) -> bool:
+    root = ET.fromstring(mei)
+    return any(element.get(XML_ID) == id for tuplet in root.iter(f"{MEI}tuplet") for element in tuplet.iter())
 
 
 def _written(tag: str) -> Fraction:

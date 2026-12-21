@@ -165,6 +165,12 @@ def test_grace_notes_move_with_the_note_they_lead_to():
     assert moved == {"b1mzifn5": LATE} | dict.fromkeys(["w7fjdns", "y1sb7lu2", "a1momvnb"], LATE_GRACE)
 
 
+def test_a_note_after_a_nested_tuplet_inside_a_printed_one_is_not_set_aside():
+    mei = ('<mei xmlns="http://www.music-encoding.org/ns/mei"><layer><tuplet num="3" numbase="2"><tuplet num="3" numbase="2">'
+           '<note xml:id="inner" dur="16"/></tuplet><note xml:id="target" dur="8"/></tuplet></layer></mei>')
+    assert stacked_voices._step_aside(mei, "target") == mei
+
+
 def test_a_note_inside_a_printed_tuplet_is_not_set_aside():
     moved, _ = moved_by(load_toolkit(read("triplet_hensel.musicxml"), ANNOTATED_OPTIONS), set_aside("u5s0531"))
     assert moved == {}
