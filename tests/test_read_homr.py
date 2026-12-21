@@ -1086,3 +1086,12 @@ def test_a_page_of_other_parts_keeps_the_clef_that_changes_its_staff():
     bars = len(piano.findall("measure"))
     joined = ET.fromstring(joined_pages([first, page(PICKUP)])).findall("part")[1]
     assert joined.findall("measure")[bars].find("attributes/clef[@number='1']/sign").text == "G"
+
+
+@with_homr
+def test_a_short_opening_bar_that_the_other_parts_fill_is_doubted():
+    trio = DATA / "users/trio-four-staves-scan-mostly-shaded.pdf"
+    if not trio.exists():
+        pytest.skip("users' files are kept out of the repository")
+    reading = read_homr._read_scan(trio.read_bytes(), HOMR, [])
+    assert 1 in problem_spots(reading.musicxml)[0]
