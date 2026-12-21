@@ -752,9 +752,20 @@ def test_a_chant_is_read_line_by_line_without_a_time_signature():
     reading = read_homr.read_pdf(chant.read_bytes(), HOMR, "/audiveris/is/not/here")
     [part] = ET.fromstring(reading.musicxml).findall("part")
     assert reading.skipped == [] and len(part.findall("measure")) == 34 and part.find(".//time") is None
+    assert len(part.findall(".//clef")) == 1
     uneven, guessed = problem_spots(reading.musicxml)
     assert {2, 22, 23} <= set(uneven) and len(uneven) <= 5 and not guessed
     assert pdf_reader.NO_METRE in pdf_reader.notice(reading.musicxml, True, [])
+
+
+@with_homr
+def test_pages_of_one_line_each_keep_their_lengths_and_bring_no_time_signature():
+    lines = DATA / "users/chatgpt-2026-12-20-christmas-chant-one-line-a-page.pdf"
+    if not lines.exists():
+        pytest.skip("users' files are kept out of the repository")
+    score = ET.fromstring(read_homr.read_pdf(lines.read_bytes(), HOMR, "/audiveris/is/not/here").musicxml)
+    assert score.find(".//time") is None and len(score.findall(".//clef")) == 1
+    assert score.find(".//dot") is None
 
 
 def drawn_as_pdf(*pictures) -> bytes:

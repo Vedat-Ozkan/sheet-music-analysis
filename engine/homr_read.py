@@ -411,15 +411,16 @@ for place, image in enumerate(waiting, start=1):
             read = process_image(image, config, XmlGeneratorArguments(), meters)
         score = ET.parse(read, parser=ET.XMLParser(target=ET.TreeBuilder(insert_comments=True)))
         write_certainty(score)
-        if time_signs.unmeasured:
+        if not any(metres.values()):
             without_times(score)
+        if time_signs.unmeasured:
             waiting[place:place] = pages_without_a_sign
             pages_without_a_sign.clear()
         mark_guessed_times(score, Path(image).stem)
         score.write(read, encoding="utf-8", xml_declaration=True)
         meters = last_time_signatures(score.getroot())
         record = {"outcome": "done", "printed_numbers": list(printed_numbers), "lines": list(lines_read),
-                  **({"numbers_not_read": numbers_not_read[0]} if numbers_not_read else {}), **({"metre": "none"} if time_signs.unmeasured else {"metre": "guessed"} if any(times_in.values()) else {})}
+                  **({"numbers_not_read": numbers_not_read[0]} if numbers_not_read else {}), **({"metre": "none"} if not any(metres.values()) else {"metre": "guessed"} if any(times_in.values()) else {})}
         if not (time_signs.printed or time_signs.unmeasured):
             pages_without_a_sign.append(image)
     except NoStaffDetectedError:

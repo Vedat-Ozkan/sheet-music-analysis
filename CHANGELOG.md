@@ -5,6 +5,7 @@ What changed for users, newest first. Numbers in brackets are entries in `docs/e
 ## Unreleased
 
 - Not released yet: pages with a single line of music, such as songs, chants and solo parts, are read in more cases; before, some were refused because few bar lines showed that the lines do not belong together [334].
+- Not released yet: in a scan of more than one page, no clef or time signature is drawn again in the middle of a line where a new page begins; a scan of only a few bars gets no invented time signature, and its note lengths stay as printed [334].
 - Not released yet: music without a time signature, such as chant, keeps its printed note lengths and gets no invented time signature, and correct bars are no longer shaded for it [334].
 - Not released yet: music in the middle of a wide, mostly empty page is read at its full size, and when a whole line of a scan or photo could not be read, the user is told where [334].
 - Not released yet: the notes given to the chat include every note of a bar that is longer than its time signature allows; before, the rest of the bar was left out [334].

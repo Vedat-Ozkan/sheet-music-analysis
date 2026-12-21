@@ -204,6 +204,8 @@ def printed_metre(sign):
 
 def estimated_metre(bars):
     ways = [ways_to_read(bar) for bar in bars if is_solvable(bar) and not has(bar, *WHOLE_BAR_RESTS)]
+    if len(ways) < FEWEST_SURE_BARS:
+        return None
     likely = {length for of_bar in ways for length in sorted(of_bar, key=lambda length: of_bar[length][0])[:3]}
 
     def cost(metre):
