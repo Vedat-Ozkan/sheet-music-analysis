@@ -129,7 +129,7 @@ def test_a_hand_in_counts_as_a_draft_and_is_refused_at_the_daily_limit(tmp_path,
     assert json.loads(usage.read_text())["draft"] == 1
     usage.write_text(json.dumps({"draft": app.DAILY_LIMITS["draft"]}))
     refused = asyncio.run(app.mcp.call_tool("use_careful_reading", {"score_id": "QUICK1", "pages": PAGES}))
-    assert refused.is_error and text_of(refused) == app.LIMIT_MESSAGE
+    assert refused.is_error and text_of(refused) == app.with_reset(app.LIMIT_MESSAGE)
 
 
 def test_pages_with_different_units_join_into_one_numbered_score():
@@ -1383,7 +1383,7 @@ def test_a_hand_in_at_the_daily_limit_is_refused_before_it_is_built_or_sent_back
     usage.parent.mkdir(parents=True, exist_ok=True)
     usage.write_text(json.dumps({"draft": app.DAILY_LIMITS["draft"]}))
     refused = hand_in(rules("octave-apart-page2", "octave-apart-page3"), reading)
-    assert refused.is_error and text_of(refused) == app.LIMIT_MESSAGE
+    assert refused.is_error and text_of(refused) == app.with_reset(app.LIMIT_MESSAGE)
     assert "sent_back" not in json.loads(app.store.get(app.careful_key(reading)))
 
 
@@ -1813,7 +1813,7 @@ def test_a_reading_refused_at_the_daily_limit_is_never_seen_as_charged(reading_i
 
     monkeypatch.setattr(app, "take", someone_else_first)
     refused = hand_in(pages_of(range(1, 7)), reading)
-    assert text_of(refused) == text_of(others[1]) == app.LIMIT_MESSAGE
+    assert text_of(refused) == text_of(others[1]) == app.with_reset(app.LIMIT_MESSAGE)
     assert app.store.get(app.handed_key(reading)) is None and drafts_counted() == 1
     monkeypatch.setitem(app.DAILY_LIMITS, "draft", 2)
     hand_in(pages_of(range(1, 7)), reading)

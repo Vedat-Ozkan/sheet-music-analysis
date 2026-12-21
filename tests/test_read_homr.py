@@ -18,6 +18,7 @@ from mcp.client.client import Client
 
 from engine import correct, read_homr
 from engine import read_pdf as pdf_reader
+from engine.missing_staves import lines_read_before_each_left_out
 from engine.read_homr import joined_pages, regroup_voices
 from engine.read_pdf import preview, problem_spots, without_slurs
 from engine.render import score_index
@@ -363,31 +364,33 @@ def note(token, beam="_"):
     symbol.chances[0][solver.TOKENS[token]] = 20
     return [symbol]
 solver.MOST_FOR_A_BAR = {most_ways}
-bars = [chord for _ in range(6) for chord in (*[note(*one) for one in {notes}], [EncodedSymbol("barline")])]
+bars = [chord for _ in range({count}) for chord in (*[note(*one) for one in {notes}], [EncodedSymbol("barline")])]
 sign = [[EncodedSymbol({sign!r})]] if {sign!r} else []
 before = {before} and int({before} * solver.WHOLE)
 chords, metre = solver.in_the_metre(sign + bars, before)
 symbols = [symbol for chord in chords for symbol in chord]
-print(json.dumps(dict(metre=metre / solver.WHOLE, guessed=[s.rhythm for chord in chords for s in chord if getattr(s, "guessed", False)], signs=[s.rhythm for s in symbols if s.rhythm.startswith("time")],
+print(json.dumps(dict(metre=metre and metre / solver.WHOLE, guessed=[s.rhythm for chord in chords for s in chord if getattr(s, "guessed", False)], signs=[s.rhythm for s in symbols if s.rhythm.startswith("time")],
                       lengths=[s.rhythm for s in symbols if solver.is_timed(s)],
-                      costs=[float(s.cost_of_the_bar) for s in symbols if solver.is_timed(s)])))
+                      costs=[float(getattr(s, "cost_of_the_bar", 0)) for s in symbols if solver.is_timed(s)])))
 """
 
 
-def solved(sign=None, before=None, most_ways=20, notes=(("note_4",),) * 3) -> dict:
-    script = SOLVE.format(engine=str(read_homr.READ_IMAGES.parent), sign=sign, before=before, most_ways=most_ways, notes=notes)
+def solved(sign=None, before=None, most_ways=20, notes=(("note_4",),) * 3, count=6) -> dict:
+    script = SOLVE.format(engine=str(read_homr.READ_IMAGES.parent), sign=sign, before=before, most_ways=most_ways, notes=notes, count=count)
     return json.loads(subprocess.run([HOMR, "-c", script], capture_output=True, check=True).stdout)
 
 
 @with_homr
-@pytest.mark.parametrize("sign, before, metre, signs, guessed", [
-    (None, 0.5, 0.5, [], []), ("timeSignature2/4", 0.75, 0.5, ["timeSignature2/4"], []), ("timeSignature3/4", 0.5, 0.75, ["timeSignature3/4"], []),
-    ("timeSignature/4", 0.5, 0.75, ["timeSignature3/4"], ["timeSignature3/4"]), (None, None, 0.75, ["timeSignature3/4"], ["timeSignature3/4"]),
-], ids=["carried-on", "printed", "printed-anew", "printed-without-beats", "nothing-printed"])
-def test_bars_are_solved_and_doubted_in_the_metre_the_score_shows(sign, before, metre, signs, guessed):
-    read = solved(sign, before)
+@pytest.mark.parametrize("sign, before, count, metre, signs, guessed", [
+    (None, 0.5, 6, 0.5, [], []), ("timeSignature2/4", 0.75, 6, 0.5, ["timeSignature2/4"], []), ("timeSignature3/4", 0.5, 6, 0.75, ["timeSignature3/4"], []),
+    ("timeSignature/4", 0.5, 6, 0.75, ["timeSignature3/4"], ["timeSignature3/4"]), (None, None, 6, 0.75, ["timeSignature3/4"], ["timeSignature3/4"]),
+    ("timeSignature/4", 0.5, 2, 0.75, ["timeSignature3/4"], ["timeSignature3/4"]), (None, None, 3, None, [], []),
+], ids=["carried-on", "printed", "printed-anew", "printed-without-beats", "nothing-printed",
+        "printed-without-beats-over-two-bars", "nothing-printed-over-three-bars"])
+def test_bars_are_solved_and_doubted_in_the_metre_the_score_shows(sign, before, count, metre, signs, guessed):
+    read = solved(sign, before, count=count)
     assert (read["metre"], read["signs"], read["guessed"]) == (metre, signs, guessed)
-    assert all((cost == 0) == (metre == 0.75) for cost in read["costs"])
+    assert all((cost == 0) == (metre in (0.75, None)) for cost in read["costs"])
 
 
 def beamed(*tokens: str) -> list[tuple[str, str]]:
@@ -704,3 +707,155 @@ def test_a_scan_is_refused_only_below_the_size_homr_can_use(spacing, refused):
             read_homr.read_pdf(out.getvalue(), HOMR, "/audiveris/is/not/here")
     else:
         assert read_homr.read_pdf(out.getvalue(), HOMR, "/audiveris/is/not/here").musicxml
+
+
+SURE = """
+import sys, json
+sys.path.append({engine!r})
+import numpy as np, homr_lengths as solver
+from homr.transformer.vocabulary import EncodedSymbol
+def bar(tokens):
+    for token in tokens:
+        symbol = EncodedSymbol(token, "C4", "_", "_", "_", "upper")
+        symbol.chances = [np.zeros(len(solver.default_config.rhythm_vocab))]
+        symbol.chances[0][solver.TOKENS[token]] = {certainty}
+        yield [symbol]
+    yield [EncodedSymbol("barline")]
+part = [chord for tokens in {bars} for chord in bar(tokens)]
+doubted = [any(getattr(symbol, "cost_of_the_bar", 0) for chord in bar for symbol in chord) for bar in solver.in_bars(solver.with_tuplets_doubted(part))]
+print(json.dumps([solver.is_unmeasured([part] * {parts}), doubted]))
+"""
+UNEQUAL_BARS = [["note_8"] * count for count in (15, 19, 7, 12, 4)]
+
+
+def unmeasured(bars, certainty=20, parts=1) -> list:
+    script = SURE.format(engine=str(read_homr.READ_IMAGES.parent), bars=bars, certainty=certainty, parts=parts)
+    return json.loads(subprocess.run([HOMR, "-c", script], capture_output=True, check=True).stdout)
+
+
+@with_homr
+@pytest.mark.parametrize("bars, certainty, expected", [
+    (UNEQUAL_BARS, 20, True), (UNEQUAL_BARS, 1, False), ([["note_4"] * 3] * 4 + UNEQUAL_BARS, 20, False), (UNEQUAL_BARS[:3], 20, False),
+], ids=["sure-and-unequal", "not-sure", "some-bars-alike", "too-few-bars"])
+def test_music_is_unmeasured_only_when_surely_read_bars_have_no_common_length(bars, certainty, expected):
+    assert unmeasured(bars, certainty)[0] is expected
+
+
+@with_homr
+def test_a_triplet_in_unmeasured_music_is_doubted():
+    assert unmeasured([*UNEQUAL_BARS, ["note_12"] * 3])[1] == [False] * 5 + [True]
+
+
+@with_homr
+def test_a_chant_is_read_line_by_line_without_a_time_signature():
+    chant = DATA / "users/chatgpt-2026-12-19-christmas-chant.pdf"
+    if not chant.exists():
+        pytest.skip("users' files are kept out of the repository")
+    reading = read_homr.read_pdf(chant.read_bytes(), HOMR, "/audiveris/is/not/here")
+    [part] = ET.fromstring(reading.musicxml).findall("part")
+    assert reading.skipped == [] and len(part.findall("measure")) == 34 and part.find(".//time") is None
+    assert len(part.findall(".//clef")) == 1
+    uneven, guessed = problem_spots(reading.musicxml)
+    assert {2, 22, 23} <= set(uneven) and len(uneven) <= 5 and not guessed
+    assert pdf_reader.NO_METRE in pdf_reader.notice(reading.musicxml, True, [])
+
+
+@with_homr
+def test_pages_of_one_line_each_keep_their_lengths_and_bring_no_time_signature():
+    lines = DATA / "users/chatgpt-2026-12-20-christmas-chant-one-line-a-page.pdf"
+    if not lines.exists():
+        pytest.skip("users' files are kept out of the repository")
+    score = ET.fromstring(read_homr.read_pdf(lines.read_bytes(), HOMR, "/audiveris/is/not/here").musicxml)
+    assert score.find(".//time") is None and len(score.findall(".//clef")) == 1
+    assert score.find(".//dot") is None
+
+
+def drawn_as_pdf(*pictures) -> bytes:
+    out = io.BytesIO()
+    pictures[0].save(out, "PDF", save_all=True, append_images=pictures[1:], resolution=200)
+    return out.getvalue()
+
+
+def pictures_of(pdf: Path) -> list:
+    import pypdfium2
+
+    return [page.render(scale=1800 / page.get_width()).to_pil().convert("L") for page in pypdfium2.PdfDocument(pdf.read_bytes())]
+
+
+@with_homr
+@pytest.mark.parametrize("bars", [1, 2])
+def test_a_short_choir_excerpt_without_its_left_edge_is_not_one_long_melody(bars):
+    with pytest.raises(read_homr.HomrFailed, match="GroupingNotKnown"):
+        read_homr._read_scan((PAGES / f"bach-bwv269-{bars}-bars-left-edge-cut.pdf").read_bytes(), HOMR, [])
+
+
+@with_homr
+@pytest.mark.parametrize("short_page_first", [False, True])
+def test_a_short_page_of_a_chant_brings_no_time_signature_back(short_page_first):
+    chant = DATA / "users/chatgpt-2026-12-19-christmas-chant.pdf"
+    if not chant.exists():
+        pytest.skip("users' files are kept out of the repository")
+    full, second = pictures_of(chant)
+    pages = [full, second.crop((0, 0, second.width, int(0.45 * second.height)))]
+    reading = read_homr._read_scan(drawn_as_pdf(*(reversed(pages) if short_page_first else pages)), HOMR, [])
+    score = ET.fromstring(reading.musicxml)
+    assert len(score.findall("part/measure")) > 20 and score.find(".//time") is None
+    assert 3 * len(problem_spots(reading.musicxml)[0]) < len(score.findall("part/measure"))
+
+
+def printed_at(*lines: float, music: bool = True, space: float = 10) -> dict:
+    return {"height": 1000, "space": space, "systems": [{"tops": [line], "music": [music]} for line in lines]}
+
+
+@pytest.mark.parametrize("printed, read, left_out", [
+    (printed_at(100, 300, 500), [[0.1], [0.3], [0.5]], []),
+    (printed_at(100, 300, 500, 700), [[0.102], [0.698]], [1, 1]),
+    (printed_at(100, 300, 500), [[0.3], [0.5]], [0]),
+    (printed_at(100, 130, 300), [[0.11], [0.3]], []),
+    (printed_at(100, 300), [[0.1], [0.2]], []),
+    (printed_at(100, 300, music=False), [[0.1]], []),
+], ids=["all-read", "two-in-the-middle", "the-first", "one-line-found-in-two-halves", "places-that-do-not-agree", "a-line-without-notes"])
+def test_printed_lines_the_scan_reader_missed_are_found_by_their_place(printed, read, left_out):
+    assert lines_read_before_each_left_out(printed, read) == left_out
+
+
+def test_lines_the_scan_reader_missed_are_told_with_their_place(monkeypatch):
+    read = {1: page(PICKUP)}
+    lines = read_homr._lines_of_music(read[1].find("part"))
+    tops = [100 * place for place in range(1, len(lines) + 3)]
+    monkeypatch.setattr(pdf_reader, "staves_printed_on", lambda data, *pages: [printed_at(*tops)])
+    read_homr._mark_lines_left_out(read, {1: [[top / 1000] for top in (tops[0], *tops[3:])]}, b"")
+    score = joined_pages([read[1]])
+    last = score_index(score).measures[len(lines[0]) - 1].printed
+    assert f"2 whole lines of music printed after bar {last} in your copy were not read, so that music is left out." in pdf_reader.notice(score, True, [])
+
+
+@with_homr
+def test_music_in_the_middle_of_a_wide_page_is_read_as_well_as_on_a_narrow_one():
+    from PIL import Image
+
+    [picture] = pictures_of(SCAN)
+    wide = Image.new("L", (int(2.5 * picture.width), picture.height), 255)
+    wide.paste(picture, (int(0.75 * picture.width), 0))
+    narrow_bars, wide_bars = (len(score_index(read_homr._read_scan(drawn_as_pdf(one), HOMR, []).musicxml).measures) for one in (picture, wide))
+    assert narrow_bars == wide_bars
+
+
+@with_homr
+def test_a_short_excerpt_of_ordinary_size_is_not_enlarged_and_each_staff_of_a_piano_reports_its_place():
+    from PIL import Image
+
+    [picture] = pictures_of(SCAN)
+    excerpt = Image.new("L", picture.size, 255)
+    excerpt.paste(picture.crop((0, 0, int(0.4 * picture.width), picture.height)), (0, 0))
+    heads = {}
+    for name, one in (("whole", picture), ("excerpt", excerpt)):
+        passes = []
+        try:
+            read_homr._read_scan(drawn_as_pdf(one), HOMR, passes)
+        except read_homr.HomrFailed:
+            pass
+        heads[name] = passes[0]["note_head"]
+        if name == "whole":
+            assert {len(system) for system in passes[0]["lines"]} == {2}
+    assert abs(heads["excerpt"] - heads["whole"]) < 0.15 * heads["whole"]

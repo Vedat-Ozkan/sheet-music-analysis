@@ -82,6 +82,8 @@ SCANS = {
     "homr/mendelssohn-op44-3-iii-p1-left-edge-cut.pdf",
     "homr/mendelssohn-op44-3-iii-p2-tilted-close-up.pdf",
     "homr/ravel-jeux-deau-p4-left-edge-cut.pdf",
+    "homr/bach-bwv269-1-bars-left-edge-cut.pdf", "homr/bach-bwv269-2-bars-left-edge-cut.pdf",
+    "users/chatgpt-2026-12-19-christmas-chant.pdf", "users/chatgpt-2026-12-19-christmas-chant-page-2.pdf",
     "parry-who-can-dwell-false-movement-scan.pdf", "pdf_warnings/kinkel_trennung_scan.pdf",
     "ravel-oiseaux-tristes-scan-verovio-crashed-beam.pdf",
     "users/exam-own-staves-page-with-scanned-excerpts.pdf", "users/piano-engraved-systems-pasted-as-pictures.pdf",
@@ -491,6 +493,23 @@ def test_clean_drops_a_key_that_only_restates_the_current_one():
     reading = (Path(__file__).parent / "data/chopin_prelude_op28_no4_reading.musicxml").read_bytes()
     assert reading.count(b"<key") == 2
     assert clean(zipped(reading)).count(b"<key") == 1
+
+
+def test_clean_drops_a_clef_or_time_signature_a_new_page_only_states_again():
+    def bar(number, *signs):
+        clefs = "".join(f'<clef{f" number={chr(34)}{staff}{chr(34)}" if staff else ""}><sign>{sign}</sign><line>{line}</line></clef>'
+                        for staff, sign, line in signs if sign != "time")
+        time = "<time><beats>4</beats><beat-type>4</beat-type></time>" if any(sign == "time" for _, sign, _ in signs) else ""
+        rests = "".join(f"<note><rest/><duration>4</duration><voice>{staff}</voice><staff>{staff}</staff></note>{'<backup><duration>4</duration></backup>' if staff == 1 else ''}"
+                        for staff in (1, 2))
+        return f'<measure number="{number}"><attributes><divisions>1</divisions>{time}{clefs}</attributes>{rests}</measure>'
+    bars = [bar(1, (None, "time", 0), ("1", "G", 2), ("2", "F", 4)), bar(2, ("2", "G", 2)),
+            bar(3, (None, "time", 0), ("1", "G", 2), ("2", "G", 2)), bar(4, (None, "F", 4)), bar(5, ("2", "F", 4))]
+    score = ('<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>'
+             f'<part id="P1">{"".join(bars).replace("<attributes><divisions>1</divisions>", "<attributes><divisions>1</divisions><staves>2</staves>", 1)}</part></score-partwise>')
+    part = ET.fromstring(clean(zipped(score.encode()))).find("part")
+    assert [len(measure.findall("attributes/clef")) for measure in part.iter("measure")] == [2, 1, 0, 1, 1]
+    assert [len(measure.findall("attributes/time")) for measure in part.iter("measure")] == [1, 0, 0, 0, 0]
 
 
 def test_clean_keeps_the_home_key_returning_after_a_single_staff_key():

@@ -4,6 +4,13 @@ What changed for users, newest first. Numbers in brackets are entries in `docs/e
 
 ## Unreleased
 
+- Not released yet: pages with a single line of music, such as songs, chants and solo parts, are read in more cases; before, some were refused because few bar lines showed that the lines do not belong together [334].
+- Not released yet: in a scan of more than one page, no clef or time signature is drawn again in the middle of a line where a new page begins; a scan of only a few bars gets no invented time signature, and its note lengths stay as printed [334].
+- Not released yet: music without a time signature, such as chant, keeps its printed note lengths and gets no invented time signature, and correct bars are no longer shaded for it [334].
+- Not released yet: music in the middle of a wide, mostly empty page is read at its full size, and when a whole line of a scan or photo could not be read, the user is told where [334].
+- Not released yet: the notes given to the chat include every note of a bar that is longer than its time signature allows; before, the rest of the bar was left out [334].
+- Not released yet: a file from which nothing could be read no longer uses up one of the 10 new scores a day (up to 5 tries a day), and from this release on neither does the same file sent again after we improved the reader [334].
+- Not released yet: a reached daily limit says in how many hours it resets, and a picture that failed because its lines could not be told apart no longer gets advice about light [334].
 - Not released yet: in Claude, someone who comes back on a later day in the same browser finds the suggestion box under the score open, with the question what should be better, at most once in 30 days and not again after an answer, as in ChatGPT [333].
 - Not released yet: a careful reading that stopped, before any page was handed in or while a page had to be read again, goes on when the same person asks for it again, instead of starting at page 1: in Claude the notes already checked for each page are kept and completed, also when the same file is chosen again in the same browser; in ChatGPT this works for pages handed in, and for pages still in the same chat's workspace [330].
 - Not released yet: a careful reading can keep more of what is printed around the notes: trills, pause signs, endings marked "1.2.", and words under a tied note; a bar split over the end of a line counts as one bar, and the reader is told how to find the exact place of a chord name. The reader's check now asks about ties that may be missing inside a chord and about a sharp, flat or natural forgotten later in the same bar [331].

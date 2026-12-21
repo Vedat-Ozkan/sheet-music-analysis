@@ -16,6 +16,7 @@ from pathlib import Path
 from statistics import median
 
 from engine import read_pdf as ours
+from engine.missing_staves import lines_read_before_each_left_out
 from engine.read_pdf import PdfReading
 from engine.render import HOMR_READING, score_index
 
@@ -29,7 +30,7 @@ SHARP_SCAN_SPACING = 4.5
 SMALLEST_USEFUL_SPACING = 3.5
 WIDEST_PICKUP = 0.7
 TOO_TALL = 3
-READER = f"homr-1.0-c9e60c0-a8-else-{ours.READER}"
+READER = f"homr-1.0-c9e60c0-a9-else-{ours.READER}"
 RENDER_PAGES = Path(__file__).with_name("homr_pages.py")
 READ_IMAGES = Path(__file__).with_name("homr_read.py")
 CERTAINTY = re.compile("cost of the lengths, least certain length, pitch, accidental: (.+)")
@@ -106,12 +107,23 @@ def _read_scan(data: bytes, homr: str, passes: list[dict], audiveris: str = ours
             with_other_staves.append(number)
     if len(with_other_staves) > len(read):
         raise HomrFailed(f"our reader found other staves on pages {with_other_staves} than homr on the other pages")
+    _mark_lines_left_out(read, {record["page"]: record["lines"] for record in records if "lines" in record}, data)
     numbers = {record["page"]: record.get("printed_numbers", []) for record in records}
     musicxml = joined_pages([page for _, page in sorted(read.items())], [numbers[number] for number in sorted(read)])
     if ours.guessed_times(ET.fromstring(musicxml)):
         musicxml = ours.with_fact(musicxml, ours.GUESSED_METRE)
     return PdfReading(musicxml, len(images), True, sorted(without_music + with_other_staves), passes,
                       low_resolution=spacing is not None and spacing < SHARP_SCAN_SPACING)
+
+
+def _mark_lines_left_out(read: dict[int, ET.Element], lines_read: dict[int, list[list[float]]], data: bytes) -> None:
+    for number, printed in zip(lines_read, ours.staves_printed_on(data, *lines_read) or []):
+        bars = _lines_of_music(read[number].find("part"))
+        if not printed or len(bars) != len(lines_read[number]):
+            continue
+        for place, lines_before in enumerate(lines_read_before_each_left_out(printed, lines_read[number])):
+            mark, bar = (ours.UNREAD_LINE_AFTER, bars[lines_before - 1][-1]) if lines_before else (ours.UNREAD_LINE_BEFORE, bars[0][0])
+            ET.SubElement(bar, "bookmark", id=f"{mark}-{number}-{place}")
 
 
 def _with_comments() -> ET.XMLParser:

@@ -11,6 +11,7 @@ from collections import defaultdict, namedtuple
 from itertools import pairwise, zip_longest
 from pathlib import Path
 from statistics import median
+from types import SimpleNamespace
 
 import cv2
 import homr.main
@@ -30,7 +31,7 @@ from homr.staff_parsing import _assign_parts
 from homr.transformer.vocabulary import EncodedSymbol, _flatten_chords, _group_into_chords
 
 sys.path.append(os.path.dirname(__file__))
-from homr_lengths import in_the_metre
+from homr_lengths import SIGN, has, in_the_metre, is_unmeasured, with_tuplets_doubted
 from number_places import number_in_picture
 
 LEVEL_ENOUGH = 1
@@ -42,11 +43,14 @@ IN_PLACE = 0.5
 JOINING_LINE = 0.8
 DARKER_THAN_AROUND = 0.85
 SURROUNDINGS = 51
+TINY_SPACING, USUAL_SPACING = 9, 14
+WIDE_ENOUGH, KEPT_MARGIN = 0.8, 0.02
 AT_THE_LEFT = (-4, 2)
 AT_A_BAR_LINE = (-0.5, 0.5)
 BAR_LINE_IN_PLACE, BAR_LINE_OUT_OF_PLACE = 1, 2
 JOINED, NOT_JOINED = 4, 4
 ENOUGH = 2
+FEWEST_GAPS, EVEN_GAPS = 3, 0.09
 TOGETHER, APART = 1, -1
 BRANCHES = ("length", "pitch", "accidental")
 CERTAINTY = "cost of the lengths, least certain length, pitch, accidental"
@@ -62,9 +66,13 @@ join_pieces = homr.staff_relations.join_pieces_with_model
 parse_staffs = homr.main.parse_staffs
 add_notes, on_time, build = PartBuilder.on_notes, PartBuilder.on_time, PartBuilder.build
 cropped_widths, out_of_level = [], []
+cropped_at, lines_read = [], []
+last_crop, sides_kept = [], [None]
 staffs_before_grouping = []
 metres, symbols_in, times_in = {}, defaultdict(list), {}
+time_signs = SimpleNamespace(page=False, printed=False, none=False, unmeasured=False)
 printed_numbers, numbers_not_read = [], []
+apart_by_spacing = []
 Boundary = namedtuple("Boundary", "in_place out_of_place joined_at_the_left joined")
 
 
@@ -101,12 +109,24 @@ def as_read(symbols):
     return symbols
 
 
+def clefs_in(chords):
+    return {symbol.rhythm for chord in chords for symbol in chord if symbol.rhythm.startswith("clef")}
+
+
 def parts_in_their_metre(*args, **kwargs):
-    parts = []
-    for number, symbols in enumerate(parse_staffs(*args, **kwargs)):
-        chords, metres[number] = in_the_metre(_group_into_chords(symbols), metres.get(number))
-        parts.append(_flatten_chords(chords))
-    return parts
+    parts = [_group_into_chords(symbols) for symbols in parse_staffs(*args, **kwargs)]
+    if any(apart_by_spacing) and any(len(clefs_in(chords)) > 1 for chords in parts):
+        raise GroupingNotKnown("evenly spaced staves with different clefs")
+    time_signs.page = any(has(chords, SIGN) for chords in parts)
+    time_signs.unmeasured = not (time_signs.page or time_signs.printed) and (time_signs.none or is_unmeasured(parts))
+    time_signs.printed |= time_signs.page
+    if time_signs.unmeasured:
+        time_signs.none = True
+        metres.clear()
+        return [_flatten_chords(with_tuplets_doubted(chords)) for chords in parts]
+    for number, chords in enumerate(parts):
+        parts[number], metres[number] = in_the_metre(chords, metres.get(number))
+    return [_flatten_chords(chords) for chords in parts]
 
 
 def add_notes_and_remember_them(builder, group, index):
@@ -133,6 +153,12 @@ def mark_guessed_times(score, page):
                     sign.set("id", f"{GUESSED_TIME}-{page}-{part.get('id')}-{measure.get('number')}")
 
 
+def without_times(score):
+    for attributes in score.iter("attributes"):
+        for sign in attributes.findall("time"):
+            attributes.remove(sign)
+
+
 def certainty(symbols):
     cost = max((symbol.cost_of_the_bar for symbol in symbols if hasattr(symbol, "cost_of_the_bar")), default=0)
     least = [min((1 / np.exp(branch - branch.max()).sum() for branch in branches), default=1)
@@ -155,11 +181,31 @@ def turned(image, degrees):
     return cv2.warpAffine(image, turn, size, flags=cv2.INTER_CUBIC, borderValue=(255, 255, 255))
 
 
+def sides_around_tiny_music(staffs, shown_width):
+    spacing = median(staff.average_unit_size for staff in staffs)
+    if spacing >= TINY_SPACING:
+        return None
+    [image], width = last_crop, last_crop[0].shape[1]
+    grey = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    ink = np.flatnonzero((grey < DARKER_THAN_AROUND * cv2.blur(grey, (SURROUNDINGS, SURROUNDINGS))).any(axis=0))
+    scale, margin = width / shown_width, KEPT_MARGIN * width
+    first = min([*ink[:1], *(staff.min_x * scale for staff in staffs)]) - margin
+    last = max([*ink[-1:], *(staff.max_x * scale for staff in staffs)]) + margin
+    spare = max(0, width * spacing / USUAL_SPACING - (last - first)) / 2
+    first, last = max(0, int(first - spare)), min(width, int(last + spare))
+    return (first, last) if last - first < WIDE_ENOUGH * width else None
+
+
 def crop_level_and_keep_width(image):
     cropped, offset = crop(image)
+    last_crop[:] = [cropped]
+    if sides_kept[-1]:
+        cropped = cropped[:, slice(*sides_kept[-1])]
+    height = cropped.shape[0]
     if abs(out_of_level[-1]) >= LEVEL_ENOUGH:
         cropped = turned(cropped, out_of_level[-1])
     cropped_widths.append(cropped.shape[1])
+    cropped_at[:] = offset[1] - (cropped.shape[0] - height) / 2, cropped.shape[0], image.shape[0]
     return cropped, offset
 
 
@@ -175,9 +221,11 @@ def degrees_out_of_level(staffs):
 
 def staffs_of_a_level_page(*args):
     out_of_level.append(0)
+    sides_kept.append(None)
     found = detect_single_staffs(*args)
     out_of_level.append(degrees_out_of_level(found.staffs))
-    return found if abs(out_of_level[-1]) < LEVEL_ENOUGH else detect_single_staffs(*args)
+    sides_kept.append(sides_around_tiny_music(found.staffs, found.debug.original_image.shape[1]))
+    return found if abs(out_of_level[-1]) < LEVEL_ENOUGH and not sides_kept[-1] else detect_single_staffs(*args)
 
 
 def both_pages_or_none(staffs):
@@ -241,16 +289,22 @@ def boundary_between(upper, lower, lean, ink):
     return Boundary(in_place, len(fewer) - in_place, joined_at_the_left, joined)
 
 
-def evidence_for_together(pool, page):
+def are_evenly_spaced(staffs):
+    gaps = [(line_height(lower, 2, x) - line_height(upper, 2, x)) / upper.average_unit_size
+               for upper, lower in pairwise(staffs) for x in [(upper.min_x + upper.max_x) / 2]]
+    return len(gaps) >= FEWEST_GAPS and max(gaps) - min(gaps) <= EVEN_GAPS * median(gaps)
+
+
+def evidence_for_together(pool, lines_would_show):
     bar_lines = sum(BAR_LINE_IN_PLACE * boundary.in_place - BAR_LINE_OUT_OF_PLACE * boundary.out_of_place for boundary in pool)
     if 2 * sum(boundary.joined for boundary in pool) > len(pool):
         return bar_lines + JOINED
-    return bar_lines - NOT_JOINED * any(boundary.joined_at_the_left for boundary in page)
+    return bar_lines - NOT_JOINED * lines_would_show
 
 
-def all_are(answer, pools, page):
-    return all(answer * evidence_for_together(pool, page) >= ENOUGH
-               and all(answer * evidence_for_together([boundary], page) > -ENOUGH for boundary in pool) for pool in pools)
+def all_are(answer, pools, lines_would_show):
+    return all(answer * evidence_for_together(pool, lines_would_show) >= ENOUGH
+               and all(answer * evidence_for_together([boundary], lines_would_show) > -ENOUGH for boundary in pool) for pool in pools)
 
 
 def staffs_by_place(system, parts, staffs):
@@ -285,8 +339,15 @@ def number_printed_beside(system, following, image):
     return number_in_picture(image, left, line_height(top, 0, left), line_height(bottom, -1, left), top.average_unit_size, next_top)
 
 
+def place_on_the_page(staff, shown_height):
+    start, height, page_height = cropped_at
+    return round((start + line_height(staff, 0, (staff.min_x + staff.max_x) / 2) / shown_height * height) / page_height, 4)
+
+
 def systems_and_their_numbers(debug, systems):
     found = systems_of_the_page(debug, systems)
+    lines_read[:] = [[place_on_the_page(staff, debug.original_image.shape[0]) for found_staff in system.staffs
+                      for staff in (found_staff.split() if found_staff.is_grandstaff else [found_staff])] for system in found]
     try:
         printed_numbers[:] = [number_printed_beside(system, following, debug.original_image) for system, following in zip_longest(found, found[1:])]
     except Exception as error:
@@ -300,11 +361,18 @@ def systems_of_the_page(debug, systems):
     ink = grey < DARKER_THAN_AROUND * cv2.blur(grey, (SURROUNDINGS, SURROUNDINGS))
     lean = lean_of_upright_lines(staffs)
     page = [boundary_between(upper, lower, lean, ink) for upper, lower in pairwise(staffs)]
-    if all_are(APART, [pool for pool in (page[::2], page[1::2]) if pool], page):
+    any_joined = any(boundary.joined for boundary in page)
+    lines_would_show = any(boundary.joined_at_the_left for boundary in page)
+    pools = [pool for pool in (page[::2], page[1::2]) if pool]
+    apart = all_are(APART, pools, lines_would_show)
+    agreeing_bar_lines = sum(boundary.in_place - boundary.out_of_place for boundary in page) > 0
+    apart_by_spacing[:] = [not apart and not any_joined and not agreeing_bar_lines and are_evenly_spaced(staffs)
+                           and all_are(APART, pools, True)]
+    if apart or any(apart_by_spacing):
         return [MultiStaff([staff], []) for staff in staffs]
     repaired = repair_systems(debug, systems)
-    by_place = any(boundary.joined for boundary in page) and boundaries_by_place(repaired, staffs, page)
-    if by_place and all_are(TOGETHER, by_place[0], page) and all_are(APART, by_place[1], page):
+    by_place = any_joined and boundaries_by_place(repaired, staffs, page)
+    if by_place and all_are(TOGETHER, by_place[0], lines_would_show) and all_are(APART, by_place[1], lines_would_show):
         return repaired
     raise GroupingNotKnown("nothing shows for certain which staves belong together")
 
@@ -328,23 +396,33 @@ config = ProcessingConfig(enable_debug=False, enable_cache=False, write_staff_po
                           selected_staff=-1, transformer_use_gpu=False, segnet_use_gpu=False, coreml_encoder=False,
                           title_detection=False)
 meters = None
-for image in images:
+pages_without_a_sign = []
+waiting = list(images)
+for place, image in enumerate(waiting, start=1):
     started = time.monotonic()
     printed = io.StringIO()
     symbols_in.clear()
     times_in.clear()
     printed_numbers.clear()
     numbers_not_read.clear()
+    time_signs.unmeasured = False
     try:
         with contextlib.redirect_stderr(printed):
             read = process_image(image, config, XmlGeneratorArguments(), meters)
         score = ET.parse(read, parser=ET.XMLParser(target=ET.TreeBuilder(insert_comments=True)))
         write_certainty(score)
+        if not (time_signs.page or any(metres.values())):
+            without_times(score)
+        if time_signs.unmeasured:
+            waiting[place:place] = pages_without_a_sign
+            pages_without_a_sign.clear()
         mark_guessed_times(score, Path(image).stem)
         score.write(read, encoding="utf-8", xml_declaration=True)
         meters = last_time_signatures(score.getroot())
-        record = {"outcome": "done", "printed_numbers": list(printed_numbers),
-                  **({"numbers_not_read": numbers_not_read[0]} if numbers_not_read else {}), **({"metre": "guessed"} if any(times_in.values()) else {})}
+        record = {"outcome": "done", "printed_numbers": list(printed_numbers), "lines": list(lines_read),
+                  **({"numbers_not_read": numbers_not_read[0]} if numbers_not_read else {}), **({"metre": "none"} if not any(metres.values()) else {"metre": "guessed"} if any(times_in.values()) else {})}
+        if not (time_signs.printed or time_signs.unmeasured):
+            pages_without_a_sign.append(image)
     except NoStaffDetectedError:
         record = {"outcome": "no music"}
     except Exception as error:
