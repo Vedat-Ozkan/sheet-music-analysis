@@ -80,7 +80,7 @@ INSTRUMENT_NAMES = sorted({kind().instrumentName for _, kind in inspect.getmembe
 SAME_BAR_WIDTH = 0.02
 PICKUP_SPREAD = 1 / 3
 ASSUMED_PICKUP, GUESSED_METRE = "assumed-pickup", "guessed-metre"
-GUESSED_TIME = "guessed-time"
+GUESSED_TIME, CARRIED_TIME = "guessed-time", "carried-time"
 DOUBTFUL, UNREAD_STAFF = "doubtful", "unread-staff"
 DOUBLE_BARS = {"light-light", "light-heavy", "heavy-light", "heavy-heavy"}
 _SWITCH = "org.audiveris.omr.sheet.ProcessingSwitches."
@@ -1197,7 +1197,7 @@ def clean(mxl: bytes) -> bytes:
                     measure.remove(barline)
     for part in root.iter("part"):
         _one_division(part)
-        _drop_restated_keys(part)
+        _drop_restated_signs(part)
         open_lines, unclosed = {}, []
         for measure in part.iter("measure"):
             for direction in _octave_shifts_in_time_order(measure):
@@ -1473,23 +1473,29 @@ def _advance(element: ET.Element) -> int:
     return 0
 
 
-def _drop_restated_keys(part: ET.Element) -> None:
-    whole, per_staff = None, {}
-    for measure in part.iter("measure"):
-        for attributes in measure.findall("attributes"):
-            for key in attributes.findall("key"):
-                state = [(child.tag, child.text) for child in key]
-                staff = key.get("number")
-                if staff is None:
-                    restated = whole == state and all(other == state for other in per_staff.values())
-                    whole, per_staff = state, {number: state for number in per_staff}
-                else:
-                    restated = per_staff.get(staff, whole) == state
-                    per_staff[staff] = state
-                if restated:
-                    attributes.remove(key)
-            if len(attributes) == 0:
-                measure.remove(attributes)
+def _drop_restated_signs(part: ET.Element) -> None:
+    for tag in ("key", "clef", "time"):
+        whole, per_staff = None, {}
+        for measure in part.iter("measure"):
+            for attributes in measure.findall("attributes"):
+                for sign in attributes.findall(tag):
+                    state = _meaning(sign)
+                    staff = sign.get("number", "1" if tag == "clef" else None)
+                    if staff is None:
+                        restated = whole == state and all(other == state for other in per_staff.values())
+                        whole, per_staff = state, {number: state for number in per_staff}
+                    else:
+                        restated = per_staff.get(staff, whole) == state
+                        per_staff[staff] = state
+                    if restated and (tag != "time" or sign.get("id", "").startswith(CARRIED_TIME)):
+                        attributes.remove(sign)
+                if len(attributes) == 0:
+                    measure.remove(attributes)
+
+
+def _meaning(sign: ET.Element, ignored: tuple = ("number", "id")) -> tuple:
+    return (sign.tag, (sign.text or "").strip(), sorted((name, value) for name, value in sign.attrib.items() if name not in ignored),
+            [_meaning(child, ()) for child in sign])
 
 
 def _one_division(part: ET.Element) -> None:

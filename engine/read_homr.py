@@ -171,7 +171,6 @@ def joined_pages(pages: list[ET.Element]) -> bytes:
                     bar.attrib.pop("implicit", None)
                 regroup_voices(bar)
                 carry_double_flats(bar)
-    _drop_repeated_signs(pages)
     score = ET.fromstring(_opening_numbered(ours.repaired(ours.clean(ours.join_movements([_archive(page) for page in pages]))), widths))
     for part in score.iter("part"):
         pair_slurs(part)
@@ -265,21 +264,6 @@ class Onset:
     @property
     def end(self) -> int:
         return self.start + self.length
-
-
-def _drop_repeated_signs(pages: list[ET.Element]) -> None:
-    in_force: dict[tuple[str, str], str] = {}
-    for number, page in enumerate(pages):
-        for part in page.findall("part"):
-            for place, bar in enumerate(part.findall("measure")):
-                for attributes in bar.findall("attributes"):
-                    for sign in attributes.findall("time") + attributes.findall("clef"):
-                        kind = part.get("id"), sign.tag + sign.get("number", "1")
-                        meaning = " ".join([f"{name}={value}" for name, value in sorted(sign.attrib.items()) if name != "id"]
-                                           + [child.tag + (child.text or "") for child in sign])
-                        if number and not place and in_force.get(kind) == meaning:
-                            attributes.remove(sign)
-                        in_force[kind] = meaning
 
 
 def carry_double_flats(bar: ET.Element) -> None:
