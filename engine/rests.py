@@ -155,7 +155,7 @@ def _moves(staff: Staff, events: dict[str, Event], stays: set[str]) -> Iterator[
             stands_free = lambda box: not clashes(box) and not any(box.meets(near, CLEAR) for near in voice.drawn + obstacles)
             middle = staff.bottom_line - 2 * SPACE
             resting = [other_rest.box for other in others for other_rest in other.rests]
-            own_half = lambda box: (box.middle - middle) * down >= -SPACE / 2 and not any(box.meets(near, CLEAR) for near in resting)
+            own_half = lambda box: (middle - box.middle) * down >= SPACE and not any(box.meets(near, SPACE / 2) for near in resting + obstacles)
             if clashes(rest.box):
                 steps = range(1, FARTHEST + 1)
                 free = next((box for step in steps if stands_free(box := rest.box.lowered(down * step * SPACE))), rest.box)
