@@ -6791,7 +6791,7 @@ Tests over the 43 test scores and 5 tall user scores, with overlapping ranges an
 
 The shrink of a very tall printed line rounds the scale down to a whole number, as the engraver does, and grows the page by the ratio really used; before, the 066403 band's first line ended 77 units below the paper.
 
-Cost: an analysis with marks above the staff is drawn once more for the card and for each print layout, and laid out again when the rooms change (on the 066403 band twice per layout). Analyses without such marks skip the pass. Printed page counts with test marks: K545 whole 9 (8 before the levels), La plus que lente bars 1-75 3 (4), K545 bars 1-12 2, lente bars 1-30 1, Bach BWV 404 1, 4a3d12 orchestra 5 (all as before).
+Cost: an analysis with marks above the staff is drawn once more for the card and for each print layout, and laid out again when the rooms change (on the 066403 band twice per layout). Analyses without such marks skip the pass. Printed page counts with test marks: K545 whole 9 (8 before the levels), La plus que lente bars 1-75 3 (4), K545 bars 1-12 2, lente bars 1-30 1, Bach BWV 404 1, 4a3d12 orchestra with test marks 5 (4); the others as before. The orchestra grows because its room now stands over the top staff shown instead of the hidden staff 1.
 
 Still failing, for the owner: two spacing tests (Hensel triplets bars 2: line gaps 619, 622, 630, 634 against a median under 540; La plus que lente, where a bracket over the whole piece also stands above "Lent (molto rubato con morbidezza)" and "Retenu"), and the Chopin reference picture and hash. Lines with marks stand further apart than before: the room is now the real height of the marks plus the pad, and the engraver keeps its usual distance above it.
 
