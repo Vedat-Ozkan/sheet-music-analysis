@@ -24,6 +24,7 @@ A_1024TH_NOTE = 1 / 256
 SAME_COLUMN = 20
 BESIDE = 0.8
 HALF_SPACE = 90
+WIDER_THAN_MEASURED = 1.25
 SHARED_LEDGER = "a ledger line both voices need: left as the engraver draws it, part of a head off the column"
 LEFT_AS_ENGRAVED = {"pdf_warnings/haydn_she_never_told_variant0.mxl": SHARED_LEDGER, "pdf_warnings/haydn_she_never_told_variant1.mxl": SHARED_LEDGER,
                     "pdf_warnings/haydn_she_never_told_variant2.mxl": SHARED_LEDGER, "piano/dvorak-9-2.mxl": SHARED_LEDGER,
@@ -64,17 +65,17 @@ def test_rests_stand_clear_of_the_other_voices_notes(name, monkeypatch, request)
     assert not touching
 
 
-@pytest.mark.parametrize("name, bars, closest, usual", [(DEBUSSY, (1, 75), 150, 815), ("chopin_nocturne_op9_no2.mxl", (1, 34), 240, 815),
-                                                         ("triplet_hensel.musicxml", (1, 24), 430, 815),
-                                                         ("movements/choral-songs-02-invalid-page-1.mxl", (16, 40), 710, 1075)])
-def test_systems_stand_close_with_their_labels_clear(name, bars, closest, usual, monkeypatch):
+@pytest.mark.parametrize("name, bars, closest, usual, widest", [(DEBUSSY, (1, 75), 150, 815, 630), ("chopin_nocturne_op9_no2.mxl", (1, 34), 240, 815, 1106),
+                                                                 ("triplet_hensel.musicxml", (1, 24), 430, 815, 655),
+                                                                 ("movements/choral-songs-02-invalid-page-1.mxl", (16, 40), 710, 1075, 2124)])
+def test_systems_stand_close_with_their_labels_clear(name, bars, closest, usual, widest, monkeypatch):
     data = read(name)
     numbers = [measure.number for measure in ScoreIndex(load_toolkit(data).getMEI()).measures if bars[0] <= measure.number <= bars[1]]
     marks = [{"type": "harmony", "at": {"measure": bar, "beat": 1}, "label": "V", "key": "C"} for bar in numbers]
     marks.append({"type": "region", "start": {"measure": numbers[0]}, "end": {"measure": numbers[-1]}, "label": "a"})
     gaps = [lower.top() - upper.bottom() for layout in drawn_pages(monkeypatch, data, marks, (numbers[0], numbers[-1]))
             for upper, lower in zip(layout.systems, layout.systems[1:])]
-    assert min(gaps) > closest and median(gaps) < usual, gaps
+    assert min(gaps) > closest and median(gaps) < usual and max(gaps) < WIDER_THAN_MEASURED * widest, gaps
 
 
 def drawn_notes(group, beamed=False):
