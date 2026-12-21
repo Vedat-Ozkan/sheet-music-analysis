@@ -62,7 +62,7 @@ parse_staffs = homr.main.parse_staffs
 add_notes, on_time, build = PartBuilder.on_notes, PartBuilder.on_time, PartBuilder.build
 cropped_widths, out_of_level = [], []
 staffs_before_grouping = []
-signs_in_force, symbols_in, times_in = {}, defaultdict(list), {}
+carried_over, symbols_in, times_in = {}, defaultdict(list), {}
 Boundary = namedtuple("Boundary", "in_place out_of_place joined_at_the_left joined")
 
 
@@ -102,7 +102,7 @@ def as_read(symbols):
 def parts_in_their_metre(*args, **kwargs):
     parts = []
     for number, symbols in enumerate(parse_staffs(*args, **kwargs)):
-        chords, signs_in_force[number] = in_the_metre(_group_into_chords(symbols), signs_in_force.get(number))
+        chords, carried_over[number] = in_the_metre(_group_into_chords(symbols), carried_over.get(number))
         parts.append(_flatten_chords(chords))
     return parts
 

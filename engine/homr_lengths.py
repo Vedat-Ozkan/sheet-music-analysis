@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-from collections import defaultdict
+from collections import defaultdict, namedtuple
 from copy import copy
 from fractions import Fraction
 from math import lcm, log
@@ -17,6 +17,7 @@ LENGTHS = {token: int(part * WHOLE) for token, part in PARTS_OF_A_WHOLE.items()}
 SIGN = "timeSignature"
 WHOLE_BAR_RESTS = ("rest_0", "rest_1")
 SECTION_ENDS = ("doublebarline", "bolddoublebarline", "repeatStart", "repeatEnd", "repeatEndStart")
+Carried = namedtuple("Carried", "sign after_a_section_end")
 RESTS = ("rest_2", "rest_4", "rest_4.", "rest_8", "rest_8.", "rest_16")
 SIMPLEST_LAST = sorted((token for token in TOKENS if LENGTHS[token]), key=lambda token: (-token.count("."), -len(token), token))
 WRITTEN = {(token[:4], LENGTHS[token]): token for token in SIMPLEST_LAST}
@@ -210,7 +211,7 @@ def is_compound(sign, bars):
     if int(beats) > 3:
         return True
     unit = WHOLE // int(beat_type)
-    return any(beam == [unit] * 3 for bar in bars for beam in beams_of(bar).values())
+    return any(beam == [unit] * 3 for bar in bars for beam in beams_of(bar, LENGTHS.get).values())
 
 
 def holds_together_short(bar, metre, compound):
@@ -241,8 +242,8 @@ def beats_are_three_eighths(bars, metre):
     return metre % THREE_EIGHTHS == 0 and beams.count(THREE_EIGHTHS) > len(not_of_three)
 
 
-def in_the_metre(chords, carried):
-    opening = carried is None
+def in_the_metre(chords, carried=None):
+    carried, at_an_edge = carried or (None, True)
     stretches = [[]]
     for bar in in_bars(chords):
         if has(bar, SIGN):
@@ -263,12 +264,17 @@ def in_the_metre(chords, carried):
                 signs[-1].guessed = True
         carried = signs[-1] if signs else carried
         compound = bool(carried) and is_compound(carried, bars)
-        for place, bar in enumerate(bars):
-            at_an_edge = opening or has(bar, *SECTION_ENDS) or place and has(bars[place - 1], *SECTION_ENDS)
-            if metre and is_solvable(bar):
-                kept = at_an_edge and holds_together_short(bar, metre, compound)
-                written += written_out(bar, None, 0) if kept else filled(bar, metre, compound)
-                opening = False
-            else:
-                written += bar
-    return written, carried
+        for bar in bars:
+            written += in_the_bar(bar, metre, compound, at_an_edge or has(bar, *SECTION_ENDS)) if metre and is_solvable(bar) else bar
+            if has(bar, *TOKENS):
+                at_an_edge = has(bar, *SECTION_ENDS)
+    return written, Carried(carried, at_an_edge)
+
+
+def in_the_bar(bar, metre, compound, at_an_edge):
+    solved = filled(bar, metre, compound)
+    if not holds_together_short(bar, metre, compound):
+        return solved
+    if [symbol.rhythm for chord in solved for symbol in chord] != [symbol.rhythm for chord in bar for symbol in chord]:
+        return written_out(bar, None, COST_OF_NO_WAY)
+    return written_out(bar, None, 0) if at_an_edge else solved
