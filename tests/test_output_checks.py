@@ -4,10 +4,12 @@ import re
 from pathlib import Path
 
 import pytest
+import verovio
 
 from engine import annotate, output_checks
 from engine.annotations import AnnotationList
 from engine.export import export_romantext
+from engine.overlay import PageLayout
 from engine.render import engrave, load_toolkit, musicxml_text
 from engine.score import ScoreIndex
 from server.app import CARD_PAGES
@@ -40,6 +42,30 @@ def test_a_system_taller_than_the_page_is_fitted_onto_it(name, monkeypatch):
         pytest.skip(f"{path} is a user's file kept out of the repository")
     found, reported = printed_with_checks(path, monkeypatch)
     assert found[0] != [] and reported == [(output_checks.SYSTEM_INSIDE_PAGE, [])]
+
+
+@pytest.mark.parametrize("path", [*CORPUS, *sorted(TALL.glob("*.m*"))], ids=lambda path: path.stem)
+def test_brackets_stacked_over_every_line_keep_each_printed_system_inside_its_page(path, caplog):
+    score = path.read_bytes()
+    bars = [bar.number for bar in ScoreIndex(load_toolkit(score).getMEI()).measures if not bar.is_pickup]
+    marks = [{"type": "region", "start": {"measure": bars[first]}, "end": {"measure": bars[min(first + span, len(bars) - 1)]}, "staff": 1,
+              "label": f"region {first} {span}"} for first in range(0, len(bars), 3) for span in (1, 2, 3)]
+    failed = drawn_failures(score, marks, caplog)
+    assert not {(output_checks.LABEL_INSIDE_PAGE, "PDF"), (output_checks.SYSTEM_INSIDE_PAGE, "PDF")} & failed
+
+
+def test_a_page_without_music_is_measured_beside_a_page_with_music():
+    score = (DATA / "chopin_prelude_op28_no4_reading.musicxml").read_bytes()
+    toolkit = load_toolkit(score, annotate.ANNOTATED_OPTIONS)
+    index = ScoreIndex(toolkit.getMEI())
+    blank = verovio.toolkit()
+    blank.loadData(re.sub(r"<section\b.*</section>", "<section />", toolkit.getMEI(), flags=re.S))
+    pages = [PageLayout(blank.renderToSVG(1), index), PageLayout(toolkit.renderToSVG(1), index)]
+    marks = AnnotationList.model_validate({"annotations": [{"type": "phrase", "start": {"measure": 0}, "end": {"measure": 3}, "label": "A"}]})
+    for page in pages:
+        page.draw(marks, "all", None)
+    assert (pages[0].systems, annotate.reach_above_paper(pages)) == ([], annotate.reach_above_paper(pages[1:]))
+    assert pages[1].systems
 
 
 ANALYSED = {
