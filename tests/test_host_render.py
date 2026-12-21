@@ -282,14 +282,14 @@ def test_server_refuses_a_piano_version_of_a_reading_whose_parts_hold_different_
     assert result.is_error and result.content[0].text == PARTS_DO_NOT_LINE_UP
 
 
-@pytest.mark.parametrize('view, measure_range', [('form', '1-8'), ('all', '20-24')])
+@pytest.mark.parametrize('view, measure_range', [('form', '1-8'), ('all', '3-8')])
 def test_server_mentions_the_guide_only_when_one_is_drawn(chopin, chopin_annotations, tmp_path, monkeypatch, view, measure_range):
     monkeypatch.setattr(app, 'store', app.LocalStore(tmp_path))
     app.store.put('scores/REAL', chopin)
-    harmonies = chopin_annotations.model_copy(update={'annotations': [a for a in chopin_annotations.annotations if a.type == 'harmony']})
+    marks = chopin_annotations.model_copy(update={'annotations': [a for a in chopin_annotations.annotations if a.type in {'harmony', 'phrase'}]})
 
     async def run():
-        result = await app.render_analysis(None, 'REAL', harmonies, measure_range=measure_range, view=view)
+        result = await app.render_analysis(None, 'REAL', marks, measure_range=measure_range, view=view)
         assert not result.is_error
         assert 'guide to the marks' not in result.content[1].text
 
