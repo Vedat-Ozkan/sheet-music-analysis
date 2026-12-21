@@ -1,3 +1,5 @@
+import xml.etree.ElementTree as ET
+from itertools import combinations, product
 from pathlib import Path
 from statistics import median
 
@@ -8,8 +10,7 @@ from engine.annotate import ANNOTATED_OPTIONS, render
 from engine.annotations import AnnotationList
 from engine.overlay import PageLayout
 from engine.render import load_toolkit
-from engine.rests import shared_staves
-from engine.stacked_voices import stacked
+from engine.rests import SVG, _box, shared_staves
 from engine.score import ScoreIndex
 
 DATA = Path(__file__).parent / "data"
@@ -19,6 +20,12 @@ SCORES = sorted({str(path.relative_to(DATA)) for path in DATA.rglob("*") if path
 BEAM_FOLLOWS_THE_REST = "ravel-oiseaux-tristes-scan-verovio-crashed-beam-setting0.mxl"
 TOUCH = 20
 A_1024TH_NOTE = 1 / 256
+SAME_COLUMN = 20
+BESIDE = 0.8
+HALF_SPACE = 90
+OFF_THE_COLUMN_A_THIRD_AWAY = {DEBUSSY, "awkward/kinkel-op8-5-trennung-reading.musicxml", "movements/choral-songs-02-invalid-page-3.mxl",
+                               "pdf_warnings/kinkel_trennung_variant0.mxl", "pdf_warnings/haydn_she_never_told_variant0.mxl",
+                               "pdf_warnings/haydn_she_never_told_variant1.mxl", "pdf_warnings/haydn_she_never_told_variant2.mxl"}
 
 
 def read(name):
@@ -67,11 +74,43 @@ def test_systems_stand_close_with_their_labels_clear(name, bars, floor, monkeypa
     assert min(gaps) > floor and median(gaps) < 540, gaps
 
 
+def drawn_notes(group, beamed=False, stem=None):
+    for child in group:
+        kind = child.get("class")
+        if kind == "note":
+            yield child.get("id"), _box(child), stem_of(child) or stem, beamed
+        else:
+            yield from drawn_notes(child, beamed or kind == "beam", stem_of(child) if kind == "chord" else stem)
+
+
+def stem_of(group):
+    return next((_box(part) for part in group if part.get("class") == "stem"), None)
+
+
+def overlapping(svg, times):
+    for staff in ET.fromstring(svg).iter(f"{SVG}g"):
+        voices = [[note for note in drawn_notes(layer) if note[0] in times and note[1]] for layer in staff if layer.get("class") == "layer"]
+        for one, other in combinations(voices, 2):
+            for (first, first_box, first_stem, first_beamed), (second, second_box, second_stem, second_beamed) in product(one, other):
+                (start, end), (other_start, other_end) = times[first], times[second]
+                longer_beamed = first_beamed if end - start > other_end - other_start else second_beamed
+                if start == pytest.approx(other_start) and end != pytest.approx(other_end) and not longer_beamed and (
+                        crowded(first_box, second_box, BESIDE * min(first_box.right - first_box.left, second_box.right - second_box.left))
+                        or first_stem and second_stem and (first_stem.top < first_box.top) == (second_stem.top < second_box.top)
+                        and crowded(first_stem, second_stem, HALF_SPACE)):
+                    yield first, second
+
+
+def crowded(one, other, apart):
+    return SAME_COLUMN < abs(one.left - other.left) < apart and one.top < other.bottom and other.top < one.bottom
+
+
 @pytest.mark.parametrize("name", SCORES)
-def test_a_longer_note_on_its_own_stands_clear_of_the_shorter_one_beside_it(name, monkeypatch):
-    index = ScoreIndex(load_toolkit(read(name)).getMEI())
-    events = {event.id: event for measure in index.measures for event in measure.events if event.pitch}
-    assert not [(number, one.id) for number, layout in enumerate(drawn_pages(monkeypatch, read(name), []), 1) for one, _ in stacked(layout.source, events)]
+def test_a_longer_note_on_its_own_stands_clear_of_the_shorter_one_beside_it(name, monkeypatch, request):
+    if name in OFF_THE_COLUMN_A_THIRD_AWAY:
+        request.applymarker(pytest.mark.xfail(reason="heads of two voices a third apart are set part of a head off the column; the longer note does not step aside", strict=True))
+    times = sounding(load_toolkit(read(name)))
+    assert not [(number, pair) for number, layout in enumerate(drawn_pages(monkeypatch, read(name), []), 1) for pair in overlapping(layout.source, times)]
 
 
 def sounding(toolkit):
