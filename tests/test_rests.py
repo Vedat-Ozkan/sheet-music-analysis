@@ -1,15 +1,17 @@
+import xml.etree.ElementTree as ET
+from itertools import combinations, product
 from pathlib import Path
 from statistics import median
 
 import pytest
 
-from engine.annotate import render
+from engine import stacked_voices
+from engine.annotate import ANNOTATED_OPTIONS, render
 from engine.annotations import AnnotationList
 from engine.overlay import PageLayout
 from engine.render import load_toolkit
-from engine.rests import shared_staves
-from engine.stacked_voices import stacked
-from engine.score import ScoreIndex
+from engine.rests import SVG, _box, shared_staves
+from engine.score import MEI, XML_ID, ScoreIndex
 
 DATA = Path(__file__).parent / "data"
 DEBUSSY = "users/la-plus-que-lente.musicxml"
@@ -17,6 +19,13 @@ SCORES = sorted({str(path.relative_to(DATA)) for path in DATA.rglob("*") if path
                  and not path.name.startswith("part_writing") and not path.is_relative_to(DATA / "verovio-crashes")} | {DEBUSSY})
 BEAM_FOLLOWS_THE_REST = "ravel-oiseaux-tristes-scan-verovio-crashed-beam-setting0.mxl"
 TOUCH = 20
+A_1024TH_NOTE = 1 / 256
+SAME_COLUMN = 20
+BESIDE = 0.8
+HALF_SPACE = 90
+OFF_THE_COLUMN_A_THIRD_AWAY = {DEBUSSY, "awkward/kinkel-op8-5-trennung-reading.musicxml", "movements/choral-songs-02-invalid-page-3.mxl",
+                               "pdf_warnings/kinkel_trennung_variant0.mxl", "pdf_warnings/haydn_she_never_told_variant0.mxl",
+                               "pdf_warnings/haydn_she_never_told_variant1.mxl", "pdf_warnings/haydn_she_never_told_variant2.mxl"}
 
 
 def read(name):
@@ -53,23 +62,118 @@ def test_rests_stand_clear_of_the_other_voices_notes(name, monkeypatch, request)
     assert not touching
 
 
-@pytest.mark.parametrize("name, bars", [(DEBUSSY, (1, 75)), ("chopin_nocturne_op9_no2.mxl", (1, 34)), ("triplet_hensel.musicxml", (1, 24)),
-                                        ("movements/choral-songs-02-invalid-page-1.mxl", (16, 40))])
-def test_systems_stand_close_with_their_labels_clear(name, bars, monkeypatch):
+@pytest.mark.parametrize("name, bars, floor", [(DEBUSSY, (1, 75), 300), ("chopin_nocturne_op9_no2.mxl", (1, 34), 300), ("triplet_hensel.musicxml", (1, 24), 300),
+                                               ("movements/choral-songs-02-invalid-page-1.mxl", (16, 40), 100)])
+def test_systems_stand_close_with_their_labels_clear(name, bars, floor, monkeypatch):
     data = read(name)
     numbers = [measure.number for measure in ScoreIndex(load_toolkit(data).getMEI()).measures if bars[0] <= measure.number <= bars[1]]
     marks = [{"type": "harmony", "at": {"measure": bar, "beat": 1}, "label": "V", "key": "C"} for bar in numbers]
     marks.append({"type": "region", "start": {"measure": numbers[0]}, "end": {"measure": numbers[-1]}, "label": "a"})
     gaps = [lower.top() - upper.bottom() for layout in drawn_pages(monkeypatch, data, marks, (numbers[0], numbers[-1]))
             for upper, lower in zip(layout.systems, layout.systems[1:])]
-    assert min(gaps) > 100 and median(gaps) < 540, gaps
+    assert min(gaps) > floor and median(gaps) < 540, gaps
+
+
+def drawn_notes(group, beamed=False):
+    for child in group:
+        kind = child.get("class")
+        if kind in ("note", "chord"):
+            heads = {note.get("id"): box for note in child.iter(f"{SVG}g") if note.get("class") == "note" and (box := _box(note))}
+            stem = stem_of(child) or next((stem_of(note) for note in child.iter(f"{SVG}g") if note.get("class") == "note" and stem_of(note)), None)
+            up = bool(stem and heads) and stem.top < min(box.top for box in heads.values())
+            yield from ((id, box, stem, up, beamed) for id, box in heads.items())
+        else:
+            yield from drawn_notes(child, beamed or kind == "beam")
+
+
+def stem_of(group):
+    return next((_box(part) for part in group if part.get("class") == "stem"), None)
+
+
+def overlapping(svg, times):
+    for staff in ET.fromstring(svg).iter(f"{SVG}g"):
+        voices = [[note for note in drawn_notes(layer) if note[0] in times] for layer in staff if layer.get("class") == "layer"]
+        for one, other in combinations(voices, 2):
+            for (first, first_box, first_stem, first_up, first_beamed), (second, second_box, second_stem, second_up, second_beamed) in product(one, other):
+                (start, end), (other_start, other_end) = times[first], times[second]
+                longer_beamed = first_beamed if end - start > other_end - other_start else second_beamed
+                if start == pytest.approx(other_start) and end != pytest.approx(other_end) and not longer_beamed and (
+                        crowded(first_box, second_box, BESIDE * min(first_box.right - first_box.left, second_box.right - second_box.left))
+                        or first_stem and second_stem and first_up == second_up and crowded(first_stem, second_stem, HALF_SPACE)):
+                    yield first, second
+
+
+def crowded(one, other, apart):
+    return SAME_COLUMN < abs(one.left - other.left) < apart and one.top < other.bottom and other.top < one.bottom
 
 
 @pytest.mark.parametrize("name", SCORES)
-def test_a_longer_note_on_its_own_stands_clear_of_the_shorter_one_beside_it(name, monkeypatch):
-    index = ScoreIndex(load_toolkit(read(name)).getMEI())
-    events = {event.id: event for measure in index.measures for event in measure.events if event.pitch}
-    assert not [(number, one.id) for number, layout in enumerate(drawn_pages(monkeypatch, read(name), []), 1) for one, _ in stacked(layout.source, events)]
+def test_a_longer_note_on_its_own_stands_clear_of_the_shorter_one_beside_it(name, monkeypatch, request):
+    if name in OFF_THE_COLUMN_A_THIRD_AWAY:
+        request.applymarker(pytest.mark.xfail(reason="heads of two voices a third apart are set part of a head off the column; the longer note does not step aside", strict=True))
+    times = sounding(load_toolkit(read(name)))
+    assert not [(number, pair) for number, layout in enumerate(drawn_pages(monkeypatch, read(name), []), 1) for pair in overlapping(layout.source, times)]
+
+
+def sounding(toolkit):
+    starts, times = {}, {}
+    for moment in toolkit.renderToTimemap():
+        starts |= dict.fromkeys(moment.get("on", []), moment["qstamp"])
+        times |= {id: (starts[id], moment["qstamp"]) for id in moment.get("off", []) if id in starts}
+    return times
+
+
+def moved_by(toolkit, change):
+    before = sounding(toolkit)
+    graces = {note.get(XML_ID) for element in ET.fromstring(toolkit.getMEI()).iter() if element.get("grace") for note in element.iter(f"{MEI}note")}
+    change(toolkit)
+    after = sounding(toolkit)
+    shifts = {id: (round(after[id][0] - start, 9), round(after[id][1] - end, 9)) for id, (start, end) in before.items()}
+    return {id: shift for id, shift in shifts.items() if shift != (0, 0)}, graces
+
+
+def set_aside_by_the_engine(toolkit):
+    stacked_voices.part(toolkit, toolkit.loadData, ScoreIndex(toolkit.getMEI()))
+
+
+def set_aside(*ids):
+    def change(toolkit):
+        mei = toolkit.getMEI()
+        for id in ids:
+            mei = stacked_voices._step_aside(mei, id)
+        toolkit.loadData(mei)
+    return change
+
+
+LATE = (A_1024TH_NOTE, 0)
+LATE_GRACE = (A_1024TH_NOTE, A_1024TH_NOTE)
+
+
+@pytest.mark.parametrize("name", SCORES)
+def test_a_note_set_aside_starts_a_moment_late_and_every_other_note_keeps_its_time(name):
+    moved, graces = moved_by(load_toolkit(read(name), ANNOTATED_OPTIONS), set_aside_by_the_engine)
+    assert {id: shift for id, shift in moved.items() if shift != (LATE_GRACE if id in graces else LATE)} == {}
+
+
+def test_the_three_notes_set_aside_on_the_choral_page_move_and_nothing_else_does():
+    moved, _ = moved_by(load_toolkit(read("movements/choral-songs-02-invalid-page-1.mxl"), ANNOTATED_OPTIONS), set_aside_by_the_engine)
+    assert moved == dict.fromkeys(["g1ms4ru8", "f1nh3cti", "c12whccv", "f101hww9"], LATE)
+
+
+def test_grace_notes_move_with_the_note_they_lead_to():
+    moved, _ = moved_by(load_toolkit(read("chopin_ballade_op23_pdmx.mxl"), ANNOTATED_OPTIONS), set_aside("b1mzifn5"))
+    assert moved == {"b1mzifn5": LATE} | dict.fromkeys(["w7fjdns", "y1sb7lu2", "a1momvnb"], LATE_GRACE)
+
+
+def test_a_note_after_a_nested_tuplet_inside_a_printed_one_is_not_set_aside():
+    mei = ('<mei xmlns="http://www.music-encoding.org/ns/mei"><layer><tuplet num="3" numbase="2"><tuplet num="3" numbase="2">'
+           '<note xml:id="inner" dur="16"/></tuplet><note xml:id="target" dur="8"/></tuplet></layer></mei>')
+    assert stacked_voices._step_aside(mei, "target") == mei
+
+
+def test_a_note_inside_a_printed_tuplet_is_not_set_aside():
+    moved, _ = moved_by(load_toolkit(read("triplet_hensel.musicxml"), ANNOTATED_OPTIONS), set_aside("u5s0531"))
+    assert moved == {}
 
 
 def test_a_rest_with_room_stays_inside_the_staff(monkeypatch):

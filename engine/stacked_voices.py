@@ -8,7 +8,7 @@ from fractions import Fraction
 from itertools import combinations
 
 from engine.rests import SVG, Rect, _box
-from engine.score import Event, ScoreIndex
+from engine.score import MEI, XML_ID, Event, ScoreIndex
 
 STEMS_APART = 90
 TOUCH = 25
@@ -16,6 +16,7 @@ SAME_PLACE = 20
 A_STEP = 90
 BESIDE = 0.8
 STEP = 1024
+LONGER_THAN_A_WHOLE = {"breve": 2, "long": 4}
 
 
 @dataclass
@@ -39,13 +40,15 @@ def part(toolkit, relayout: Callable[[str], None], index: ScoreIndex) -> None:
     if not pairs:
         return
     mei = toolkit.getMEI()
-    for id, length in {longer.id: longer.length for longer, _ in pairs}.items():
-        mei = _step_aside(mei, id, length)
+    for id in dict.fromkeys(longer.id for longer, _ in pairs):
+        mei = _step_aside(mei, id)
     relayout(mei)
 
 
-def _step_aside(mei: str, id: str, length: Fraction) -> str:
+def _step_aside(mei: str, id: str) -> str:
     start = re.search(rf'<(\w+)\b[^>]*xml:id="{re.escape(id)}"[^>]*?(/?)>', mei)
+    if _in_tuplet(mei, id):
+        return mei
     end = start.end()
     if not start.group(2):
         depth = 1
@@ -54,9 +57,20 @@ def _step_aside(mei: str, id: str, length: Fraction) -> str:
             if not depth:
                 end = tag.end()
                 break
-    whole = length / 4
+    whole = _written(start.group(0))
     shortened = f'<tuplet num="{whole.numerator * STEP}" numbase="{whole.numerator * STEP - whole.denominator}" num.visible="false" bracket.visible="false">'
     return f'{mei[:start.start()]}<space dur="{STEP}"/>{shortened}{mei[start.start():end]}</tuplet>{mei[end:]}'
+
+
+def _in_tuplet(mei: str, id: str) -> bool:
+    root = ET.fromstring(mei)
+    return any(element.get(XML_ID) == id for tuplet in root.iter(f"{MEI}tuplet") for element in tuplet.iter())
+
+
+def _written(tag: str) -> Fraction:
+    dur = re.search(r'\sdur="(\w+)"', tag).group(1)
+    dots = re.search(r'\sdots="(\d+)"', tag)
+    return Fraction(LONGER_THAN_A_WHOLE.get(dur) or Fraction(1, int(dur))) * (2 - Fraction(1, 2 ** int(dots.group(1) if dots else 0)))
 
 
 def stacked(svg: str, events: dict[str, Event]) -> Iterator[tuple[Sound, Sound]]:
