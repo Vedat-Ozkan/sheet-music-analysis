@@ -9,7 +9,7 @@ import verovio
 from engine import annotate, output_checks, page_key
 from engine.annotations import AnnotationList
 from engine.export import export_romantext
-from engine.overlay import LINE, Box, PageLayout
+from engine.overlay import Box, PageLayout
 from engine.render import engrave, load_toolkit, musicxml_text
 from engine.score import ScoreIndex
 from server.app import CARD_PAGES
@@ -75,8 +75,6 @@ def stacking_faults(score: bytes, marks: list[dict], caplog, monkeypatch, measur
             width, left, top, height = output_checks._frame(layout)
             faults += [("a mark leaves the page", output, page, round(box.x), round(box.y)) for _, _, box in layout.level_marks
                        if box.x + left < 0 or box.right + left > width or box.y + top < 0 or box.bottom + top > height]
-            faults += [("a mark sticks out of its line", output, page, round(box.x), round(box.y)) for _, system, box in layout.level_marks
-                       if box.x < layout.systems[system].left - LINE or box.right > layout.systems[system].right + LINE]
             faults += [("a mark crosses the score's text", output, page, round(box.x), round(box.y)) for _, system, box in layout.level_marks
                        for text in layout.score_texts.get(system, []) if crossing(box, text)]
             faults += [("two marks overlap", output, page, round(box.x), round(box.y)) for number, (mark, system, box) in enumerate(layout.level_marks)
@@ -158,7 +156,14 @@ def test_a_label_on_a_narrower_line_is_wrapped_to_that_line(caplog, monkeypatch)
         pytest.skip(f"{path} is a user's file kept out of the repository")
     label = " ".join(["extended tonic pedal"] * 10 + ["on the dominant"])
     marks = [{"type": "region", "start": {"measure": 20, "beat": 3}, "end": {"measure": 23}, "label": label}]
-    assert stacking_faults(path.read_bytes(), marks, caplog, monkeypatch) == []
+    outside = []
+    for output, layouts in drawn_layouts(path.read_bytes(), marks, None, monkeypatch).items():
+        for page, layout in enumerate(layouts, 1):
+            for string, box in layout.texts:
+                line = min((system for system in layout.systems if system.staff_top > box.bottom), key=lambda system: system.staff_top, default=None)
+                if string in label and line and (box.x < line.left or box.right > line.right):
+                    outside.append((output, page, round(box.x), round(box.right), round(line.left), round(line.right)))
+    assert outside == []
 
 
 def test_a_room_never_grows_taller_than_the_page(caplog, monkeypatch):

@@ -1448,9 +1448,8 @@ class PageLayout:
                 continue
             base = min(roomed, key=lambda measure: measure.rooms[1].bottom)
             tops = [box.y for _, number, box in self.level_marks if number == system.index]
-            cap = usable - (system.bottom() - base.rooms[1].bottom)
-            needs.update({measure.id: cap for measure in roomed if measure.rooms[1].height > cap})
-            need = min(base.rooms[1].bottom - min(tops) + LABEL_PAD, cap) if tops else 0.0
+            needs.update({measure.id: usable for measure in roomed if measure.rooms[1].height > usable})
+            need = min(base.rooms[1].bottom - min(tops) + LABEL_PAD, usable) if tops else 0.0
             if need > base.rooms[1].height:
                 needs[base.id] = need
         return needs
