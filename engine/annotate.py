@@ -257,6 +257,11 @@ def render(
             toolkit.redoLayout()
             printed = draw_pages()
             toolkit.setOptions({key: options[key] for key in ("pageWidth", "pageHeight", "scale")})
+        above = max(top - layout.systems[0].top() - shift for layout in printed for shift, top, _ in [output_checks.page_frame(layout)])
+        if above > 0:
+            toolkit.setOptions({"pageMarginTop": math.ceil(toolkit.getOptions()["pageMarginTop"] + above / UNIT)})
+            toolkit.redoLayout()
+            printed = draw_pages()
         output_checks.report(output_checks.SYSTEM_INSIDE_PAGE, output_checks.systems_off_the_page(printed), "PDF")
         output_checks.check_drawing(printed, "PDF", analysed)
         for layout in printed:

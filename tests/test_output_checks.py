@@ -153,11 +153,11 @@ def test_a_real_analysis_on_a_clean_score_fails_no_check(chopin, chopin_annotati
     assert drawn_failures(chopin, chopin_annotations.model_dump()["annotations"], caplog, (1, 8)) == set()
 
 
-def test_a_stored_analysis_whose_top_bracket_runs_off_the_printed_page_is_logged(caplog):
+def test_brackets_stacked_over_the_first_line_of_a_printed_page_stay_on_the_page(caplog):
     score = (DATA / "mozart-k545-1-simulated-scan-reading.musicxml").read_bytes()
     marks = json.loads((DATA / "analyses" / "mozart-k545-1-sonnet.json").read_text())["annotations"]
     marks = [{**mark, "type": "region"} if mark["type"] == "phrase" else mark for mark in marks]
-    assert (output_checks.LABEL_INSIDE_PAGE, "PDF") in drawn_failures(score, marks, caplog)
+    assert not {(output_checks.LABEL_INSIDE_PAGE, "PDF"), (output_checks.SYSTEM_INSIDE_PAGE, "PDF")} & drawn_failures(score, marks, caplog)
 
 
 def test_a_drawing_whose_view_hides_every_mark_says_no_analysis_was_drawn(caplog):
