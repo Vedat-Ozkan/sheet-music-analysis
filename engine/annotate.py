@@ -33,7 +33,7 @@ PRINT_OPTIONS = {"pageHeight": PAGE_HEIGHT, "pageMarginTop": PRINT_MARGIN, "page
 ONE_PAGE_BARS = 32
 THIN_LINE = 0.67
 MOST_SQUEEZE = 1.12
-MISJUDGED_LINE = 1.5
+MISJUDGED_LINE = 1.2
 SQUEEZE_COST = 2.75
 SYSTEM_GAP = 420
 WIDEST_SPACING = 16
@@ -641,7 +641,7 @@ def _balance_systems(toolkit, index: ScoreIndex, measures: tuple[int, int] | Non
     systems = engraved.systems
     if len(systems) < 2 and not output_checks.crushed(engraved):
         return
-    line = max(system.right - system.left for system in systems)
+    page = max(system.right - system.left for system in systems)
     toolkit.setOptions({"noJustification": True})
     toolkit.redoLayout()
     starts_natural = {system.measures[0].id: system.measures[0].x1 - system.measures[0].x0 for system in PageLayout(toolkit.renderToSVG(1), index).systems[1:]}
@@ -653,8 +653,8 @@ def _balance_systems(toolkit, index: ScoreIndex, measures: tuple[int, int] | Non
     width = dict(bars)
     opening = [starts_natural[id] - width[id] for id in starts_natural if id in width]
     opening = sum(opening) / len(opening) if opening else 0.0
-    filled = [sum(width.get(measure.id, 0.0) for measure in system.measures) + (opening if number else 0.0) for number, system in enumerate(systems)]
-    line = max([line, *(length for length in filled if length <= line * MISJUDGED_LINE)])
+    natural = [sum(width.get(measure.id, 0.0) for measure in system.measures) for system in systems]
+    line = max([page, *(length + (opening if number else 0.0) for number, length in enumerate(natural) if length <= page * MISJUDGED_LINE)])
     number = {segment.id: measure.number for measure in index.measures for segment in measure.segments}
     good, bad = set(), set()
     for annotation in annotations.annotations:
@@ -674,16 +674,20 @@ def _balance_systems(toolkit, index: ScoreIndex, measures: tuple[int, int] | Non
     worded = {found.group(1) for found in re.finditer(r'<measure\b[^>]*xml:id="([^"]+)"(?:(?!</measure>).)*?<verse\b', mei, flags=re.S)}
     rigid = {position for position, (id, _) in enumerate(bars) if id in worded}
     starts = _breaks([width for _, width in bars], line, penalty, opening, opening if measures else 0.0, rigid)
-    line_starts = [bars[position][0] for position in starts]
-    mei = break_before(mei, line_starts)
+    own_lines = [[id for id, _ in bars[first:last]] for first, last in zip([0, *starts], [*starts, len(bars)])]
+    mei = break_before(mei, [of_line[0] for of_line in own_lines[1:]])
     toolkit.setOptions({"breaks": "smart" if measures else "line", "breaksSmartSb": 0.3, "minLastJustification": 0})
     _lay_out(toolkit, mei, index, measures)
-    engraved = PageLayout(toolkit.renderToSVG(1), index).systems
-    faulty = any(len(system.measures) == 1 for system in engraved[:-1]) or any(
-        sum(width.get(measure.id, 0.0) for measure in system.measures) > line * MISJUDGED_LINE for system in engraved)
-    if measures and faulty and [system.measures[0].id for system in engraved[1:]] != line_starts:
+    if measures and any(_misjudged(system, width, page, own_lines) for system in PageLayout(toolkit.renderToSVG(1), index).systems):
         toolkit.setOptions({"breaks": "line"})
         _lay_out(toolkit, mei, index, measures)
+
+
+def _misjudged(engraved: System, width: dict[str, float], page: float, own_lines: list[list[str]]) -> bool:
+    of_line = [measure.id for measure in engraved.measures]
+    if len(of_line) == 1:
+        return of_line not in own_lines
+    return sum(width.get(id, 0.0) for id in of_line) > page * MISJUDGED_LINE
 
 
 def _breaks(widths: list[float], line: float, penalty: list[float], opening: float = 0.0, first_opening: float = 0.0,
