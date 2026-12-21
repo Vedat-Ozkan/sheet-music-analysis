@@ -1493,9 +1493,9 @@ def _drop_restated_signs(part: ET.Element) -> None:
                     measure.remove(attributes)
 
 
-def _meaning(sign: ET.Element) -> tuple:
-    return (sign.tag, (sign.text or "").strip(), sorted((name, value) for name, value in sign.attrib.items() if name not in ("number", "id")),
-            [_meaning(child) for child in sign])
+def _meaning(sign: ET.Element, ignored: tuple = ("number", "id")) -> tuple:
+    return (sign.tag, (sign.text or "").strip(), sorted((name, value) for name, value in sign.attrib.items() if name not in ignored),
+            [_meaning(child, ()) for child in sign])
 
 
 def _one_division(part: ET.Element) -> None:

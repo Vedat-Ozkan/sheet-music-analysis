@@ -400,6 +400,17 @@ def test_clean_drops_a_clef_stated_again_and_a_time_signature_only_when_the_read
     assert [len(measure.findall("attributes/clef")) for measure in part.iter("measure")] == [2, 0, 0, 0, 0, 0, 0]
 
 
+def test_clean_keeps_a_key_whose_octave_moves_to_another_accidental():
+    def bar(number: int, octave_on: int) -> str:
+        key = ("<key><key-step>F</key-step><key-alter>1</key-alter><key-step>C</key-step><key-alter>1</key-alter>"
+               f'<key-octave number="{octave_on}">4</key-octave></key>')
+        return f'<measure number="{number}"><attributes><divisions>1</divisions>{key}</attributes><note><rest/><duration>4</duration></note></measure>'
+    score = ('<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>'
+             f'<part id="P1">{bar(1, 1)}{bar(2, 2)}{bar(3, 2)}</part></score-partwise>')
+    part = ET.fromstring(clean(zipped(score.encode()))).find("part")
+    assert [len(measure.findall("attributes/key")) for measure in part.iter("measure")] == [1, 1, 0]
+
+
 def test_clean_keeps_the_home_key_returning_after_a_single_staff_key():
     raw = (Path(__file__).parent / "data/pdf_warnings/schubert_die_stadt_ly_raw.mxl").read_bytes()
     part = ET.fromstring(clean(raw)).findall("part")[1]
