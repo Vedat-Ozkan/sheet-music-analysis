@@ -363,7 +363,7 @@ def note(token, beam="_"):
     symbol.chances[0][solver.TOKENS[token]] = 20
     return [symbol]
 solver.MOST_FOR_A_BAR = {most_ways}
-bars = [chord for _ in range(6) for chord in (*[note(*one) for one in {notes}], [EncodedSymbol("barline")])]
+bars = [chord for notes in [{opening}] * bool({opening}) + [{notes}] * 6 for chord in (*[note(*one) for one in notes], [EncodedSymbol("barline")])]
 sign = [[EncodedSymbol({sign!r})]] if {sign!r} else []
 before = {before!r} and EncodedSymbol({before!r})
 chords, carried = solver.in_the_metre(sign + bars, before)
@@ -375,8 +375,8 @@ print(json.dumps(dict(metre=metre / solver.WHOLE, guessed=[s.rhythm for chord in
 """
 
 
-def solved(sign=None, before=None, most_ways=20, notes=(("note_4",),) * 3) -> dict:
-    script = SOLVE.format(engine=str(read_homr.READ_IMAGES.parent), sign=sign, before=before, most_ways=most_ways, notes=notes)
+def solved(sign=None, before=None, most_ways=20, notes=(("note_4",),) * 3, opening=()) -> dict:
+    script = SOLVE.format(engine=str(read_homr.READ_IMAGES.parent), sign=sign, before=before, most_ways=most_ways, notes=notes, opening=opening)
     return json.loads(subprocess.run([HOMR, "-c", script], capture_output=True, check=True).stdout)
 
 
@@ -414,8 +414,24 @@ def test_a_guessed_time_signature_counts_eighths_when_the_beams_hold_three_of_th
     (None, "timeSignature3/4", ["note_8", "note_8", "note_8", "note_8", "note_8"]),
 ], ids=["compound", "compound-carried", "simple", "simple-carried"])
 def test_two_notes_in_the_time_of_three_are_read_only_in_a_compound_metre(sign, before, lengths):
-    read = solved(sign, before, notes=beamed("note_8", "note_8") + beamed("note_8", "note_8", "note_8"))
-    assert read["lengths"] == lengths * 6
+    read = solved(sign, before, notes=beamed("note_8", "note_8") + beamed("note_8", "note_8", "note_8"), opening=beamed(*["note_8"] * 3) * 2)
+    assert read["lengths"] == ["note_8"] * 6 + lengths * 6
+
+
+@with_homr
+def test_two_quarters_in_the_time_of_three_are_read_in_six_four():
+    read = solved("timeSignature6/4", notes=beamed("note_4", "note_4") + [("note_2.",)], opening=[("note_2.",)] * 2)
+    assert read["lengths"] == ["note_2."] * 2 + ["note_4.", "note_4.", "note_2."] * 6
+
+
+@with_homr
+@pytest.mark.parametrize("sign, opening, notes", [
+    ("timeSignature3/8", beamed("note_8", "note_8"), beamed("note_8", "note_8", "note_8")),
+    ("timeSignature6/8", beamed("note_8", "note_8") + [("note_8",)] * 3, beamed("note_8", "note_8", "note_8") * 2),
+], ids=["two-eighths-in-three-eight", "five-eighths-in-six-eight"])
+def test_a_short_opening_bar_that_holds_together_is_kept_as_a_pickup(sign, opening, notes):
+    read = solved(sign, notes=notes, opening=opening)
+    assert read["lengths"] == ["note_8"] * (len(opening) + 6 * len(notes))
 
 
 @with_homr

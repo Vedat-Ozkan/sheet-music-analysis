@@ -16,6 +16,7 @@ WHOLE = lcm(*(part.denominator for part in PARTS_OF_A_WHOLE.values()))
 LENGTHS = {token: int(part * WHOLE) for token, part in PARTS_OF_A_WHOLE.items()}
 SIGN = "timeSignature"
 WHOLE_BAR_RESTS = ("rest_0", "rest_1")
+SECTION_ENDS = ("doublebarline", "bolddoublebarline", "repeatStart", "repeatEnd", "repeatEndStart")
 RESTS = ("rest_2", "rest_4", "rest_4.", "rest_8", "rest_8.", "rest_16")
 SIMPLEST_LAST = sorted((token for token in TOKENS if LENGTHS[token]), key=lambda token: (-token.count("."), -len(token), token))
 WRITTEN = {(token[:4], LENGTHS[token]): token for token in SIMPLEST_LAST}
@@ -97,7 +98,7 @@ def missed_rests(chord):
     return [(COST_OF_A_MISSED_REST + costs[rest], first.position, rest) for rest in RESTS if rest in costs]
 
 
-def ways_to_read(bar, metre=None, compound=True):
+def ways_to_read(bar, metre=None, compound=True, as_printed=False):
     beams = beams_of(bar)
     ways = {(0, (), (), ()): (0, None)}
     for place, chord in enumerate(bar):
@@ -111,9 +112,9 @@ def ways_to_read(bar, metre=None, compound=True):
         for (voice, token), symbols in alike.items():
             beam = beams.get((place, voice))
             together = [(cost + more, [*notes, (voice, length, tuplet, beam)]) for cost, notes in together
-                        for more, length, tuplet in lengths_for(token, symbols, beam, compound)]
+                        for more, length, tuplet in ([(0, token, None)] if as_printed else lengths_for(token, symbols, beam, compound))]
             together = sorted(together, key=lambda way: way[0])[:MOST_FOR_A_CHORD]
-        rests = missed_rests(chord)
+        rests = [] if as_printed else missed_rests(chord)
         longer = {}
         for moment, (cost, before) in ways.items():
             starts = [(cost, moment, None)]
@@ -202,9 +203,18 @@ def printed_metre(sign):
     return int(beats) * WHOLE // int(beat_type) if beats else None
 
 
-def is_compound(sign):
+def is_compound(sign, bars):
     beats, beat_type = sign.rhythm.removeprefix(SIGN).split("/")
-    return beat_type == "8" and beats.isdigit() and int(beats) % 3 == 0
+    if not beats.isdigit() or int(beats) % 3:
+        return False
+    if int(beats) > 3:
+        return True
+    unit = WHOLE // int(beat_type)
+    return any(beam == [unit] * 3 for bar in bars for beam in beams_of(bar).values())
+
+
+def holds_together_short(bar, metre, compound):
+    return any(length < metre and cost == 0 for length, (cost, _) in ways_to_read(bar, metre, compound, as_printed=True).items())
 
 
 def estimated_metre(bars):
@@ -232,6 +242,7 @@ def beats_are_three_eighths(bars, metre):
 
 
 def in_the_metre(chords, carried):
+    opening = carried is None
     stretches = [[]]
     for bar in in_bars(chords):
         if has(bar, SIGN):
@@ -251,7 +262,13 @@ def in_the_metre(chords, carried):
             if signs and any(has(bar, "note_") for bar in bars):
                 signs[-1].guessed = True
         carried = signs[-1] if signs else carried
-        compound = bool(carried) and is_compound(carried)
-        for bar in bars:
-            written += filled(bar, metre, compound) if metre and is_solvable(bar) else bar
+        compound = bool(carried) and is_compound(carried, bars)
+        for place, bar in enumerate(bars):
+            at_an_edge = opening or has(bar, *SECTION_ENDS) or place and has(bars[place - 1], *SECTION_ENDS)
+            if metre and is_solvable(bar):
+                kept = at_an_edge and holds_together_short(bar, metre, compound)
+                written += written_out(bar, None, 0) if kept else filled(bar, metre, compound)
+                opening = False
+            else:
+                written += bar
     return written, carried
