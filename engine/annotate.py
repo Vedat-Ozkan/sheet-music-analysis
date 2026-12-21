@@ -9,7 +9,7 @@ from xml.sax.saxutils import escape
 from engine import notation, rests, slurs, stacked_voices, tint
 from engine.errors import UserError
 from engine.annotations import Alternative, AnnotationList, Cadence, Callout, Harmony, NoteRef, NonChordTone, Phrase, Position, Region, VoiceLeading
-from engine.overlay import MeasureGeometry, PageLayout, System
+from engine.overlay import MeasureGeometry, PageLayout, System, drawn_as_letter, height_above
 from engine import output_checks
 from engine.render import PAPER, VEROVIO_OPTIONS, Engraving, RememberedPages, check_range, incoming_ties, load_toolkit, score_index, shorten_ties
 from engine.score import Measure, PositionError, ScoreIndex
@@ -29,7 +29,6 @@ KEY_GAP = 40
 PRINT_OPTIONS = {"pageHeight": PAGE_HEIGHT, "pageMarginTop": PRINT_MARGIN, "pageMarginRight": PRINT_RIGHT_MARGIN, "adjustPageHeight": False,
                  "justifyVertically": True, "justificationMaxVertical": 0.03, "justificationBraceGroup": 0.15, "justificationStaff": 0.4}
 ONE_PAGE_BARS = 32
-PRINT_FITS = 4
 THIN_LINE = 0.67
 MOST_SQUEEZE = 1.12
 SQUEEZE_COST = 2.75
@@ -243,34 +242,29 @@ def render(
     with_key = key and results is None
 
     def print_pages() -> list[str]:
-        left = min(system.left for layout in drawn for system in layout.systems)
-        right = max(system.right for layout in drawn for system in layout.systems) - (PRINT_RIGHT_MARGIN - SIDE_MARGIN) * UNIT
-        guide = page_key.height(drawn, left, right) if with_key else 0.0
+        systems = [system for layout in drawn for system in layout.systems]
+        guide = 0.0
+        if with_key and systems:
+            right = max(system.right for system in systems) - (PRINT_RIGHT_MARGIN - SIDE_MARGIN) * UNIT
+            guide = page_key.height(drawn, min(system.left for system in systems), right)
         toolkit.setOptions({**PRINT_OPTIONS, "pageMarginBottom": round(FOOT_MARGIN + guide / UNIT + KEY_GAP) if guide else PRINT_MARGIN})
         toolkit.redoLayout()
         printed = draw_pages()
-        before = toolkit.getOptions()
-        for _ in range(PRINT_FITS):
-            options = toolkit.getOptions()
-            above = reach_above_paper(printed)
-            shift, _, height = output_checks.page_frame(printed[0])
-            larger = output_checks.tallest_system(printed) / (height - shift - max(above, 0) - options["pageMarginBottom"] * UNIT)
-            if above <= 0 and larger <= 1:
-                break
-            if above > 0:
-                toolkit.setOptions({"pageMarginTop": math.ceil(options["pageMarginTop"] + above / UNIT)})
-            if larger > 1:
-                toolkit.setOptions({"pageWidth": round(options["pageWidth"] * larger), "pageHeight": round(options["pageHeight"] * larger),
-                                    "scale": options["scale"] / larger})
+        shift, _, height = output_checks.page_frame(printed[0])
+        options = toolkit.getOptions()
+        larger = output_checks.tallest_system(printed) / (height - shift - options["pageMarginBottom"] * UNIT)
+        if larger > 1:
+            toolkit.setOptions({"pageWidth": round(options["pageWidth"] * larger), "pageHeight": round(options["pageHeight"] * larger),
+                                "scale": options["scale"] / larger})
             toolkit.redoLayout()
             printed = draw_pages()
-        toolkit.setOptions({key: before[key] for key in ("pageWidth", "pageHeight", "scale")})
+            toolkit.setOptions({key: options[key] for key in ("pageWidth", "pageHeight", "scale")})
         output_checks.report(output_checks.SYSTEM_INSIDE_PAGE, output_checks.systems_off_the_page(printed), "PDF")
         output_checks.check_drawing(printed, "PDF", analysed)
         for layout in printed:
             tint.flag_bars(layout, index, shaded_bars)
         if guide:
-            page_key.draw(printed, printed[-1], foot=FOOT_MARGIN * UNIT)
+            page_key.draw(printed, page_key.last_page_with_music(printed), foot=FOOT_MARGIN * UNIT)
         return [layout.to_svg() for layout in printed]
 
     if not with_key:
@@ -285,11 +279,6 @@ def render(
     key_drawn = page_key.draw(drawn, drawn[-1])
     return Engraving([*pages[:-1], drawn[-1].to_svg()], preview_svgs=preview, print_pages=print_pages, key_drawn=key_drawn,
                      preview_key_drawn=preview_key, callouts=callouts, spanned_bars=spanned_bars)
-
-
-def reach_above_paper(layouts: list[PageLayout]) -> float:
-    return max((top - system.top() - shift for layout in layouts for shift, top, _ in [output_checks.page_frame(layout)]
-                for system in layout.systems), default=0.0)
 
 
 def _sections_from(first: Measure, annotations: AnnotationList, index: ScoreIndex) -> AnnotationList:
@@ -504,31 +493,32 @@ def _reserve_bracket_room(toolkit, index: ScoreIndex, annotations: AnnotationLis
     mei = toolkit.getMEI()
     bottom_staff = max(int(n) for n in re.findall(r'<staffDef\b[^>]*?\bn="(\d+)"', mei))
     added: dict[str, list[str]] = {}
-    for region in annotations.annotations:
-        if isinstance(region, Region) and region.staff:
-            staff, place = region.staff, "above"
-        elif isinstance(region, Alternative):
-            staff, place = bottom_staff, "below"
-        else:
-            continue
-        first, last = index.measure(region.start.measure).index, index.measure(region.end.measure).last_index
-        for measure in index.measures:
-            for segment in measure.segments:
-                if first <= segment.index <= last:
-                    added.setdefault(segment.id, []).append(
-                        f'<dir staff="{staff}" tstamp="1" place="{place}" type="analysis-room">-<lb/>-</dir>'
-                    )
-    above, below = set(), set()
-    for mark in annotations.annotations:
-        if isinstance(mark, Phrase):
-            first, last = index.measure(mark.start.measure).index, index.measure(mark.end.measure).last_index
-            above |= {segment.id for measure in index.measures for segment in measure.segments if first <= segment.index <= last}
-        elif isinstance(mark, (Callout, Cadence)) or isinstance(mark, Harmony) and mark.function:
-            measure = index.measure(mark.at.measure)
-            (above if isinstance(mark, Callout) else below).add(measure.segment_at(measure.offset_of(mark.at.beat)).id)
-    for segments, staff, place, lines in ((above, 1, "above", "-"), (below, bottom_staff, "below", "-<lb/>-")):
+
+    def spanned(start: Position, end: Position) -> list[str]:
+        first, last = index.measure(start.measure).index, index.measure(end.measure).last_index
+        return [segment.id for measure in index.measures for segment in measure.segments if first <= segment.index <= last]
+
+    def at(position: Position) -> str:
+        measure = index.measure(position.measure)
+        return measure.segment_at(measure.offset_of(position.beat)).id
+
+    for alternative in annotations.annotations:
+        if isinstance(alternative, Alternative):
+            for segment in spanned(alternative.start, alternative.end):
+                added.setdefault(segment, []).append(f'<dir staff="{bottom_staff}" tstamp="1" place="below" type="analysis-room">-<lb/>-</dir>')
+    stacked: dict[tuple[str, int], float] = {}
+    marks = [mark for kind in (Callout, Region, Phrase) for mark in annotations.annotations if isinstance(mark, kind)]
+    for mark in marks:
+        staff = getattr(mark, "staff", None) or 1
+        segments = [at(mark.at)] if isinstance(mark, Callout) else [at(mark.start)] if drawn_as_letter(mark) else spanned(mark.start, mark.end)
         for segment in segments:
-            added.setdefault(segment, []).append(f'<dir staff="{staff}" tstamp="1" place="{place}" type="analysis-room">{lines}</dir>')
+            stacked[segment, staff] = stacked.get((segment, staff), 0.0) + height_above(mark)
+    for (segment, staff), height in stacked.items():
+        added.setdefault(segment, []).append(
+            f'<tempo staff="{staff}" tstamp="1" place="above" type="analysis-room"><rend fontsize="{math.ceil(height / POINT)}pt">-</rend></tempo>')
+    below = {at(mark.at) for mark in annotations.annotations if isinstance(mark, Cadence) or isinstance(mark, Harmony) and mark.function}
+    for segment in below:
+        added.setdefault(segment, []).append(f'<dir staff="{bottom_staff}" tstamp="1" place="below" type="analysis-room">-<lb/>-</dir>')
     if not added:
         return
     for measure_id, dirs in added.items():

@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 import verovio
 
-from engine import annotate, output_checks
+from engine import annotate, output_checks, page_key
 from engine.annotations import AnnotationList
 from engine.export import export_romantext
 from engine.overlay import PageLayout
@@ -45,7 +45,7 @@ def test_a_system_taller_than_the_page_is_fitted_onto_it(name, monkeypatch):
 
 
 @pytest.mark.parametrize("path", [
-    pytest.param(path, marks=pytest.mark.xfail(strict=True, reason="the brackets reach higher than the largest top margin the engraver takes"))
+    pytest.param(path, marks=pytest.mark.xfail(strict=True, reason="ranges that overlap one after another climb higher on a line than the room set aside for each bar"))
     if path.stem == "066403-concert-band-25-staves" else path
     for path in [*CORPUS, *sorted(TALL.glob("*.m*"))]], ids=lambda path: path.stem)
 def test_brackets_stacked_over_every_line_keep_each_printed_system_inside_its_page(path, caplog):
@@ -57,18 +57,32 @@ def test_brackets_stacked_over_every_line_keep_each_printed_system_inside_its_pa
     assert not {(output_checks.LABEL_INSIDE_PAGE, "PDF"), (output_checks.SYSTEM_INSIDE_PAGE, "PDF")} & failed
 
 
-def test_a_page_without_music_is_measured_beside_a_page_with_music():
+@pytest.mark.parametrize("path", [*CORPUS, *sorted(TALL.glob("*.m*"))], ids=lambda path: path.stem)
+def test_a_phrase_over_a_region_over_a_callout_on_every_line_stays_inside_the_printed_page(path, caplog):
+    score = path.read_bytes()
+    bars = [bar.number for bar in ScoreIndex(load_toolkit(score).getMEI()).measures if not bar.is_pickup]
+    groups = [(bars[first], bars[min(first + 3, len(bars) - 1)]) for first in range(0, len(bars), 4)]
+    marks = [mark for number, (first, last) in enumerate(groups, 1) for mark in (
+        {"type": "callout", "at": {"measure": first}, "number": number},
+        {"type": "region", "start": {"measure": first}, "end": {"measure": last}, "label": "pedal on G"},
+        {"type": "phrase", "start": {"measure": first}, "end": {"measure": last}, "label": "transition F → C"})]
+    failed = drawn_failures(score, marks, caplog)
+    assert not {(output_checks.LABEL_INSIDE_PAGE, "PDF"), (output_checks.SYSTEM_INSIDE_PAGE, "PDF")} & failed
+
+
+def test_the_printed_key_goes_on_the_last_page_with_music_when_pages_without_music_stand_around_it():
     score = (DATA / "chopin_prelude_op28_no4_reading.musicxml").read_bytes()
     toolkit = load_toolkit(score, annotate.ANNOTATED_OPTIONS)
     index = ScoreIndex(toolkit.getMEI())
     blank = verovio.toolkit()
     blank.loadData(re.sub(r"<section\b.*</section>", "<section />", toolkit.getMEI(), flags=re.S))
-    pages = [PageLayout(blank.renderToSVG(1), index), PageLayout(toolkit.renderToSVG(1), index)]
-    marks = AnnotationList.model_validate({"annotations": [{"type": "phrase", "start": {"measure": 0}, "end": {"measure": 3}, "label": "A"}]})
+    pages = [PageLayout(blank.renderToSVG(1), index), PageLayout(toolkit.renderToSVG(1), index), PageLayout(blank.renderToSVG(1), index)]
+    marks = AnnotationList.model_validate({"annotations": [{"type": "region", "start": {"measure": 1}, "end": {"measure": 3}, "label": "pedal on E"}]})
     for page in pages:
         page.draw(marks, "all", None)
-    assert (pages[0].systems, annotate.reach_above_paper(pages)) == ([], annotate.reach_above_paper(pages[1:]))
-    assert pages[1].systems
+    keyed = page_key.last_page_with_music(pages)
+    assert keyed is pages[1] and page_key.draw(pages, keyed, foot=annotate.FOOT_MARGIN * annotate.UNIT)
+    assert "page-key" in keyed.to_svg()
 
 
 ANALYSED = {

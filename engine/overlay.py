@@ -33,6 +33,11 @@ FUNCTION_SIZE = 400
 PHRASE_LETTER_SIZE = NUMERAL_SIZE
 SECTION_LETTER = re.compile(r"[A-Za-z][′″']*")
 LABEL_PAD = 55
+MARK_GAP = 90
+BRACKET_RISE = 230
+CALLOUT_RADIUS = 190
+LETTER_BOX = 1.15
+ASCENT = 0.75
 ROOM_LINE, ROOM_MARGIN = 390, 2 * 180
 
 CONTAINERS = {"system", "measure", "staff", "layer", "chord", "beam", "tuplet", "section", "score"}
@@ -131,6 +136,22 @@ class Segment:
     x1: float
     starts: bool
     ends: bool
+
+
+def _bracket_label_size(label: str) -> float:
+    return PHRASE_LETTER_SIZE if SECTION_LETTER.fullmatch(label) else LABEL_SIZE
+
+
+def drawn_as_letter(mark: Phrase | Region | Callout) -> bool:
+    return isinstance(mark, Phrase) and bool(SECTION_LETTER.fullmatch(mark.label))
+
+
+def height_above(mark: Phrase | Region | Callout) -> float:
+    if isinstance(mark, Callout):
+        return MARK_GAP + 2 * CALLOUT_RADIUS + LABEL_PAD
+    if drawn_as_letter(mark):
+        return MARK_GAP + PHRASE_LETTER_SIZE * LETTER_BOX + LABEL_PAD
+    return BRACKET_RISE + (MARK_GAP + _bracket_label_size(mark.label) * ASCENT if mark.label else 0)
 
 
 class PageLayout:
@@ -475,7 +496,7 @@ class PageLayout:
                     attributes.update(stroke="#ffffff", stroke_width=round(size * 0.3), stroke_linejoin="round")
                 self._add("text", **attributes).text = run
                 cursor += text.width(run, size, bold)
-        box = Box(left, y - size * 0.75, total, size)
+        box = Box(left, y - size * ASCENT, total, size)
         self.texts.append((string, box))
         return box
 
@@ -506,7 +527,7 @@ class PageLayout:
         for region in shown("region", Region):
             self._draw_phrase(region, dashed=True)
         for phrase in shown("phrase", Phrase):
-            if SECTION_LETTER.fullmatch(phrase.label):
+            if drawn_as_letter(phrase):
                 self._draw_section_letter(phrase)
             else:
                 self._draw_phrase(phrase)
@@ -1156,14 +1177,14 @@ class PageLayout:
             system, x = self.x_of(callout.at)
         except NotOnPage:
             return
-        radius = 190
+        radius = CALLOUT_RADIUS
         cx = x + 110
         taken = self._callout_x.setdefault(system.index, [])
         while any(abs(cx - other) < 2 * radius + 40 for other in taken):
             cx += 2 * radius + 60
         taken.append(cx)
         self.shown.add(("callout", str(callout.number)))
-        cy = system.top(cx - radius, cx + radius) - 90 - radius
+        cy = system.top(cx - radius, cx + radius) - MARK_GAP - radius
         self._add("circle", cx=round(cx), cy=round(cy), r=radius, fill=INK)
         self._text(cx, cy + LABEL_SIZE * 0.34, str(callout.number), LABEL_SIZE, bold=True, fill="#ffffff", anchor="middle")
         self._reserve(system, Box(cx - radius, cy - radius, 2 * radius, 2 * radius))
@@ -1226,10 +1247,10 @@ class PageLayout:
             if not piece.starts:
                 continue
             size = PHRASE_LETTER_SIZE
-            height = PHRASE_LETTER_SIZE * 1.15
+            height = PHRASE_LETTER_SIZE * LETTER_BOX
             width = max(height, text.width(phrase.label, size, True) + 2 * NUMERAL_SIZE * 0.2)
             left = max(piece.system.left, min(piece.x0, piece.system.right - width))
-            top = piece.system.top(left, left + width) - 90 - height
+            top = piece.system.top(left, left + width) - MARK_GAP - height
             self._add("rect", x=round(left), y=round(top), width=round(width), height=round(height), fill="#ffffff", stroke=INK, stroke_width=LINE)
             self._text(left + width / 2, top + height / 2 + size * 0.33, phrase.label, size, bold=True, anchor="middle")
             self._reserve(piece.system, Box(left, top, width, height))
@@ -1245,13 +1266,13 @@ class PageLayout:
                 self._span(piece.system, piece.x0, piece.x1)
         tick = -150 if below else 150
         string = phrase.label
-        size = PHRASE_LETTER_SIZE if SECTION_LETTER.fullmatch(string) else LABEL_SIZE
+        size = _bracket_label_size(string)
         label_width = text.width(string, size)
-        label_y = 90 + size * 0.75 if below else -90
+        label_y = MARK_GAP + size * ASCENT if below else -MARK_GAP
         wide = [piece for piece in pieces if piece.x1 - piece.x0 >= label_width + 2 * LABEL_PAD]
         labelled = wide or ([max(pieces, key=lambda piece: piece.x1 - piece.x0)] if pieces else [])
         for piece in pieces:
-            y = piece.system.bottom(piece.x0, piece.x1) + 230 if below else self._bracket_top(piece, getattr(phrase, "staff", None)) - 230
+            y = piece.system.bottom(piece.x0, piece.x1) + 230 if below else self._bracket_top(piece, getattr(phrase, "staff", None)) - BRACKET_RISE
             path = f"M{round(piece.x0)},{round(y + tick) if piece.starts else round(y)} "
             path += f"L{round(piece.x0)},{round(y)} L{round(piece.x1)},{round(y)}"
             if piece.ends:
@@ -1263,7 +1284,7 @@ class PageLayout:
                 middle = min(max((piece.x0 + piece.x1) / 2, piece.system.left + label_width / 2), piece.system.right - label_width / 2)
                 shifts = [0.0] + [sign * step for step in range(100, 1500, 100) for sign in (-1, 1)]
                 x = next((middle + shift for shift in shifts if piece.x0 <= middle + shift - label_width / 2 and middle + shift + label_width / 2 <= piece.x1 + 1
-                          and self._is_free(piece.system, Box(middle + shift - label_width / 2 - LABEL_PAD, y + label_y - size * 0.75 - LABEL_PAD,
+                          and self._is_free(piece.system, Box(middle + shift - label_width / 2 - LABEL_PAD, y + label_y - size * ASCENT - LABEL_PAD,
                                                               label_width + 2 * LABEL_PAD, size + 2 * LABEL_PAD))), middle)
                 label = self._text(x, y + label_y, string, size, anchor="middle")
                 box = Box(piece.x0, min(label.y, y + tick), piece.x1 - piece.x0, max(label.bottom, y + tick) - min(label.y, y + tick))
