@@ -614,7 +614,23 @@ class PageLayout:
                 cursor += text.width(run, size, bold)
         box = Box(left, y - size * ASCENT, total, size)
         self.texts.append((string, box))
+        self._open_bar_lines(box)
         return box
+
+    def _open_bar_lines(self, label: Box) -> None:
+        staves = [lines for measure in self.measures.values() for lines in measure.lines]
+        for group, path in list(self._bar_lines):
+            piece = UPRIGHT.fullmatch(path.get("d", ""))
+            x, top, bottom = map(float, piece.groups()) if piece else (0.0, 0.0, 0.0)
+            if (not label.x - LABEL_PAD < x < label.right + LABEL_PAD or top >= label.bottom or bottom <= label.y
+                    or any(lines.y - 1 <= top and bottom <= lines.bottom + 1 for lines in staves)):
+                continue
+            group.remove(path)
+            self._bar_lines.remove((group, path))
+            for start, end in ((top, label.y - LABEL_PAD), (label.bottom + LABEL_PAD, bottom)):
+                if end > start:
+                    kept = ET.SubElement(group, path.tag, path.attrib | {"d": f"M{piece[1]} {round(start)} L{piece[1]} {round(end)}"})
+                    self._bar_lines.append((group, kept))
 
     def draw(self, annotations: AnnotationList, view: str = "all", role: str | None = None) -> None:
         def shown(kind: str, cls: type) -> list:
