@@ -1,3 +1,4 @@
+import gc
 import hashlib
 import io
 import re
@@ -11,6 +12,7 @@ from engine.annotate import render
 from engine.annotations import AnnotationList
 from engine.check_analysis import from_text
 from engine.check_display import DIFFERS, compare
+from engine.overlay import PageLayout
 from engine.render import load_toolkit
 from engine.score import ScoreIndex
 
@@ -29,6 +31,15 @@ def passage(name):
     index = ScoreIndex(load_toolkit(score).getMEI())
     labels = from_text((FIXTURES / f'{name}.txt').read_text(), index=index)
     return score, annotations, index, labels
+
+
+def test_a_drawing_after_a_check_is_not_kept(chopin, chopin_annotations, tmp_path, monkeypatch):
+    from tools import engraving_check
+    monkeypatch.setattr(engraving_check, 'OUT', tmp_path)
+    engraving_check.check('bach-269', 'kept')
+    render(chopin, chopin_annotations, measures=(1, 2))
+    gc.collect()
+    assert not [layout for layout in gc.get_objects() if isinstance(layout, PageLayout)]
 
 
 def normal_height(name):
