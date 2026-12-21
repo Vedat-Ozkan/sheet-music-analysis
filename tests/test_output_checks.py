@@ -9,7 +9,7 @@ import verovio
 from engine import annotate, output_checks, page_key
 from engine.annotations import AnnotationList
 from engine.export import export_romantext
-from engine.overlay import PageLayout
+from engine.overlay import LINE, Box, PageLayout
 from engine.render import engrave, load_toolkit, musicxml_text
 from engine.score import ScoreIndex
 from server.app import CARD_PAGES
@@ -75,6 +75,8 @@ def stacking_faults(score: bytes, marks: list[dict], caplog, monkeypatch, measur
             width, left, top, height = output_checks._frame(layout)
             faults += [("a mark leaves the page", output, page, round(box.x), round(box.y)) for _, _, box in layout.level_marks
                        if box.x + left < 0 or box.right + left > width or box.y + top < 0 or box.bottom + top > height]
+            faults += [("a mark sticks out of its line", output, page, round(box.x), round(box.y)) for _, system, box in layout.level_marks
+                       if box.x < layout.systems[system].left - LINE or box.right > layout.systems[system].right + LINE]
             faults += [("a mark crosses the score's text", output, page, round(box.x), round(box.y)) for _, system, box in layout.level_marks
                        for text in layout.score_texts.get(system, []) if crossing(box, text)]
             faults += [("two marks overlap", output, page, round(box.x), round(box.y)) for number, (mark, system, box) in enumerate(layout.level_marks)
@@ -148,6 +150,80 @@ def test_marks_taller_than_the_printed_page_are_reported_and_still_drawn(caplog,
     drawn = drawn_layouts(score, marks, (1, 4), monkeypatch)
     assert (output_checks.MARKS_FIT, "PDF") in failed_rules(caplog)
     assert all(layout.level_marks for layout in drawn["PDF"][:1])
+
+
+def test_a_label_on_a_narrower_line_is_wrapped_to_that_line(caplog, monkeypatch):
+    path = TALL / "4a3d12-orchestra.musicxml"
+    if not path.exists():
+        pytest.skip(f"{path} is a user's file kept out of the repository")
+    label = " ".join(["extended tonic pedal"] * 10 + ["on the dominant"])
+    marks = [{"type": "region", "start": {"measure": 20}, "end": {"measure": 23}, "label": label}]
+    assert stacking_faults(path.read_bytes(), marks, caplog, monkeypatch) == []
+
+
+def test_a_room_never_grows_taller_than_the_page(caplog, monkeypatch):
+    score = (DATA / "mozart-k545-1-simulated-scan-reading.musicxml").read_bytes()
+    marks = [{"type": "region", "start": {"measure": 1}, "end": {"measure": 2}, "staff": 1, "label": (OVERLONG * 5).strip()}]
+    drawn = drawn_layouts(score, marks, (1, 4), monkeypatch)
+    assert [(output, page, round(room.height)) for output, layouts in drawn.items() for page, layout in enumerate(layouts, 1)
+            for measure in layout.measures.values() for room in measure.rooms.values() if room.height > output_checks.page_frame(layout)[2]] == []
+
+
+def test_a_fit_whose_corrected_layout_moves_a_line_break_keeps_the_measured_lines_and_reports_it(caplog, monkeypatch):
+    score = (DATA / "mozart-k545-1-simulated-scan-reading.musicxml").read_bytes()
+    marks = [{"type": "region", "start": {"measure": 1}, "end": {"measure": 2}, "staff": 1, "label": " ".join(["extended tonic pedal"] * 8)}]
+    measured = {output: annotate._line_starts(layouts) for output, layouts in drawn_layouts(score, marks, (1, 4), monkeypatch).items()}
+    with_rooms = annotate._with_rooms
+
+    def with_a_moved_break(mei, staves, heights):
+        mei = with_rooms(mei, staves, heights)
+        second = mei.index("<measure ", mei.index("<measure ") + 1)
+        return mei[:second] + "<sb />" + mei[second:] if heights else mei
+
+    monkeypatch.setattr(annotate, "_with_rooms", with_a_moved_break)
+    caplog.set_level("WARNING", logger="engine.output_checks")
+    delivered = {output: annotate._line_starts(layouts) for output, layouts in drawn_layouts(score, marks, (1, 4), monkeypatch).items()}
+    assert delivered == measured
+    assert {(output_checks.MARKS_FIT, "card"), (output_checks.MARKS_FIT, "PDF")} <= failed_rules(caplog)
+
+
+def test_a_room_still_short_after_the_first_correction_is_corrected_once_more(caplog, monkeypatch):
+    score = (DATA / "chopin_nocturne_op9_no2.mxl").read_bytes()
+    bars = [bar.number for bar in ScoreIndex(load_toolkit(score).getMEI()).measures if not bar.is_pickup]
+    marks = [{"type": "region", "start": {"measure": bars[first]}, "end": {"measure": bars[min(first + span, len(bars) - 1)]}, "staff": 1,
+              "label": f"region {first} {span}"} for first in range(0, len(bars), 3) for span in (1, 2, 3)]
+    caplog.set_level("INFO", logger="engine.annotate")
+    assert stacking_faults(score, marks, caplog, monkeypatch) == []
+    assert any("refitted once more" in message for message in caplog.messages)
+
+
+def test_the_delivered_check_reports_a_rehearsal_box_reaching_into_a_mark(monkeypatch):
+    score = (DATA / "mozart-k545-1-simulated-scan-reading.musicxml").read_bytes()
+    layout = drawn_layouts(score, [{"type": "callout", "at": {"measure": 2}, "number": 1}], (1, 4), monkeypatch)["PDF"][0]
+    assert not output_checks.marks_unfitted(layout)
+    _, system, mark = layout.level_marks[0]
+    layout.score_texts.setdefault(system, []).append(Box(mark.x, mark.y - REHEARSAL_BOX + 60, REHEARSAL_BOX, REHEARSAL_BOX))
+    assert output_checks.marks_unfitted(layout)
+
+
+REHEARSAL_BOX = 512
+
+
+def test_a_mark_is_placed_above_a_rehearsal_box_that_starts_above_the_baseline(monkeypatch):
+    score = (DATA / "mozart-k545-1-simulated-scan-reading.musicxml").read_bytes()
+    callout = [{"type": "callout", "at": {"measure": 2}, "number": 1}]
+    pages = []
+    init = PageLayout.__init__
+    monkeypatch.setattr(PageLayout, "__init__", lambda layout, svg, index: (pages.append((svg, index)), init(layout, svg, index))[1])
+    drawn = drawn_layouts(score, callout, (1, 4), monkeypatch)["PDF"][0]
+    _, system, mark = drawn.level_marks[0]
+    svg, index = next((svg, index) for svg, index in reversed(pages) if PageLayout(svg, index).systems[system].measures[0].rooms)
+    layout = PageLayout(svg, index)
+    letter = Box(mark.x, mark.bottom - 60, REHEARSAL_BOX, REHEARSAL_BOX)
+    assert letter.y < min(measure.rooms[1].bottom for measure in layout.systems[system].measures if 1 in measure.rooms)
+    layout.systems[system].content.append(letter)
+    layout.draw(AnnotationList.model_validate({"annotations": callout}))
+    assert [box for _, _, box in layout.level_marks if crossing(box, letter)] == []
 
 
 def test_the_printed_key_goes_on_the_last_page_with_music_when_pages_without_music_stand_around_it():
