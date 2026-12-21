@@ -7094,6 +7094,23 @@ The tests passed where a machine shows few processors. On 4 processors small fil
 
 **Outside review** (Gemini Neon): merge. Files of 9,999 notes take at most 271 MB. It found the second half of the cause (entry 316) and that the first version of the test looked only for numpy.
 
+### 347. A clean copy of the score is its own named choice (2026-12-21, branch `clean-copy`, nothing deployed)
+
+**Seen.** Of the last 40 people in ChatGPT, 4 did not get a result after their chat asked for a drawing with an empty annotation list and was refused (entry 218). In 30 days 10 of 174 people met the refusal, and 7 of them got no real drawing afterwards. The logs do not hold what they asked for; that they wanted a plain copy is inferred. The refusal stays for its own reason: chats forgot the marks and drew bare pages. The owner decided that people may have a copy without analysis, as a separate choice, and that the chat asks.
+
+**What changed.**
+- *The choice.* `render_analysis` takes `view` "clean" with an empty annotation list. No new tool and no new field: `view` was already a plain string.
+- *An empty list without that view* still draws nothing. The reply now names both ways to go on and gives a question for the user, which is skipped when they have already said clearly what they want.
+- *Marks together with "clean"* draw nothing either, so an analysis is never dropped silently. The reply says how to draw either one. The log names it `MarksOnACleanCopy`; an empty list stays `NothingToDraw`. Neither uses up the daily limit.
+- *After the drawing.* The card says "Clean copy of ...". The reply has nothing about callouts, commentary, missing chords or a guide to the marks. There is no "Blank worksheet" (it would be the same page) and no "Analysis as text". The note on shaded bars and the note on the careful reading speak of the copy.
+- *Counting.* A clean copy uses the same daily limit as a drawing. The log line has view "clean", and `tools/usage_report.py` counts it on its own, not among the drawings, views or ranges. It does not count towards the third analysis in a chat, after which the card asks for a rating. A returning user can still be asked what should be better; that question no longer says "after the analysis".
+
+**Left to the owner.** Doubtful bars are shaded in the downloaded PDF of a clean copy too, as in every drawing since entry 325; the MusicXML and MIDI files carry no shading. A clean copy shows what every drawing shows: no title or composer, and from a scan or PDF no slurs. In the scan drawn as an example (Kinkel, "Trennung") the sung words, the tempo word and the pedal marks are missing as well.
+
+**Checks.** Five new tests failed before the change. Awkward files and drawing: 726 passed, 4 skipped, 2 expected failures. Server, log, wire and usage report: 337 passed, 1 failed on the slowest spare PC, where the question before reading a scan took up to 4.5 s against the test's limit of 2 s; the same test passes on the main PC at 0.6 s, and the change does not touch that step. Cards in a browser: 58 passed. A clean copy of a typed score and of a scan reading were looked at as card and as PDF, the scan next to its original.
+
+**NOT RUN.** A real chat in ChatGPT or Claude, staging, the full suite, OpenAI's check of the changed tool description.
+
 ## Reproducing
 
 ```bash
