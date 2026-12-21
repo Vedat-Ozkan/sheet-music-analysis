@@ -31,7 +31,7 @@ from homr.staff_parsing import _assign_parts
 from homr.transformer.vocabulary import EncodedSymbol, _flatten_chords, _group_into_chords
 
 sys.path += [os.path.dirname(__file__), os.path.dirname(os.path.dirname(__file__))]
-from homr_lengths import SIGN, has, in_the_metre, is_unmeasured, printed_metre, with_tuplets_doubted
+from homr_lengths import SIGN, has, in_the_metre, is_unmeasured, printed_metre, trust_the_upbeats_all_parts_share, with_tuplets_doubted
 from number_places import number_in_picture
 from engine.score import CARRIED_TIME, GUESSED_TIME
 
@@ -126,6 +126,7 @@ def parts_in_their_metre(*args, **kwargs):
         return [_flatten_chords(with_tuplets_doubted(chords)) for chords in parts]
     for number, chords in enumerate(parts):
         parts[number], carried_over[number] = in_the_metre(chords, carried_over.get(number))
+    trust_the_upbeats_all_parts_share(parts)
     return [_flatten_chords(chords) for chords in parts]
 
 

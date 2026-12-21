@@ -378,6 +378,7 @@ bars = [chord for notes in [{opening}] * bool({opening}) + [{notes}] * {count} f
 sign = [[EncodedSymbol({sign!r})]] if {sign!r} else []
 before = {before!r} and solver.Carried(EncodedSymbol({before!r}), False)
 chords, carried = solver.in_the_metre(sign + bars, before)
+solver.trust_the_upbeats_all_parts_share([chords])
 metre = carried.sign and solver.printed_metre(carried.sign)
 symbols = [symbol for chord in chords for symbol in chord]
 print(json.dumps(dict(metre=metre and metre / solver.WHOLE, guessed=[s.rhythm for chord in chords for s in chord if getattr(s, "guessed", False)], signs=[s.rhythm for s in symbols if s.rhythm.startswith("time")],
@@ -429,27 +430,37 @@ def symbol(token, beam, position):
     made.chances = [np.zeros(len(solver.default_config.rhythm_vocab))]
     made.chances[0][solver.TOKENS[token]] = 20
     return made
-carried, read = {before!r} and solver.Carried(EncodedSymbol({before!r}), False), []
+before = {before!r} and solver.Carried(EncodedSymbol({before!r}), False)
+carried, read = dict(), [[] for part in {pages}[0]]
 for page in {pages}:
-    chords = []
-    for item in page:
-        if isinstance(item, str):
-            chords.append([EncodedSymbol(item)])
-        else:
-            line, bar = item
-            chords += [[symbol(*one) for one in chord] for chord in bar] + [[EncodedSymbol(line)]]
-    written, carried = solver.in_the_metre(chords, carried)
-    for bar in solver.in_bars(written):
-        timed = [s for chord in bar for s in chord if solver.is_timed(s)]
-        if timed:
-            read.append(dict(lengths=[s.rhythm for s in timed], cost=float(max(getattr(s, "cost_of_the_bar", 0) for s in timed))))
+    parts = []
+    for number, items in enumerate(page):
+        chords = []
+        for item in items:
+            if isinstance(item, str):
+                chords.append([EncodedSymbol(item)])
+            else:
+                line, bar = item
+                chords += [[symbol(*one) for one in chord] for chord in bar] + [[EncodedSymbol(line)]]
+        written, carried[number] = solver.in_the_metre(chords, carried.get(number, before))
+        parts.append(written)
+    solver.trust_the_upbeats_all_parts_share(parts)
+    for number, written in enumerate(parts):
+        for bar in solver.in_bars(written):
+            timed = [s for chord in bar for s in chord if solver.is_timed(s)]
+            if timed:
+                read[number].append(dict(lengths=[s.rhythm for s in timed], cost=float(max(getattr(s, "cost_of_the_bar", 0) for s in timed))))
 print(json.dumps(read))
 """
 
 
-def bars_read(pages: list, before: str | None = None) -> list[dict]:
+def parts_read(pages: list, before: str | None = None) -> list[list[dict]]:
     script = SOLVE_PAGES.format(engine=str(read_homr.READ_IMAGES.parent), pages=pages, before=before)
     return json.loads(subprocess.run([HOMR, "-c", script], capture_output=True, check=True).stdout)
+
+
+def bars_read(pages: list, before: str | None = None) -> list[dict]:
+    return parts_read([[page] for page in pages], before)[0]
 
 
 def voice(*tokens: str, position: str = "upper", beam: bool = True) -> list[list[tuple[str, str, str]]]:
@@ -1086,6 +1097,22 @@ def test_a_page_of_other_parts_keeps_the_clef_that_changes_its_staff():
     bars = len(piano.findall("measure"))
     joined = ET.fromstring(joined_pages([first, page(PICKUP)])).findall("part")[1]
     assert joined.findall("measure")[bars].find("attributes/clef[@number='1']/sign").text == "G"
+
+
+QUARTERS = ("barline", voice("note_4", "note_4", "note_4", beam=False))
+
+
+@with_homr
+@pytest.mark.parametrize("others, doubt", [
+    ([("barline", voice("note_4", "note_16", "note_16", "note_16", "note_16")), QUARTERS], False),
+    ([QUARTERS, QUARTERS], True),
+    ([("barline", voice("note_4", beam=False)), QUARTERS], True),
+], ids=["as-short-in-every-part", "filled-by-another-part", "shorter-in-another-part"])
+def test_a_short_opening_bar_costs_nothing_only_when_every_part_is_as_short(others, doubt):
+    short = ("barline", voice("note_4", "note_16", "note_16", "note_16", "note_16"))
+    first, second = parts_read([[["timeSignature3/4", short, QUARTERS, QUARTERS], ["timeSignature3/4", *others, QUARTERS]]])
+    assert first[0]["lengths"] == ["note_4"] + ["note_16"] * 4 and (first[0]["cost"] > 0) == doubt
+    assert first[1]["cost"] == second[1]["cost"] == 0
 
 
 @with_homr

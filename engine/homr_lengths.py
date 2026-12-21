@@ -320,4 +320,22 @@ def in_the_bar(bar, metre, compound, at_an_edge):
         return solved
     if [symbol.rhythm for chord in solved for symbol in chord] != [symbol.rhythm for chord in bar for symbol in chord]:
         return written_out(bar, None, COST_OF_NO_WAY)
-    return written_out(bar, None, 0) if at_an_edge else solved
+    for symbol in timed_in(solved):
+        symbol.may_be_an_upbeat = at_an_edge
+    return solved
+
+
+def timed_in(bar):
+    return [symbol for chord in bar for symbol in chord if is_timed(symbol)]
+
+
+def length_as_written(bar):
+    ways = ways_to_read(bar, as_printed=True)
+    return min(ways, key=lambda length: ways[length][0], default=None)
+
+
+def trust_the_upbeats_all_parts_share(parts):
+    for bars in zip(*map(in_bars, parts)):
+        if len({length_as_written(bar) for bar in bars if timed_in(bar)}) == 1:
+            for symbol in (symbol for bar in bars for symbol in timed_in(bar) if getattr(symbol, "may_be_an_upbeat", False)):
+                symbol.cost_of_the_bar = 0
