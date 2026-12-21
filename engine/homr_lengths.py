@@ -22,6 +22,7 @@ WRITTEN = {(token[:4], LENGTHS[token]): token for token in SIMPLEST_LAST}
 QUARTER, THREE_EIGHTHS = WHOLE // 4, 3 * WHOLE // 8
 
 TUPLETS = {3: 2, 2: 3, 4: 3, 5: 4, 7: 4, 9: 8, 11: 8, 13: 8}
+IN_COMPOUND_METRE_ONLY = (2, 4)
 COST_OF_A_TUPLET = defaultdict(lambda: 4.5, {1: 2.5, 2: 2.5, 3: 2.5})
 COST_OF_A_VOICE_BREAKING_OFF = 3
 COST_OF_A_MISSED_REST = 0.7
@@ -54,9 +55,9 @@ def without_tuplet(token):
     return token
 
 
-def tuplets_of(beam):
+def tuplets_of(beam, compound=True):
     return [(printed, played) for printed, played in TUPLETS.items()
-            if sum(beam) % (printed * min(beam)) == 0 and all(("note", length * played // printed) in WRITTEN for length in beam)]
+            if (compound or printed not in IN_COMPOUND_METRE_ONLY) and sum(beam) % (printed * min(beam)) == 0 and all(("note", length * played // printed) in WRITTEN for length in beam)]
 
 
 def beams_of(bar, lengths=lambda token: LENGTHS[without_tuplet(token)]):
@@ -78,12 +79,12 @@ def beams_of(bar, lengths=lambda token: LENGTHS[without_tuplet(token)]):
     return beams
 
 
-def lengths_for(token, symbols, beam):
+def lengths_for(token, symbols, beam, compound=True):
     costs = costs_of_tokens(symbols, token[:5], LEAST_CHANCE) | {token: 0}
     found = [(cost, other, None) for other, cost in sorted(costs.items(), key=lambda item: item[1])[:MOST_FOR_A_NOTE]]
     if beam:
         plain = without_tuplet(token)
-        for printed, played in [(1, 1), *tuplets_of(beam)]:
+        for printed, played in [(1, 1), *tuplets_of(beam, compound)]:
             in_the_tuplet = WRITTEN.get((token[:4], LENGTHS[plain] * played // printed))
             if in_the_tuplet:
                 found.append((0, in_the_tuplet, printed))
@@ -96,7 +97,7 @@ def missed_rests(chord):
     return [(COST_OF_A_MISSED_REST + costs[rest], first.position, rest) for rest in RESTS if rest in costs]
 
 
-def ways_to_read(bar, metre=None):
+def ways_to_read(bar, metre=None, compound=True):
     beams = beams_of(bar)
     ways = {(0, (), (), ()): (0, None)}
     for place, chord in enumerate(bar):
@@ -110,7 +111,7 @@ def ways_to_read(bar, metre=None):
         for (voice, token), symbols in alike.items():
             beam = beams.get((place, voice))
             together = [(cost + more, [*notes, (voice, length, tuplet, beam)]) for cost, notes in together
-                        for more, length, tuplet in lengths_for(token, symbols, beam)]
+                        for more, length, tuplet in lengths_for(token, symbols, beam, compound)]
             together = sorted(together, key=lambda way: way[0])[:MOST_FOR_A_CHORD]
         rests = missed_rests(chord)
         longer = {}
@@ -201,6 +202,11 @@ def printed_metre(sign):
     return int(beats) * WHOLE // int(beat_type) if beats else None
 
 
+def is_compound(sign):
+    beats, beat_type = sign.rhythm.removeprefix(SIGN).split("/")
+    return beat_type == "8" and beats.isdigit() and int(beats) % 3 == 0
+
+
 def estimated_metre(bars):
     ways = [ways_to_read(bar) for bar in bars if is_solvable(bar) and not has(bar, *WHOLE_BAR_RESTS)]
     likely = {length for of_bar in ways for length in sorted(of_bar, key=lambda length: of_bar[length][0])[:3]}
@@ -211,9 +217,9 @@ def estimated_metre(bars):
     return min(sorted(likely), key=cost, default=None)
 
 
-def filled(bar, metre):
+def filled(bar, metre, compound=True):
     ways = {length: (cost + COST_OF_A_WRONG_LENGTH * (length != metre), chosen)
-            for length, (cost, chosen) in ways_to_read(bar, metre).items()}
+            for length, (cost, chosen) in ways_to_read(bar, metre, compound).items()}
     cost, chosen = min(ways.values(), key=lambda way: way[0], default=(COST_OF_NO_WAY, None))
     return written_out(bar, chosen, cost)
 
@@ -225,7 +231,7 @@ def beats_are_three_eighths(bars, metre):
     return metre % THREE_EIGHTHS == 0 and beams.count(THREE_EIGHTHS) > len(not_of_three)
 
 
-def in_the_metre(chords, metre):
+def in_the_metre(chords, carried):
     stretches = [[]]
     for bar in in_bars(chords):
         if has(bar, SIGN):
@@ -234,7 +240,7 @@ def in_the_metre(chords, metre):
     written = []
     for bars in filter(None, stretches):
         signs = [symbol for chord in bars[0] for symbol in chord if symbol.rhythm.startswith(SIGN)]
-        metre = printed_metre(signs[-1]) if signs else metre
+        metre = printed_metre(signs[-1]) if signs else carried and printed_metre(carried)
         if metre is None:
             if metre := estimated_metre(bars):
                 if not signs:
@@ -244,6 +250,8 @@ def in_the_metre(chords, metre):
                 metre = printed_metre(signs[-1])
             if signs and any(has(bar, "note_") for bar in bars):
                 signs[-1].guessed = True
+        carried = signs[-1] if signs else carried
+        compound = bool(carried) and is_compound(carried)
         for bar in bars:
-            written += filled(bar, metre) if metre and is_solvable(bar) else bar
-    return written, metre
+            written += filled(bar, metre, compound) if metre and is_solvable(bar) else bar
+    return written, carried

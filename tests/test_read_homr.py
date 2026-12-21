@@ -365,8 +365,9 @@ def note(token, beam="_"):
 solver.MOST_FOR_A_BAR = {most_ways}
 bars = [chord for _ in range(6) for chord in (*[note(*one) for one in {notes}], [EncodedSymbol("barline")])]
 sign = [[EncodedSymbol({sign!r})]] if {sign!r} else []
-before = {before} and int({before} * solver.WHOLE)
-chords, metre = solver.in_the_metre(sign + bars, before)
+before = {before!r} and EncodedSymbol({before!r})
+chords, carried = solver.in_the_metre(sign + bars, before)
+metre = solver.printed_metre(carried)
 symbols = [symbol for chord in chords for symbol in chord]
 print(json.dumps(dict(metre=metre / solver.WHOLE, guessed=[s.rhythm for chord in chords for s in chord if getattr(s, "guessed", False)], signs=[s.rhythm for s in symbols if s.rhythm.startswith("time")],
                       lengths=[s.rhythm for s in symbols if solver.is_timed(s)],
@@ -381,8 +382,9 @@ def solved(sign=None, before=None, most_ways=20, notes=(("note_4",),) * 3) -> di
 
 @with_homr
 @pytest.mark.parametrize("sign, before, metre, signs, guessed", [
-    (None, 0.5, 0.5, [], []), ("timeSignature2/4", 0.75, 0.5, ["timeSignature2/4"], []), ("timeSignature3/4", 0.5, 0.75, ["timeSignature3/4"], []),
-    ("timeSignature/4", 0.5, 0.75, ["timeSignature3/4"], ["timeSignature3/4"]), (None, None, 0.75, ["timeSignature3/4"], ["timeSignature3/4"]),
+    (None, "timeSignature2/4", 0.5, [], []), ("timeSignature2/4", "timeSignature3/4", 0.5, ["timeSignature2/4"], []),
+    ("timeSignature3/4", "timeSignature2/4", 0.75, ["timeSignature3/4"], []),
+    ("timeSignature/4", "timeSignature2/4", 0.75, ["timeSignature3/4"], ["timeSignature3/4"]), (None, None, 0.75, ["timeSignature3/4"], ["timeSignature3/4"]),
 ], ids=["carried-on", "printed", "printed-anew", "printed-without-beats", "nothing-printed"])
 def test_bars_are_solved_and_doubted_in_the_metre_the_score_shows(sign, before, metre, signs, guessed):
     read = solved(sign, before)
@@ -402,6 +404,18 @@ def beamed(*tokens: str) -> list[tuple[str, str]]:
 ], ids=["threes", "twos", "one-beam", "triplets"])
 def test_a_guessed_time_signature_counts_eighths_when_the_beams_hold_three_of_them(notes, sign):
     assert solved(notes=notes)["signs"] == [sign]
+
+
+@with_homr
+@pytest.mark.parametrize("sign, before, lengths", [
+    ("timeSignature6/8", None, ["note_8.", "note_8.", "note_8", "note_8", "note_8"]),
+    (None, "timeSignature6/8", ["note_8.", "note_8.", "note_8", "note_8", "note_8"]),
+    ("timeSignature3/4", None, ["note_8", "note_8", "note_8", "note_8", "note_8"]),
+    (None, "timeSignature3/4", ["note_8", "note_8", "note_8", "note_8", "note_8"]),
+], ids=["compound", "compound-carried", "simple", "simple-carried"])
+def test_two_notes_in_the_time_of_three_are_read_only_in_a_compound_metre(sign, before, lengths):
+    read = solved(sign, before, notes=beamed("note_8", "note_8") + beamed("note_8", "note_8", "note_8"))
+    assert read["lengths"] == lengths * 6
 
 
 @with_homr
