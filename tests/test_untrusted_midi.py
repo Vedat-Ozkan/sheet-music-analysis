@@ -1,6 +1,9 @@
+import io
 import json
 import random
 import struct
+import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -8,6 +11,7 @@ import anyio
 import pytest
 from mcp.client.client import Client
 from music21 import converter
+from PIL import Image
 
 from engine import midi_score
 from engine.errors import UserError
@@ -126,6 +130,19 @@ def test_a_midi_file_that_takes_too_much_memory_is_refused_before_it_takes_it():
     tracks = 24_000_000 // len(signatures)
     with pytest.raises(midi_score.TooLarge, match="memory"):
         midi_score.rebuild_apart(header(tracks=tracks + 1) + signatures * tracks + track(SCALE))
+
+
+PNG = io.BytesIO()
+Image.new("L", (800, 600), 255).save(PNG, "PNG")
+
+
+@pytest.mark.parametrize("module, work, data", [("midi_score", "rebuild(data)", header() + track(SCALE)), ("pictures", "_converted(data, 'PNG')", PNG.getvalue())], ids=["MIDI", "picture"])
+def test_a_small_file_takes_one_thread_and_under_half_of_the_memory_its_process_may_take(module, work, data):
+    code = f"import sys; from engine import {module}; data = sys.stdin.buffer.read(); {module}.{work}; print(open('/proc/self/status').read(), 'Limit:', {module}.MEMORY)"
+    shown = subprocess.run([sys.executable, "-c", code], input=data, capture_output=True, check=True, cwd=DATA.parent.parent).stdout.decode()
+    taken = {name.strip(): value.split()[0] for name, _, value in (line.partition(":") for line in shown.splitlines()) if value.strip()}
+    assert int(taken["Threads"]) == 1
+    assert int(taken["VmPeak"]) * 1024 < int(taken["Limit"]) / 2
 
 
 @pytest.mark.parametrize("name", REBUILT)

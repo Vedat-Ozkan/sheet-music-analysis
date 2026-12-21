@@ -29,6 +29,10 @@ What changed for users, newest first. Numbers in brackets are entries in `docs/e
 - Not released yet: when a whole printed line of music is missing from a PDF reading, the user is told after which bar it stands; before, the page looked complete. Empty staves, such as those behind a title, are not counted [329].
 - Not released yet: a bar read from a PDF is shaded when one of its staves is empty or too short while another staff fills the bar, and bars before the first time signature that was read are checked too; before, such bars looked certain although notes or rests were missing [322].
 
+## 2026-12-20: server 00079-d2z
+
+- Ordinary MIDI files are read again; since the release of 19 December even a file of a few bars was refused as "too large to analyse in one go" [335].
+
 ## 2026-12-19: ChatGPT package 1.9.0
 
 - The listing in ChatGPT's directory says how to start a careful reading now that ChatGPT has no Work setting, and that it goes 2 pages at a time.
