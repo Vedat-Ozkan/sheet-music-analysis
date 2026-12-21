@@ -179,7 +179,7 @@ def test_a_note_set_aside_starts_a_moment_late_and_every_other_note_keeps_its_ti
 
 def test_the_three_notes_set_aside_on_the_choral_page_move_and_nothing_else_does():
     moved, _ = moved_by(load_toolkit(read("movements/choral-songs-02-invalid-page-1.mxl"), ANNOTATED_OPTIONS), set_aside_by_the_engine)
-    assert moved == dict.fromkeys(["g1ms4ru8", "f1nh3cti", "c12whccv", "f101hww9"], LATE)
+    assert moved == dict.fromkeys(["b1tdicjn", "y1xlr6bd", "z490non", "zys2mcy"], LATE)
 
 
 def test_grace_notes_move_with_the_note_they_lead_to():

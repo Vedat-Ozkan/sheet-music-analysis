@@ -155,11 +155,10 @@ def drawn_bars(mei: str):
     starting = [(int(staff.get("n")), Fraction(0), clef.get("shape")) for staff in ET.fromstring(mei).iter(f"{MEI}staffDef") for clef in staff.iter(f"{MEI}clef")]
     unit = index.ppq
     for measure in ET.fromstring(mei).iter():
-        if measure.tag == f"{MEI}scoreDef":
+        if measure.tag in (f"{MEI}scoreDef", f"{MEI}staffDef"):
             unit = int(measure.get("ppq", unit))
         if measure.tag != f"{MEI}measure":
             continue
-        scale = Fraction(index.ppq, unit)
         clefs, notes, starting = starting, [], []
         shapes = {clef.get(XML_ID): clef.get("shape") for clef in measure.iter(f"{MEI}clef") if clef.get("shape")}
         for staff in measure.findall(f"{MEI}staff"):
@@ -170,9 +169,9 @@ def drawn_bars(mei: str):
                     if element.tag == f"{MEI}clef" and element.get("shape"):
                         waiting.append((int(staff.get("n")), element.get("shape")))
                     elif element.tag == f"{MEI}space" or (event and not element.get("grace")):
-                        at = event.onset * scale if event else end
+                        at = event.onset if event else end
                         clefs += [(number, at, sign) for number, sign in waiting]
-                        waiting, end = [], at + (event.duration if event else duration_of(element, index.ppq)) * scale
+                        waiting, end = [], at + (event.duration if event else duration_of(element, unit))
                         if event and event.pitch:
                             notes.append((int(element.get("staff") or event.staff), at))
                 clefs += [(number, Fraction(10**6), sign) for number, sign in waiting]
