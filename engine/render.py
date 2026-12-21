@@ -33,6 +33,8 @@ from engine.text import FONT_DIR, FONT_FILES, MAIN as TEXT_FONT
 if TYPE_CHECKING:
     import verovio
 
+    from engine.overlay import PageLayout
+
 
 
 def _font_config() -> str:
@@ -142,6 +144,7 @@ class Engraving:
     preview_key_drawn: bool = field(default=False, kw_only=True)
     callouts: list[int] = field(default_factory=list, kw_only=True)
     spanned_bars: set[int] = field(default_factory=set, kw_only=True)
+    layouts: list[PageLayout] = field(default_factory=list, kw_only=True, repr=False, compare=False)
 
     @property
     def preview(self) -> Engraving:

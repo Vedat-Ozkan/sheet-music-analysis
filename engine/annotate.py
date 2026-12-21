@@ -278,17 +278,17 @@ def render(
         return [layout.to_svg() for layout in printed]
 
     if not with_key:
-        return Engraving(pages, print_pages=print_pages if results is None else None, callouts=callouts, spanned_bars=spanned_bars)
+        return Engraving(pages, print_pages=print_pages if results is None else None, callouts=callouts, spanned_bars=spanned_bars, layouts=drawn)
     from engine import page_key
     shown = drawn[:preview_pages]
     preview_key = page_key.draw(shown, shown[-1], page_key.SCREEN_SIZE)
     preview = [*pages[: len(shown) - 1], shown[-1].to_svg(), *pages[len(shown) :]]
     if len(drawn) == len(shown):
         return Engraving(preview, preview_svgs=preview, print_pages=print_pages, key_drawn=preview_key, preview_key_drawn=preview_key,
-                         callouts=callouts, spanned_bars=spanned_bars)
+                         callouts=callouts, spanned_bars=spanned_bars, layouts=drawn)
     key_drawn = page_key.draw(drawn, drawn[-1])
     return Engraving([*pages[:-1], drawn[-1].to_svg()], preview_svgs=preview, print_pages=print_pages, key_drawn=key_drawn,
-                     preview_key_drawn=preview_key, callouts=callouts, spanned_bars=spanned_bars)
+                     preview_key_drawn=preview_key, callouts=callouts, spanned_bars=spanned_bars, layouts=drawn)
 
 
 def _sections_from(first: Measure, annotations: AnnotationList, index: ScoreIndex) -> AnnotationList:

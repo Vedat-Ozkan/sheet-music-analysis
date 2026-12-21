@@ -77,13 +77,13 @@ def test_typed_comparison_page(name):
     assert {'agrees', 'same_chord_different_spelling', 'different_inversion'} <= {r['classification'] for r in results}
     assert {'different_key', 'different_chord', 'unlabelled'} <= {r['classification'] for r in results}
     from tools import engraving_check
-    with engraving_check.watching() as layouts:
+    with engraving_check.watching():
         page = render(score, annotations, measures=(1, 8), student_labels=labels)
-    collisions = engraving_check.collisions(layouts[-page.page_count:])
+    collisions = engraving_check.collisions(page.layouts)
     assert not collisions['overlapping']
     assert not collisions['tight']
     assert not collisions['music']
-    drawn = layouts[-1]
+    drawn = page.layouts[-1]
     assert all(box.x >= 0 and box.right <= max(s.right for s in drawn.systems)
                for _, box in drawn.labels + drawn.harmony_labels)
     assert page.page_count == 1
@@ -113,14 +113,14 @@ def typed_page(text, bars=(1, 8)):
     score, reviewed = (ROOT / CHOPIN[0]).read_bytes(), AnnotationList.model_validate_json((ROOT / CHOPIN[1]).read_text())
     index = ScoreIndex(load_toolkit(score).getMEI())
     labels = from_text(text, index=index)
-    with engraving_check.watching() as layouts:
+    with engraving_check.watching():
         page = render(score, reviewed, measures=bars, student_labels=labels)
-    found = engraving_check.collisions(layouts[-page.page_count:])
+    found = engraving_check.collisions(page.layouts)
     assert not (found['overlapping'] or found['tight'] or found['music']), found
     svg = ET.fromstring(page.svgs[0])
     overlay = next(g for g in svg.iter() if g.get('class') == 'analysis-over')
     strings = [t.text for t in overlay.iter() if t.tag.endswith('text')]
-    return compare(labels, reviewed.model_dump(exclude_none=True), index), strings, layouts[-1], svg
+    return compare(labels, reviewed.model_dump(exclude_none=True), index), strings, page.layouts[-1], svg
 
 
 WRONG = ('key: Eb major; bar 1 V beat 2 ii beat 3 IV; bar 2 vi beat 3 V; bar 3 ii beat 2 I beat 3 V beat 4 IV; '

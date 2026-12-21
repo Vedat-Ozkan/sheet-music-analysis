@@ -72,9 +72,9 @@ def test_hidden_key_change_carries_into_figures(chopin):
 def test_real_analysis_has_no_engraving_collisions(chopin, chopin_annotations, style):
     from tools import engraving_check
 
-    with engraving_check.watching() as layouts:
+    with engraving_check.watching():
         page = render(chopin, chopin_annotations.model_copy(update={'style': style}), measures=(1, 8))
-    result = engraving_check.collisions(layouts[-page.page_count:])
+    result = engraving_check.collisions(page.layouts)
     assert result['labels'] == 48
     assert result['overlapping'] == result['tight'] == result['music'] == []
 
@@ -87,11 +87,11 @@ def test_three_line_figures_keep_cadences_clear(chopin):
         {'type': 'cadence', 'at': {'measure': 1}, 'label': 'HC'},
         {'type': 'harmony', 'at': {'measure': 2}, 'label': 'Ger65'},
     ]})
-    with engraving_check.watching() as layouts:
+    with engraving_check.watching():
         page = render(chopin, annotations, measures=(1, 2))
     strings = [''.join(node.itertext()) for node in ET.fromstring(page.svgs[0]).iter('{http://www.w3.org/2000/svg}text')]
     assert all(line in ''.join(strings) for line in ('♭♭7', '♭5', '♭3', '4–3'))
-    result = engraving_check.collisions(layouts[-page.page_count:])
+    result = engraving_check.collisions(page.layouts)
     assert result['overlapping'] == result['tight'] == result['music'] == []
 
 
@@ -105,7 +105,7 @@ def test_double_accidentals_use_renderable_glyphs(chopin):
         {'type': 'cadence', 'at': {'measure': 1}, 'label': 'HC'},
         {'type': 'harmony', 'at': {'measure': 2}, 'label': 'V7', 'key': 'g#'},
     ]})
-    with engraving_check.watching() as layouts:
+    with engraving_check.watching():
         page = render(chopin, annotations, measures=(1, 2))
     nodes = list(ET.fromstring(page.svgs[0]).iter('{http://www.w3.org/2000/svg}text'))
     strings = ''.join(''.join(node.itertext()) for node in nodes)
@@ -116,7 +116,7 @@ def test_double_accidentals_use_renderable_glyphs(chopin):
             coverage = TTFont(text.FONT_DIR / text.FILES[(family, False)]).getBestCmap()
             assert all(ord(char) in coverage for char in ''.join(node.itertext()))
     assert page.png(1, width=1600).startswith(b'\x89PNG')
-    result = engraving_check.collisions(layouts[-page.page_count:])
+    result = engraving_check.collisions(page.layouts)
     assert result['overlapping'] == result['tight'] == result['music'] == []
 
 

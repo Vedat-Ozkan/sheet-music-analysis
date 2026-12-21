@@ -127,13 +127,13 @@ def check(name: str, tag: str, style: str = "current") -> dict:
     score = fetch(name, source) if isinstance(source, str) else source.read_bytes()
     annotations = AnnotationList.model_validate_json((EXAMPLES / f"{name}.json").read_text())
     annotations = annotations.model_copy(update={"style": style})
-    with watching() as layouts:
+    with watching():
         page = render(score, annotations, measures=bars)
     folder = OUT / tag
     folder.mkdir(parents=True, exist_ok=True)
     (folder / f"{name}.png").write_bytes(page.png(1))
     (folder / f"{name}.pdf").write_bytes(page.pdf())
-    return collisions(layouts[-page.page_count:])
+    return collisions(page.layouts)
 
 
 def collisions(pages: list[PageLayout]) -> dict:

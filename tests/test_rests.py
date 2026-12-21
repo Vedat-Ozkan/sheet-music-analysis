@@ -40,17 +40,15 @@ def read(name):
 
 
 def drawn_pages(monkeypatch, data, annotations, measures=None):
-    layouts = []
     init = PageLayout.__init__
 
     def watch(layout, svg, index):
         layout.source = svg
         init(layout, svg, index)
-        layouts.append(layout)
 
     monkeypatch.setattr(PageLayout, "__init__", watch)
     engraving = render(data, AnnotationList.model_validate({"annotations": annotations}), measures=measures)
-    return layouts[-engraving.page_count:]
+    return engraving.layouts
 
 
 @pytest.mark.parametrize("name", SCORES)
