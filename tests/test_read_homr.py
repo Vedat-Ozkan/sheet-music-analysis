@@ -372,10 +372,11 @@ def note(token, beam="_"):
     symbol.chances[0][solver.TOKENS[token]] = 20
     return [symbol]
 solver.MOST_FOR_A_BAR = {most_ways}
-bars = [chord for _ in range(6) for chord in (*[note(*one) for one in {notes}], [EncodedSymbol("barline")])]
+bars = [chord for notes in [{opening}] * bool({opening}) + [{notes}] * 6 for chord in (*[note(*one) for one in notes], [EncodedSymbol("barline")])]
 sign = [[EncodedSymbol({sign!r})]] if {sign!r} else []
-before = {before} and int({before} * solver.WHOLE)
-chords, metre = solver.in_the_metre(sign + bars, before)
+before = {before!r} and solver.Carried(EncodedSymbol({before!r}), False)
+chords, carried = solver.in_the_metre(sign + bars, before)
+metre = solver.printed_metre(carried.sign)
 symbols = [symbol for chord in chords for symbol in chord]
 print(json.dumps(dict(metre=metre / solver.WHOLE, guessed=[s.rhythm for chord in chords for s in chord if getattr(s, "guessed", False)], signs=[s.rhythm for s in symbols if s.rhythm.startswith("time")],
                       lengths=[s.rhythm for s in symbols if solver.is_timed(s)],
@@ -383,15 +384,16 @@ print(json.dumps(dict(metre=metre / solver.WHOLE, guessed=[s.rhythm for chord in
 """
 
 
-def solved(sign=None, before=None, most_ways=20, notes=(("note_4",),) * 3) -> dict:
-    script = SOLVE.format(engine=str(read_homr.READ_IMAGES.parent), sign=sign, before=before, most_ways=most_ways, notes=notes)
+def solved(sign=None, before=None, most_ways=20, notes=(("note_4",),) * 3, opening=()) -> dict:
+    script = SOLVE.format(engine=str(read_homr.READ_IMAGES.parent), sign=sign, before=before, most_ways=most_ways, notes=notes, opening=opening)
     return json.loads(subprocess.run([HOMR, "-c", script], capture_output=True, check=True).stdout)
 
 
 @with_homr
 @pytest.mark.parametrize("sign, before, metre, signs, guessed", [
-    (None, 0.5, 0.5, [], []), ("timeSignature2/4", 0.75, 0.5, ["timeSignature2/4"], []), ("timeSignature3/4", 0.5, 0.75, ["timeSignature3/4"], []),
-    ("timeSignature/4", 0.5, 0.75, ["timeSignature3/4"], ["timeSignature3/4"]), (None, None, 0.75, ["timeSignature3/4"], ["timeSignature3/4"]),
+    (None, "timeSignature2/4", 0.5, [], []), ("timeSignature2/4", "timeSignature3/4", 0.5, ["timeSignature2/4"], []),
+    ("timeSignature3/4", "timeSignature2/4", 0.75, ["timeSignature3/4"], []),
+    ("timeSignature/4", "timeSignature2/4", 0.75, ["timeSignature3/4"], ["timeSignature3/4"]), (None, None, 0.75, ["timeSignature3/4"], ["timeSignature3/4"]),
 ], ids=["carried-on", "printed", "printed-anew", "printed-without-beats", "nothing-printed"])
 def test_bars_are_solved_and_doubted_in_the_metre_the_score_shows(sign, before, metre, signs, guessed):
     read = solved(sign, before)
@@ -411,6 +413,113 @@ def beamed(*tokens: str) -> list[tuple[str, str]]:
 ], ids=["threes", "twos", "one-beam", "triplets"])
 def test_a_guessed_time_signature_counts_eighths_when_the_beams_hold_three_of_them(notes, sign):
     assert solved(notes=notes)["signs"] == [sign]
+
+
+SOLVE_PAGES = """
+import sys, json
+sys.path.append({engine!r})
+import numpy as np, homr_lengths as solver
+from homr.transformer.vocabulary import EncodedSymbol
+def symbol(token, beam, position):
+    made = EncodedSymbol(token, "C4", "_", "_", beam, position)
+    made.chances = [np.zeros(len(solver.default_config.rhythm_vocab))]
+    made.chances[0][solver.TOKENS[token]] = 20
+    return made
+carried, read = {before!r} and solver.Carried(EncodedSymbol({before!r}), False), []
+for page in {pages}:
+    chords = []
+    for item in page:
+        if isinstance(item, str):
+            chords.append([EncodedSymbol(item)])
+        else:
+            line, bar = item
+            chords += [[symbol(*one) for one in chord] for chord in bar] + [[EncodedSymbol(line)]]
+    written, carried = solver.in_the_metre(chords, carried)
+    for bar in solver.in_bars(written):
+        timed = [s for chord in bar for s in chord if solver.is_timed(s)]
+        if timed:
+            read.append(dict(lengths=[s.rhythm for s in timed], cost=float(max(getattr(s, "cost_of_the_bar", 0) for s in timed))))
+print(json.dumps(read))
+"""
+
+
+def bars_read(pages: list, before: str | None = None) -> list[dict]:
+    script = SOLVE_PAGES.format(engine=str(read_homr.READ_IMAGES.parent), pages=pages, before=before)
+    return json.loads(subprocess.run([HOMR, "-c", script], capture_output=True, check=True).stdout)
+
+
+def voice(*tokens: str, position: str = "upper", beam: bool = True) -> list[list[tuple[str, str, str]]]:
+    marks = [mark for _, mark in beamed(*tokens)] if beam and len(tokens) > 1 else ["_"] * len(tokens)
+    return [[(token, mark, position)] for token, mark in zip(tokens, marks)]
+
+
+def together(upper: list, lower: list) -> list:
+    return [upper[0] + lower[0], *upper[1:], *lower[1:]]
+
+
+def doubted(bar: dict) -> bool:
+    return read_homr.chance_of_a_right_bar(page(PICKUP, CERTAINTY.format(f"{bar['cost']} 1 1 1")).findall("part/measure")[:1]) < read_homr.RIGHT_BARS["limit"]
+
+
+EIGHTHS = ("barline", voice("note_8", "note_8", "note_8") + voice("note_8", "note_8", "note_8"))
+FIVE_EIGHTHS = voice("note_8", "note_8") + voice("note_8", "note_8", "note_8", beam=False)
+TWO_EIGHTHS = voice("note_8", "note_8")
+
+
+@with_homr
+@pytest.mark.parametrize("sign, before, compound", [
+    ("timeSignature6/8", None, True), (None, "timeSignature6/8", True), ("timeSignature3/4", None, False), (None, "timeSignature3/4", False),
+], ids=["compound", "compound-carried", "simple", "simple-carried"])
+def test_two_notes_in_the_time_of_three_are_read_only_in_a_compound_metre(sign, before, compound):
+    bar = ("barline", together(voice("note_8", "note_8"), voice("note_4.", position="lower"))
+           + together(voice("note_8", "note_8", "note_8"), voice("note_4.", position="lower")))
+    read = bars_read([[*([sign] if sign else []), EIGHTHS, bar, EIGHTHS]], before)
+    assert read[1]["lengths"] == (["note_8.", "note_4.", "note_8."] if compound else ["note_8", "note_4.", "note_8"]) + ["note_8", "note_4.", "note_8", "note_8"]
+
+
+@with_homr
+def test_two_quarters_in_the_time_of_three_are_read_in_six_four():
+    bar = ("barline", together(voice("note_4", "note_4"), voice("note_2.", position="lower")) + together([[("note_2.", "_", "upper")]], voice("note_2.", position="lower")))
+    read = bars_read([["timeSignature6/4", ("barline", voice("note_2.", "note_2.", beam=False)), bar]])
+    assert read[1]["lengths"] == ["note_4.", "note_2.", "note_4.", "note_2.", "note_2."]
+
+
+@with_homr
+@pytest.mark.parametrize("sign, group, compound", [
+    ("timeSignature3/8", voice("note_8", "note_8", "note_8"), True),
+    ("timeSignature3/8", voice("note_12", "note_12", "note_12") + voice("note_8"), False),
+    ("timeSignature3/4", voice("note_6", "note_6", "note_6") + voice("note_4"), False),
+], ids=["three-straight-eighths", "eighth-triplets-in-three-eight", "quarter-triplets-in-three-four"])
+def test_only_a_straight_group_of_three_shows_compound_time(sign, group, compound):
+    unit = "note_8" if sign.endswith("/8") else "note_4"
+    upper, lower = voice(unit, unit), voice(f"{unit}.", position="lower") if unit == "note_8" else voice("note_2.", position="lower")
+    read = bars_read([[sign, ("barline", group), ("barline", together(upper, lower))]])
+    assert read[1]["lengths"][0] == (f"{unit}." if compound else unit)
+
+
+@with_homr
+@pytest.mark.parametrize("pages", [
+    [["timeSignature3/8", ("barline", voice("note_8", "note_8", "note_8")), ("doublebarline", voice("note_8", "note_8", "note_8")), "timeSignature6/8", "PICKUP", EIGHTHS]],
+    [["timeSignature6/8", EIGHTHS, ("doublebarline", EIGHTHS[1])], ["PICKUP", EIGHTHS]],
+], ids=["at-a-change-of-time", "over-a-page-turn"])
+@pytest.mark.parametrize("pickup, doubt", [(TWO_EIGHTHS, False), (FIVE_EIGHTHS, True)], ids=["two-eighths", "five-eighths"])
+def test_a_short_bar_after_a_double_bar_line_is_kept_as_printed(pages, pickup, doubt):
+    pages = [[("barline", pickup) if item == "PICKUP" else item for item in items] for items in pages]
+    read = bars_read(pages)
+    kept = next(bar for bar in read if len(bar["lengths"]) == len(pickup))
+    assert kept["lengths"] == ["note_8"] * len(pickup) and doubted(kept) == doubt
+
+
+@with_homr
+@pytest.mark.parametrize("pages", [
+    [["timeSignature6/8", ("barline", FIVE_EIGHTHS), EIGHTHS]],
+    [["timeSignature6/8", EIGHTHS, ("barline", FIVE_EIGHTHS), EIGHTHS]],
+    [["timeSignature3/8", ("barline", TWO_EIGHTHS), ("barline", voice("note_8", "note_8", "note_8"))]],
+], ids=["five-eighths-opening", "five-eighths-inside-a-section", "two-eighths-opening-three-eight"])
+def test_a_short_bar_that_could_be_a_pickup_or_a_filled_bar_is_kept_as_printed_and_doubted(pages):
+    short = min(len(bar[1]) for page in pages for bar in page if isinstance(bar, tuple))
+    kept = next(bar for bar in bars_read(pages) if len(bar["lengths"]) == short)
+    assert kept["lengths"] == ["note_8"] * short and doubted(kept)
 
 
 @with_homr
