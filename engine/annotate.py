@@ -517,7 +517,7 @@ def _reserve_bracket_room(toolkit, index: ScoreIndex, annotations: AnnotationLis
             for segment in spanned(alternative.start, alternative.end):
                 added.setdefault(segment, []).append(f'<dir staff="{bottom_staff}" tstamp="1" place="below" type="analysis-room">-<lb/>-</dir>')
     for (segment, staff), height in _room_heights(annotations, levels_above(annotations, index)).items():
-        added.setdefault(segment, []).append(_room_spacer(staff, height, staff == 1))
+        added.setdefault(segment, []).append(_room_spacer(staff, min(height, _usable(toolkit)), staff == 1))
     below = {at(mark.at) for mark in annotations.annotations if isinstance(mark, Cadence) or isinstance(mark, Harmony) and mark.function}
     for segment in below:
         added.setdefault(segment, []).append(f'<dir staff="{bottom_staff}" tstamp="1" place="below" type="analysis-room">-<lb/>-</dir>')
@@ -558,10 +558,9 @@ def _fit_marks(toolkit, relayout, index: ScoreIndex, page_svg, annotations: Anno
         return layouts
 
     layouts = drawn()
-    lines = _line_starts(layouts)
+    lines = _line_starts(layouts), _shown_staves(layouts)
     tops = {measure_id: staff for layout in layouts for measure_id, staff in layout.top_staves().items()}
-    options = toolkit.getOptions()
-    usable = (options["pageHeight"] - options["pageMarginTop"] - options["pageMarginBottom"]) * UNIT
+    usable = _usable(toolkit)
     mei = toolkit.getMEI()
     changes = []
     if any(_room_staff(mei, measure_id) not in (None, staff) for measure_id, staff in tops.items()):
@@ -577,10 +576,11 @@ def _fit_marks(toolkit, relayout, index: ScoreIndex, page_svg, annotations: Anno
         changed = _with_rooms(mei, tops, heights)
         relayout(changed)
         fresh = drawn()
-        if _line_starts(fresh) != lines or {measure_id: staff for layout in fresh for measure_id, staff in layout.top_staves().items()} != tops:
-            relayout(mei)
+        if (_line_starts(fresh), _shown_staves(fresh)) != lines:
+            over = {measure.id: usable for layout in layouts for measure in layout.measures.values() if 1 in measure.rooms and measure.rooms[1].height > usable}
+            relayout(_with_rooms(mei, tops, over) if over else mei)
             output_checks.report(output_checks.MARKS_FIT, list(range(1, len(layouts) + 1)), output)
-            return layouts
+            return drawn() if over else layouts
         mei, layouts = changed, fresh
     output_checks.report(output_checks.MARKS_FIT, [number for number, layout in enumerate(layouts, 1) if output_checks.marks_unfitted(layout)], output)
     return layouts
@@ -588,6 +588,15 @@ def _fit_marks(toolkit, relayout, index: ScoreIndex, page_svg, annotations: Anno
 
 def _line_starts(layouts: list[PageLayout]) -> list[str]:
     return [system.measures[0].id for layout in layouts for system in layout.systems]
+
+
+def _shown_staves(layouts: list[PageLayout]) -> dict[str, list[int]]:
+    return {measure.id: sorted(measure.numbered) for layout in layouts for system in layout.systems for measure in system.measures}
+
+
+def _usable(toolkit) -> float:
+    options = toolkit.getOptions()
+    return (options["pageHeight"] - options["pageMarginTop"] - options["pageMarginBottom"]) * UNIT
 
 
 def _room_staff(mei: str, measure_id: str) -> int | None:
