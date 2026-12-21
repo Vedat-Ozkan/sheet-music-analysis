@@ -3,7 +3,8 @@ from statistics import median
 
 import pytest
 
-from engine.annotate import render
+from engine import stacked_voices
+from engine.annotate import ANNOTATED_OPTIONS, render
 from engine.annotations import AnnotationList
 from engine.overlay import PageLayout
 from engine.render import load_toolkit
@@ -17,6 +18,7 @@ SCORES = sorted({str(path.relative_to(DATA)) for path in DATA.rglob("*") if path
                  and not path.name.startswith("part_writing") and not path.is_relative_to(DATA / "verovio-crashes")} | {DEBUSSY})
 BEAM_FOLLOWS_THE_REST = "ravel-oiseaux-tristes-scan-verovio-crashed-beam-setting0.mxl"
 TOUCH = 20
+A_1024TH_NOTE = 1 / 256
 
 
 def read(name):
@@ -70,6 +72,25 @@ def test_a_longer_note_on_its_own_stands_clear_of_the_shorter_one_beside_it(name
     index = ScoreIndex(load_toolkit(read(name)).getMEI())
     events = {event.id: event for measure in index.measures for event in measure.events if event.pitch}
     assert not [(number, one.id) for number, layout in enumerate(drawn_pages(monkeypatch, read(name), []), 1) for one, _ in stacked(layout.source, events)]
+
+
+def sounding(toolkit):
+    starts, times = {}, {}
+    for moment in toolkit.renderToTimemap():
+        starts |= dict.fromkeys(moment.get("on", []), moment["qstamp"])
+        times |= {id: (starts[id], moment["qstamp"]) for id in moment.get("off", []) if id in starts}
+    return times
+
+
+@pytest.mark.parametrize("name", SCORES)
+def test_a_note_set_aside_starts_a_moment_late_and_every_other_note_keeps_its_time(name):
+    toolkit = load_toolkit(read(name), ANNOTATED_OPTIONS)
+    before = sounding(toolkit)
+    stacked_voices.part(toolkit, toolkit.loadData, ScoreIndex(toolkit.getMEI()))
+    after = sounding(toolkit)
+    moved = {id: (after[id][0] - start, after[id][1] - end) for id, (start, end) in before.items()
+             if not any(after[id] == pytest.approx((start + late, end)) for late in (0, A_1024TH_NOTE))}
+    assert not moved
 
 
 def test_a_rest_with_room_stays_inside_the_staff(monkeypatch):
