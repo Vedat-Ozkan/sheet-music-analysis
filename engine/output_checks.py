@@ -14,6 +14,7 @@ log = logging.getLogger(__name__)
 SYSTEM_INSIDE_PAGE = "every system lies inside its page"
 PAGE_WITHIN_PAPER = "every page is within paper size"
 LABEL_INSIDE_PAGE = "every label lies inside its page"
+MARKS_FIT = "every mark above the staff fits its room and its page"
 TEXTS_APART = "no label overlaps another text"
 STAFF_LINES_IN_EVERY_BAR = "every bar has its staff lines"
 NOTES_NOT_CRUSHED = "no notes crushed together"

@@ -69,9 +69,12 @@ def stacking_faults(score: bytes, marks: list[dict], caplog, monkeypatch, measur
     caplog.set_level("WARNING", logger="engine.output_checks")
     drawn = drawn_layouts(score, marks, measures, monkeypatch)
     faults = sorted((rule, output) for rule, output in failed_rules(caplog)
-                    if output == "PDF" and rule in (output_checks.LABEL_INSIDE_PAGE, output_checks.SYSTEM_INSIDE_PAGE))
+                    if rule in (output_checks.LABEL_INSIDE_PAGE, output_checks.SYSTEM_INSIDE_PAGE, output_checks.MARKS_FIT))
     for output, layouts in drawn.items():
         for page, layout in enumerate(layouts, 1):
+            width, left, top, height = output_checks._frame(layout)
+            faults += [("a mark leaves the page", output, page, round(box.x), round(box.y)) for _, _, box in layout.level_marks
+                       if box.x + left < 0 or box.right + left > width or box.y + top < 0 or box.bottom + top > height]
             faults += [("a mark crosses the score's text", output, page, round(box.x), round(box.y)) for _, system, box in layout.level_marks
                        for text in layout.score_texts.get(system, []) if crossing(box, text)]
             faults += [("two marks overlap", output, page) for _ in layout.clashes()]
@@ -111,6 +114,43 @@ def test_two_long_labels_on_neighbouring_beats_do_not_overlap(caplog, monkeypatc
              {"type": "region", "start": {"measure": 1, "beat": 2}, "end": {"measure": 1, "beat": 3}, "staff": 1,
               "label": "extended dominant pedal with a prolonged upper neighbour"}]
     assert stacking_faults(score, marks, caplog, monkeypatch, (1, 4)) == []
+
+
+def stacked_over(bars: list[int]) -> list[dict]:
+    return [mark for number, bar in enumerate(bars, 1) for mark in (
+        {"type": "callout", "at": {"measure": bar}, "number": number},
+        {"type": "region", "start": {"measure": bar - 1}, "end": {"measure": bar + 1}, "label": "pedal on G"},
+        {"type": "phrase", "start": {"measure": bar - 2}, "end": {"measure": bar + 2}, "label": "transition F → C"})]
+
+
+def test_marks_stacked_over_a_piano_piece_stay_inside_the_printed_page(caplog, monkeypatch):
+    assert stacking_faults((DATA / "piano" / "dvorak-9-2.mxl").read_bytes(), stacked_over([21]), caplog, monkeypatch) == []
+
+
+def test_marks_stacked_over_every_boxed_rehearsal_letter_keep_clear_of_the_letters(caplog, monkeypatch):
+    path = TALL / "066403-concert-band-25-staves.mxl"
+    if not path.exists():
+        pytest.skip(f"{path} is a user's file kept out of the repository")
+    lettered = [13, 20, 29, 37, 43, 53, 61, 69, 77, 89, 97, 105, 113, 119]
+    assert stacking_faults(path.read_bytes(), stacked_over(lettered), caplog, monkeypatch) == []
+
+
+OVERLONG = "extended tonic pedal " * 100
+
+
+def test_a_label_wider_than_the_line_is_wrapped_inside_the_page(caplog, monkeypatch):
+    score = (DATA / "mozart-k545-1-simulated-scan-reading.musicxml").read_bytes()
+    marks = [{"type": "region", "start": {"measure": 1}, "end": {"measure": 2}, "staff": 1, "label": OVERLONG.strip()}]
+    assert stacking_faults(score, marks, caplog, monkeypatch, (1, 4)) == []
+
+
+def test_marks_taller_than_the_printed_page_are_reported_and_still_drawn(caplog, monkeypatch):
+    score = (DATA / "mozart-k545-1-simulated-scan-reading.musicxml").read_bytes()
+    marks = [{"type": "region", "start": {"measure": 1}, "end": {"measure": 2}, "staff": 1, "label": (OVERLONG * 5).strip()}]
+    caplog.set_level("WARNING", logger="engine.output_checks")
+    drawn = drawn_layouts(score, marks, (1, 4), monkeypatch)
+    assert (output_checks.MARKS_FIT, "PDF") in failed_rules(caplog)
+    assert all(layout.level_marks for layout in drawn["PDF"][:1])
 
 
 def test_the_printed_key_goes_on_the_last_page_with_music_when_pages_without_music_stand_around_it():
