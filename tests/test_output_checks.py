@@ -44,10 +44,7 @@ def test_a_system_taller_than_the_page_is_fitted_onto_it(name, monkeypatch):
     assert found[0] != [] and reported == [(output_checks.SYSTEM_INSIDE_PAGE, [])]
 
 
-@pytest.mark.parametrize("path", [
-    pytest.param(path, marks=pytest.mark.xfail(strict=True, reason="ranges that overlap one after another climb higher on a line than the room set aside for each bar"))
-    if path.stem == "066403-concert-band-25-staves" else path
-    for path in [*CORPUS, *sorted(TALL.glob("*.m*"))]], ids=lambda path: path.stem)
+@pytest.mark.parametrize("path", [*CORPUS, *sorted(TALL.glob("*.m*"))], ids=lambda path: path.stem)
 def test_brackets_stacked_over_every_line_keep_each_printed_system_inside_its_page(path, caplog):
     score = path.read_bytes()
     bars = [bar.number for bar in ScoreIndex(load_toolkit(score).getMEI()).measures if not bar.is_pickup]

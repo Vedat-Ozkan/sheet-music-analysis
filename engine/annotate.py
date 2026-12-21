@@ -9,7 +9,7 @@ from xml.sax.saxutils import escape
 from engine import notation, rests, slurs, stacked_voices, tint
 from engine.errors import UserError
 from engine.annotations import Alternative, AnnotationList, Cadence, Callout, Harmony, NoteRef, NonChordTone, Phrase, Position, Region, VoiceLeading
-from engine.overlay import MeasureGeometry, PageLayout, System, drawn_as_letter, height_above
+from engine.overlay import MeasureGeometry, PageLayout, System, level_staff, levels_above
 from engine import output_checks
 from engine.render import PAPER, VEROVIO_OPTIONS, Engraving, RememberedPages, check_range, incoming_ties, load_toolkit, score_index, shorten_ties
 from engine.score import Measure, PositionError, ScoreIndex
@@ -506,14 +506,14 @@ def _reserve_bracket_room(toolkit, index: ScoreIndex, annotations: AnnotationLis
         if isinstance(alternative, Alternative):
             for segment in spanned(alternative.start, alternative.end):
                 added.setdefault(segment, []).append(f'<dir staff="{bottom_staff}" tstamp="1" place="below" type="analysis-room">-<lb/>-</dir>')
-    stacked: dict[tuple[str, int], float] = {}
-    marks = [mark for kind in (Callout, Region, Phrase) for mark in annotations.annotations if isinstance(mark, kind)]
-    for mark in marks:
-        staff = getattr(mark, "staff", None) or 1
-        segments = [at(mark.at)] if isinstance(mark, Callout) else [at(mark.start)] if drawn_as_letter(mark) else spanned(mark.start, mark.end)
-        for segment in segments:
-            stacked[segment, staff] = stacked.get((segment, staff), 0.0) + height_above(mark)
-    for (segment, staff), height in stacked.items():
+    levels = levels_above(annotations, index)
+    highest: dict[tuple[str, int], int] = {}
+    for mark in annotations.annotations:
+        for segment in levels.covered.get(id(mark), []):
+            place = segment, level_staff(mark)
+            highest[place] = max(highest.get(place, 0), levels.level[id(mark)])
+    for (segment, staff), level in highest.items():
+        height = levels.below(staff, level + 1)
         added.setdefault(segment, []).append(
             f'<tempo staff="{staff}" tstamp="1" place="above" type="analysis-room"><rend fontsize="{math.ceil(height / POINT)}pt">-</rend></tempo>')
     below = {at(mark.at) for mark in annotations.annotations if isinstance(mark, Cadence) or isinstance(mark, Harmony) and mark.function}

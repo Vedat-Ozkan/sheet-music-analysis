@@ -79,6 +79,7 @@ class MeasureGeometry:
     staves: list[Box] = field(default_factory=list)
     lines: list[Box] = field(default_factory=list)
     numbered: dict[int, Box] = field(default_factory=dict)
+    rooms: dict[int, Box] = field(default_factory=dict)
 
     @property
     def x0(self) -> float:
@@ -114,15 +115,15 @@ class System:
     def staff_bottom(self) -> float:
         return max(box.bottom for measure in self.measures for box in measure.staves)
 
-    def top(self, x0: float | None = None, x1: float | None = None) -> float:
-        return min(box.y for box in self._between(x0, x1))
+    def top(self, x0: float | None = None, x1: float | None = None, content: list[Box] | None = None) -> float:
+        return min(box.y for box in self._between(x0, x1, content=content))
 
     def bottom(self, x0: float | None = None, x1: float | None = None) -> float:
         return max(box.bottom for box in self._between(x0, x1, self.words))
 
-    def _between(self, x0: float | None, x1: float | None, words: list[Box] | None = None) -> list[Box]:
+    def _between(self, x0: float | None, x1: float | None, words: list[Box] | None = None, content: list[Box] | None = None) -> list[Box]:
         staves = [box for measure in self.measures for box in measure.staves]
-        things = self.content + (words or [])
+        things = (self.content if content is None else content) + (words or [])
         if x0 is None or x1 is None:
             return things + staves
         return [box for box in things if box.right >= x0 and box.x <= x1] + staves
@@ -154,6 +155,51 @@ def height_above(mark: Phrase | Region | Callout) -> float:
     return BRACKET_RISE + (MARK_GAP + _bracket_label_size(mark.label) * ASCENT if mark.label else 0)
 
 
+@dataclass
+class Levels:
+    level: dict[int, int] = field(default_factory=dict)
+    heights: dict[tuple[int, int], float] = field(default_factory=dict)
+    covered: dict[int, list[str]] = field(default_factory=dict)
+
+    def below(self, staff: int, level: int) -> float:
+        return sum(self.heights[staff, lower] for lower in range(level))
+
+
+def level_staff(mark: Phrase | Region | Callout) -> int:
+    return getattr(mark, "staff", None) or 1
+
+
+def _reach(mark: Phrase | Region | Callout, index: ScoreIndex) -> tuple[tuple, tuple, list[str]]:
+    if isinstance(mark, Callout):
+        measure = index.measure(mark.at.measure)
+        return (measure.index, Fraction(0)), (measure.index, measure.length), [segment.id for segment in measure.segments]
+    start = index.measure(mark.start.measure)
+    begin = (start.index, start.offset_of(mark.start.beat))
+    if drawn_as_letter(mark):
+        return begin, (start.index, start.length), [segment.id for segment in start.segments]
+    end = index.measure(mark.end.measure)
+    finish = (end.index, end.length if mark.end.beat is None else end.offset_of(mark.end.beat))
+    return begin, finish, [segment.id for measure in index.measures for segment in measure.segments
+                           if start.index <= segment.index <= end.last_index]
+
+
+def levels_above(annotations: AnnotationList, index: ScoreIndex) -> Levels:
+    levels = Levels()
+    taken: dict[tuple[int, int], list[tuple[tuple, tuple]]] = {}
+    for kind in (Callout, Region, Phrase):
+        reached = [(mark, *_reach(mark, index)) for mark in annotations.annotations if isinstance(mark, kind)]
+        for mark, begin, finish, segments in sorted(reached, key=lambda reach: reach[1]):
+            staff = level_staff(mark)
+            level = 0
+            while any(begin < other_finish and other_begin < finish for other_begin, other_finish in taken.get((staff, level), [])):
+                level += 1
+            taken.setdefault((staff, level), []).append((begin, finish))
+            levels.level[id(mark)] = level
+            levels.heights[staff, level] = max(levels.heights.get((staff, level), 0.0), height_above(mark))
+            levels.covered[id(mark)] = segments
+    return levels
+
+
 class PageLayout:
     def __init__(self, svg: str, index: ScoreIndex):
         self.index = index
@@ -178,7 +224,10 @@ class PageLayout:
         self.stems: dict[str, str] = {}
         self.shown: set[tuple[str, str]] = set()
         self.spanned_bars: set[int] = set()
+        self._ground: dict[int, list[Box]] = {}
+        self._levels = Levels()
         self._remove("fing")
+        rooms = self._rooms()
         self._remove("analysis-room")
         for group in self.canvas.iter(f"{S}g"):
             if "system" in group.get("class", "").split() and "bounding-box" not in group.get("class", ""):
@@ -186,6 +235,11 @@ class PageLayout:
                 self._visit(group, system, None)
                 if system.measures:
                     self.systems.append(system)
+        for measure_id, room in rooms:
+            measure = self.measures.get(measure_id)
+            below = [staff for staff, lines in (measure.numbered.items() if measure else []) if lines.y >= room.bottom - 1]
+            if below:
+                measure.rooms[min(below, key=lambda staff: measure.numbered[staff].y)] = room
         self._strip_bounding_boxes()
         self._drop_foreign_boxes()
         self.under = ET.Element(f"{S}g", {"class": "analysis-under"})
@@ -196,6 +250,16 @@ class PageLayout:
             key=lambda measure: measure.index,
             default=None,
         )
+
+    def _rooms(self) -> list[tuple[str, Box]]:
+        found = []
+        for measure in self.canvas.iter(f"{S}g"):
+            if "measure" not in measure.get("class", "").split():
+                continue
+            for group in measure.iter(f"{S}g"):
+                if {"tempo", "analysis-room"} <= set(group.get("class", "").split()):
+                    found += [(measure.get("id"), box) for rect in group.iter(f"{S}rect") if (box := self._rect_box(rect))]
+        return found
 
     def _visit(self, group: ET.Element, system: System, measure: MeasureGeometry | None, staff: int | None = None) -> None:
         classes = group.get("class", "").split()
@@ -522,6 +586,8 @@ class PageLayout:
             self._draw_alternative(alternative)
         self._draw_ncts(shown("nct", NonChordTone))
         self._draw_voice_marks(shown("voice_leading", VoiceLeading))
+        self._levels = levels_above(annotations, self.index)
+        self._ground = {system.index: list(system.content) for system in self.systems}
         for callout in shown("callout", Callout):
             self._draw_callout(callout)
         for region in shown("region", Region):
@@ -1184,7 +1250,7 @@ class PageLayout:
             cx += 2 * radius + 60
         taken.append(cx)
         self.shown.add(("callout", str(callout.number)))
-        cy = system.top(cx - radius, cx + radius) - MARK_GAP - radius
+        cy = self._level_base(callout, system, cx - radius, cx + radius) - MARK_GAP - radius
         self._add("circle", cx=round(cx), cy=round(cy), r=radius, fill=INK)
         self._text(cx, cy + LABEL_SIZE * 0.34, str(callout.number), LABEL_SIZE, bold=True, fill="#ffffff", anchor="middle")
         self._reserve(system, Box(cx - radius, cy - radius, 2 * radius, 2 * radius))
@@ -1250,7 +1316,7 @@ class PageLayout:
             height = PHRASE_LETTER_SIZE * LETTER_BOX
             width = max(height, text.width(phrase.label, size, True) + 2 * NUMERAL_SIZE * 0.2)
             left = max(piece.system.left, min(piece.x0, piece.system.right - width))
-            top = piece.system.top(left, left + width) - MARK_GAP - height
+            top = self._level_base(phrase, piece.system, left, left + width) - MARK_GAP - height
             self._add("rect", x=round(left), y=round(top), width=round(width), height=round(height), fill="#ffffff", stroke=INK, stroke_width=LINE)
             self._text(left + width / 2, top + height / 2 + size * 0.33, phrase.label, size, bold=True, anchor="middle")
             self._reserve(piece.system, Box(left, top, width, height))
@@ -1272,7 +1338,7 @@ class PageLayout:
         wide = [piece for piece in pieces if piece.x1 - piece.x0 >= label_width + 2 * LABEL_PAD]
         labelled = wide or ([max(pieces, key=lambda piece: piece.x1 - piece.x0)] if pieces else [])
         for piece in pieces:
-            y = piece.system.bottom(piece.x0, piece.x1) + 230 if below else self._bracket_top(piece, getattr(phrase, "staff", None)) - BRACKET_RISE
+            y = piece.system.bottom(piece.x0, piece.x1) + 230 if below else self._level_base(phrase, piece.system, piece.x0, piece.x1) - BRACKET_RISE
             path = f"M{round(piece.x0)},{round(y + tick) if piece.starts else round(y)} "
             path += f"L{round(piece.x0)},{round(y)} L{round(piece.x1)},{round(y)}"
             if piece.ends:
@@ -1294,18 +1360,29 @@ class PageLayout:
         self.spanned_bars |= {self.index.locate_segment(measure.id)[0].number for measure in system.measures
                               if measure.x1 > x0 and measure.x0 < x1}
 
-    def _bracket_top(self, piece: Segment, staff: int | None) -> float:
-        measures = [m for m in piece.system.measures if m.x1 > piece.x0 and m.x0 < piece.x1]
-        if not staff or not measures or any(staff not in m.numbered for m in measures):
-            return piece.system.top(piece.x0, piece.x1)
+    def _level_base(self, mark: Phrase | Region | Callout, system: System, x0: float, x1: float) -> float:
+        staff = level_staff(mark)
+        level = self._levels.level.get(id(mark))
+        if level is None:
+            return self._ground_top(system, x0, x1, staff, 0.0)
+        return self._ground_top(system, x0, x1, staff, self._levels.below(staff, level + 1)) - self._levels.below(staff, level)
+
+    def _ground_top(self, system: System, x0: float, x1: float, staff: int, needed: float) -> float:
+        content = self._ground.get(system.index, system.content)
+        measures = [m for m in system.measures if m.x1 > x0 + MARK_GAP and m.x0 < x1 - MARK_GAP] or [m for m in system.measures if m.x1 > x0 and m.x0 < x1]
+        rooms = [m.rooms[staff] for m in measures if staff in m.rooms]
+        if staff == 1 and rooms:
+            top, bottom = min(room.y for room in rooms), min(room.bottom for room in rooms)
+            ground = min([bottom] + [box.y for box in content if box.right >= x0 and box.x <= x1 and top <= box.y < bottom])
+            return max(ground, top + needed)
+        if not measures or any(staff not in m.numbered for m in measures):
+            return system.top(x0, x1, content)
         line = min(m.numbered[staff].y for m in measures)
         higher = [box.bottom for m in measures for box in m.lines if box.bottom < m.numbered[staff].y]
         if not higher:
-            return piece.system.top(piece.x0, piece.x1)
-        above = max(higher)
-        middle = (above + line) / 2
-        own = [b.y for b in piece.system.content if b.right > piece.x0 and b.x < piece.x1 and b.cy > middle and b.y < line]
-        return min([line] + own)
+            return system.top(x0, x1, content)
+        middle = (max(higher) + line) / 2
+        return min([line] + [b.y for b in content if b.right > x0 and b.x < x1 and b.cy > middle and b.y < line])
 
     def to_svg(self) -> str:
         return ET.tostring(self.root, encoding="unicode")
