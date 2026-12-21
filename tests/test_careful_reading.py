@@ -2007,3 +2007,83 @@ def test_no_text_names_the_work_mode_chatgpt_no_longer_has():
     root = DATA.parent.parent
     for path in (root / "server/app.py", root / "site/docs.html", root / "openai-plugin/plugin.json", root / "docs/listing.md"):
         assert not re.search(r"(sets?) (it )?to Work|Work mode|Chat mode|ChatGPT Work", path.read_text()), path
+
+
+def test_the_tool_counts_flats_printed_close_together_in_a_key_signature(tmp_path):
+    scan = DATA / "users/debussy-la-plus-que-lente-durand-scan.pdf"
+    if not scan.exists():
+        pytest.skip("the user's scan is kept out of the repository")
+    import pypdfium2
+    sys.path.insert(0, str(Path(__file__).parents[1] / "kit"))
+    import notetool
+    page = tmp_path / "page.png"
+    pypdfium2.PdfDocument(str(scan))[0].render(scale=300 / 72).to_pil().convert("L").save(page)
+    image, systems = notetool.analyse(str(page))
+    assert [notetool.printed_key(image, system) for system in systems] == ["6b"] * 4
+
+
+def _measured_pitches(page, system_index, staff, x0, x1, clef):
+    sys.path.insert(0, str(Path(__file__).parents[1] / "kit"))
+    import notetool
+    image, systems = notetool.analyse(str(page))
+    system = systems[system_index]
+    pad = int(system["sp"])
+    flat, xs, _, bottoms = notetool.rectify(image, system, notetool.S, max(0, system["x0"] - pad), min(image.shape[1], system["x1"] + pad))
+    return sorted(notetool.pitch(round(head["step"]), clef) for head in notetool.find_heads(flat, bottoms)
+                  if head["staff"] == staff and x0 < xs[min(int(head["x"]), len(xs) - 1)] < x1)
+
+
+def test_the_tool_finds_each_head_of_a_chord_whose_heads_run_together_above_the_staff(tmp_path):
+    scan = DATA / "users/debussy-la-plus-que-lente-durand-scan.pdf"
+    if not scan.exists():
+        pytest.skip("the user's scan is kept out of the repository")
+    import pypdfium2
+    page = tmp_path / "page.png"
+    pypdfium2.PdfDocument(str(scan))[2].render(scale=300 / 72).to_pil().convert("L").save(page)
+    assert _measured_pitches(page, 4, 0, 400, 520, "G") == ["B5", "C6", "E5", "E6", "G5"]
+
+
+def test_the_tool_keeps_both_heads_of_a_second_on_either_side_of_the_stem():
+    chord = _measured_pitches(DATA / "heads/liszt-orage-scan-second-beside-stem.png", 0, 1, 2240, 2310, "F")
+    assert chord == ["A2", "B2", "C2", "C3", "D2", "F2"]
+
+
+def test_a_ledger_line_hidden_under_a_head_does_not_move_the_other_notes_beyond_the_staff():
+    notes = _measured_pitches(DATA / "heads/liszt-chapelle-scan-ledger-under-head.png", 0, 1, 300, 1260, "F")
+    assert notes == ["B3"] * 15 + ["E4"] * 15 + ["G3"] * 15
+
+
+def test_the_stretch_beyond_the_staff_is_learnt_for_each_staff_and_side():
+    notes = _measured_pitches(DATA / "heads/liszt-mal-du-pays-scan-ledgers-both-staves.png", 0, 1, 280, 330, "F")
+    assert notes == ["A2", "B1"]
+
+
+def test_the_stretch_learnt_near_the_staff_does_not_overshoot_a_note_far_from_it():
+    notes = _measured_pitches(DATA / "heads/liszt-chapelle-scan-ledgers-near-and-far.png", 0, 1, 1850, 1900, "F")
+    assert notes == ["G4"]
+
+
+def test_the_stretch_is_not_carried_far_beyond_the_notes_it_was_learnt_from():
+    notes = _measured_pitches(DATA / "heads/medtner-op26-4-scan-samples-close-to-the-staff.png", 0, 1, 920, 960, "F")
+    assert notes == ["G1", "G2"]
+
+
+def test_a_second_whose_heads_touch_across_the_stem_stays_two_heads():
+    notes = _measured_pitches(DATA / "heads/schulhoff-strait-scan-second-touching-across-the-stem.png", 0, 1, 5300, 5420, "F")
+    assert notes == ["B3", "C4", "E4", "G3"]
+
+
+def test_a_third_beside_the_stem_is_two_heads():
+    notes = _measured_pitches(DATA / "heads/medtner-op26-4-scan-third-beside-the-stem.png", 0, 0, 2010, 2080, "G")
+    assert notes == ["D5", "F4", "F5", "G4"]
+
+
+def test_a_head_cut_in_two_by_a_slur_is_one_head():
+    notes = _measured_pitches(DATA / "heads/liszt-orage-scan-head-cut-by-a-slur.png", 0, 1, 1480, 1530, "F")
+    assert notes == ["A2"]
+
+
+@pytest.mark.xfail(strict=True, reason="one inked head-sized oval spans both heads of this second, so they are merged; waits for a head-shape model that resolves a whole cluster at once")
+def test_a_second_whose_heads_overlap_side_by_side_stays_two_heads():
+    notes = _measured_pitches(DATA / "heads/liszt-orage-scan-head-cut-by-a-slur.png", 0, 0, 2170, 2260, "G")
+    assert notes == ["A4", "A5", "B5", "D5"]

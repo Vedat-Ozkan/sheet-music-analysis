@@ -300,7 +300,7 @@ def _pitch(note: ET.Element) -> str:
     return f"{note.get('pname').upper()}{ACCIDENTALS.get(accidental or '', '')}{octave}"
 
 
-def _duration(element: ET.Element, ppq: int) -> Fraction:
+def duration_of(element: ET.Element, ppq: int) -> Fraction:
     if element.get("dur.ppq") is not None:
         return Fraction(int(element.get("dur.ppq")), ppq)
     if element.get("dur") is None or not element.get("dur").isdigit():
@@ -503,7 +503,7 @@ class ScoreIndex:
             if tag not in ("note", "chord", "rest", "space"):
                 continue
             grace = child.get("grace") is not None
-            duration = Fraction(0) if grace else _duration(child, ppq)
+            duration = Fraction(0) if grace else duration_of(child, ppq)
             notes = child.findall(f"{MEI}note") if tag == "chord" else [child] if tag == "note" else []
             notes = [note for note in notes if note.get("pname")]
             for note in notes:

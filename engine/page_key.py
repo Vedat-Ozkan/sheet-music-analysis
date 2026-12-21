@@ -82,6 +82,10 @@ def draw(layouts: list[PageLayout], layout: PageLayout, size: float = PRINT_SIZE
     return True
 
 
+def last_page_with_music(layouts: list[PageLayout]) -> PageLayout:
+    return next(layout for layout in reversed(layouts) if layout.systems)
+
+
 def height(layouts: list[PageLayout], left: float, right: float, size: float = PRINT_SIZE) -> float:
     pieces = entries(set().union(*(page.shown for page in layouts)))
     if not pieces:

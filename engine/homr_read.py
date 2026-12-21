@@ -33,7 +33,7 @@ sys.path.append(os.path.dirname(__file__))
 from homr_lengths import in_the_metre
 
 LEVEL_ENOUGH = 1
-GUESSED_TIME = "guessed-time"
+GUESSED_TIME, CARRIED_TIME = "guessed-time", "carried-time"
 LEFT_OF_THE_MUSIC = 3
 SHORT_STAFF = 0.75
 STAFF_ENDS = 4
@@ -62,7 +62,7 @@ parse_staffs = homr.main.parse_staffs
 add_notes, on_time, build = PartBuilder.on_notes, PartBuilder.on_time, PartBuilder.build
 cropped_widths, out_of_level = [], []
 staffs_before_grouping = []
-metres, symbols_in, times_in = {}, defaultdict(list), {}
+carried_over, symbols_in, times_in, carried_times = {}, defaultdict(list), {}, set()
 Boundary = namedtuple("Boundary", "in_place out_of_place joined_at_the_left joined")
 
 
@@ -102,7 +102,7 @@ def as_read(symbols):
 def parts_in_their_metre(*args, **kwargs):
     parts = []
     for number, symbols in enumerate(parse_staffs(*args, **kwargs)):
-        chords, metres[number] = in_the_metre(_group_into_chords(symbols), metres.get(number))
+        chords, carried_over[number] = in_the_metre(_group_into_chords(symbols), carried_over.get(number))
         parts.append(_flatten_chords(chords))
     return parts
 
@@ -119,16 +119,21 @@ def time_and_whether_guessed(builder, group, index):
 
 def built_and_a_time_without_a_sign_guessed(builder):
     measures = build(builder)
-    times_in.setdefault((builder.part.id, str(measures[0].number)), builder.inherited_time is None)
+    opening = builder.part.id, str(measures[0].number)
+    if opening not in times_in and builder.inherited_time is not None:
+        carried_times.add(opening)
+    times_in.setdefault(opening, builder.inherited_time is None)
     return measures
 
 
-def mark_guessed_times(score, page):
+def mark_guessed_and_carried_times(score, page):
     for part in score.iter("part"):
         for measure in part.iter("measure"):
-            if times_in.get((part.get("id"), measure.get("number"))):
+            place = part.get("id"), measure.get("number")
+            mark = GUESSED_TIME if times_in.get(place) else CARRIED_TIME if place in carried_times else None
+            if mark:
                 for sign in measure.iter("time"):
-                    sign.set("id", f"{GUESSED_TIME}-{page}-{part.get('id')}-{measure.get('number')}")
+                    sign.set("id", f"{mark}-{page}-{part.get('id')}-{measure.get('number')}")
 
 
 def certainty(symbols):
@@ -315,12 +320,13 @@ for image in images:
     printed = io.StringIO()
     symbols_in.clear()
     times_in.clear()
+    carried_times.clear()
     try:
         with contextlib.redirect_stderr(printed):
             read = process_image(image, config, XmlGeneratorArguments(), meters)
         score = ET.parse(read, parser=ET.XMLParser(target=ET.TreeBuilder(insert_comments=True)))
         write_certainty(score)
-        mark_guessed_times(score, Path(image).stem)
+        mark_guessed_and_carried_times(score, Path(image).stem)
         score.write(read, encoding="utf-8", xml_declaration=True)
         meters = last_time_signatures(score.getroot())
         record = {"outcome": "done", **({"metre": "guessed"} if any(times_in.values()) else {})}
