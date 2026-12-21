@@ -505,7 +505,7 @@ class PageLayout:
         for region in shown("region", Region):
             self._draw_phrase(region, dashed=True)
         for phrase in shown("phrase", Phrase):
-            if phrase.label:
+            if SECTION_LETTER.fullmatch(phrase.label):
                 self._draw_section_letter(phrase)
             else:
                 self._draw_phrase(phrase)
@@ -1224,7 +1224,7 @@ class PageLayout:
         for piece in pieces:
             if not piece.starts:
                 continue
-            size = PHRASE_LETTER_SIZE if SECTION_LETTER.fullmatch(phrase.label) else LABEL_SIZE
+            size = PHRASE_LETTER_SIZE
             height = PHRASE_LETTER_SIZE * 1.15
             width = max(height, text.width(phrase.label, size, True) + 2 * NUMERAL_SIZE * 0.2)
             left = max(piece.system.left, min(piece.x0, piece.system.right - width))

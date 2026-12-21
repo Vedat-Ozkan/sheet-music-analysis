@@ -142,9 +142,9 @@ def test_key_label_sits_just_before_the_first_numeral(chopin, chopin_annotations
     assert first - box.right < 6 * NUMERAL_SIZE
 
 
-def test_a_section_is_named_once_where_it_starts(chopin, chopin_annotations):
-    svg = render(chopin, chopin_annotations, measures=(1, 8), view="form").svgs[0]
-    assert svg.count("ornamented repeat") == 1
+@pytest.mark.parametrize("measures", [(1, 8), (5, 8)])
+def test_a_section_is_named_in_any_excerpt_that_shows_part_of_it(chopin, chopin_annotations, measures):
+    assert "ornamented repeat" in render(chopin, chopin_annotations, measures=measures, view="form").svgs[0]
 
 
 def test_fault_arrow_words_are_the_ones_part_writing_emits():

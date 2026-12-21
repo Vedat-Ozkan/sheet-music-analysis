@@ -8,7 +8,7 @@ from xml.sax.saxutils import escape
 
 from engine import notation, rests, slurs, stacked_voices, tint
 from engine.errors import UserError
-from engine.annotations import Alternative, AnnotationList, Cadence, Callout, Harmony, NoteRef, NonChordTone, Phrase, Region, VoiceLeading
+from engine.annotations import Alternative, AnnotationList, Cadence, Callout, Harmony, NoteRef, NonChordTone, Phrase, Position, Region, VoiceLeading
 from engine.overlay import MeasureGeometry, PageLayout, System
 from engine import output_checks
 from engine.render import PAPER, VEROVIO_OPTIONS, Engraving, RememberedPages, check_range, incoming_ties, load_toolkit, score_index, shorten_ties
@@ -171,6 +171,8 @@ def render(
     index = ScoreIndex(toolkit.getMEI())
     shaded_bars = [number for number in shaded_bars or [] if any(measure.number == number for measure in index.measures)]
     check(annotations, index)
+    if measures:
+        annotations = _sections_from(measures[0], annotations, index)
     analysed = bool(annotations.annotations) or student_labels is not None
     results = None
     if student_labels is not None:
@@ -275,6 +277,16 @@ def render(
     key_drawn = page_key.draw(drawn, drawn[-1])
     return Engraving([*pages[:-1], drawn[-1].to_svg()], preview_svgs=preview, print_pages=print_pages, key_drawn=key_drawn,
                      preview_key_drawn=preview_key, callouts=callouts, spanned_bars=spanned_bars)
+
+
+def _sections_from(first: int, annotations: AnnotationList, index: ScoreIndex) -> AnnotationList:
+    where = index.measure(first).index
+    return annotations.model_copy(update={"annotations": [
+        annotation.model_copy(update={"start": Position(measure=first)})
+        if isinstance(annotation, Phrase) and annotation.label
+        and index.measure(annotation.start.measure).index < where <= index.measure(annotation.end.measure).index
+        else annotation
+        for annotation in annotations.annotations]})
 
 
 def _make_room_for_checks(toolkit, relayout, index, page_svg, results) -> None:
