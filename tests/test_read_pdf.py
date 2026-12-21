@@ -500,7 +500,8 @@ def test_clean_drops_a_clef_or_time_signature_a_new_page_only_states_again():
     def bar(number, *signs):
         clefs = "".join(f'<clef{f" number={chr(34)}{staff}{chr(34)}" if staff else ""}><sign>{sign}</sign><line>{line}</line></clef>'
                         for staff, sign, line in signs if sign != "time")
-        time = "<time><beats>4</beats><beat-type>4</beat-type></time>" if any(sign == "time" for _, sign, _ in signs) else ""
+        carried = f' id="{CARRIED_TIME}-2-P1-1"' if number > 1 else ""
+        time = f"<time{carried}><beats>4</beats><beat-type>4</beat-type></time>" if any(sign == "time" for _, sign, _ in signs) else ""
         rests = "".join(f"<note><rest/><duration>4</duration><voice>{staff}</voice><staff>{staff}</staff></note>{'<backup><duration>4</duration></backup>' if staff == 1 else ''}"
                         for staff in (1, 2))
         return f'<measure number="{number}"><attributes><divisions>1</divisions>{time}{clefs}</attributes>{rests}</measure>'
