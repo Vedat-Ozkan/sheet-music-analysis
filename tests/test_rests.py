@@ -1,3 +1,4 @@
+import re
 import xml.etree.ElementTree as ET
 from itertools import combinations, product
 from pathlib import Path
@@ -9,7 +10,7 @@ from engine import stacked_voices
 from engine.annotate import ANNOTATED_OPTIONS, render
 from engine.annotations import AnnotationList
 from engine.overlay import PageLayout
-from engine.render import load_toolkit
+from engine.render import VEROVIO_OPTIONS, load_toolkit, new_toolkit
 from engine.rests import SVG, _box, shared_staves
 from engine.score import MEI, XML_ID, ScoreIndex
 
@@ -23,6 +24,12 @@ A_1024TH_NOTE = 1 / 256
 SAME_COLUMN = 20
 BESIDE = 0.8
 HALF_SPACE = 90
+SHARED_LEDGER = "a ledger line both voices need: left as the engraver draws it, part of a head off the column"
+LEFT_AS_ENGRAVED = {"pdf_warnings/haydn_she_never_told_variant0.mxl": SHARED_LEDGER, "pdf_warnings/haydn_she_never_told_variant1.mxl": SHARED_LEDGER,
+                    "pdf_warnings/haydn_she_never_told_variant2.mxl": SHARED_LEDGER, "piano/dvorak-9-2.mxl": SHARED_LEDGER,
+                    "pdf_warnings/kinkel_trennung_variant0.mxl": "a third voice starts with them: left as the engraver draws it, part of a head off the column"}
+LONGER_NOTE_LEFT_AS_ENGRAVED = {"pdf_warnings/haydn_she_never_told_variant0.mxl", "pdf_warnings/haydn_she_never_told_variant1.mxl",
+                                "pdf_warnings/haydn_she_never_told_variant2.mxl", "pdf_warnings/kinkel_trennung_variant0.mxl"}
 
 
 def read(name):
@@ -115,13 +122,17 @@ def crowded(one, other, apart):
 
 
 @pytest.mark.parametrize("name", SCORES)
-def test_a_longer_note_on_its_own_stands_clear_of_the_shorter_one_beside_it(name, monkeypatch):
+def test_a_longer_note_on_its_own_stands_clear_of_the_shorter_one_beside_it(name, monkeypatch, request):
+    if name in LONGER_NOTE_LEFT_AS_ENGRAVED:
+        request.applymarker(pytest.mark.xfail(reason=LEFT_AS_ENGRAVED[name], strict=True))
     times = sounding(load_toolkit(read(name)))
     assert not [(number, pair) for number, layout in enumerate(drawn_pages(monkeypatch, read(name), []), 1) for pair in overlapping(layout.source, times)]
 
 
 @pytest.mark.parametrize("name", SCORES)
-def test_heads_a_third_or_more_apart_with_stems_apart_share_a_column_or_stand_beside(name, monkeypatch):
+def test_heads_a_third_or_more_apart_with_stems_apart_share_a_column_or_stand_beside(name, monkeypatch, request):
+    if name in LEFT_AS_ENGRAVED:
+        request.applymarker(pytest.mark.xfail(reason=LEFT_AS_ENGRAVED[name], strict=True))
     times = sounding(load_toolkit(read(name)))
     assert not [(number, pair) for number, layout in enumerate(drawn_pages(monkeypatch, read(name), []), 1) for pair in off_the_column(layout.source, times)]
 
@@ -185,6 +196,81 @@ def test_a_note_after_a_nested_tuplet_inside_a_printed_one_is_not_set_aside():
 def test_a_note_inside_a_printed_tuplet_is_not_set_aside():
     moved, _ = moved_by(load_toolkit(read("triplet_hensel.musicxml"), ANNOTATED_OPTIONS), set_aside("u5s0531"))
     assert moved == {}
+
+
+REST = '<rest dur="4"/><rest dur="2"/>'
+LOW = '<note xml:id="low" pname="e" oct="4" dur="4"/>'
+HIGH = '<note xml:id="high" pname="g" oct="4" dur="4"/>'
+
+
+def engraved(staves, control=""):
+    definitions = "".join(f'<staffDef n="{n}" lines="5" clef.shape="{"GF"[n - 1]}" clef.line="{(2, 4)[n - 1]}"/>' for n in range(1, len(staves) + 1))
+    music = "".join(f'<staff n="{n}">' + "".join(f'<layer n="{number}">{layer}</layer>' for number, layer in enumerate(layers, 1)) + "</staff>"
+                    for n, layers in enumerate(staves, 1))
+    toolkit = new_toolkit()
+    toolkit.setOptions({**VEROVIO_OPTIONS, **ANNOTATED_OPTIONS})
+    toolkit.loadData('<?xml version="1.0"?><mei xmlns="http://www.music-encoding.org/ns/mei" meiversion="5.0"><music><body><mdiv><score>'
+                     f'<scoreDef meter.count="4" meter.unit="4"><staffGrp>{definitions}</staffGrp></scoreDef>'
+                     f'<section><measure n="1">{music}{control}</measure></section></score></mdiv></body></music></mei>')
+    return toolkit
+
+
+def left_edges(svg, *ids):
+    return [float(re.search(rf'<g id="{id}" class="note">\s*<g id="bbox-{id}"[^>]*>\s*<rect x="(-?[\d.]+)"', svg).group(1)) for id in ids]
+
+
+def columns(toolkit, *ids):
+    before = toolkit.renderToSVG(1)
+    after = stacked_voices.into_columns(toolkit, 1, ScoreIndex(toolkit.getMEI()))
+    return left_edges(before, *ids), left_edges(after, *ids)
+
+
+def test_a_head_crossed_a_third_away_is_set_back_into_the_column():
+    (low, high), after = columns(engraved([[LOW + REST, HIGH + REST]]), "low", "high")
+    assert high != low and after == [low, low]
+
+
+@pytest.mark.parametrize("staves, control, ids", [
+    ([[LOW + REST, HIGH + REST, '<note pname="c" oct="4" dur="4"/>' + REST]], "", ("low", "high")),
+    ([[LOW + REST, '<note grace="acc" pname="a" oct="4" dur="8"/>' + HIGH + REST]], "", ("low", "high")),
+    ([[LOW + REST, '<chord dur="4"><note xml:id="high" pname="g" oct="4"/><note pname="e" oct="3" staff="2"/></chord>' + REST], ['<rest dur="1"/>']], "", ("low", "high")),
+    ([['<note xml:id="low" pname="a" oct="5" dur="4"/>' + REST, '<note xml:id="high" pname="c" oct="6" dur="4"/>' + REST]], "", ("low", "high")),
+    ([[LOW + '<note pname="e" oct="4" dur="4"/><rest dur="2"/>', HIGH + REST]], '<slur staff="1" tstamp="1" tstamp2="0m+3"/>', ("low", "high")),
+], ids=["a third voice", "a grace note", "a note of the chord on the other staff", "a ledger line both heads need", "a slur placed by beat"])
+def test_crossed_heads_stay_as_engraved_when_moving_one_is_not_clearly_safe(staves, control, ids):
+    before, after = columns(engraved(staves, control), *ids)
+    assert before[0] != before[1] and after == before
+
+
+class WithADot:
+    def __init__(self, toolkit):
+        self.toolkit = toolkit
+
+    def renderToSVG(self, page):
+        svg = self.toolkit.renderToSVG(page)
+        low, high = left_edges(svg, "low", "high")
+        top = float(re.search(r'<g id="bbox-high"[^>]*>\s*<rect x="[^"]+" y="(-?[\d.]+)"', svg).group(1))
+        dot = f'<g id="dot" class="dots"><g id="bbox-dot" class="dots bounding-box"><rect x="{high + 226 + 20:.0f}" y="{top + 60:.0f}" height="40" width="40"/></g></g>'
+        return svg.replace('<g id="low" class="note">', dot + '<g id="low" class="note">')
+
+    def getMEI(self):
+        return self.toolkit.getMEI()
+
+
+def test_a_head_stays_where_moving_it_would_touch_a_glyph_that_stays():
+    toolkit = engraved([[LOW + REST, HIGH + REST]])
+    drawn = WithADot(toolkit).renderToSVG(1)
+    after = stacked_voices.into_columns(WithADot(toolkit), 1, ScoreIndex(toolkit.getMEI()))
+    assert left_edges(after, "low", "high") == left_edges(drawn, "low", "high")
+
+
+def test_a_tie_from_a_head_set_back_into_the_column_moves_with_its_bounds():
+    toolkit = engraved([[LOW + REST, HIGH + '<note xml:id="next" pname="g" oct="4" dur="4"/><rest dur="2"/>']], '<tie xml:id="tie" startid="#high" endid="#next"/>')
+    before = toolkit.renderToSVG(1)
+    after = stacked_voices.into_columns(toolkit, 1, ScoreIndex(toolkit.getMEI()))
+    tie = lambda svg: [float(x) for x in re.search(r'<g id="tie" class="tie">\s*<path d="M(-?[\d.]+),.*?<rect x="(-?[\d.]+)"', svg, re.S).groups()]
+    shift = left_edges(after, "high")[0] - left_edges(before, "high")[0]
+    assert shift and tie(after) == [x + shift for x in tie(before)]
 
 
 def test_a_rest_with_room_stays_inside_the_staff(monkeypatch):
