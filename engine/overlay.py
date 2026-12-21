@@ -43,6 +43,7 @@ LEADING = 1.2
 SIDE_CLEARANCE = 30
 ROOM_LINE, ROOM_MARGIN = 390, 2 * 180
 
+UPRIGHT = re.compile(r"M([-\d.]+) ([-\d.]+) L\1 ([-\d.]+)")
 CONTAINERS = {"system", "measure", "staff", "layer", "chord", "beam", "tuplet", "section", "score"}
 CURVES = {"slur", "tie", "phrase"}
 
@@ -251,6 +252,7 @@ class PageLayout:
         self._engraved: dict[int, int] = {}
         self.level_marks: list[tuple[int, int, Box]] = []
         self.score_texts: dict[int, list[Box]] = {}
+        self._bar_lines: list[tuple[ET.Element, ET.Element]] = []
         self._remove("fing")
         rooms = self._rooms()
         self._remove("analysis-room")
@@ -321,6 +323,8 @@ class PageLayout:
             system.content.extend(self._curve_boxes(group) or ([box] if box else []))
         elif box and not CONTAINERS & set(classes):
             system.content.append(box)
+        if "barLine" in classes:
+            self._bar_lines += [(group, path) for path in group.findall(f"{S}path")]
         if "measure" in classes:
             measure = MeasureGeometry(group.get("id"), system.index)
             system.measures.append(measure)
@@ -372,6 +376,9 @@ class PageLayout:
             x -= width if anchor == "end" else width / 2 if anchor == "middle" else 0
             boxes.append(Box(x, y - size * 0.8, width, size * 1.05))
         return boxes
+
+    def bar_lines(self) -> list[tuple[float, float, float]]:
+        return [tuple(map(float, piece.groups())) for _, path in self._bar_lines if (piece := UPRIGHT.fullmatch(path.get("d", "")))]
 
     def _own_box(self, group: ET.Element) -> Box | None:
         for child in group:

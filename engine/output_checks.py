@@ -16,6 +16,7 @@ PAGE_WITHIN_PAPER = "every page is within paper size"
 LABEL_INSIDE_PAGE = "every label lies inside its page"
 MARKS_FIT = "every mark above the staff fits its room and its page"
 TEXTS_APART = "no label overlaps another text"
+BAR_LINES_CLEAR_OF_LABELS = "no bar line runs through a label"
 STAFF_LINES_IN_EVERY_BAR = "every bar has its staff lines"
 NOTES_NOT_CRUSHED = "no notes crushed together"
 NO_JUNK_TEXT = "no junk text"
@@ -116,6 +117,10 @@ def _texts_meet(layout: PageLayout) -> bool:
             or any(_overlap(label, word) > 0 for label in labels for word in words))
 
 
+def _bar_line_through_a_label(layout: PageLayout) -> bool:
+    return any(box.x < x < box.right and top < box.bottom and bottom > box.y for _, box in layout.texts for x, top, bottom in layout.bar_lines())
+
+
 def _bar_without_lines(layout: PageLayout) -> bool:
     for system in layout.canvas.iter(f"{S}g"):
         if "system" not in system.get("class", "").split():
@@ -160,7 +165,7 @@ def _junk(layout: PageLayout) -> bool:
 @only_logs
 def check_drawing(layouts: list[PageLayout], output: str, analysed: bool) -> None:
     for rule, broken in ((PAGE_WITHIN_PAPER, _too_tall(1.0 if output == "PDF" else CARD_SHEETS)), (LABEL_INSIDE_PAGE, _label_outside),
-                         (TEXTS_APART, _texts_meet), (STAFF_LINES_IN_EVERY_BAR, _bar_without_lines), (NOTES_NOT_CRUSHED, crushed),
+                         (TEXTS_APART, _texts_meet), (BAR_LINES_CLEAR_OF_LABELS, _bar_line_through_a_label), (STAFF_LINES_IN_EVERY_BAR, _bar_without_lines), (NOTES_NOT_CRUSHED, crushed),
                          (NO_JUNK_TEXT, _junk)):
         report(rule, _pages(layouts, broken), output)
     if analysed and not any(layout.harmony_labels or any(kind != "callout" for kind, _ in layout.shown) for layout in layouts):
