@@ -339,6 +339,8 @@ STRETCH_SAMPLES = 3
 TWIN_MOST = 0.85
 SAMPLE_GAP = 0.75
 FIT_SPAN = 1
+SLOPE_LEAST, SLOPE_MOST = 0.8, 1.25
+FIT_REACH = 1
 
 
 def ledger_steps(ink, cx, out, edge, sign):
@@ -356,7 +358,7 @@ def ledger_steps(ink, cx, out, edge, sign):
 def _one_per_head(heads):
     kept = []
     for h in heads:
-        twin = next((o for o in kept if o['shape'][0] == h['shape'][0] and o['staff'] == h['staff'] and abs(o['step'] - h['step']) < 0.8
+        twin = next((o for o in kept if o['shape'][0] == h['shape'][0] and o['staff'] == h['staff'] and abs(o['y'] - h['y']) < 0.8 * S / 2
                      and 0.4 * S < abs(o['x'] - h['x']) < TWIN_MOST * S), None)
         if twin:
             twin['step'] = (twin['step'] + h['step']) / 2
@@ -396,8 +398,12 @@ def find_heads(R, bottoms):
                                       loose=out > 1.5 and not counted, out=out, above=step > 4, shape=(k, len(heads))))
     for h in heads:
         found = stretch.get((h['staff'], h['above']), [])
-        if h['loose'] and len(found) >= STRETCH_SAMPLES and np.ptp([o for o, _ in found]) >= FIT_SPAN:
-            scale, shift = np.polyfit(*zip(*found), 1)
+        outs = [o for o, _ in found]
+        if not (h['loose'] and len(found) >= STRETCH_SAMPLES and np.ptp(outs) >= FIT_SPAN
+                and min(outs) - FIT_REACH <= h['out'] <= max(outs) + FIT_REACH):
+            continue
+        scale, shift = np.polyfit(*zip(*found), 1)
+        if SLOPE_LEAST <= scale <= SLOPE_MOST:
             out = h['out'] * scale + shift
             h['step'] = 8 + out if h['above'] else -out
     heads = _one_per_head(heads)

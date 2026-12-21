@@ -2061,3 +2061,17 @@ def test_the_stretch_beyond_the_staff_is_learnt_for_each_staff_and_side():
 def test_the_stretch_learnt_near_the_staff_does_not_overshoot_a_note_far_from_it():
     notes = _measured_pitches(DATA / "heads/liszt-chapelle-scan-ledgers-near-and-far.png", 0, 1, 1850, 1900, "F")
     assert notes == ["G4"]
+
+
+def test_the_stretch_is_not_carried_far_beyond_the_notes_it_was_learnt_from():
+    notes = _measured_pitches(DATA / "heads/medtner-op26-4-scan-samples-close-to-the-staff.png", 0, 1, 920, 960, "F")
+    assert notes == ["G1", "G2"]
+
+
+def test_a_second_squeezed_by_the_stretch_stays_two_heads():
+    sys.path.insert(0, str(Path(__file__).parents[1] / "kit"))
+    import notetool
+    S = notetool.S
+    heads = [dict(shape=(7, 0), staff=0, x=100.0, y=200.0, step=12.0),
+             dict(shape=(7, 1), staff=0, x=100.0 + 0.82 * S, y=200.0 - 0.85 * S / 2, step=12.765)]
+    assert len(notetool._one_per_head(heads)) == 2
