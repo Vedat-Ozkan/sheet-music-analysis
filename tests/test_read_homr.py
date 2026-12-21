@@ -775,9 +775,31 @@ def test_a_slur_from_one_staff_to_the_other_keeps_both_ends():
     assert slurs_of(part) == [(0, 2)]
 
 
-def test_a_page_keeps_a_time_signature_printed_in_another_form():
-    def page_with(time: str) -> ET.Element:
-        return ET.fromstring(f'<score-partwise><part id="P1"><measure number="1"><attributes>{time}</attributes></measure></part></score-partwise>')
-    pages = [page_with('<time symbol="cut"><beats>2</beats><beat-type>2</beat-type></time>'), page_with("<time><beats>2</beats><beat-type>2</beat-type></time>")]
-    read_homr._drop_repeated_signs(pages)
-    assert pages[1].find("part/measure/attributes/time") is not None
+def test_a_page_after_a_double_bar_keeps_its_time_signature():
+    first, second = page(PICKUP), page(PICKUP)
+    ET.SubElement(ET.SubElement(first.findall("part/measure")[-1], "barline", location="right"), "bar-style").text = "light-light"
+    bars = len(second.findall("part/measure"))
+    opening = ET.fromstring(joined_pages([first, second])).findall("part/measure")[bars]
+    assert opening.findall("attributes/time") and not opening.findall("attributes/clef")
+
+
+def test_a_page_of_other_parts_keeps_the_clef_that_changes_its_staff():
+    first = page(PICKUP)
+    piano = first.find("part")
+    voice = copy.deepcopy(piano)
+    for bar in voice.findall("measure"):
+        for element in bar.findall("*"):
+            if element.tag == "backup" or element.findtext("staff", "1") == "2":
+                bar.remove(element)
+        for attributes in bar.findall("attributes"):
+            for element in attributes.findall("*"):
+                if element.tag in ("staves", "part-symbol") or element.get("number") == "2":
+                    attributes.remove(element)
+    first.insert(list(first).index(piano), voice)
+    piano.set("id", "P2")
+    ET.SubElement(first.find("part-list"), "score-part", id="P2").append(ET.fromstring("<part-name>Piano</part-name>"))
+    low = piano.find("measure/attributes/clef[@number='1']")
+    low.find("sign").text, low.find("line").text = "F", "4"
+    bars = len(piano.findall("measure"))
+    joined = ET.fromstring(joined_pages([first, page(PICKUP)])).findall("part")[1]
+    assert joined.findall("measure")[bars].find("attributes/clef[@number='1']/sign").text == "G"

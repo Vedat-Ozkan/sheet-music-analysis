@@ -1197,7 +1197,7 @@ def clean(mxl: bytes) -> bytes:
                     measure.remove(barline)
     for part in root.iter("part"):
         _one_division(part)
-        _drop_restated_keys(part)
+        _drop_restated_signs(part)
         open_lines, unclosed = {}, []
         for measure in part.iter("measure"):
             for direction in _octave_shifts_in_time_order(measure):
@@ -1473,23 +1473,34 @@ def _advance(element: ET.Element) -> int:
     return 0
 
 
-def _drop_restated_keys(part: ET.Element) -> None:
-    whole, per_staff = None, {}
-    for measure in part.iter("measure"):
-        for attributes in measure.findall("attributes"):
-            for key in attributes.findall("key"):
-                state = [(child.tag, child.text) for child in key]
-                staff = key.get("number")
-                if staff is None:
-                    restated = whole == state and all(other == state for other in per_staff.values())
-                    whole, per_staff = state, {number: state for number in per_staff}
-                else:
-                    restated = per_staff.get(staff, whole) == state
-                    per_staff[staff] = state
-                if restated:
-                    attributes.remove(key)
-            if len(attributes) == 0:
-                measure.remove(attributes)
+def _drop_restated_signs(part: ET.Element) -> None:
+    for tag in ("key", "clef", "time"):
+        whole, per_staff, after_a_double_bar = None, {}, False
+        for measure in part.iter("measure"):
+            section_starts = tag == "time" and (after_a_double_bar or _double_bar(measure, "left"))
+            for attributes in measure.findall("attributes"):
+                for sign in attributes.findall(tag):
+                    state = _meaning(sign)
+                    staff = sign.get("number", "1" if tag == "clef" else None)
+                    if staff is None:
+                        restated = whole == state and all(other == state for other in per_staff.values())
+                        whole, per_staff = state, {number: state for number in per_staff}
+                    else:
+                        restated = per_staff.get(staff, whole) == state
+                        per_staff[staff] = state
+                    if restated and not section_starts:
+                        attributes.remove(sign)
+                if len(attributes) == 0:
+                    measure.remove(attributes)
+            after_a_double_bar = _double_bar(measure, "right")
+
+
+def _meaning(sign: ET.Element) -> list[tuple[str, str | None]]:
+    return sorted((name, value) for name, value in sign.attrib.items() if name not in ("number", "id")) + [(child.tag, child.text) for child in sign]
+
+
+def _double_bar(measure: ET.Element, side: str) -> bool:
+    return any(barline.get("location", "right") == side and barline.findtext("bar-style") in DOUBLE_BARS for barline in measure.findall("barline"))
 
 
 def _one_division(part: ET.Element) -> None:
