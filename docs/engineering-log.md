@@ -6695,7 +6695,27 @@ The additions in 8 of the 33 editions were read one by one: all match the pitch 
 - Files written bar by bar (`score-timewise`) come out empty, as before.
 - Quarter tones without a sign get none, and key signatures given note by note (`key-step`) are not read. None of 1,022 stored scores has such a key; one has quarter tones.
 
-### 329. A noisy drawing cleaned up: rests, slurs, hairpins, beams, clefs and the space between systems (2026-12-20, branch `cleaner-engraving`, nothing deployed)
+### 335. Ordinary MIDI files were refused as too large (2026-12-20, branch `fix-midi-memory`, nothing deployed)
+
+**Seen.** 2026-12-20 12:05 UTC, production (00078-2q5): a ChatGPT user's MIDI file of 1,269 bytes was refused with "This MIDI file is too large to analyse in one go", cause "took over 400,000,000 bytes of memory". A test file of 130 notes got the same answer at 18:13. It was the only MIDI file sent by a user since the release of 19 December (00077-qcq); on 00076-hn7 four users' MIDI files had been read.
+
+**Cause.** The process that rebuilds a MIDI file may take 400 MB of address space. Entry 315 made `engine/midi_score.py` import one constant, `GUESSED_TIME`, from `engine/read_pdf.py`, and entry 316 made that file load numpy (through `engine/missing_staves.py`). numpy reserves address space for every processor it sees. Address space at the start, before the file is read:
+
+| Processors | 00076-hn7 | 00077-qcq | Now |
+|---|---|---|---|
+| 4 | 88 MB | 331 MB | 88 MB |
+| 6 | 88 MB | 413 MB, every file refused | 88 MB |
+| 16 | not measured | 823 MB, every file refused | 88 MB |
+
+The tests passed where a machine shows few processors. On 4 processors small files still pass on the PC, and the server is set to 4, yet it refused them; what differs there was not measured.
+
+**Change.** The constant stands in `engine/score.py`, which loads nothing heavy. A test converts a small file in each of the two processes with a memory limit (MIDI files, photos) and checks that it takes one thread and less than half of the limit. The photo process never had the fault.
+
+**Checks.** With the old import the new test fails for the MIDI process. MIDI, correcting, homr and file kinds: 517 passed, 24 skipped. `tools/diff_check.py`, typed and export: 197 inputs, 0 changed. Full suite on GitHub: green on the first version; the release waits for it on the final one.
+
+**Outside review** (Gemini Neon): merge. Files of 9,999 notes take at most 271 MB. It found the second half of the cause (entry 316) and that the first version of the test looked only for numpy.
+
+### 336. A noisy drawing cleaned up: rests, slurs, hairpins, beams, clefs and the space between systems (2026-12-20, branch `cleaner-engraving`, nothing deployed)
 
 **Problem.** The owner compared our drawing of Debussy's *La plus que lente*, bars 1-75, with the Durand print: rests on top of notes, slurs straight or on the wrong side, crescendo and diminuendo wedges over each other, stray letters "T", single flags where the print has beams, and too much space between systems. The file is a MusicXML copy from a public collection with faults of its own; the owner's print settled each doubt.
 
@@ -6722,11 +6742,11 @@ The additions in 8 of the 33 editions were read one by one: all match the pitch 
 
 **Checks.** Full suite with the PDF reader, in 14 batches: 4471 passed, 53 skipped, 2 failed. The failures are outside this change: the list of test PDFs does not know two user files added the same day, and the percussion-staff test needs reader 5.11.0-sma.9, while this run used sma.8; with sma.9 that file passes (6 passed). After the last spacing change the test files that draw PDFs or check the layout ran again: 910 passed, the same list failure. Run in one go the suite took about 6 GB per worker and was stopped; drawing itself does not leak (ballade drawn eight times: 183 MB, main 170 MB). After the review fixes the full suite ran again with sma.9: 4476 passed, 53 skipped, 1 failed (the list of test PDFs). **NOT RUN:** staging, real chats, a 30-part score, the linter.
 
-### 330. Boxed section letters, and what homr gets wrong in the user's Durand print (2026-12-20, branch `boxed-labels`, nothing deployed)
+### 337. Boxed section letters, and what homr gets wrong in the user's Durand print (2026-12-20, branch `boxed-labels`, nothing deployed)
 
 **Sections.** A labelled section is now a boxed letter where it starts (the owner's choice from four drawn examples); the bracket over every bar is gone. A phrase without a label keeps its bracket. Lines of music stand as far apart as before, so more of the space between them is now blank; closing it up (`spacingSystem` 3, 4 or 5) made two labels overlap on a user's score and was undone.
 
-**Correction to 329.** It said the downloaded file had some wrong bass notes. Its notes in bars 1 to 75 are the same as the checked copy (868 of 868); it lacks slurs and markings.
+**Correction to 336.** It said the downloaded file had some wrong bass notes. Its notes in bars 1 to 75 are the same as the checked copy (868 of 868); it lacks slurs and markings.
 
 **Repairs to homr's reading** (`engine/read_homr.py`):
 
@@ -6757,7 +6777,7 @@ The additions in 8 of the 33 editions were read one by one: all match the pitch 
 
 **Still wrong in the Debussy:** bars 7 and 23 (double flat read as natural), 10 (homr read six beats in a three-beat bar), 11 (a natural that is not printed), 68 (lengths and staff of the fast run).
 
-**Review of 329's rules** by two other models found eight places drawn worse than before. Seven are put right, looked at again in pictures. The eighth stays: Chopin's Ballade bar 179, where two stems stand a hair apart just as in bars 34 and 42 to 44 of the Debussy, and are moved apart the same way. A note in a beam or tuplet is no longer moved, and two notes of the same length are no longer moved apart; rests keep clear of staccato dots; a slur between staves leaves the side the file states when that curve runs into more notes, or starts against another note's head. With the bracket gone, some lines of music stood closer than half a staff; the layout now guarantees that gap (`SYSTEM_GAP` 240 to 420). The stacking test uses the engine's own detector, so it does not see overlaps the rule leaves alone, such as Ravel *Oiseaux tristes*. 50 of the 72 changed pages are not reviewed yet.
+**Review of 336's rules** by two other models found eight places drawn worse than before. Seven are put right, looked at again in pictures. The eighth stays: Chopin's Ballade bar 179, where two stems stand a hair apart just as in bars 34 and 42 to 44 of the Debussy, and are moved apart the same way. A note in a beam or tuplet is no longer moved, and two notes of the same length are no longer moved apart; rests keep clear of staccato dots; a slur between staves leaves the side the file states when that curve runs into more notes, or starts against another note's head. With the bracket gone, some lines of music stood closer than half a staff; the layout now guarantees that gap (`SYSTEM_GAP` 240 to 420). The stacking test uses the engine's own detector, so it does not see overlaps the rule leaves alone, such as Ravel *Oiseaux tristes*. 50 of the 72 changed pages are not reviewed yet.
 
 ## Reproducing
 

@@ -15,7 +15,7 @@ from music21.musicxml.m21ToXml import GeneralObjectExporter
 
 from engine.beams import beam_score
 from engine.errors import UserError
-from engine.read_pdf import GUESSED_TIME
+from engine.score import GUESSED_TIME
 from kit.note_rules import MAX_BAR_LENGTH, MAX_BARS, MAX_STAVES
 
 DRUMS = 9
