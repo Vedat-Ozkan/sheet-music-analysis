@@ -54,8 +54,7 @@ def _whole_label(drawing):
 
 
 @contextmanager
-def watching() -> Iterator[list[PageLayout]]:
-    layouts: list[PageLayout] = []
+def watching() -> Iterator[None]:
     init, text, numerals = PageLayout.__init__, PageLayout._text, PageLayout._draw_harmonies
     numeral, key = check_display._numeral, check_display._key
 
@@ -64,7 +63,6 @@ def watching() -> Iterator[list[PageLayout]]:
         self.source = svg
         self.music = [box for system in self.systems for box in system.content]
         self.labels = []
-        layouts.append(self)
 
     def watch_text(self, x, y, string, size, **kwargs):
         box = text(self, x, y, string, size, **kwargs)
@@ -75,7 +73,7 @@ def watching() -> Iterator[list[PageLayout]]:
     PageLayout.__init__, PageLayout._text, PageLayout._draw_harmonies = watch_init, watch_text, _whole_label(numerals)
     check_display._numeral, check_display._key = _whole_label(numeral), _whole_label(key)
     try:
-        yield layouts
+        yield
     finally:
         PageLayout.__init__, PageLayout._text, PageLayout._draw_harmonies = init, text, numerals
         check_display._numeral, check_display._key = numeral, key

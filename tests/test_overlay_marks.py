@@ -14,19 +14,6 @@ from engine.overlay import ARROW, ERROR, NUMERAL_SIZE, PageLayout
 RED, MAGENTA = (0xD5, 0x00, 0x00), (0xAA, 0x33, 0x77)
 
 
-@pytest.fixture
-def layouts(monkeypatch):
-    drawn = []
-    original = PageLayout.to_svg
-
-    def spy(self):
-        drawn.append(self)
-        return original(self)
-
-    monkeypatch.setattr(PageLayout, "to_svg", spy)
-    return drawn
-
-
 def _count(png: bytes, colour: tuple[int, int, int], tolerance: int = 40) -> int:
     pixels = Image.open(io.BytesIO(png)).convert("RGB").getdata()  # noqa
     return sum(1 for p in pixels if all(abs(a - b) <= tolerance for a, b in zip(p, colour)))
@@ -93,9 +80,9 @@ def test_nct_names_are_normalised_in_any_case(chopin):
         assert f">{shown}<" in svg, given
 
 
-def test_function_brackets_span_their_run_and_never_mix_words_with_abbreviations(chopin, chopin_annotations, layouts):
-    render(chopin, chopin_annotations, measures=(1, 8), view="harmony")
-    layout = layouts[-1]
+def test_function_brackets_span_their_run_and_never_mix_words_with_abbreviations(chopin, chopin_annotations):
+    page = render(chopin, chopin_annotations, measures=(1, 8), view="harmony")
+    layout = page.layouts[-1]
     sequence = layout.numeral_seq
     brackets = [re.findall(r"M(\d+),[\d.]+ L\d+,[\d.]+ L(\d+),", path.get("d")) for path in layout.over.iter(f"{overlay.S}path")
                 if path.get("stroke-linejoin") == "round" and path.get("d", "").count("L") == 3]
@@ -120,20 +107,20 @@ def test_no_brackets_without_function(chopin):
     assert "tonic" not in svg and "dominant" not in svg and ">T<" not in svg
 
 
-def test_cadence_box_hangs_under_the_numeral_in_force(chopin, chopin_annotations, layouts):
+def test_cadence_box_hangs_under_the_numeral_in_force(chopin, chopin_annotations):
     items = [a.model_dump(exclude_none=True) for a in chopin_annotations.annotations if a.type == "harmony"]
     items.append({"type": "cadence", "at": {"measure": 4, "beat": 3}, "label": "PAC"})
-    render(chopin, AnnotationList.model_validate({"annotations": items}), measures=(1, 8))
-    layout = layouts[-1]
+    page = render(chopin, AnnotationList.model_validate({"annotations": items}), measures=(1, 8))
+    layout = page.layouts[-1]
     rect = next(r for r in layout.over.iter(f"{overlay.S}rect") if r.get("fill") == "#ffffff")
     centre = float(rect.get("x")) + float(rect.get("width")) / 2
     earlier = [e for e in layout.numeral_seq if e[0] <= (layout.index.measure(4).index, 3)][-1]
     assert abs(centre - earlier[3]) < 5 and float(rect.get("y")) > earlier[6]
 
 
-def test_key_label_sits_just_before_the_first_numeral(chopin, chopin_annotations, layouts):
-    render(chopin, chopin_annotations, measures=(1, 8))
-    layout = layouts[-1]
+def test_key_label_sits_just_before_the_first_numeral(chopin, chopin_annotations):
+    page = render(chopin, chopin_annotations, measures=(1, 8))
+    layout = page.layouts[-1]
     label, box = next(item for item in layout.harmony_labels if item[0].endswith(":"))
     first = layout.numeral_seq[0][4]
     system = layout.systems[layout.numeral_seq[0][2]]
@@ -182,9 +169,9 @@ def _word(layout, string):
     return overlay.Box(float(node.get("x")), y - overlay.LABEL_SIZE * 0.75, width, overlay.LABEL_SIZE)
 
 
-def test_spacing_bracket_keeps_off_lyrics_and_its_word_off_the_bracket(layouts):
-    _chorale("bwv245.14", [_vl("bracket", _ref(9, 3.0, 1, "E5"), _ref(9, 3.0, 2, "C#4"), "S")], (1, 16))
-    layout = layouts[-1]
+def test_spacing_bracket_keeps_off_lyrics_and_its_word_off_the_bracket():
+    page = _chorale("bwv245.14", [_vl("bracket", _ref(9, 3.0, 1, "E5"), _ref(9, 3.0, 2, "C#4"), "S")], (1, 16))
+    layout = page.layouts[-1]
     path = next(p for p in layout.over.iter(f"{overlay.S}path") if p.get("d", "").count("L") == 3)
     x, ys = [float(v) for v in re.findall(r"L([-\d.]+),([-\d.]+)", path.get("d"))[0]][0], [float(v) for _, v in re.findall(r"L([-\d.]+),([-\d.]+)", path.get("d"))[:2]]
     words = [w for system in layout.systems for w in system.words]
@@ -193,7 +180,7 @@ def test_spacing_bracket_keeps_off_lyrics_and_its_word_off_the_bracket(layouts):
     assert not (word.x - 30 < x < word.right + 30 and word.y < max(ys) and word.bottom > min(ys))
 
 
-def test_overlap_rings_both_notes_with_one_code_and_no_leader(layouts):
+def test_overlap_rings_both_notes_with_one_code_and_no_leader():
     page = _chorale("bwv64.4", [_vl("ring", _ref(14, 4.0, 1, "A4"), label="VO"), _vl("ring", _ref(14, 1.0, 2, "B4"))], (13, 14))
     svg = page.svgs[0]
     assert len(re.findall(r'<ellipse[^>]*stroke="#D50000"', svg)) == 2 and svg.count(">VO<") == 2
@@ -205,10 +192,10 @@ def test_each_ring_has_its_own_code_beside_it(chopin):
     assert svg.count(">VC<") == 2 and svg.count(">r<") == 2 and ">r VC<" not in svg
 
 
-def test_direct_octave_word_sits_under_the_lower_voice_when_the_staves_are_apart(layouts):
-    _chorale("bwv418", [_vl("line", _ref(0, 1.0, 1, "E4"), _ref(1, 1.0, 1, "A4")),
+def test_direct_octave_word_sits_under_the_lower_voice_when_the_staves_are_apart():
+    page = _chorale("bwv418", [_vl("line", _ref(0, 1.0, 1, "E4"), _ref(1, 1.0, 1, "A4")),
                         _vl("line", _ref(0, 1.0, 4, "A2"), _ref(1, 1.0, 4, "A3"), "H8")], (0, 1))
-    layout = layouts[-1]
+    layout = page.layouts[-1]
     lower = max(float(line.get("y1")) for line in layout.over.iter(f"{overlay.S}line"))
     assert _word(layout, "H8").y > lower - 200
 
@@ -323,10 +310,10 @@ def _gap(a, b):
 
 
 @pytest.mark.parametrize("name, bars", [("bwv418", (11, 11)), ("bwv245.14", (9, 9)), ("bwv102.7", (2, 2)), ("bwv336", (1, 3))])
-def test_each_ring_code_is_nearest_its_own_ring(name, bars, spied, layouts):
+def test_each_ring_code_is_nearest_its_own_ring(name, bars, spied):
     score, marks = _draft_marks(name)
-    render(score, AnnotationList.model_validate({"annotations": marks}), measures=bars)
-    layout = layouts[-1]
+    page = render(score, AnnotationList.model_validate({"annotations": marks}), measures=bars)
+    layout = page.layouts[-1]
     rings = [(ring, " ".join(labels)) for _, ring, labels in spied["rings"] if labels]
     assert rings
     words = [(overlay.Box(float(t.get("x")) - text.width(t.text, overlay.LABEL_SIZE) / 2, float(t.get("y")) - overlay.LABEL_SIZE * 0.75,
@@ -338,7 +325,7 @@ def test_each_ring_code_is_nearest_its_own_ring(name, bars, spied, layouts):
 
 
 @pytest.mark.parametrize("name, bars", [("tendency", (1, 6)), ("bwv102.7", (5, 5)), ("bwv64.4", (12, 12)), ("bwv64.4", (7, 7))])
-def test_unresolved_arrow_stays_by_its_own_note_and_off_other_notes_and_stems(name, bars, spied, layouts):
+def test_unresolved_arrow_stays_by_its_own_note_and_off_other_notes_and_stems(name, bars, spied):
     score, marks = _draft_marks(name)
     render(score, AnnotationList.model_validate({"annotations": marks}), measures=bars)
     assert spied["arrows"]
@@ -359,13 +346,13 @@ def test_unresolved_arrow_stays_by_its_own_note_and_off_other_notes_and_stems(na
 
 
 @pytest.mark.parametrize("name, bar", [("bwv64.4", 7), ("bwv64.4", 12), ("bwv102.7", 5)])
-def test_unresolved_arrow_and_its_code_keep_off_the_staff_on_the_side_away_from_the_stem(name, bar, spied, layouts):
+def test_unresolved_arrow_and_its_code_keep_off_the_staff_on_the_side_away_from_the_stem(name, bar, spied):
     score, marks = _draft_marks(name)
-    render(score, AnnotationList.model_validate({"annotations": marks}), measures=(bar, bar))
+    page = render(score, AnnotationList.model_validate({"annotations": marks}), measures=(bar, bar))
     (_, note, drawn), = spied["arrows"]
     line = next(e for e in drawn if e.tag == f"{overlay.S}line")
     code = next(e for e in drawn if e.tag == f"{overlay.S}text" and e.text == "R")
-    system = next(s for s in layouts[-1].systems if any(b.y <= note.cy <= b.bottom for m in s.measures for b in m.lines))
+    system = next(s for s in page.layouts[-1].systems if any(b.y <= note.cy <= b.bottom for m in s.measures for b in m.lines))
     staff = next(box for m in system.measures for box in m.lines if box.y <= note.cy <= box.bottom and box.x <= note.cx <= box.right)
     y1, y2 = float(line.get("y1")), float(line.get("y2"))
     code_y = float(code.get("y")) - overlay.LABEL_SIZE * 0.34
@@ -380,7 +367,7 @@ def test_unresolved_arrow_and_its_code_keep_off_the_staff_on_the_side_away_from_
 
 
 @pytest.mark.parametrize("name", ["bwv64.4", "bwv102.7", "bwv418", "bwv245.14"])
-def test_every_fault_code_the_draft_proposes_is_drawn_on_the_whole_chorale(name, layouts):
+def test_every_fault_code_the_draft_proposes_is_drawn_on_the_whole_chorale(name):
     from collections import Counter
 
     from engine.render import load_toolkit
@@ -388,15 +375,15 @@ def test_every_fault_code_the_draft_proposes_is_drawn_on_the_whole_chorale(name,
 
     score, marks = _draft_marks(name)
     index = ScoreIndex(load_toolkit(score).getMEI())
-    render(score, AnnotationList.model_validate({"annotations": marks}), measures=(index.measures[0].number, index.measures[-1].number))
+    page = render(score, AnnotationList.model_validate({"annotations": marks}), measures=(index.measures[0].number, index.measures[-1].number))
     listed = Counter(m["label"] for m in {json.dumps(m, sort_keys=True): m for m in marks if m["label"]}.values())
-    drawn = Counter(code for t in layouts[-1].over.iter(f"{overlay.S}text") if t.get("fill") == ERROR for code in t.text.split())
+    drawn = Counter(code for t in page.layouts[-1].over.iter(f"{overlay.S}text") if t.get("fill") == ERROR for code in t.text.split())
     assert listed and all(drawn[code] >= count for code, count in listed.items()), f"{name}: listed {dict(listed)}, drawn {dict(drawn)}"
 
 
 @pytest.mark.parametrize("name, bars", [("bwv102.7", (2, 2)), *((name, None) for name in sorted(
     p.stem.replace("part_writing_", "") for p in (Path(__file__).parent / "data").glob("part_writing_*.musicxml")))])
-def test_no_ring_code_sits_on_a_staff(name, bars, spied, layouts):
+def test_no_ring_code_sits_on_a_staff(name, bars, spied):
     from engine.render import load_toolkit
     from engine.score import ScoreIndex
 
@@ -407,8 +394,8 @@ def test_no_ring_code_sits_on_a_staff(name, bars, spied, layouts):
         index = ScoreIndex(load_toolkit(score).getMEI())
         first, last = index.measures[0].number, index.measures[-1].number
         bars = (first, min(last, first + 31))
-    render(score, AnnotationList.model_validate({"annotations": marks}), measures=bars)
-    layout = layouts[-1]
+    page = render(score, AnnotationList.model_validate({"annotations": marks}), measures=bars)
+    layout = page.layouts[-1]
     codes = {" ".join(labels) for _, _, labels in spied["rings"] if labels}
     words = [(overlay.Box(float(t.get("x")), float(t.get("y")) - overlay.LABEL_SIZE * 0.84,
                           text.width(t.text, overlay.LABEL_SIZE), overlay.LABEL_SIZE), t.text)
@@ -438,12 +425,12 @@ CHORALES = sorted(p.stem.replace("part_writing_", "") for p in DATA.glob("part_w
 
 
 @pytest.mark.parametrize("name", CHORALES)
-def test_no_ring_code_touches_a_notehead_accidental_or_stem(name, spied, layouts):
+def test_no_ring_code_touches_a_notehead_accidental_or_stem(name, spied):
     score, marks = _draft_marks(name)
     if not any(m["kind"] == "ring" and m["label"] for m in marks):
         pytest.skip("no ring codes")
-    render(score, AnnotationList.model_validate({"annotations": marks}), measures=_whole(name))
-    layout = layouts[-1]
+    page = render(score, AnnotationList.model_validate({"annotations": marks}), measures=_whole(name))
+    layout = page.layouts[-1]
     words = _codes_drawn(layout, spied)
     assert words
     hit = [(string, round(box.cx), round(box.cy)) for box, string in words for system in layout.systems
@@ -451,10 +438,10 @@ def test_no_ring_code_touches_a_notehead_accidental_or_stem(name, spied, layouts
     assert not hit, f"{name}: codes on a note: {hit}"
 
 
-def test_a_ring_code_is_nearer_its_own_ring_than_any_unringed_note(spied, layouts):
+def test_a_ring_code_is_nearer_its_own_ring_than_any_unringed_note(spied):
     score, marks = _draft_marks("bwv404")
-    render(score, AnnotationList.model_validate({"annotations": marks}), measures=_whole("bwv404"))
-    layout = layouts[-1]
+    page = render(score, AnnotationList.model_validate({"annotations": marks}), measures=_whole("bwv404"))
+    layout = page.layouts[-1]
     rings = [ring for _, ring, labels in spied["rings"] if labels]
     words = _codes_drawn(layout, spied)
     for box, string in words:
@@ -481,10 +468,10 @@ def test_room_for_codes_opens_in_one_step_and_only_where_it_helps(name, bars, dr
 
 
 @pytest.mark.parametrize("name, bars", [("bwv102.7", (2, 2)), ("bwv418", (11, 11)), ("bwv245.40", (0, 28))])
-def test_ring_codes_keep_clear_space(name, bars, spied, layouts):
+def test_ring_codes_keep_clear_space(name, bars, spied):
     score, marks = _draft_marks(name)
-    render(score, AnnotationList.model_validate({"annotations": marks}), measures=bars)
-    layout = layouts[-1]
+    page = render(score, AnnotationList.model_validate({"annotations": marks}), measures=bars)
+    layout = page.layouts[-1]
     for box, string in _codes_drawn(layout, spied):
         margin = overlay.LABEL_PAD / 2 - 1
         clear = overlay.Box(box.x - margin, box.y - margin, box.width + 2 * margin, box.height + 2 * margin)
@@ -594,12 +581,11 @@ def test_page_key_has_words_for_every_code_the_engine_draws():
     assert set(page_key.fault_words()) == set(part_writing.LABELS.values())
 
 
-def test_a_non_chord_tone_code_stands_where_it_would_without_sung_words(layouts, monkeypatch):
+def test_a_non_chord_tone_code_stands_where_it_would_without_sung_words(monkeypatch):
     mark = {"type": "nct", "note": _ref(1, 1.0, 1, "A4"), "label": "PT"}
-    _chorale("bwv419", [mark], (0, 4))
-    with_words = _word(layouts[-1], "PT")
-    assert any(system.words for system in layouts[-1].systems)
+    layout = _chorale("bwv419", [mark], (0, 4)).layouts[-1]
+    with_words = _word(layout, "PT")
+    assert any(system.words for system in layout.systems)
     monkeypatch.setattr(PageLayout, "_obstacles", staticmethod(
         lambda system, off_words=True: system.content + [box for measure in system.measures for box in measure.lines]))
-    _chorale("bwv419", [mark], (0, 4))
-    assert _word(layouts[-1], "PT") == with_words
+    assert _word(_chorale("bwv419", [mark], (0, 4)).layouts[-1], "PT") == with_words

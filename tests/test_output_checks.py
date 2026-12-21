@@ -290,13 +290,11 @@ REHEARSAL_BOX = 512
 def test_a_mark_is_placed_above_a_rehearsal_box_that_starts_above_the_baseline(monkeypatch):
     score = (DATA / "mozart-k545-1-simulated-scan-reading.musicxml").read_bytes()
     callout = [{"type": "callout", "at": {"measure": 2}, "number": 1}]
-    pages = []
     init = PageLayout.__init__
-    monkeypatch.setattr(PageLayout, "__init__", lambda layout, svg, index: (pages.append((svg, index)), init(layout, svg, index))[1])
+    monkeypatch.setattr(PageLayout, "__init__", lambda layout, svg, index: (setattr(layout, "source", svg), init(layout, svg, index))[1])
     drawn = drawn_layouts(score, callout, (1, 4), monkeypatch)["PDF"][0]
     _, system, mark = drawn.level_marks[0]
-    svg, index = next((svg, index) for svg, index in reversed(pages) if any(measure.rooms for measure in PageLayout(svg, index).systems[system].measures))
-    layout = PageLayout(svg, index)
+    layout = PageLayout(drawn.source, drawn.index)
     letter = Box(mark.x, mark.bottom - 60, REHEARSAL_BOX, REHEARSAL_BOX)
     assert letter.y < min(measure.rooms[1].bottom for measure in layout.systems[system].measures if 1 in measure.rooms)
     layout.systems[system].content.append(letter)
