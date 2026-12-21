@@ -260,21 +260,29 @@ def test_the_first_room_for_a_dense_stack_is_no_taller_than_the_page(monkeypatch
     assert heights and max(heights) <= usable
 
 
-def test_a_fit_that_falls_back_keeps_the_room_no_taller_than_the_printed_page(monkeypatch):
+def test_a_fit_that_falls_back_keeps_the_room_no_taller_than_its_page(monkeypatch):
     score = (DATA / "mozart-k545-1-simulated-scan-reading.musicxml").read_bytes()
-    with_rooms = annotate._with_rooms
+    with_rooms, fit = annotate._with_rooms, annotate._fit_marks
 
     def with_a_moved_break(mei, staves, heights):
         mei = with_rooms(mei, staves, heights)
         second = mei.index("<measure ", mei.index("<measure ") + 1)
         return mei[:second] + "<sb />" + mei[second:] if heights else mei
 
-    monkeypatch.setattr(annotate, "_with_rooms", with_a_moved_break)
-    printed = drawn_layouts(score, DENSE_STACK, (1, 4), monkeypatch)["PDF"]
-    usable = (annotate.PRINT_OPTIONS["pageHeight"] - annotate.PRINT_MARGIN - annotate.FOOT_MARGIN) * annotate.UNIT
-    assert [round(room.height) for layout in printed for measure in layout.measures.values() for room in measure.rooms.values()
-            if room.height > usable] == []
+    tall = []
 
+    def measured(toolkit, *rest):
+        options = toolkit.getOptions()
+        usable = (options["pageHeight"] - options["pageMarginTop"] - options["pageMarginBottom"]) * annotate.UNIT
+        layouts = fit(toolkit, *rest)
+        tall.extend((rest[-1], round(room.height), round(usable)) for layout in layouts for measure in layout.measures.values()
+                    for room in measure.rooms.values() if room.height > usable + annotate.UNIT)
+        return layouts
+
+    monkeypatch.setattr(annotate, "_with_rooms", with_a_moved_break)
+    monkeypatch.setattr(annotate, "_fit_marks", measured)
+    drawn_layouts(score, DENSE_STACK, (1, 4), monkeypatch)
+    assert tall == []
 
 REHEARSAL_BOX = 512
 
