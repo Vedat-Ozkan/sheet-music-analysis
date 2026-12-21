@@ -47,6 +47,8 @@ def part(toolkit, relayout: Callable[[str], None], index: ScoreIndex) -> None:
 
 def _step_aside(mei: str, id: str) -> str:
     start = re.search(rf'<(\w+)\b[^>]*xml:id="{re.escape(id)}"[^>]*?(/?)>', mei)
+    if mei.rfind("<tuplet", 0, start.start()) > mei.rfind("</tuplet>", 0, start.start()):
+        return mei
     end = start.end()
     if not start.group(2):
         depth = 1
