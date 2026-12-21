@@ -16,7 +16,7 @@ from engine.check_analysis import as_text as student_check
 from engine.export import export_musicxml
 from engine.part_writing import applies, as_text, check
 from engine.performance import marked_index, perform
-from engine.overlay import PageLayout, S
+from engine.overlay import S
 from engine.read_pdf import problem_spots
 from engine.render import Engraving, ScoreError, load_toolkit, musicxml_file, require_notes
 from engine.score import PositionError, ScoreIndex
@@ -38,8 +38,6 @@ SCORES = {
     "additive-and-mixed-meters": DATA / "awkward" / "additive-and-mixed-meters.musicxml",
 }
 KNOWN: dict[tuple[str, str], str] = {
-    ("clear_strip", "grace-mixed-meter"): "with every bar marked, the marks of two systems still meet; so they did before the gaps followed the marks",
-    ("clear_strip", "key-change-tuplets"): "with every bar marked, the marks of two systems still meet; so they did before the gaps followed the marks",
 }
 HALF_A_STAFF = 24
 
@@ -281,18 +279,15 @@ def test_typed_answer_parses_or_asks(line):
 
 
 @score_ids
-def test_alternative_bracket_reaches_every_chord_it_replaces(request, name, monkeypatch):
+def test_alternative_bracket_reaches_every_chord_it_replaces(request, name):
     known(request, "alternative_bracket", name)
     data, index = load(name)
     bars = [measure.number for measure in index.measures if measure.number > 0][:3]
     harmonies = [{"type": "harmony", "at": {"measure": bar, "beat": 1}, "key": "C", "label": "I"} for bar in bars]
     alternative = Alternative.model_validate({"type": "alternative", "start": {"measure": bars[0]}, "end": {"measure": bars[-1], "beat": 1},
                                               "label": " ".join(["V"] * len(bars))})
-    drawn = []
-    to_svg = PageLayout.to_svg
-    monkeypatch.setattr(PageLayout, "to_svg", lambda layout: drawn.append(layout) or to_svg(layout))
-    render(data, AnnotationList.model_validate({"annotations": harmonies + [alternative.model_dump()]}), measures=(bars[0], bars[-1]))
-    for layout in drawn:
+    page = render(data, AnnotationList.model_validate({"annotations": harmonies + [alternative.model_dump()]}), measures=(bars[0], bars[-1]))
+    for layout in page.layouts:
         pieces = {piece.system.index: piece for piece in layout.segments(alternative.start, layout.alternative_end(alternative))}
         for system, centre, *_ in layout.numerals.values():
             assert system in pieces and pieces[system].x0 <= centre <= pieces[system].x1, (name, bars)

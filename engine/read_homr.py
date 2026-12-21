@@ -12,6 +12,7 @@ import time
 import xml.etree.ElementTree as ET
 import zipfile
 from dataclasses import dataclass, field
+from itertools import pairwise
 from pathlib import Path
 from statistics import median
 
@@ -30,6 +31,7 @@ SHARP_SCAN_SPACING = 4.5
 SMALLEST_USEFUL_SPACING = 3.5
 WIDEST_PICKUP = 0.7
 TOO_TALL = 3
+LONGEST_SLUR = 8
 READER = f"homr-1.0-c9e60c0-a9-else-{ours.READER}"
 RENDER_PAGES = Path(__file__).with_name("homr_pages.py")
 READ_IMAGES = Path(__file__).with_name("homr_read.py")
@@ -37,6 +39,7 @@ CERTAINTY = re.compile("cost of the lengths, least certain length, pitch, accide
 RIGHT_BARS = json.loads(Path(__file__).with_name("homr_right_bars.json").read_text())
 NO_STAVES = ours.KNOWN_PROBLEMS["No regularly spaced lines found"]
 TIMED = {"note", "backup", "forward"}
+SURE_ACCIDENTAL = 0.9
 
 
 class HomrFailed(Exception):
@@ -173,7 +176,7 @@ def joined_pages(pages: list[ET.Element], numbers: list[list[int | None]] | None
         unusual = 2 * layouts.count(_layout(page)) <= len(pages)
         doubtful = _make_staves_equally_long(page)
         for position, bars in enumerate(zip(*(part.findall("measure") for part in page.findall("part"))), start=1):
-            if unusual or position in doubtful or chance_of_a_right_bar(bars) < RIGHT_BARS["limit"]:
+            if unusual or position in doubtful or chance_of_a_right_bar(bars) < RIGHT_BARS["limit"] or unsure_of_an_accidental(bars):
                 for part, bar in enumerate(bars, start=1):
                     ours.mark_doubtful(bar, f"{number}-{part}-{position}")
         _without_comments(page)
@@ -188,13 +191,25 @@ def joined_pages(pages: list[ET.Element], numbers: list[list[int | None]] | None
                 if name:
                     bar.attrib.pop("implicit", None)
                 regroup_voices(bar)
+                carry_double_flats(bar)
     joined = ours.repaired(ours.clean(ours.join_movements([_archive(page) for page in pages])))
-    return ours.numbered_as_printed(_opening_numbered(joined, widths), printed)
+    score = ET.fromstring(ours.numbered_as_printed(_opening_numbered(joined, widths), printed))
+    for part in score.iter("part"):
+        pair_slurs(part)
+    return ET.tostring(score, encoding="utf-8", xml_declaration=True)
+
+
+def _certainties(bars: tuple[ET.Element, ...]) -> list[list[float]]:
+    found = [CERTAINTY.search(comment.text) for bar in bars for comment in bar if comment.tag is ET.Comment]
+    return [[float(number) for number in certainty[1].split()] for certainty in found if certainty]
+
+
+def unsure_of_an_accidental(bars: tuple[ET.Element, ...]) -> bool:
+    return any(accidental < SURE_ACCIDENTAL for *_, accidental in _certainties(bars))
 
 
 def chance_of_a_right_bar(bars: tuple[ET.Element, ...]) -> float:
-    found = [CERTAINTY.search(comment.text) for bar in bars for comment in bar if comment.tag is ET.Comment]
-    certainties = [[float(number) for number in certainty[1].split()] for certainty in found if certainty]
+    certainties = _certainties(bars)
     if len(certainties) < len(bars):
         return 0
     return 1 / (1 + math.exp(-RIGHT_BARS["start"] - sum(map(math.prod, zip(RIGHT_BARS["weights"], signs_of_doubt(certainties))))))
@@ -281,6 +296,80 @@ class Onset:
         return self.start + self.length
 
 
+def carry_double_flats(bar: ET.Element) -> None:
+    sounding: dict[tuple[str | None, ...], list[tuple[int, ET.Element]]] = {}
+    tied_from: set[tuple[str | None, int]] = set()
+    tied_to: set[tuple[str | None, int]] = set()
+    time = onset = 0
+    for element in bar:
+        if element.tag in ("backup", "forward"):
+            time += _duration(element) * (-1 if element.tag == "backup" else 1)
+        elif element.tag == "note":
+            if element.find("chord") is None:
+                onset, time = time, time + _duration(element)
+            if element.find("pitch") is not None:
+                place = tuple(element.findtext(name) for name in ("staff", "pitch/step", "pitch/octave"))
+                sounding.setdefault(place, []).append((onset, element))
+                if element.find("tie[@type='start']") is not None:
+                    tied_from.add((element.findtext("staff"), onset))
+                if element.find("tie[@type='stop']") is not None:
+                    tied_to.add((element.findtext("staff"), onset))
+    for (staff, *_), notes in sounding.items():
+        notes.sort(key=lambda note: note[0], reverse=True)
+        for (later, double), (earlier, plain) in pairwise(notes):
+            if (earlier < later and double.findtext("pitch/alter") == "-2" and plain.findtext("pitch/alter", "0") == "0"
+                    and (staff, earlier) in tied_from and (staff, later) in tied_to):
+                _make_double_flat(plain)
+
+
+def _make_double_flat(note: ET.Element) -> None:
+    pitch = note.find("pitch")
+    if pitch.find("alter") is None:
+        pitch.insert(1, ET.Element("alter"))
+    pitch.find("alter").text = "-2"
+    if note.find("accidental") is not None:
+        note.find("accidental").text = "flat-flat"
+
+
+def pair_slurs(part: ET.Element) -> None:
+    ends = []
+    for number, bar in enumerate(part.findall("measure")):
+        time = onset = 0
+        for element in bar:
+            if element.tag in ("backup", "forward"):
+                time += _duration(element) * (-1 if element.tag == "backup" else 1)
+            elif element.tag == "note":
+                if element.find("chord") is None:
+                    onset, time = time, time + _duration(element)
+                for notations in element.findall("notations"):
+                    ends += [((number, onset), slur.get("type") != "stop", element.findtext("staff"), element.findtext("voice"), notations, slur, len(ends))
+                             for slur in notations.findall("slur")]
+    ends.sort(key=lambda end: end[:2])
+    opened: list[tuple] = []
+    pairs = []
+    for end in ends:
+        place, starts, staff, voice, notations, slur, written = end
+        if starts:
+            opened.append(end)
+            continue
+        fitting = [start for start in opened if place[0] - start[0][0] <= LONGEST_SLUR and start[0] < place]
+        start = max(fitting, key=lambda start: (start[2] == staff, start[3] == voice, start[0]), default=None)
+        if start is None:
+            notations.remove(slur)
+            continue
+        opened.remove(start)
+        pairs.append((min(start[6], written), max(start[6], written), start[5], slur))
+    for *_, notations, slur, _ in opened:
+        notations.remove(slur)
+    sounding: list[tuple] = []
+    for first, last, *signs in sorted(pairs, key=lambda pair: pair[0]):
+        sounding = [(end, number) for end, number in sounding if end > first]
+        number = min(set(range(1, len(sounding) + 2)) - {number for _, number in sounding})
+        sounding.append((last, number))
+        for sign in signs:
+            sign.set("number", str(number))
+
+
 def regroup_voices(measure: ET.Element) -> None:
     children = list(measure)
     timed = [position for position, child in enumerate(children) if child.tag in TIMED]
@@ -358,4 +447,4 @@ def _timed(tag: str, length: int, staff: str | None = None, voice: str | None = 
 
 
 def _duration(element: ET.Element) -> int:
-    return int(element.findtext("duration"))
+    return int(element.findtext("duration") or 0)

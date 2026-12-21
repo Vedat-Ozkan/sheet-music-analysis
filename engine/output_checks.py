@@ -14,6 +14,7 @@ log = logging.getLogger(__name__)
 SYSTEM_INSIDE_PAGE = "every system lies inside its page"
 PAGE_WITHIN_PAPER = "every page is within paper size"
 LABEL_INSIDE_PAGE = "every label lies inside its page"
+MARKS_FIT = "every mark above the staff fits its room and its page"
 TEXTS_APART = "no label overlaps another text"
 STAFF_LINES_IN_EVERY_BAR = "every bar has its staff lines"
 NOTES_NOT_CRUSHED = "no notes crushed together"
@@ -77,6 +78,15 @@ def _too_tall(sheets: float):
         width, _, _, height = _frame(layout)
         return height > width * PAPER[1] / PAPER[0] * sheets * 1.01
     return broken
+
+
+def marks_unfitted(layout: PageLayout) -> bool:
+    width, left, top, height = _frame(layout)
+    marks = layout.level_marks
+    return (layout.marks_above_room()
+            or any(_overlap(box, text) for _, _, box in marks for texts in layout.score_texts.values() for text in texts)
+            or any(_overlap(box, other_box) for number, (mark, _, box) in enumerate(marks) for other, _, other_box in marks[number + 1:] if mark != other)
+            or any(box.x + left < 0 or box.right + left > width or box.y + top < 0 or box.bottom + top > height for _, _, box in layout.level_marks))
 
 
 def _label_outside(layout: PageLayout) -> bool:

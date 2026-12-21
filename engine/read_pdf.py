@@ -89,6 +89,7 @@ INSTRUMENT_NAMES = sorted({kind().instrumentName for _, kind in inspect.getmembe
 SAME_BAR_WIDTH = 0.02
 PICKUP_SPREAD = 1 / 3
 ASSUMED_PICKUP, GUESSED_METRE = "assumed-pickup", "guessed-metre"
+CARRIED_TIME = "carried-time"
 DOUBTFUL, UNREAD_STAFF = "doubtful", "unread-staff"
 UNREAD_LINE_AFTER, UNREAD_LINE_BEFORE = "unread-line-after", "unread-line-before"
 DOUBLE_BARS = {"light-light", "light-heavy", "heavy-light", "heavy-heavy"}
@@ -1619,7 +1620,7 @@ def _drop_restated_signs(part: ET.Element) -> None:
         for measure in part.iter("measure"):
             for attributes in measure.findall("attributes"):
                 for sign in attributes.findall(tag):
-                    state = [(child.tag, child.text) for child in sign]
+                    state = _meaning(sign)
                     staff = sign.get("number", "1" if tag == "clef" else None)
                     if staff is None:
                         restated = whole == state and all(other == state for other in per_staff.values())
@@ -1627,7 +1628,14 @@ def _drop_restated_signs(part: ET.Element) -> None:
                     else:
                         restated = per_staff.get(staff, whole) == state
                         per_staff[staff] = state
-                    if restated:
+                    if restated and (tag != "time" or sign.get("id", "").startswith(CARRIED_TIME)):
                         attributes.remove(sign)
                 if len(attributes) == 0:
                     measure.remove(attributes)
+
+
+def _meaning(sign: ET.Element, ignored: tuple = ("number", "id")) -> tuple:
+    return (sign.tag, (sign.text or "").strip(), sorted((name, value) for name, value in sign.attrib.items() if name not in ignored),
+            [_meaning(child, ()) for child in sign])
+
+

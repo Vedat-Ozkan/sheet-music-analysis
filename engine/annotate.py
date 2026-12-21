@@ -1,18 +1,19 @@
 from __future__ import annotations
 
+import logging
 import math
 import re
 from collections.abc import Callable
 from typing import TYPE_CHECKING, TypeVar
 from xml.sax.saxutils import escape
 
-from engine import notation, slurs, tint
+from engine import notation, rests, slurs, stacked_voices, tint
 from engine.errors import UserError
-from engine.annotations import Alternative, AnnotationList, Cadence, Callout, Harmony, NoteRef, NonChordTone, Phrase, Region, VoiceLeading
-from engine.overlay import PageLayout
+from engine.annotations import Alternative, AnnotationList, Cadence, Callout, Harmony, NoteRef, NonChordTone, Phrase, Position, Region, VoiceLeading
+from engine.overlay import ASCENT, LABEL_PAD, Levels, MeasureGeometry, PageLayout, System, level_staff, levels_above
 from engine import output_checks
-from engine.render import PAPER, VEROVIO_OPTIONS, Engraving, break_before, check_range, incoming_ties, load_toolkit, score_index, shorten_ties
-from engine.score import PositionError, ScoreIndex
+from engine.render import PAPER, VEROVIO_OPTIONS, Engraving, RememberedPages, break_before, check_range, incoming_ties, load_toolkit, score_index, shorten_ties
+from engine.score import Measure, PositionError, ScoreIndex
 
 if TYPE_CHECKING:
     from engine.comparison import Label
@@ -22,23 +23,35 @@ ONE_PAGE_HEIGHT = 60000
 UNIT = 10
 PAGE_HEIGHT = round(VEROVIO_OPTIONS["pageWidth"] * PAPER[1] / PAPER[0])
 SIDE_MARGIN = 50
+log = logging.getLogger(__name__)
 PRINT_MARGIN = 130
 PRINT_RIGHT_MARGIN = 70
 FOOT_MARGIN = 70
 KEY_GAP = 40
 PRINT_OPTIONS = {"pageHeight": PAGE_HEIGHT, "pageMarginTop": PRINT_MARGIN, "pageMarginRight": PRINT_RIGHT_MARGIN, "adjustPageHeight": False,
-                 "justifyVertically": True, "justificationBraceGroup": 0.15, "justificationStaff": 0.4}
+                 "justifyVertically": True, "justificationMaxVertical": 0.03, "justificationBraceGroup": 0.15, "justificationStaff": 0.4}
 ONE_PAGE_BARS = 32
 THIN_LINE = 0.67
 MOST_SQUEEZE = 1.12
 MISJUDGED_LINE = 1.5
 SQUEEZE_COST = 2.75
+SYSTEM_GAP = 420
+WIDEST_SPACING = 16
+HALF_SPACE = 90
+SPACER_OVERLAP = {True: 0, False: 460}
+POINT = 31
+ROOM_LINE = 390
+ROOM_CORRECTIONS = 2
+ROOM_LINE_SIZE = 10
+ROOM_TOP_SIZE = 16
+TOP_ROOM = re.compile(r'<tempo\b(?=[^>]*type="analysis-room top-room")[^>]*\bstaff="(?P<staff>\d+)".*?</tempo>', flags=re.S)
+LABEL_ON_BEAT_1 = re.compile(r'<harm\b(?=[^>]*\btstamp="1")[^>]*\btype="analysis-room"')
 
 ANNOTATED_OPTIONS = {
     "svgBoundingBoxes": True,
     "svgAdditionalAttribute": ["staff@n", "fermata@staff", "dynam@staff"],
     "adjustPageHeight": True,
-    "spacingSystem": 16,
+    "spacingSystem": 8,
     "pageMarginTop": 230,
     "pageMarginBottom": 260,
 }
@@ -162,10 +175,12 @@ def render(
         score, annotations, bar_names = _piano_version(score, annotations, measures)
     labelled_bars = {place.measure for annotation in annotations.annotations for place in vars(annotation).values() if hasattr(place, "measure")}
     labelled_bars |= {label.measure for label in student_labels or []} | set(shaded_bars or [])
-    toolkit = load_toolkit(score, ANNOTATED_OPTIONS, labelled_bars=labelled_bars, bar_names=bar_names)
+    toolkit = RememberedPages(load_toolkit(score, ANNOTATED_OPTIONS, labelled_bars=labelled_bars, bar_names=bar_names))
     index = ScoreIndex(toolkit.getMEI())
     shaded_bars = [number for number in shaded_bars or [] if any(measure.number == number for measure in index.measures)]
     check(annotations, index)
+    if measures:
+        annotations = _sections_from(index.select(*measures)[0], annotations, index)
     analysed = bool(annotations.annotations) or student_labels is not None
     results = None
     if student_labels is not None:
@@ -180,20 +195,35 @@ def render(
         toolkit.select({"measureRange": index.measure_range(*measures)})
     toolkit.redoLayout()
     _balance_systems(toolkit, index, measures, annotations)
-    bars = index.bars_drawn(measures)
-    if not measures or bars > ONE_PAGE_BARS:
-        toolkit.setOptions({"pageHeight": VEROVIO_OPTIONS["pageHeight"]})
-        toolkit.redoLayout()
+    paged = not measures or index.bars_drawn(measures) > ONE_PAGE_BARS
+
+    def set_page_height(height: int) -> None:
+        if paged:
+            toolkit.setOptions({"pageHeight": height})
+            toolkit.redoLayout()
+
+    set_page_height(VEROVIO_OPTIONS["pageHeight"])
 
     def relayout(mei: str) -> None:
         _lay_out(toolkit, mei, index, measures)
 
-    slurs.untangle(toolkit, relayout)
+    rests.merge(toolkit, relayout, index)
+    stacked_voices.part(toolkit, relayout, index)
+    rests.clear(toolkit, relayout, index)
+    between_staves = slurs.untangle(toolkit, relayout)
+
+    def page_svg(page: int) -> str:
+        return slurs.redraw(shorten_ties(stacked_voices.into_columns(toolkit, page, index), ties), between_staves)
+
     _move_text_off_stems(toolkit, relayout)
+    set_page_height(ONE_PAGE_HEIGHT)
+    def fit(output: str) -> list[PageLayout] | None:
+        return None if results is not None else _fit_marks(toolkit, relayout, index, page_svg, annotations, view, role, output)
+
     def draw_pages() -> list[PageLayout]:
         layouts = []
         for page in range(1, toolkit.getPageCount() + 1):
-            layout = PageLayout(shorten_ties(toolkit.renderToSVG(page), ties), index)
+            layout = PageLayout(page_svg(page), index)
             if results is None:
                 layout.draw(annotations, view, role)
             else:
@@ -203,10 +233,13 @@ def render(
 
     drawn = None
     if results is not None:
-        _make_room_for_checks(toolkit, relayout, index, ties, results)
+        _make_room_for_checks(toolkit, relayout, index, page_svg, results)
     else:
-        drawn = _make_room_for_codes(toolkit, relayout, index, ties, annotations, view, role)
-    drawn = drawn or draw_pages()
+        drawn = _make_room_for_codes(toolkit, relayout, index, page_svg, annotations, view, role)
+    drawn = _part_systems(toolkit, relayout, draw_pages, drawn or draw_pages())
+    if paged:
+        set_page_height(VEROVIO_OPTIONS["pageHeight"])
+    drawn = fit("card") or (draw_pages() if paged else drawn)
     output_checks.check_drawing(drawn, "card", analysed)
     for layout in drawn:
         tint.flag_bars(layout, index, shaded_bars)
@@ -218,26 +251,29 @@ def render(
     def print_with(bottom_margin: int) -> list[PageLayout]:
         toolkit.setOptions({**PRINT_OPTIONS, "pageMarginBottom": bottom_margin})
         toolkit.redoLayout()
-        printed = draw_pages()
+        printed = fit("PDF") or draw_pages()
         shift, _, height = output_checks.page_frame(printed[0])
         options = toolkit.getOptions()
         larger = output_checks.tallest_system(printed) / (height - shift - options["pageMarginBottom"] * UNIT)
         if larger > 1:
-            toolkit.setOptions({"pageWidth": round(options["pageWidth"] * larger), "pageHeight": round(options["pageHeight"] * larger),
-                                "scale": options["scale"] / larger})
+            scale = max(1, math.floor(options["scale"] / larger))
+            toolkit.setOptions({"pageWidth": round(options["pageWidth"] * options["scale"] / scale),
+                                "pageHeight": round(options["pageHeight"] * options["scale"] / scale), "scale": scale})
             toolkit.redoLayout()
-            printed = draw_pages()
+            printed = fit("PDF") or draw_pages()
             toolkit.setOptions({key: options[key] for key in ("pageWidth", "pageHeight", "scale")})
         return printed
 
     def print_pages() -> list[str]:
-        left = min(system.left for layout in drawn for system in layout.systems)
-        right = max(system.right for layout in drawn for system in layout.systems) - (PRINT_RIGHT_MARGIN - SIDE_MARGIN) * UNIT
-        guide = page_key.height(drawn, left, right) if with_key else 0.0
+        systems = [system for layout in drawn for system in layout.systems]
+        guide = 0.0
+        if with_key and systems:
+            right = max(system.right for system in systems) - (PRINT_RIGHT_MARGIN - SIDE_MARGIN) * UNIT
+            guide = page_key.height(drawn, min(system.left for system in systems), right)
         room = round(FOOT_MARGIN + guide / UNIT + KEY_GAP) if guide else PRINT_MARGIN
         printed = print_with(room)
         for _ in range(3):
-            covered = page_key.covered(printed[-1], guide, FOOT_MARGIN * UNIT) if guide else 0.0
+            covered = page_key.covered(page_key.last_page_with_music(printed), guide, FOOT_MARGIN * UNIT) if guide else 0.0
             if covered <= 0:
                 break
             room += math.ceil(covered / UNIT)
@@ -247,24 +283,33 @@ def render(
         for layout in printed:
             tint.flag_bars(layout, index, shaded_bars)
         if guide:
-            page_key.draw(printed, printed[-1], foot=FOOT_MARGIN * UNIT)
+            page_key.draw(printed, page_key.last_page_with_music(printed), foot=FOOT_MARGIN * UNIT)
         return [layout.to_svg() for layout in printed]
 
     if not with_key:
-        return Engraving(pages, print_pages=print_pages if results is None else None, callouts=callouts, spanned_bars=spanned_bars)
+        return Engraving(pages, print_pages=print_pages if results is None else None, callouts=callouts, spanned_bars=spanned_bars, layouts=drawn)
     from engine import page_key
     shown = drawn[:preview_pages]
     preview_key = page_key.draw(shown, shown[-1], page_key.SCREEN_SIZE)
     preview = [*pages[: len(shown) - 1], shown[-1].to_svg(), *pages[len(shown) :]]
     if len(drawn) == len(shown):
         return Engraving(preview, preview_svgs=preview, print_pages=print_pages, key_drawn=preview_key, preview_key_drawn=preview_key,
-                         callouts=callouts, spanned_bars=spanned_bars)
+                         callouts=callouts, spanned_bars=spanned_bars, layouts=drawn)
     key_drawn = page_key.draw(drawn, drawn[-1])
     return Engraving([*pages[:-1], drawn[-1].to_svg()], preview_svgs=preview, print_pages=print_pages, key_drawn=key_drawn,
-                     preview_key_drawn=preview_key, callouts=callouts, spanned_bars=spanned_bars)
+                     preview_key_drawn=preview_key, callouts=callouts, spanned_bars=spanned_bars, layouts=drawn)
 
 
-def _make_room_for_checks(toolkit, relayout, index, ties, results) -> None:
+def _sections_from(first: Measure, annotations: AnnotationList, index: ScoreIndex) -> AnnotationList:
+    return annotations.model_copy(update={"annotations": [
+        annotation.model_copy(update={"start": Position(measure=first.number)})
+        if isinstance(annotation, Phrase) and annotation.label
+        and index.measure(annotation.start.measure).index < first.index <= index.measure(annotation.end.measure).index
+        else annotation
+        for annotation in annotations.annotations]})
+
+
+def _make_room_for_checks(toolkit, relayout, index, page_svg, results) -> None:
     from engine import check_display
 
     base = toolkit.getMEI()
@@ -273,7 +318,7 @@ def _make_room_for_checks(toolkit, relayout, index, ties, results) -> None:
     for _ in range(6):
         needs: dict[str, int] = {}
         for page in range(1, toolkit.getPageCount() + 1):
-            layout = PageLayout(shorten_ties(toolkit.renderToSVG(page), ties), index)
+            layout = PageLayout(page_svg(page), index)
             needs.update(check_display.draw(layout, results, page == toolkit.getPageCount()))
         if not needs:
             return
@@ -282,7 +327,7 @@ def _make_room_for_checks(toolkit, relayout, index, ties, results) -> None:
         relayout(check_display.with_room(base, lines, bottom_staff))
 
 
-def _make_room_for_codes(toolkit, relayout, index, ties, annotations, view, role) -> list[PageLayout] | None:
+def _make_room_for_codes(toolkit, relayout, index, page_svg, annotations, view, role) -> list[PageLayout] | None:
     if not any(isinstance(a, VoiceLeading) and a.label for a in annotations.annotations):
         return None
     base = toolkit.getMEI()
@@ -293,7 +338,7 @@ def _make_room_for_codes(toolkit, relayout, index, ties, annotations, view, role
         needs: dict[tuple[str, str, int, str], int] = {}
         layouts = []
         for page in range(1, toolkit.getPageCount() + 1):
-            layout = PageLayout(shorten_ties(toolkit.renderToSVG(page), ties), index)
+            layout = PageLayout(page_svg(page), index)
             layout.draw(annotations, view, role)
             layouts.append(layout)
             for event, place, short, first in layout.code_room:
@@ -320,6 +365,51 @@ def _make_room_for_codes(toolkit, relayout, index, ties, annotations, view, role
             mei = mei[:end] + room + mei[end:]
         relayout(mei)
     return None
+
+
+def _part_systems(toolkit, relayout, draw_pages: Callable[[], list[PageLayout]], drawn: list[PageLayout]) -> list[PageLayout]:
+    mei = toolkit.getMEI()
+    bodies = re.findall(r'<measure\b[^>]*xml:id="([^"]+)"(.*?)</measure>', mei, flags=re.S)
+    labelled = {measure for measure, body in bodies if LABEL_ON_BEAT_1.search(body)}
+    sung = {(measure, int(staff)) for measure, body in bodies
+            for staff, notes in re.findall(r'<staff\b[^>]*\bn="(\d+)"(.*?)</staff>', body, flags=re.S) if "<verse" in notes}
+    room: dict[tuple[str, int], float] = {}
+    spacing = ANNOTATED_OPTIONS["spacingSystem"]
+    for _ in range(3):
+        crowded, wider = {}, spacing
+        for layout in drawn:
+            for upper, lower in zip(layout.systems, layout.systems[1:]):
+                missing = SYSTEM_GAP - (lower.top() - upper.bottom())
+                if missing <= HALF_SPACE or not upper.measures or not upper.measures[0].numbered:
+                    continue
+                staff = max(upper.measures[0].numbered)
+                if any((measure.id, staff) in sung for measure in upper.measures):
+                    wider = max(wider, min(WIDEST_SPACING, spacing + math.ceil(missing / HALF_SPACE)))
+                else:
+                    measure = _deepest_bar(upper, [measure for measure in upper.measures if measure.id in labelled] or upper.measures)
+                    crowded[measure.id, staff] = missing
+        if not crowded and wider == spacing:
+            break
+        spacing = wider
+        toolkit.setOptions({"spacingSystem": spacing})
+        for place, missing in crowded.items():
+            room[place] = room.get(place, SPACER_OVERLAP[place[0] in labelled]) + missing
+        roomier = mei
+        for (measure, staff), height in room.items():
+            end = roomier.index("</measure>", roomier.index(f'xml:id="{measure}"'))
+            spacer = f'<dir staff="{staff}" tstamp="1" place="below" type="analysis-room"><rend fontsize="{math.ceil(height / POINT)}pt">-</rend></dir>'
+            roomier = roomier[:end] + spacer + roomier[end:]
+        relayout(roomier)
+        drawn = draw_pages()
+    return drawn
+
+
+def _deepest_bar(system: System, measures: list[MeasureGeometry]) -> MeasureGeometry:
+    def depth(measure: MeasureGeometry) -> float:
+        left, right = min(box.x for box in measure.staves), max(box.right for box in measure.staves)
+        return max((box.bottom for box in system.content if left <= box.x and box.right <= right), default=0.0)
+
+    return max(measures, key=depth)
 
 
 def _piano_version(score: bytes, annotations: AnnotationList, measures: tuple[int, int] | None) -> tuple[bytes, AnnotationList, dict[int, str]]:
@@ -422,31 +512,24 @@ def _reserve_bracket_room(toolkit, index: ScoreIndex, annotations: AnnotationLis
     mei = toolkit.getMEI()
     bottom_staff = max(int(n) for n in re.findall(r'<staffDef\b[^>]*?\bn="(\d+)"', mei))
     added: dict[str, list[str]] = {}
-    for region in annotations.annotations:
-        if isinstance(region, Region) and region.staff:
-            staff, place = region.staff, "above"
-        elif isinstance(region, Alternative):
-            staff, place = bottom_staff, "below"
-        else:
-            continue
-        first, last = index.measure(region.start.measure).index, index.measure(region.end.measure).last_index
-        for measure in index.measures:
-            for segment in measure.segments:
-                if first <= segment.index <= last:
-                    added.setdefault(segment.id, []).append(
-                        f'<dir staff="{staff}" tstamp="1" place="{place}" type="analysis-room">-<lb/>-</dir>'
-                    )
-    above, below = set(), set()
-    for mark in annotations.annotations:
-        if isinstance(mark, Phrase):
-            first, last = index.measure(mark.start.measure).index, index.measure(mark.end.measure).last_index
-            above |= {segment.id for measure in index.measures for segment in measure.segments if first <= segment.index <= last}
-        elif isinstance(mark, (Callout, Cadence)) or isinstance(mark, Harmony) and mark.function:
-            measure = index.measure(mark.at.measure)
-            (above if isinstance(mark, Callout) else below).add(measure.segment_at(measure.offset_of(mark.at.beat)).id)
-    for segments, staff, place, lines in ((above, 1, "above", "-"), (below, bottom_staff, "below", "-<lb/>-")):
-        for segment in segments:
-            added.setdefault(segment, []).append(f'<dir staff="{staff}" tstamp="1" place="{place}" type="analysis-room">{lines}</dir>')
+
+    def spanned(start: Position, end: Position) -> list[str]:
+        first, last = index.measure(start.measure).index, index.measure(end.measure).last_index
+        return [segment.id for measure in index.measures for segment in measure.segments if first <= segment.index <= last]
+
+    def at(position: Position) -> str:
+        measure = index.measure(position.measure)
+        return measure.segment_at(measure.offset_of(position.beat)).id
+
+    for alternative in annotations.annotations:
+        if isinstance(alternative, Alternative):
+            for segment in spanned(alternative.start, alternative.end):
+                added.setdefault(segment, []).append(f'<dir staff="{bottom_staff}" tstamp="1" place="below" type="analysis-room">-<lb/>-</dir>')
+    for (segment, staff), height in _room_heights(annotations, levels_above(annotations, index)).items():
+        added.setdefault(segment, []).append(_room_spacer(staff, min(height, _usable(toolkit)), staff == 1))
+    below = {at(mark.at) for mark in annotations.annotations if isinstance(mark, Cadence) or isinstance(mark, Harmony) and mark.function}
+    for segment in below:
+        added.setdefault(segment, []).append(f'<dir staff="{bottom_staff}" tstamp="1" place="below" type="analysis-room">-<lb/>-</dir>')
     if not added:
         return
     for measure_id, dirs in added.items():
@@ -460,6 +543,95 @@ def _lay_out(toolkit, mei: str, index: ScoreIndex, measures: tuple[int, int] | N
     if measures:
         toolkit.select({"measureRange": index.measure_range(*measures)})
     toolkit.redoLayout()
+
+
+def _room_spacer(staff: int, height: float, top: bool) -> str:
+    under = POINT * (1 - ASCENT) * ROOM_LINE_SIZE
+    lines = max(1, math.ceil((height - under - POINT * ASCENT * ROOM_TOP_SIZE) / ROOM_LINE))
+    size = max(1, math.ceil((height - under - ROOM_LINE * lines) / (POINT * ASCENT)))
+    rends = "<lb/>".join([f'<rend fontsize="{size}pt">-</rend>'] + [f'<rend fontsize="{ROOM_LINE_SIZE}pt">-</rend>'] * lines)
+    return f'<tempo staff="{staff}" tstamp="1" place="above" type="analysis-room{" top-room" if top else ""}">{rends}</tempo>'
+
+
+def _room_heights(annotations: AnnotationList, levels: Levels) -> dict[tuple[str, int], float]:
+    highest: dict[tuple[str, int], int] = {}
+    for mark in annotations.annotations:
+        for segment in levels.covered.get(id(mark), []):
+            place = segment, level_staff(mark)
+            highest[place] = max(highest.get(place, 0), levels.level[id(mark)])
+    return {(segment, staff): levels.below(staff, level + 1) + LABEL_PAD for (segment, staff), level in highest.items()}
+
+
+def _fit_marks(toolkit, relayout, index: ScoreIndex, page_svg, annotations: AnnotationList, view: str, role: str | None,
+               output: str) -> list[PageLayout] | None:
+    if not any(staff == 1 for _, staff in _room_heights(annotations, levels_above(annotations, index))):
+        return None
+
+    def drawn() -> list[PageLayout]:
+        layouts = [PageLayout(page_svg(page), index) for page in range(1, toolkit.getPageCount() + 1)]
+        for layout in layouts:
+            layout.draw(annotations, view, role)
+        return layouts
+
+    layouts = drawn()
+    lines = _line_starts(layouts), _shown_staves(layouts)
+    tops = {measure_id: staff for layout in layouts for measure_id, staff in layout.top_staves().items()}
+    usable = _usable(toolkit)
+    mei = toolkit.getMEI()
+    changes = []
+    if any(_room_staff(mei, measure_id) not in (None, staff) for measure_id, staff in tops.items()):
+        changes.append({})
+    changes += [None] * ROOM_CORRECTIONS
+    for number, heights in enumerate(changes):
+        if heights is None:
+            heights = {measure_id: need for layout in layouts for measure_id, need in layout.room_needs(usable).items()}
+            if not heights:
+                break
+            if number and changes[number - 1] is None:
+                log.info("marks refitted once more on %s pages, %d rooms still short", output, len(heights))
+        changed = _with_rooms(mei, tops, heights)
+        relayout(changed)
+        fresh = drawn()
+        if (_line_starts(fresh), _shown_staves(fresh)) != lines:
+            over = {measure.id: usable for layout in layouts for measure in layout.measures.values() if 1 in measure.rooms and measure.rooms[1].height > usable}
+            relayout(_with_rooms(mei, tops, over) if over else mei)
+            output_checks.report(output_checks.MARKS_FIT, list(range(1, len(layouts) + 1)), output)
+            return drawn() if over else layouts
+        mei, layouts = changed, fresh
+    output_checks.report(output_checks.MARKS_FIT, [number for number, layout in enumerate(layouts, 1) if output_checks.marks_unfitted(layout)], output)
+    return layouts
+
+
+def _line_starts(layouts: list[PageLayout]) -> list[str]:
+    return [system.measures[0].id for layout in layouts for system in layout.systems]
+
+
+def _shown_staves(layouts: list[PageLayout]) -> dict[str, list[int]]:
+    return {measure.id: sorted(measure.numbered) for layout in layouts for system in layout.systems for measure in system.measures}
+
+
+def _usable(toolkit) -> float:
+    options = toolkit.getOptions()
+    return (options["pageHeight"] - options["pageMarginTop"] - options["pageMarginBottom"]) * UNIT
+
+
+def _room_staff(mei: str, measure_id: str) -> int | None:
+    start = mei.find(f'xml:id="{measure_id}"')
+    room = TOP_ROOM.search(mei, start, mei.index("</measure>", start)) if start >= 0 else None
+    return int(room["staff"]) if room else None
+
+
+def _with_rooms(mei: str, staves: dict[str, int], heights: dict[str, float]) -> str:
+    for measure_id, staff in staves.items():
+        start = mei.find(f'xml:id="{measure_id}"')
+        room = TOP_ROOM.search(mei, start, mei.index("</measure>", start)) if start >= 0 else None
+        if room is None:
+            continue
+        if measure_id in heights:
+            mei = mei[:room.start()] + _room_spacer(staff, heights[measure_id], True) + mei[room.end():]
+        else:
+            mei = mei[:room.start("staff")] + str(staff) + mei[room.end("staff"):]
+    return mei
 
 
 def _balance_systems(toolkit, index: ScoreIndex, measures: tuple[int, int] | None, annotations: AnnotationList) -> None:

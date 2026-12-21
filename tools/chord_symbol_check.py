@@ -26,7 +26,6 @@ from engine.score import ScoreIndex
 
 OVERLAP = 10
 NUMERALS = ("I", "IV7", "V65/V", "vi", "ii7", "V7", "I6", "bVII")
-_layouts: list[PageLayout] = []
 _init, _text, _numerals = PageLayout.__init__, PageLayout._text, PageLayout._draw_harmonies
 
 
@@ -35,7 +34,6 @@ def _watch_init(self, svg, *args, **kwargs):
     self.marks = []
     self.symbols = [("".join(group.itertext()).strip(), list(filter(None, map(PageLayout._rect_box, group.iter(f"{S}rect")))))
                     for group in ET.fromstring(svg).iter(f"{S}g") if group.get("class") == "harm"]
-    _layouts.append(self)
 
 
 def _watch_text(self, x, y, string, size, **kwargs):
@@ -107,13 +105,12 @@ def chord_symbol_hits(layout: PageLayout) -> tuple[int, list[str]]:
 def check(path: Path, bars: int, out: Path | None) -> tuple[int, list[str]]:
     score = path.read_bytes()
     annotations, measures = marks_for(score, bars)
-    _layouts.clear()
     page = render(score, annotations, measures=measures)
     if out:
         out.mkdir(parents=True, exist_ok=True)
         for number in range(1, page.page_count + 1):
             (out / f"{path.stem}-{number}.png").write_bytes(page.png(number))
-    found = [chord_symbol_hits(layout) for layout in _layouts[-page.page_count:]]
+    found = [chord_symbol_hits(layout) for layout in page.layouts]
     return sum(count for count, _ in found), [hit for _, hits in found for hit in hits]
 
 
