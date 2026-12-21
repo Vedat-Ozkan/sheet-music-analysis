@@ -6,6 +6,7 @@ import pytest
 
 from engine import annotate, output_checks
 from engine.annotations import AnnotationList
+from engine.overlay import PageLayout
 from engine.render import load_toolkit, musicxml_text
 from engine.score import ScoreIndex
 
@@ -163,3 +164,37 @@ def test_section_names_wider_than_their_bars_crush_no_line_and_lose_no_bar(name,
         assert not any(map(output_checks.crushed, layouts))
         assert [bar.id for line in lines for bar in line] == [segment.id for measure in chosen for segment in measure.segments]
         assert all(len(line) > 1 for line in lines[:-1])
+
+
+def natural_widths(data: bytes, bars: tuple[int, int]) -> dict[str, float]:
+    toolkit = load_toolkit(data, annotate.ANNOTATED_OPTIONS | {"breaks": "none", "noJustification": True, "pageHeight": annotate.ONE_PAGE_HEIGHT})
+    found = ScoreIndex(toolkit.getMEI())
+    toolkit.select({"measureRange": found.measure_range(*bars)})
+    toolkit.redoLayout()
+    return {bar.id: bar.x1 - bar.x0 for system in PageLayout(toolkit.renderToSVG(1), found).systems for bar in system.measures}
+
+
+FULLEST_LINE = 1.2
+
+
+@pytest.mark.parametrize("name, named, bars", [
+    ("users/la-plus-que-lente.musicxml", False, (1, 30)), ("users/la-plus-que-lente.musicxml", False, (1, 75)),
+    ("pdf_warnings/haydn_she_never_told_variant2.mxl", True, (1, 10)), ("pdf_warnings/haydn_she_never_told_variant2.mxl", True, (9, 24)),
+    ("mozart-quartet-k155-reading.musicxml", True, (9, 24)),
+], ids=["debussy-1-30", "debussy-1-75", "haydn-named-1-10", "haydn-named-9-24", "k155-named-9-24"])
+def test_an_excerpt_has_no_line_of_one_bar_and_no_line_filled_beyond_its_width(name, named, bars, monkeypatch):
+    if not (DATA / name).exists():
+        pytest.skip("users' files are kept out of the repository")
+    data = (DATA / name).read_bytes()
+    data = with_a_section_name_over_every_bar(data) if named else data
+    widths = natural_widths(data, bars)
+    drawn = {}
+    monkeypatch.setattr(output_checks, "check_drawing", lambda layouts, output, _: drawn.update({output: layouts}))
+    annotate.render(data, AnnotationList(annotations=[]), measures=bars).print_pages()
+    for output, layouts in drawn.items():
+        lines = [system for layout in layouts for system in layout.systems]
+        assert sorted(bar.id for line in lines for bar in line.measures) == sorted(widths), output
+        assert all(len(line.measures) > 1 for line in lines), (output, [len(line.measures) for line in lines])
+        filled = [round(sum(widths[bar.id] for bar in line.measures) / (line.right - line.left), 2) for line in lines]
+        assert max(filled) <= FULLEST_LINE, (output, filled)
+
