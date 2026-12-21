@@ -53,11 +53,11 @@ from starlette.responses import JSONResponse, RedirectResponse, Response
 from engine import correct, draft, from_notes, pictures, read_ahead, read_homr, verovio_workers
 from engine import notes as note_list
 from engine import read_pdf as pdf_reader
-from engine import check_analysis, ledger, midi_score, output_checks, page_pictures, part_writing, picture_check, reduce
+from engine import check_analysis, ledger, midi_score, output_checks, page_key, page_pictures, part_writing, picture_check, reduce
 from engine.annotate import AnnotationError, by_number, leave_out_rejected, render
 from engine.performance import marked_index, performance_text, unclear_tempos
 from engine.annotations import AnnotationList, view_named
-from engine.errors import MarksOnACleanCopy, NothingToDraw, UserError
+from engine.errors import MarksOnACleanCopy, NoMarkOnThePage, NothingToDraw, UserError
 from engine.file_kind import PICTURES, kind_of
 from engine.export import export_midi, export_musicxml, export_romantext
 from server import careful_pages
@@ -1087,7 +1087,8 @@ def musicxml_text(url: str, annotations: AnnotationList) -> str:
             "The file uses standard Roman numerals whatever the page style.")
 
 
-EXTRA_FILES = {"midi": ("mid", ""), "romantext": ("rntxt", "")}
+EXTRA_FILES = {"midi": "mid", "romantext": "rntxt"}
+CLEAN_FILE = "-clean-copy"
 worksheet_lock = anyio.Lock()
 
 
@@ -1105,13 +1106,15 @@ MOSTLY_DOUBTFUL = 0.5
 
 
 NOTHING_TO_DRAW = (
-    "Nothing is drawn: the annotation list is empty. This score can be drawn in two ways.\n"
+    "Nothing is drawn: {why}. This score can be drawn in two ways.\n"
     "Clean copy, the score with no marks: render_analysis with score_id {score_id}, view \"clean\" and an empty annotation list.\n"
     "Analysis: draft_analysis with score_id {score_id} gives the notes, and render_analysis draws the marks written from them.\n"
     "If the user has already said clearly which one they want, no question is needed and that one is drawn. Otherwise:\n"
     "Question for the user: \"Would you like a clean copy of your score, with nothing added to it, or an analysis, with "
     "the chords and other explanations marked on the score?\""
 )
+EMPTY_LIST = "the annotation list is empty"
+NO_MARK_ON_THE_PAGE = "no mark on the list would be on the page ({why})"
 MARKS_ON_A_CLEAN_COPY = (
     "Nothing is drawn: a clean copy has no marks, and the annotation list has {marks}. The same list with view \"all\" draws "
     "the analysis. For a user who asked for a copy without analysis, view \"clean\" with an empty annotation list draws it."
@@ -1148,6 +1151,9 @@ SHADED_ON_PAGE = ("Note for the user: \"The shaded bars ({bars}) may have been m
                   "be wrong; if a bar was misread, tell me what it should be and I can correct it.\"")
 SHADED_ON_A_CLEAN_COPY = ("Note for the user: \"The shaded bars ({bars}) may have been misread, so check them against your own "
                           "copy; if a bar was misread, tell me what it should be and I can correct it.\"")
+
+
+MORE_IN_THE_FILES = "Note for the user: \"The downloaded files hold more bars than the card shows. Of those, {bars}\""
 
 
 CHORD_GAPS = ("Bars without a chord mark: {bars} ({marked} of the {needed} drawn bars that have a chord to name have one). "
@@ -1200,8 +1206,17 @@ async def shaded_bars(score_id: str) -> list[int]:
 async def what_may_be_missing(score_id: str) -> str:
     if "pdf_digest" in await pdf_record(score_id):
         return MAY_BE_MISSING
-    read_carefully = await anyio.to_thread.run_sync(store.get, shaded_key(score_id)) is not None
-    return MAY_BE_MISSING_CAREFULLY if read_carefully else ""
+    if await anyio.to_thread.run_sync(store.get, doubted_key(score_id)) is not None:
+        return MAY_BE_MISSING_CAREFULLY
+    return MAY_BE_MISSING if await anyio.to_thread.run_sync(store.get, shaded_key(score_id)) is not None else ""
+
+
+def why_no_mark_shows(annotations: AnnotationList, asked: int, view: str, named: tuple[str, str] | None) -> str:
+    hidden = sum(not annotations.visible(annotation.type, annotation, view, None) for annotation in annotations.annotations)
+    elsewhere = f"outside bars {named[0]}-{named[1]}" if named else "with no place on the page"
+    counts = {f"not shown in view \"{view}\"": hidden, elsewhere: len(annotations.annotations) - hidden,
+              "that do not fit the score": asked - len(annotations.annotations)}
+    return "; ".join(f"marks {why}: {count}" for why, count in counts.items() if count)
 
 
 async def draw(score: bytes, annotations: AnnotationList, index: ScoreIndex, measures: tuple[int, int] | None, view: str,
@@ -1253,18 +1268,22 @@ async def render_analysis(
         if clean and asked:
             raise MarksOnACleanCopy(MARKS_ON_A_CLEAN_COPY.format(marks=asked))
         if not clean and not asked:
-            raise NothingToDraw(NOTHING_TO_DRAW.format(score_id=clean_id(score_id)))
+            raise NothingToDraw(NOTHING_TO_DRAW.format(why=EMPTY_LIST, score_id=clean_id(score_id)))
         with stage("parse"):
             index = await in_turn(lambda: score_index(score))
         measures = index.numbers(named)
         chosen = {measure.number for measure in index.select(*(measures or (None, None)))}
-        shaded = [bar for bar in await shaded_bars(score_id) if bar in chosen]
+        doubtful = await shaded_bars(score_id)
+        shaded = [bar for bar in doubtful if bar in chosen]
         if not await take("render", source):
             log("limit", tool="render_analysis", platform=source)
             return error_result(with_reset(LIMIT_MESSAGE))
         output_checks.check_keys(annotations.written_keys())
         with stage("render"):
             engraving, annotations, left_out = await draw(score, annotations, index, measures, view, piano, shaded)
+        if not clean and not engraving.marked:
+            why = NO_MARK_ON_THE_PAGE.format(why=why_no_mark_shows(annotations, asked, view, named))
+            raise NoMarkOnThePage("\n\n".join([NOTHING_TO_DRAW.format(why=why, score_id=clean_id(score_id)), *left_out]))
     except AnnotationError as error:
         log("render_analysis", platform=source, problems=len(error.problems))
         return error_result("These annotations do not fit the score:\n" + "\n".join(error.problems))
@@ -1283,15 +1302,17 @@ async def render_analysis(
 
     with stage("render"):
         png = await in_turn(lambda: engraving.preview.png(1, pages=CARD_PAGES))
+    ending = CLEAN_FILE if clean else ""
+
     def publish_all():
         with stage("render"):
             image, pdf = engraving.preview.png(1, width=1400, colors=256, pages=CARD_PAGES), engraving.pdf()
         with stage("publish"):
-            links = {"image_url": publish(image, "png"), "pdf_url": publish(pdf, "pdf")}
+            links = {"image_url": publish(image, "png", ending), "pdf_url": publish(pdf, "pdf", ending)}
             if engraving.unshaded:
-                links["page_url"] = publish(engraving.unshaded.png(1, width=1400, colors=256, pages=CARD_PAGES), "png")
+                links["page_url"] = publish(engraving.unshaded.png(1, width=1400, colors=256, pages=CARD_PAGES), "png", ending)
             if musicxml is not None:
-                links["musicxml_url"] = publish(musicxml, "musicxml")
+                links["musicxml_url"] = publish(musicxml, "musicxml", ending)
             if not clean:
                 links["worksheet_url"] = publish_worksheet(score, measures, piano)
             for name, kind, make in (("midi", "MIDI", lambda: export_midi(score, measures)),
@@ -1303,7 +1324,7 @@ async def render_analysis(
                     continue
                 if data:
                     output_checks.check_download(kind, data)
-                    links[f"{name}_url"] = publish(data, *EXTRA_FILES[name])
+                    links[f"{name}_url"] = publish(data, EXTRA_FILES[name], ending)
         return links
     links = await in_turn(publish_all)
     pdf_url = links["pdf_url"]
@@ -1318,9 +1339,12 @@ async def render_analysis(
         harmony=sum(annotation.type == "harmony" and annotation.at.measure in in_range
                     and annotations.visible("harmony", annotation, view, None) for annotation in annotations.annotations),
         bars=index.bars_drawn(measures), chords_missing=sum(map(len, stretches)) or None)
-    shaded = [index.measure(bar).printed for bar in shaded]
+    on_card = engraving.shaded_on_preview
+    noted = on_card if clean else shaded
+    besides = [bar for bar in (doubtful if musicxml is not None else shaded) if bar not in noted]
     partial = await partial_reading(score_id)
-    structured_content = {**links, "caption": card_caption(drawn, view, piano) + partial.get("caption", ""), "shaded_bars": shaded}
+    structured_content = {**links, "caption": card_caption(drawn, view, piano) + partial.get("caption", ""),
+                          "shaded_bars": [index.measure(bar).printed for bar in on_card]}
     if partial:
         left_out.insert(0, partial["warning"].rstrip())
     if stretches:
@@ -1328,8 +1352,12 @@ async def render_analysis(
     left_out.append(CLEAN_COPY if clean else callouts_text(engraving.callouts))
     if engraving.preview.key_drawn and not clean:
         left_out.append(KEY_ON_PAGE)
-    if shaded:
-        left_out.append((SHADED_ON_A_CLEAN_COPY if clean else SHADED_ON_PAGE).format(bars=", ".join(map(str, shaded))))
+    if noted:
+        named_bars = ", ".join(str(index.measure(bar).printed) for bar in noted)
+        left_out.append((SHADED_ON_A_CLEAN_COPY if clean else SHADED_ON_PAGE).format(bars=named_bars))
+    if besides:
+        sentence = page_key.may_be_misread(index, besides)
+        left_out.append(MORE_IN_THE_FILES.format(bars=sentence[0].lower() + sentence[1:]))
     if clean and (missing := await what_may_be_missing(score_id)):
         left_out.append(missing)
     unread = [key for key in dict.fromkeys(annotations.harmony_keys()) if not read_key(key)]
@@ -2045,13 +2073,14 @@ async def read_pdf_card(data: bytes, digest: str, source: str, arrived: bool, pe
         to_shade = pdf_reader.shaded_bars(score, spots[0])
         printed = render(score, AnnotationList(annotations=[]), shaded_bars=to_shade, key=True)
         output_checks.check_reading(score, reading["pages"], printed.page_count)
-        return (pdf_reader.preview(score, spots=spots), printed,
+        shown = pdf_reader.preview(score, spots=spots, preview_pages=CARD_PAGES)
+        return (shown, printed,
                 pdf_reader.notice(score, reading["scan"] and not photo, reading["skipped"], named, reading.get("low_resolution", False),
                                   opening=READING_SHOWN + (PHOTO_WARNING if photo else "")) + pdf_reader.unread_pages(reading.get("read_pages", list(range(1, reading["pages"] + 1))), reading.get("no_music", []), reading.get("of_pages", reading["pages"]), CAREFUL_PAGES),
-                index.name_span, len(index.measures), to_shade, [index.measure(bar).printed for bar in to_shade])
+                index.name_span, len(index.measures), to_shade, *([index.measure(bar).printed for bar in bars] for bars in (to_shade, shown.shaded_on_preview)))
 
     with stage("render"):
-        shaded, engraving, notice, measures, bars, uneven, uneven_named = await in_turn(card_drawings)
+        shaded, engraving, notice, measures, bars, uneven, uneven_named, on_card = await in_turn(card_drawings)
     await anyio.to_thread.run_sync(store.put, shaded_key(score_id), json.dumps(uneven).encode())
     more_pages = shaded.page_count > CARD_PAGES
     if more_pages:
@@ -2072,7 +2101,7 @@ async def read_pdf_card(data: bytes, digest: str, source: str, arrived: bool, pe
         passes=passes, bars=bars, bars_shaded=len(uneven))
     await anyio.to_thread.run_sync(store.put, reading_key(score_id), json.dumps({"pages": reading.get("of_pages", reading["pages"]), "pdf_digest": digest}).encode())
     return {"score_id": score_id, "pages": reading["pages"], "of_pages": reading.get("of_pages", reading["pages"]), "scan": reading["scan"], "measures": measures, "bars": bars, "notice": notice, **({"read_by_homr": True} if read_by_homr(xml_text(score)) else {}), **({"photo": True} if photo else {}), "image_url": image_url,
-            "pdf_url": pdf_url, **({"musicxml_url": musicxml_url} if musicxml_url else {}), "more_pages": more_pages, "shaded_bars": uneven_named, "page_images": [base64.b64encode(png).decode() for png in pages]}
+            "pdf_url": pdf_url, **({"musicxml_url": musicxml_url} if musicxml_url else {}), "more_pages": more_pages, "shaded_bars": uneven_named, "shaded_on_card": on_card, "page_images": [base64.b64encode(png).decode() for png in pages]}
 
 
 ALLOWANCE_FOR_TWO_PAGES = "about a fifth of a ChatGPT Plus plan's five-hour usage allowance"
@@ -2500,7 +2529,7 @@ def pdf_card_result(card: dict, tool: str, source: str) -> CallToolResult:
         f"{text}PDF of the engraved score: {card['pdf_url']}\n{go_on}",
         {"image_url": card["image_url"], "pdf_url": card["pdf_url"], **({"musicxml_url": card["musicxml_url"]} if "musicxml_url" in card else {}),
          "caption": f"What I read from your score, first {CARD_PAGES} pages" if more_pages else "What I read from your score, every bar",
-         "title": "What I read from your score", "shaded_bars": card.get("shaded_bars", [])},
+         "title": "What I read from your score", "shaded_bars": card.get("shaded_on_card", card.get("shaded_bars", []))},
         images=tuple(ImageContent(type="image", data=png, mime_type="image/png") for png in card["page_images"]),
         meta={"offer_analysis": True} if source == "chatgpt" else None)
 
@@ -3048,9 +3077,10 @@ async def correct_bars(
                 uneven = pdf_reader.shaded_bars(after, (await in_turn(pdf_reader.problem_spots, after))[0], replaced)
                 flagged = pdf_reader.shaded_bars(before, (await in_turn(pdf_reader.problem_spots, before))[0])
                 uneven = set(uneven) - (set(flagged) - set(json.loads(shaded)))
-                doubted = json.loads(await anyio.to_thread.run_sync(store.get, doubted_key(score_id)) or b"[]")
+                read_carefully = await anyio.to_thread.run_sync(store.get, doubted_key(score_id))
+                doubted = json.loads(read_carefully or b"[]")
                 await anyio.to_thread.run_sync(store.put, shaded_key(code), json.dumps(sorted({*uneven, *doubted})).encode())
-                if doubted:
+                if read_carefully is not None:
                     await anyio.to_thread.run_sync(store.put, doubted_key(code), json.dumps(doubted).encode())
     except correct.NotCorrectable as error:
         log("correct_bars", platform=source, **logged(error))
@@ -4022,7 +4052,8 @@ async def files(request: Request) -> Response:
     media_types = {"png": "image/png", "pdf": "application/pdf", "musicxml": "application/vnd.recordare.musicxml+xml",
                    "mid": "audio/midi", "rntxt": "text/plain; charset=utf-8"}
     extension = name.rsplit(".", 1)[1]
-    friendly = "worksheet" if name.endswith("-worksheet.pdf") else "analysis"
+    friendly = ("worksheet" if name.endswith("-worksheet.pdf") else "clean-copy" if name.endswith(f"{CLEAN_FILE}.{extension}")
+                else "analysis")
     disposition = "inline" if extension == "png" else "attachment"
     return Response(data, media_type=media_types[extension], headers={
         "Content-Disposition": f'{disposition}; filename="{friendly}.{extension}"',

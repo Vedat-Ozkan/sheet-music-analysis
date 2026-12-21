@@ -190,9 +190,9 @@ def render(
 
     slurs.untangle(toolkit, relayout)
     _move_text_off_stems(toolkit, relayout)
-    def draw_pages() -> list[PageLayout]:
+    def draw_pages(count: int | None = None) -> list[PageLayout]:
         layouts = []
-        for page in range(1, toolkit.getPageCount() + 1):
+        for page in range(1, (count or toolkit.getPageCount()) + 1):
             layout = PageLayout(shorten_ties(toolkit.renderToSVG(page), ties), index)
             if results is None:
                 layout.draw(annotations, view, role)
@@ -208,6 +208,7 @@ def render(
         drawn = _make_room_for_codes(toolkit, relayout, index, ties, annotations, view, role)
     drawn = drawn or draw_pages()
     output_checks.check_drawing(drawn, "card", analysed)
+    marked = any(layout.harmony_labels or layout.shown for layout in drawn)
     for layout in drawn:
         tint.flag_bars(layout, index, shaded_bars)
     pages = [layout.to_svg() for layout in drawn]
@@ -254,22 +255,23 @@ def render(
         return [layout.to_svg() for layout in printed]
 
     if not with_key:
-        return Engraving(pages, print_pages=print_pages if results is None else None, callouts=callouts, spanned_bars=spanned_bars)
+        return Engraving(pages, print_pages=print_pages if results is None else None, callouts=callouts, spanned_bars=spanned_bars, marked=marked)
     from engine import page_key
     shown = drawn[:preview_pages]
+    on_preview = tint.bars_on(shown, index, shaded_bars)
     preview_key = page_key.draw(shown, shown[-1], page_key.SCREEN_SIZE)
     preview = [*pages[: len(shown) - 1], shown[-1].to_svg(), *pages[len(shown) :]]
     unshaded = None
     if unshaded_print and (notice := page_key.misread(shown, index, shaded_bars)):
-        plain = draw_pages()[:preview_pages]
+        plain = draw_pages(len(shown))
         page_key.draw(plain, plain[-1], page_key.SCREEN_SIZE, notice=notice)
         unshaded = [layout.to_svg() for layout in plain]
     if len(drawn) == len(shown):
         return Engraving(preview, preview_svgs=preview, unshaded_svgs=unshaded, print_pages=print_pages, key_drawn=preview_key, preview_key_drawn=preview_key,
-                         callouts=callouts, spanned_bars=spanned_bars)
+                         callouts=callouts, spanned_bars=spanned_bars, marked=marked, shaded_on_preview=on_preview)
     key_drawn = page_key.draw(drawn, drawn[-1])
     return Engraving([*pages[:-1], drawn[-1].to_svg()], preview_svgs=preview, unshaded_svgs=unshaded, print_pages=print_pages, key_drawn=key_drawn,
-                     preview_key_drawn=preview_key, callouts=callouts, spanned_bars=spanned_bars)
+                     preview_key_drawn=preview_key, callouts=callouts, spanned_bars=spanned_bars, marked=marked, shaded_on_preview=on_preview)
 
 
 def _make_room_for_checks(toolkit, relayout, index, ties, results) -> None:

@@ -20,7 +20,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from itertools import combinations
 from pathlib import Path
@@ -396,10 +396,10 @@ BAR_NUMBER_SIZE = 500
 TOP_CLEARANCE = 3 * tint.SPACE
 
 
-def preview(score: bytes, spots=None) -> Engraving:
+def preview(score: bytes, spots=None, preview_pages: int = 1) -> Engraving:
     uneven, guessed = spots or problem_spots(score)
     shaded = shaded_bars(score, uneven)
-    return shade(load_toolkit(score, PREVIEW_OPTIONS, labelled_bars=shaded), (shaded, guessed))
+    return shade(load_toolkit(score, PREVIEW_OPTIONS, labelled_bars=shaded), (shaded, guessed), preview_pages)
 
 
 def _ending_brackets(layout: PageLayout) -> list[Box]:
@@ -465,13 +465,13 @@ def fit_top_margin(toolkit, index: ScoreIndex) -> list[PageLayout]:
     return layouts
 
 
-def shade(toolkit, spots) -> Engraving:
+def shade(toolkit, spots, preview_pages: int = 1) -> Engraving:
     uneven, _ = spots
     index = ScoreIndex(toolkit.getMEI())
     layouts = fit_top_margin(toolkit, index)
     for layout in layouts:
         tint.flag_bars(layout, index, uneven)
-    return tint.finish(layouts)
+    return replace(tint.finish(layouts), shaded_on_preview=tint.bars_on(layouts[:preview_pages], index, uneven))
 
 
 def without_slurs(score: bytes) -> bytes:

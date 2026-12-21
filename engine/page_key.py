@@ -63,12 +63,14 @@ def entries(shown: set[tuple[str, str]], printed: bool) -> list[Entry]:
 
 
 def misread(layouts: list[PageLayout], index: ScoreIndex, bars: list[int]) -> str:
-    drawn = set().union(*(layout.measures for layout in layouts))
-    doubtful = [bar for bar in bars if any(segment.id in drawn for segment in index.measure(bar).segments)]
-    if not doubtful:
+    return may_be_misread(index, tint.bars_on(layouts, index, bars))
+
+
+def may_be_misread(index: ScoreIndex, bars: list[int]) -> str:
+    if not bars:
         return ""
-    named = text.listed(doubtful, lambda bar: index.measure(bar).printed)
-    return (f"Bar {named} may have been misread; check it against your own copy." if len(doubtful) == 1
+    named = text.listed(bars, lambda bar: index.measure(bar).printed)
+    return (f"Bar {named} may have been misread; check it against your own copy." if len(bars) == 1
             else f"Bars {named} may have been misread; check them against your own copy.")
 
 

@@ -101,6 +101,24 @@
     "pdf_url",
     "shaded_bars"
    ]
+  },
+  "render_analysis, a clean copy with a doubtful bar": {
+   "_meta": [],
+   "content": [
+    "image",
+    "text"
+   ],
+   "isError": false,
+   "order_words": [],
+   "structuredContent": [
+    "caption",
+    "image_url",
+    "midi_url",
+    "musicxml_url",
+    "page_url",
+    "pdf_url",
+    "shaded_bars"
+   ]
   }
  },
  "initialize": {

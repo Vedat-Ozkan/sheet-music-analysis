@@ -6,6 +6,10 @@ class NothingToDraw(UserError):
     pass
 
 
+class NoMarkOnThePage(UserError):
+    pass
+
+
 class MarksOnACleanCopy(UserError):
     pass
 
