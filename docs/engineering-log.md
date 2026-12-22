@@ -7388,32 +7388,43 @@ The build-up has two causes:
 
 **Last review of the second round (same day).** Two faults in the new upbeat step, each with a test that failed first. (1) Bars were matched across parts by their count on the page, so after a missed bar line two unrelated short bars could confirm each other (a piano that missed a bar line and a voice: both short bars lost their doubt). When the parts of a page do not have the same number of bars, no short bar at an edge is trusted now; bars are not matched by place. (2) A part that only rests in the bar is no evidence: a voice with a whole-bar rest beside a piano upbeat no longer makes the upbeat doubted, and a rest no longer confirms one. Read again with the real scan reader: the trio keeps bar 1 shaded; of the three Mendelssohn quartet scans two are unchanged, and in the finale the upbeat bar is shaded now (33 to 34 of 127 bars), because one part of page 1 was read with fewer bars than the others. That bar was read right: the price of (1) is a true upbeat shaded on any page where a part loses a bar line. `tests/test_read_homr.py` with the scan reader, this PC: 131 passed. **Known limits, left by the architect as too small:** our own breaks can still hold a line whose bars need up to about 1.235 pages, a little over the 1.2 the check allows, because the target of our breaks counts the clef and key at a line's start and may be raised by an engraved line of up to 1.2 pages; the printed page is also a little narrower than the card the check measures. And when two labels stand one above the other between the same staves, the gap left in the bar line depends on which is drawn first: one order starts the line again 5 units under the lower label instead of 55. Each label also looks through every bar line of the page (65 ms for 2,000 labels on a card of 21 bars; no slow long score was found). The scan reader's version is still `a10`: readings stored under `a10` by an earlier commit of this branch, if it ran anywhere, would be reused without the upbeat step. **NOT RUN after the last fix:** pc1 (the architect's full suite is running there), the compare tool (the fix touches only the scan reader's length step, which that tool does not run).
 
-### 349. Reading a scan: the checks beside the scan reader no longer add waiting time (2026-12-21, branch `speed-read`, nothing deployed)
+### 349. Reading a scan: the check for missed lines takes a fifth of the time (2026-12-21, branch `speed-read`, nothing deployed)
 
 **Seen.** On Cloud Run (staging, 4 processors) the combined release read the four pages of `mozart-k545-1-scan.pdf` in 177 s, the live version in 118 s; the two pages of `chopin-op67-joseffy-two-mazurkas-scan.pdf` in 81 s against 60 s. Outside the reader's own passes: 57.6 s against 14.9 s, and 25.7 s against 4.5 s, so 10.6 s a page more in both.
 
 **Cause.** Nearly all of it is the check for lines the scan reader missed (334), which ran after the reader, page by page: 2.5 to 3.3 s a page on this PC. It drew every page a second time, at the size the reader had already used; it traced all bar lines, which it never looks at; and the step that joins points to staff lines computed 1.8 million distances one by one with numpy numbers. The search for printed bar numbers (323) runs inside the reader's passes and takes 0.5 to 0.8 s a page here.
 
 **Change.**
-- The check looks at the pictures drawn for the reader, while the reader works. `notetool.analyse` can leave the bar lines out, stops at the first slant that joins two staves, and joins the points with plain numbers.
-- The pages are drawn side by side, and saved with quick compression (the same pixels). The four Mozart pages: 3.0 s to 0.7 s.
-- How sharp the scan is, measured after the reader until now, also in the live version, is measured while it works.
+- The check looks at the pictures already drawn for the reader, only for the pages it read. `notetool.analyse` can leave the bar lines out, stops at the first slant that joins two staves, and joins the points with plain numbers.
+- The check first compares places alone, and looks for clefs and notes only on a page where a line may be missing.
+- Pages are written to disk while the next one is drawn, with quick compression (the same pixels).
+- The helper program that runs the checks loads only the code it needs.
 
-**Same results.** The staves found for the check are equal, old code against new, on 256 pages: the 163 pictures of 334, and 93 pages of the test and users' files. 334's count repeats: 154 pages, no false alarm, 784 of 821 hidden lines noticed. Whole readings of four files (4, 2 and 1 scanned pages, a photo of 2 pages): same score, shading and messages. The kit's tracing with bar lines: same on 19 pages. The check has 60 s for all pages together and, going by the extra time above, took about 43 s for four on Cloud Run; past the limit its message is dropped, with only a line in the log.
+**First version, withdrawn.** It ran the check and the sharpness measurement for all pages while the reader worked, and drew the pages in several processes. A review found what that broke:
+- A page that failed or was slow took away the answer for the pages that had been read: the message about missed lines was lost, and a scan too small to read was no longer refused.
+- Our own reader, which steps in when the scan reader fails, got up to 120 s less.
+- A drawing that ran out of time left its processes running: 16 counted here, still there minutes later.
+- In a folder with a long name the drawing failed on Python 3.14 in the review; it did not fail here on 3.14.7.
 
-**Time on this PC, 4 processors, whole reading.** The PC was in use by others, so single runs differ by up to 9 s; the steps outside the reader differ far less.
+The checks now run after the reader again, as in the release before this, so all of these are gone together. Three tests hold it, on a stored reading of a real page; they fail on the first version.
 
-| File | Live | Release before this | Now | Outside the reader: live / before / now |
-|---|---|---|---|---|
-| Mozart, 4 pages | 60.6 s | 67.2 s | 50.6 s | 5.1 / 17.8 / 1.9 s |
-| Chopin, 2 pages | 26.2 and 28.2 s | 34.0 s | 27.3 and 36.0 s | 2.0 / 7.6 / 1.3 s |
-| Chopin, 1 small page | 18.8 and 23.7 s | 25.6 s | 18.7 and 20.6 s | 2.0 / 5.7 / 1.3 s |
+**Same results.** Old code against new: the pages drawn for the reader, the staves found on them and the lines told as missed, on 93 pages of the test and users' files. 334's count repeats: 154 pages, no false alarm, 784 of 821 hidden lines noticed. Whole readings of four files (4, 2 and 1 scanned pages, a photo of 2 pages): same score, shading and messages.
 
-Highest memory of all processes, Mozart: live 1.67 GB, before 1.81 GB, now 1.89 GB. NOT RUN: Cloud Run.
+**Time on this PC, 4 processors, PC otherwise idle, one run each.**
 
-**Checks.** `tests/test_read_homr.py` with the scan reader and the PDF reader (sma9), this PC: 132 passed. Reading, careful reading, picture and awkward-input tests on pc2, first commit: 1,270 passed, 4 failed, none from this change (the list of test PDFs, failing before; two over a 60 s limit on the slow PC and one that needs sma9, all three passing here). Scan size, picture check, printed numbers, this PC: 71 passed, 9 skipped. NOT RUN: the full suite, `tools/diff_check.py`, a review.
+| File | Whole: live / before / now | Outside the passes: live / before / now | The check: before / now |
+|---|---|---|---|
+| Mozart, 4 pages | 47.6 / 61.6 / 49.7 s | 4.6 / 17.2 / 5.6 s | 12.5 / 2.2 s |
+| Chopin, 2 pages | 24.0 / 30.1 / 25.5 s | 1.8 / 7.0 / 2.6 s | 5.1 / 0.9 s |
+| Chopin, 1 small page | 15.6 / 18.8 / 15.8 s | 2.2 / 4.9 / 2.1 s | 3.2 / 0.6 s |
 
-**Tried and dropped.** The number search beside the reader (26.0 s for two pages against 23.8 s in sequence), and four number searches at once (0.49 s a page against 0.55 to 0.65 s).
+So a page takes 0.2 to 0.8 s more than live here, where it took 3.1 to 3.5 s more. The withdrawn version took 1.9, 1.3 and 1.3 s outside the passes, so the simpler order costs 0.7 to 0.9 s a page. Cloud Run: NOT RUN; worked out from these ratios, 2 to 3 s a page more than live instead of 11 to 15.
+
+**Memory, under a limit of 4 GiB.** Four pages of 19.8 million pixels: the highest is the reader itself, 2.27 GB before and 2.25 GB now; drawing takes 408 MB against 293 MB. The check alone on a page of that size with lines 3 pixels apart, which it enlarges four times (measured under 8 GiB): 3.2 GB before, 2.3 GB now.
+
+**Tried and dropped.** The search for printed bar numbers beside the reader (26.0 s for two pages against 23.8 s in sequence), and four such searches at once (0.49 s a page against 0.55 to 0.65 s).
+
+**Checks.** `tests/test_read_homr.py` and `tests/test_scan_size.py` with the scan reader and the PDF reader (sma9), this PC: 159 passed. Reading, careful reading, picture and awkward-input tests on pc2: 1,320 passed, 5 failed: the list of test PDFs, which fails without this change too, and four that pass on this PC (three ran over a time limit on the busy pc2, one needs sma9). NOT RUN: Cloud Run, the full suite, `tools/diff_check.py`, a second review.
 
 ## Reproducing
 
