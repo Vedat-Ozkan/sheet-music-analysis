@@ -7461,6 +7461,8 @@ So a page takes 0.2 to 0.8 s more than live here, where it took 3.1 to 3.5 s mor
 
 **Checks.** `tests/test_read_homr.py` and `tests/test_scan_size.py` with the scan reader and the PDF reader (sma9), this PC: 159 passed. Reading, careful reading, picture and awkward-input tests on pc2: 1,320 passed, 5 failed: the list of test PDFs, which fails without this change too, and four that pass on this PC (three ran over a time limit on the busy pc2, one needs sma9). NOT RUN: Cloud Run, the full suite, `tools/diff_check.py`, a second review.
 
+**Second review (another model): the five faults the first review had found and this one tried again are gone.** Two small points are left as they are. (1) Page pictures wait in memory while the one before is written: at most the four pages a scan may have, before the scan reader starts. At the largest page size (19.9 million pixels) that is worked out as about 240 MB, against a measured peak of 2.25 GB later in the same reading. (2) When the other reader takes over a failed page, the page pictures are still on disk: 2 MB for the two-page Chopin scan. Not measured: a readable four-page scan near the size limit with very small staves through all steps under 4 GiB, and two such readings at once.
+
 ## Reproducing
 
 ```bash
