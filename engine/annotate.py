@@ -486,10 +486,7 @@ def _with_room_reserved(toolkit, index: ScoreIndex, annotations: AnnotationList)
     added: dict[str, list[str]] = {}
     _reserve_numeral_room(added, bottom_staff, index, annotations)
     _reserve_bracket_room(added, bottom_staff, _usable(toolkit), index, annotations)
-    for measure_id, rooms in added.items():
-        end = mei.index("</measure>", mei.index(f'xml:id="{measure_id}"'))
-        mei = mei[:end] + "".join(rooms) + mei[end:]
-    return mei
+    return re.sub(r'<measure\b[^>]*?xml:id="([^"]+)".*?(?=</measure>)', lambda measure: measure[0] + "".join(added.get(measure[1], [])), mei, flags=re.S)
 
 
 def _reserve_numeral_room(added: dict[str, list[str]], bottom_staff: int, index: ScoreIndex, annotations: AnnotationList) -> None:

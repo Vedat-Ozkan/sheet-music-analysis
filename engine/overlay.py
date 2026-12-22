@@ -188,13 +188,18 @@ def wrapped(label: str, size: float, width: float) -> tuple[list[str], float]:
     return lines, size * min(1.0, width / widest) if widest else size
 
 
+def _begin(mark: Phrase | Region | Callout, index: ScoreIndex) -> tuple[int, Fraction]:
+    place = mark.at if isinstance(mark, Callout) else mark.start
+    measure = index.measure(place.measure)
+    return measure.index, measure.offset_of(place.beat)
+
+
 def _reach(mark: Phrase | Region | Callout, index: ScoreIndex) -> tuple[tuple, tuple, list[str]]:
+    begin = _begin(mark, index)
     if isinstance(mark, Callout):
-        measure = index.measure(mark.at.measure)
-        offset = measure.offset_of(mark.at.beat)
-        return (measure.index, offset), (measure.index, offset + measure.beat_length), [measure.segment_at(offset).id]
+        measure, offset = index.measure(mark.at.measure), begin[1]
+        return begin, (measure.index, offset + measure.beat_length), [measure.segment_at(offset).id]
     start = index.measure(mark.start.measure)
-    begin = (start.index, start.offset_of(mark.start.beat))
     if drawn_as_letter(mark):
         return begin, (start.index, start.length), [segment.id for segment in start.segments]
     end = index.measure(mark.end.measure)
@@ -252,10 +257,9 @@ class PageLayout:
         self._engraved: dict[int, int] = {}
         self.level_marks: list[tuple[int, int, Box]] = []
         self.score_texts: dict[int, list[Box]] = {}
-        self._bar_lines: list[tuple[ET.Element, ET.Element]] = []
-        self._remove("fing")
+        self._bar_lines: list[tuple[ET.Element, ET.Element, float, float, float]] = []
         rooms = self._rooms()
-        self._remove("analysis-room")
+        self._remove({"fing", "analysis-room"})
         for group in self.canvas.iter(f"{S}g"):
             if "system" in group.get("class", "").split() and "bounding-box" not in group.get("class", ""):
                 system = System(len(self.systems))
@@ -323,7 +327,8 @@ class PageLayout:
         elif box and not CONTAINERS & set(classes):
             system.content.append(box)
         if "barLine" in classes:
-            self._bar_lines += [(group, path) for path in group.findall(f"{S}path")]
+            self._bar_lines += [(group, path, *map(float, piece.groups())) for path in group.findall(f"{S}path")
+                                if (piece := UPRIGHT.fullmatch(path.get("d", "")))]
         if "measure" in classes:
             measure = MeasureGeometry(group.get("id"), system.index)
             system.measures.append(measure)
@@ -377,7 +382,7 @@ class PageLayout:
         return boxes
 
     def bar_lines(self) -> list[tuple[float, float, float]]:
-        return [tuple(map(float, piece.groups())) for _, path in self._bar_lines if (piece := UPRIGHT.fullmatch(path.get("d", "")))]
+        return [(x, top, bottom) for _, _, x, top, bottom in self._bar_lines]
 
     def _own_box(self, group: ET.Element) -> Box | None:
         for child in group:
@@ -424,10 +429,10 @@ class PageLayout:
                 if "bounding-box" in child.get("class", ""):
                     parent.remove(child)
 
-    def _remove(self, css_class: str) -> None:
+    def _remove(self, css_classes: set[str]) -> None:
         for parent in self.canvas.iter():
             for child in list(parent):
-                if css_class in child.get("class", "").split():
+                if not css_classes.isdisjoint(child.get("class", "").split()):
                     parent.remove(child)
 
     def _drop_foreign_boxes(self) -> None:
@@ -526,7 +531,10 @@ class PageLayout:
         return system, geometry.x1
 
     def x_of(self, position) -> tuple[System, float]:
-        return self.x_at(position.measure, self.index.measure(position.measure).offset_of(position.beat))
+        measure = self.index.measure(position.measure)
+        if not any(segment.id in self.measures for segment in measure.segments):
+            raise NotOnPage
+        return self.x_at(position.measure, measure.offset_of(position.beat))
 
     def note_box(self, ref) -> tuple[System, Box, Event]:
         event = self.index.find_note(ref.measure, ref.beat, ref.staff, ref.pitch)
@@ -617,19 +625,18 @@ class PageLayout:
         return box
 
     def _open_bar_lines(self, label: Box) -> None:
-        staves = [lines for measure in self.measures.values() for lines in measure.lines]
-        for group, path in list(self._bar_lines):
-            piece = UPRIGHT.fullmatch(path.get("d", ""))
-            x, top, bottom = map(float, piece.groups()) if piece else (0.0, 0.0, 0.0)
-            if (not label.x - LABEL_PAD < x < label.right + LABEL_PAD or top >= label.bottom or bottom <= label.y
-                    or any(lines.y - 1 <= top and bottom <= lines.bottom + 1 for lines in staves)):
+        left, right, label_top, label_bottom = label.x - LABEL_PAD, label.right + LABEL_PAD, label.y, label.bottom
+        for bar_line in list(self._bar_lines):
+            group, path, x, top, bottom = bar_line
+            if (not left < x < right or top >= label_bottom or bottom <= label_top
+                    or any(lines.y - 1 <= top and bottom <= lines.bottom + 1 for measure in self.measures.values() for lines in measure.lines)):
                 continue
             group.remove(path)
-            self._bar_lines.remove((group, path))
+            self._bar_lines.remove(bar_line)
             for start, end in ((top, label.y - LABEL_PAD), (label.bottom + LABEL_PAD, bottom)):
                 if end > start:
-                    kept = ET.SubElement(group, path.tag, path.attrib | {"d": f"M{piece[1]} {round(start)} L{piece[1]} {round(end)}"})
-                    self._bar_lines.append((group, kept))
+                    kept = ET.SubElement(group, path.tag, path.attrib | {"d": f"M{x:g} {round(start)} L{x:g} {round(end)}"})
+                    self._bar_lines.append((group, kept, x, float(round(start)), float(round(end))))
 
     def draw(self, annotations: AnnotationList, view: str = "all", role: str | None = None) -> None:
         def shown(kind: str, cls: type) -> list:
@@ -655,7 +662,7 @@ class PageLayout:
         self._draw_ncts(shown("nct", NonChordTone))
         self._draw_voice_marks(shown("voice_leading", VoiceLeading))
         self._ground = {system.index: list(system.content) for system in self.systems}
-        in_order = lambda marks: sorted(marks, key=lambda mark: _reach(mark, self.index)[0])
+        in_order = lambda marks: sorted(marks, key=lambda mark: _begin(mark, self.index))
         for callout in in_order(shown("callout", Callout)):
             self._draw_callout(callout)
         for region in in_order(shown("region", Region)):

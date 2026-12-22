@@ -265,6 +265,8 @@ def _clearest(curves, ends: list[tuple[float, float]] | None, boxes, beams, clea
         fixed = [(curve[0], curve[1]), (curve[6], curve[7])] if ends is None else ends
         touching = cost
         for t, x, heights in taken:
+            if fewest is not None and touching >= fewest:
+                break
             y = _bezier(t, *curve)[1]
             if any(math.hypot(x - ex, y - ey) <= UNIT for ex, ey in fixed):
                 continue

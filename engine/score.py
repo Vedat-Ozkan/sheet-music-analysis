@@ -138,7 +138,7 @@ class Measure:
 
     def offset_of(self, beat: float) -> Fraction:
         offset = (Fraction(beat).limit_denominator(BEAT_DENOMINATOR) - 1) * self.beat_length
-        if round(beat, 2) == beat:
+        if round(beat, 2) == beat and not any(event.onset == offset for event in self.events):
             nearest = min((event.onset for event in self.events), key=lambda onset: abs(onset - offset), default=offset)
             if abs(nearest - offset) <= self.beat_length / 200:
                 offset = nearest
