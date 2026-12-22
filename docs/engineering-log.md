@@ -7463,6 +7463,29 @@ So a page takes 0.2 to 0.8 s more than live here, where it took 3.1 to 3.5 s mor
 
 **Second review (another model): the five faults the first review had found and this one tried again are gone.** Two small points are left as they are. (1) Page pictures wait in memory while the one before is written: at most the four pages a scan may have, before the scan reader starts. At the largest page size (19.9 million pixels) that is worked out as about 240 MB, against a measured peak of 2.25 GB later in the same reading. (2) When the other reader takes over a failed page, the page pictures are still on disk: 2 MB for the two-page Chopin scan. Not measured: a readable four-page scan near the size limit with very small staves through all steps under 4 GiB, and two such readings at once.
 
+### 351. Chat tests of the combined release, run by Claude in a browser (2026-12-22, e731723 on the test server)
+
+Four real chats on fresh copies of our own test scans, each result compared with the print by eye:
+
+| Chat | Result |
+|---|---|
+| ChatGPT, Instant, K. 545 (4 pages), bars 1 to 8 | drawn in 3 min 32 s; all notes right; the reply names the chords that are drawn |
+| ChatGPT, High, K. 545 page 1, careful reading | asked careful or quick, then 5 min 49 s; no wrong note found in 19 bars |
+| Claude (Sonnet 5.6), Chopin op. 67, quick reading | drawn; it rightly proposed that a flat in bar 26 was misread, and redrew the page after a yes |
+| Claude (Sonnet 5.6), K. 545 page 1, careful reading | about 5 min 30 s to the drawing; no wrong note found in 19 bars |
+
+Every download offered answered. The log has no server error; one `correct_bars` call was refused and the chat's next one worked.
+
+**Seen, not fixed.**
+- *Quick reading, a clef change before the first note.* K. 545 prints a bass clef, the time signature and then a treble clef in the left hand. The scan reader puts the treble clef at the start of bar 2, so bar 1 is drawn in the bass clef on ledger lines. The notes are right, the picture is harder to read. Both careful readings have it right.
+- *A PNG that is not on the card.* Both Claude replies say the card offers a PNG. The result text gives the chat a PNG address (`server/app.py`), but the card has no such button.
+- *The time promised in Claude.* The question says 15 to 25 minutes for this page; it took about 5. One page only, so the sentence stays.
+- *Someone who asks for a careful reading in the first message* is still asked careful or quick, with the cost.
+- *ChatGPT, Instant:* the reply warns that it was a quick reading, but leaves out our note on how to get a careful one, although the server sent it.
+- *A waiting step in Claude shows "Failed"*: the chat tried to wait 600 seconds, its own limit. It waited again and went on. Our instructions do not ask for that wait.
+
+NOT RUN: a phone; the file window of Claude's card (the file was sent to the card's address instead); an interrupted careful reading taken up again; which model Claude's page helper really was (the chat does not show it).
+
 ## Reproducing
 
 ```bash
