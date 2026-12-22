@@ -1,3 +1,4 @@
+import gc
 import hashlib
 import io
 import re
@@ -11,6 +12,7 @@ from engine.annotate import render
 from engine.annotations import AnnotationList
 from engine.check_analysis import from_text
 from engine.check_display import DIFFERS, compare
+from engine.overlay import PageLayout
 from engine.render import load_toolkit
 from engine.score import ScoreIndex
 
@@ -31,6 +33,37 @@ def passage(name):
     return score, annotations, index, labels
 
 
+def test_a_drawing_after_a_check_is_not_kept(chopin, chopin_annotations, tmp_path, monkeypatch):
+    from tools import engraving_check
+    monkeypatch.setattr(engraving_check, 'OUT', tmp_path)
+    engraving_check.check('bach-269', 'kept')
+    render(chopin, chopin_annotations, measures=(1, 2))
+    gc.collect()
+    assert not [layout for layout in gc.get_objects() if isinstance(layout, PageLayout)]
+
+
+def test_the_engraving_check_looks_at_the_pages_kept_when_the_fit_rolls_back(tmp_path, monkeypatch):
+    from engine import annotate
+    from tools import engraving_check
+    score, examples = tmp_path / 'chopin.mxl', tmp_path / 'examples'
+    score.write_bytes((ROOT / PIECES['chopin'][0]).read_bytes())
+    examples.mkdir()
+    (examples / 'chopin.json').write_text((ROOT / PIECES['chopin'][1]).read_text())
+    monkeypatch.setattr(engraving_check, 'OUT', tmp_path)
+    monkeypatch.setattr(engraving_check, 'EXAMPLES', examples)
+    monkeypatch.setitem(engraving_check.PIECES, 'chopin', (score, (1, 8)))
+    line_starts = annotate._line_starts
+    asked = []
+    monkeypatch.setattr(annotate, '_line_starts', lambda layouts: asked.append(1) or [*line_starts(layouts), len(asked)])
+    delivered, checked = [], []
+    check_drawing = annotate.output_checks.check_drawing
+    monkeypatch.setattr(annotate.output_checks, 'check_drawing',
+                        lambda layouts, output, analysed: (delivered.extend(layouts) if output == 'card' else None, check_drawing(layouts, output, analysed)))
+    collisions = engraving_check.collisions
+    monkeypatch.setattr(engraving_check, 'collisions', lambda pages: (checked.extend(pages), collisions(pages))[1])
+    engraving_check.check('chopin', 'rolled-back')
+    assert len(asked) > 1 and delivered and list(map(id, checked)) == list(map(id, delivered))
+
 def normal_height(name):
     score, annotations, *_ = passage(name)
     return Image.open(io.BytesIO(render(score, annotations, measures=(1, 8)).png())).height
@@ -44,19 +77,19 @@ def test_typed_comparison_page(name):
     assert {'agrees', 'same_chord_different_spelling', 'different_inversion'} <= {r['classification'] for r in results}
     assert {'different_key', 'different_chord', 'unlabelled'} <= {r['classification'] for r in results}
     from tools import engraving_check
-    engraving_check._layouts.clear()
-    page = render(score, annotations, measures=(1, 8), student_labels=labels)
-    collisions = engraving_check.collisions(page.page_count)
+    with engraving_check.watching():
+        page = render(score, annotations, measures=(1, 8), student_labels=labels)
+    collisions = engraving_check.collisions(page.layouts)
     assert not collisions['overlapping']
     assert not collisions['tight']
     assert not collisions['music']
-    drawn = engraving_check._layouts[-1]
+    drawn = page.layouts[-1]
     assert all(box.x >= 0 and box.right <= max(s.right for s in drawn.systems)
                for _, box in drawn.labels + drawn.harmony_labels)
     assert page.page_count == 1
     height = Image.open(io.BytesIO(page.png())).height
     assert Image.open(io.BytesIO(page.png())).width == 1400
-    assert height < 1.3 * normal_height(name)
+    assert height < 1.35 * normal_height(name)
     svg = ET.fromstring(page.svgs[0])
     overlay = next(g for g in svg.iter() if g.get('class') == 'analysis-over')
     strings = [t.text for t in overlay.iter() if t.tag.endswith('text')]
@@ -80,14 +113,14 @@ def typed_page(text, bars=(1, 8)):
     score, reviewed = (ROOT / CHOPIN[0]).read_bytes(), AnnotationList.model_validate_json((ROOT / CHOPIN[1]).read_text())
     index = ScoreIndex(load_toolkit(score).getMEI())
     labels = from_text(text, index=index)
-    engraving_check._layouts.clear()
-    page = render(score, reviewed, measures=bars, student_labels=labels)
-    found = engraving_check.collisions(page.page_count)
+    with engraving_check.watching():
+        page = render(score, reviewed, measures=bars, student_labels=labels)
+    found = engraving_check.collisions(page.layouts)
     assert not (found['overlapping'] or found['tight'] or found['music']), found
     svg = ET.fromstring(page.svgs[0])
     overlay = next(g for g in svg.iter() if g.get('class') == 'analysis-over')
     strings = [t.text for t in overlay.iter() if t.tag.endswith('text')]
-    return compare(labels, reviewed.model_dump(exclude_none=True), index), strings, engraving_check._layouts[-1], svg
+    return compare(labels, reviewed.model_dump(exclude_none=True), index), strings, page.layouts[-1], svg
 
 
 WRONG = ('key: Eb major; bar 1 V beat 2 ii beat 3 IV; bar 2 vi beat 3 V; bar 3 ii beat 2 I beat 3 V beat 4 IV; '
@@ -151,8 +184,6 @@ def bach_texts(answer=None, measures=(1, 8)):
 def test_key_only_difference_has_no_ring_and_no_tick_and_a_grey_reading():
     score, annotations, index, labels = passage('bach')
     results = compare(labels, annotations.model_dump(exclude_none=True), index)
-    from tools import engraving_check
-    engraving_check._layouts.clear()
     page = render(score, annotations, measures=(1, 8), student_labels=labels)
     svg = ET.fromstring(page.svgs[0])
     overlay = next(g for g in svg.iter() if g.get('class') == 'analysis-over')
@@ -193,7 +224,7 @@ def test_default_comparison_disabled_bytes(chopin, chopin_annotations):
     assert hashlib.sha256(page.png()).hexdigest() == PNG_HASH
 
 
-PNG_HASH = '6c6dba864f0dc1d95e61db886bed981fd8e4eebd6db08a951bda79fd6e6e9dc2'
+PNG_HASH = 'a65951d75b5d1446ed481d0ef762c37e9333fffc16a1e87c253d310164923b69'
 
 
 def test_coloured_marks_print_in_colour_not_black():

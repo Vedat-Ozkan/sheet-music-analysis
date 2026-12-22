@@ -30,12 +30,12 @@ from homr.resize import calc_target_image_size
 from homr.staff_parsing import _assign_parts
 from homr.transformer.vocabulary import EncodedSymbol, _flatten_chords, _group_into_chords
 
-sys.path.append(os.path.dirname(__file__))
-from homr_lengths import SIGN, has, in_the_metre, is_unmeasured, with_tuplets_doubted
+sys.path += [os.path.dirname(__file__), os.path.dirname(os.path.dirname(__file__))]
+from homr_lengths import SIGN, has, in_the_metre, is_unmeasured, printed_metre, trust_the_upbeats_all_parts_share, with_tuplets_doubted
 from number_places import number_in_picture
+from engine.score import CARRIED_TIME, GUESSED_TIME
 
 LEVEL_ENOUGH = 1
-GUESSED_TIME = "guessed-time"
 LEFT_OF_THE_MUSIC = 3
 SHORT_STAFF = 0.75
 STAFF_ENDS = 4
@@ -69,7 +69,7 @@ cropped_widths, out_of_level = [], []
 cropped_at, lines_read = [], []
 last_crop, sides_kept = [], [None]
 staffs_before_grouping = []
-metres, symbols_in, times_in = {}, defaultdict(list), {}
+carried_over, symbols_in, times_in, carried_times = {}, defaultdict(list), {}, set()
 time_signs = SimpleNamespace(page=False, printed=False, none=False, unmeasured=False)
 printed_numbers, numbers_not_read = [], []
 apart_by_spacing = []
@@ -122,11 +122,16 @@ def parts_in_their_metre(*args, **kwargs):
     time_signs.printed |= time_signs.page
     if time_signs.unmeasured:
         time_signs.none = True
-        metres.clear()
+        carried_over.clear()
         return [_flatten_chords(with_tuplets_doubted(chords)) for chords in parts]
     for number, chords in enumerate(parts):
-        parts[number], metres[number] = in_the_metre(chords, metres.get(number))
+        parts[number], carried_over[number] = in_the_metre(chords, carried_over.get(number))
+    trust_the_upbeats_all_parts_share(parts)
     return [_flatten_chords(chords) for chords in parts]
+
+
+def a_time_is_known():
+    return any(carried.sign and printed_metre(carried.sign) for carried in carried_over.values())
 
 
 def add_notes_and_remember_them(builder, group, index):
@@ -141,16 +146,21 @@ def time_and_whether_guessed(builder, group, index):
 
 def built_and_a_time_without_a_sign_guessed(builder):
     measures = build(builder)
-    times_in.setdefault((builder.part.id, str(measures[0].number)), builder.inherited_time is None)
+    opening = builder.part.id, str(measures[0].number)
+    if opening not in times_in and builder.inherited_time is not None:
+        carried_times.add(opening)
+    times_in.setdefault(opening, builder.inherited_time is None)
     return measures
 
 
-def mark_guessed_times(score, page):
+def mark_guessed_and_carried_times(score, page):
     for part in score.iter("part"):
         for measure in part.iter("measure"):
-            if times_in.get((part.get("id"), measure.get("number"))):
+            place = part.get("id"), measure.get("number")
+            mark = GUESSED_TIME if times_in.get(place) else CARRIED_TIME if place in carried_times else None
+            if mark:
                 for sign in measure.iter("time"):
-                    sign.set("id", f"{GUESSED_TIME}-{page}-{part.get('id')}-{measure.get('number')}")
+                    sign.set("id", f"{mark}-{page}-{part.get('id')}-{measure.get('number')}")
 
 
 def without_times(score):
@@ -406,21 +416,22 @@ for place, image in enumerate(waiting, start=1):
     printed_numbers.clear()
     numbers_not_read.clear()
     time_signs.unmeasured = False
+    carried_times.clear()
     try:
         with contextlib.redirect_stderr(printed):
             read = process_image(image, config, XmlGeneratorArguments(), meters)
         score = ET.parse(read, parser=ET.XMLParser(target=ET.TreeBuilder(insert_comments=True)))
         write_certainty(score)
-        if not (time_signs.page or any(metres.values())):
+        if not (time_signs.page or a_time_is_known()):
             without_times(score)
         if time_signs.unmeasured:
             waiting[place:place] = pages_without_a_sign
             pages_without_a_sign.clear()
-        mark_guessed_times(score, Path(image).stem)
+        mark_guessed_and_carried_times(score, Path(image).stem)
         score.write(read, encoding="utf-8", xml_declaration=True)
         meters = last_time_signatures(score.getroot())
         record = {"outcome": "done", "printed_numbers": list(printed_numbers), "lines": list(lines_read),
-                  **({"numbers_not_read": numbers_not_read[0]} if numbers_not_read else {}), **({"metre": "none"} if not any(metres.values()) else {"metre": "guessed"} if any(times_in.values()) else {})}
+                  **({"numbers_not_read": numbers_not_read[0]} if numbers_not_read else {}), **({"metre": "none"} if not a_time_is_known() else {"metre": "guessed"} if any(times_in.values()) else {})}
         if not (time_signs.printed or time_signs.unmeasured):
             pages_without_a_sign.append(image)
     except NoStaffDetectedError:

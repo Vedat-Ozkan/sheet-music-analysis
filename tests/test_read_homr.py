@@ -10,6 +10,7 @@ import time
 import xml.etree.ElementTree as ET
 from collections import Counter, defaultdict
 from pathlib import Path
+from types import SimpleNamespace
 
 import anyio
 import pikepdf
@@ -287,8 +288,9 @@ def test_our_reader_gets_the_whole_scan_when_it_cannot_read_the_one_page(tmp_pat
 
 
 @pytest.mark.parametrize("certainty, doubted", [(LIKELY_RIGHT, False), (CERTAINTY.format("30 0.97 0.99 0.99"), True),
-                                                (CERTAINTY.format("0 0.5 0.5 0.5"), True), (None, True)],
-                         ids=["sure", "lengths-do-not-fit", "symbols-unsure", "no-certainty"])
+                                                (CERTAINTY.format("0 0.5 0.5 0.5"), True), (None, True),
+                                                (CERTAINTY.format("0 0.97 0.99 0.85"), True), (CERTAINTY.format("0 0.97 0.99 0.95"), False)],
+                         ids=["sure", "lengths-do-not-fit", "symbols-unsure", "no-certainty", "an-accidental-unsure", "accidentals-sure"])
 def test_a_bar_is_doubted_by_what_homr_was_sure_of(certainty, doubted):
     musicxml = joined_pages([page(PICKUP, certainty)])
     bars = [measure.number for measure in score_index(musicxml).measures]
@@ -345,6 +347,15 @@ def test_homr_reads_a_real_scan():
 
 
 @with_homr
+def test_a_time_signature_homr_carries_onto_the_next_page_is_not_stated_again():
+    scan = DATA / "users/debussy-la-plus-que-lente-durand-scan.pdf"
+    if not scan.exists():
+        pytest.skip("users' files are kept out of the repository")
+    reading = read_homr.read_pdf(pdf_reader.only_pages(scan.read_bytes(), [1, 2]), HOMR, "/audiveris/is/not/here")
+    assert reading.pages == 2 and len(list(ET.fromstring(reading.musicxml).iter("time"))) == 1
+
+
+@with_homr
 def test_homr_fills_the_bars_of_a_real_scan_and_doubts_only_some_of_them():
     musicxml = read_homr.read_pdf(SCAN.read_bytes(), HOMR, "/audiveris/is/not/here").musicxml
     measures = score_index(musicxml).measures
@@ -364,10 +375,12 @@ def note(token, beam="_"):
     symbol.chances[0][solver.TOKENS[token]] = 20
     return [symbol]
 solver.MOST_FOR_A_BAR = {most_ways}
-bars = [chord for _ in range({count}) for chord in (*[note(*one) for one in {notes}], [EncodedSymbol("barline")])]
+bars = [chord for notes in [{opening}] * bool({opening}) + [{notes}] * {count} for chord in (*[note(*one) for one in notes], [EncodedSymbol("barline")])]
 sign = [[EncodedSymbol({sign!r})]] if {sign!r} else []
-before = {before} and int({before} * solver.WHOLE)
-chords, metre = solver.in_the_metre(sign + bars, before)
+before = {before!r} and solver.Carried(EncodedSymbol({before!r}), False)
+chords, carried = solver.in_the_metre(sign + bars, before)
+solver.trust_the_upbeats_all_parts_share([chords])
+metre = carried.sign and solver.printed_metre(carried.sign)
 symbols = [symbol for chord in chords for symbol in chord]
 print(json.dumps(dict(metre=metre and metre / solver.WHOLE, guessed=[s.rhythm for chord in chords for s in chord if getattr(s, "guessed", False)], signs=[s.rhythm for s in symbols if s.rhythm.startswith("time")],
                       lengths=[s.rhythm for s in symbols if solver.is_timed(s)],
@@ -375,16 +388,17 @@ print(json.dumps(dict(metre=metre and metre / solver.WHOLE, guessed=[s.rhythm fo
 """
 
 
-def solved(sign=None, before=None, most_ways=20, notes=(("note_4",),) * 3, count=6) -> dict:
-    script = SOLVE.format(engine=str(read_homr.READ_IMAGES.parent), sign=sign, before=before, most_ways=most_ways, notes=notes, count=count)
+def solved(sign=None, before=None, most_ways=20, notes=(("note_4",),) * 3, opening=(), count=6) -> dict:
+    script = SOLVE.format(engine=str(read_homr.READ_IMAGES.parent), sign=sign, before=before, most_ways=most_ways, notes=notes, opening=opening, count=count)
     return json.loads(subprocess.run([HOMR, "-c", script], capture_output=True, check=True).stdout)
 
 
 @with_homr
 @pytest.mark.parametrize("sign, before, count, metre, signs, guessed", [
-    (None, 0.5, 6, 0.5, [], []), ("timeSignature2/4", 0.75, 6, 0.5, ["timeSignature2/4"], []), ("timeSignature3/4", 0.5, 6, 0.75, ["timeSignature3/4"], []),
-    ("timeSignature/4", 0.5, 6, 0.75, ["timeSignature3/4"], ["timeSignature3/4"]), (None, None, 6, 0.75, ["timeSignature3/4"], ["timeSignature3/4"]),
-    ("timeSignature/4", 0.5, 2, 0.75, ["timeSignature3/4"], ["timeSignature3/4"]), (None, None, 3, None, [], []),
+    (None, "timeSignature2/4", 6, 0.5, [], []), ("timeSignature2/4", "timeSignature3/4", 6, 0.5, ["timeSignature2/4"], []),
+    ("timeSignature3/4", "timeSignature2/4", 6, 0.75, ["timeSignature3/4"], []),
+    ("timeSignature/4", "timeSignature2/4", 6, 0.75, ["timeSignature3/4"], ["timeSignature3/4"]), (None, None, 6, 0.75, ["timeSignature3/4"], ["timeSignature3/4"]),
+    ("timeSignature/4", "timeSignature2/4", 2, 0.75, ["timeSignature3/4"], ["timeSignature3/4"]), (None, None, 3, None, [], []),
 ], ids=["carried-on", "printed", "printed-anew", "printed-without-beats", "nothing-printed",
         "printed-without-beats-over-two-bars", "nothing-printed-over-three-bars"])
 def test_bars_are_solved_and_doubted_in_the_metre_the_score_shows(sign, before, count, metre, signs, guessed):
@@ -405,6 +419,123 @@ def beamed(*tokens: str) -> list[tuple[str, str]]:
 ], ids=["threes", "twos", "one-beam", "triplets"])
 def test_a_guessed_time_signature_counts_eighths_when_the_beams_hold_three_of_them(notes, sign):
     assert solved(notes=notes)["signs"] == [sign]
+
+
+SOLVE_PAGES = """
+import sys, json
+sys.path.append({engine!r})
+import numpy as np, homr_lengths as solver
+from homr.transformer.vocabulary import EncodedSymbol
+def symbol(token, beam, position):
+    made = EncodedSymbol(token, "C4", "_", "_", beam, position)
+    made.chances = [np.zeros(len(solver.default_config.rhythm_vocab))]
+    made.chances[0][solver.TOKENS[token]] = 20
+    return made
+before = {before!r} and solver.Carried(EncodedSymbol({before!r}), False)
+carried, read = dict(), [[] for part in {pages}[0]]
+for page in {pages}:
+    parts = []
+    for number, items in enumerate(page):
+        chords = []
+        for item in items:
+            if isinstance(item, str):
+                chords.append([EncodedSymbol(item)])
+            else:
+                line, bar = item
+                chords += [[symbol(*one) for one in chord] for chord in bar] + [[EncodedSymbol(line)]]
+        written, carried[number] = solver.in_the_metre(chords, carried.get(number, before))
+        parts.append(written)
+    solver.trust_the_upbeats_all_parts_share(parts)
+    for number, written in enumerate(parts):
+        for bar in solver.in_bars(written):
+            timed = [s for chord in bar for s in chord if solver.is_timed(s)]
+            if timed:
+                read[number].append(dict(lengths=[s.rhythm for s in timed], cost=float(max(getattr(s, "cost_of_the_bar", 0) for s in timed))))
+print(json.dumps(read))
+"""
+
+
+def parts_read(pages: list, before: str | None = None) -> list[list[dict]]:
+    script = SOLVE_PAGES.format(engine=str(read_homr.READ_IMAGES.parent), pages=pages, before=before)
+    return json.loads(subprocess.run([HOMR, "-c", script], capture_output=True, check=True).stdout)
+
+
+def bars_read(pages: list, before: str | None = None) -> list[dict]:
+    return parts_read([[page] for page in pages], before)[0]
+
+
+def voice(*tokens: str, position: str = "upper", beam: bool = True) -> list[list[tuple[str, str, str]]]:
+    marks = [mark for _, mark in beamed(*tokens)] if beam and len(tokens) > 1 else ["_"] * len(tokens)
+    return [[(token, mark, position)] for token, mark in zip(tokens, marks)]
+
+
+def together(upper: list, lower: list) -> list:
+    return [upper[0] + lower[0], *upper[1:], *lower[1:]]
+
+
+def doubted(bar: dict) -> bool:
+    return read_homr.chance_of_a_right_bar(page(PICKUP, CERTAINTY.format(f"{bar['cost']} 1 1 1")).findall("part/measure")[:1]) < read_homr.RIGHT_BARS["limit"]
+
+
+EIGHTHS = ("barline", voice("note_8", "note_8", "note_8") + voice("note_8", "note_8", "note_8"))
+FIVE_EIGHTHS = voice("note_8", "note_8") + voice("note_8", "note_8", "note_8", beam=False)
+TWO_EIGHTHS = voice("note_8", "note_8")
+
+
+@with_homr
+@pytest.mark.parametrize("sign, before, compound", [
+    ("timeSignature6/8", None, True), (None, "timeSignature6/8", True), ("timeSignature3/4", None, False), (None, "timeSignature3/4", False),
+], ids=["compound", "compound-carried", "simple", "simple-carried"])
+def test_two_notes_in_the_time_of_three_are_read_only_in_a_compound_metre(sign, before, compound):
+    bar = ("barline", together(voice("note_8", "note_8"), voice("note_4.", position="lower"))
+           + together(voice("note_8", "note_8", "note_8"), voice("note_4.", position="lower")))
+    read = bars_read([[*([sign] if sign else []), EIGHTHS, bar, EIGHTHS]], before)
+    assert read[1]["lengths"] == (["note_8.", "note_4.", "note_8."] if compound else ["note_8", "note_4.", "note_8"]) + ["note_8", "note_4.", "note_8", "note_8"]
+
+
+@with_homr
+def test_two_quarters_in_the_time_of_three_are_read_in_six_four():
+    bar = ("barline", together(voice("note_4", "note_4"), voice("note_2.", position="lower")) + together([[("note_2.", "_", "upper")]], voice("note_2.", position="lower")))
+    read = bars_read([["timeSignature6/4", ("barline", voice("note_2.", "note_2.", beam=False)), bar]])
+    assert read[1]["lengths"] == ["note_4.", "note_2.", "note_4.", "note_2.", "note_2."]
+
+
+@with_homr
+@pytest.mark.parametrize("sign, group, compound", [
+    ("timeSignature3/8", voice("note_8", "note_8", "note_8"), True),
+    ("timeSignature3/8", voice("note_12", "note_12", "note_12") + voice("note_8"), False),
+    ("timeSignature3/4", voice("note_6", "note_6", "note_6") + voice("note_4"), False),
+], ids=["three-straight-eighths", "eighth-triplets-in-three-eight", "quarter-triplets-in-three-four"])
+def test_only_a_straight_group_of_three_shows_compound_time(sign, group, compound):
+    unit = "note_8" if sign.endswith("/8") else "note_4"
+    upper, lower = voice(unit, unit), voice(f"{unit}.", position="lower") if unit == "note_8" else voice("note_2.", position="lower")
+    read = bars_read([[sign, ("barline", group), ("barline", together(upper, lower))]])
+    assert read[1]["lengths"][0] == (f"{unit}." if compound else unit)
+
+
+@with_homr
+@pytest.mark.parametrize("pages", [
+    [["timeSignature3/8", ("barline", voice("note_8", "note_8", "note_8")), ("doublebarline", voice("note_8", "note_8", "note_8")), "timeSignature6/8", "PICKUP", EIGHTHS]],
+    [["timeSignature6/8", EIGHTHS, ("doublebarline", EIGHTHS[1])], ["PICKUP", EIGHTHS]],
+], ids=["at-a-change-of-time", "over-a-page-turn"])
+@pytest.mark.parametrize("pickup, doubt", [(TWO_EIGHTHS, False), (FIVE_EIGHTHS, True)], ids=["two-eighths", "five-eighths"])
+def test_a_short_bar_after_a_double_bar_line_is_kept_as_printed(pages, pickup, doubt):
+    pages = [[("barline", pickup) if item == "PICKUP" else item for item in items] for items in pages]
+    read = bars_read(pages)
+    kept = next(bar for bar in read if len(bar["lengths"]) == len(pickup))
+    assert kept["lengths"] == ["note_8"] * len(pickup) and doubted(kept) == doubt
+
+
+@with_homr
+@pytest.mark.parametrize("pages", [
+    [["timeSignature6/8", ("barline", FIVE_EIGHTHS), EIGHTHS]],
+    [["timeSignature6/8", EIGHTHS, ("barline", FIVE_EIGHTHS), EIGHTHS]],
+    [["timeSignature3/8", ("barline", TWO_EIGHTHS), ("barline", voice("note_8", "note_8", "note_8"))]],
+], ids=["five-eighths-opening", "five-eighths-inside-a-section", "two-eighths-opening-three-eight"])
+def test_a_short_bar_that_could_be_a_pickup_or_a_filled_bar_is_kept_as_printed_and_doubted(pages):
+    short = min(len(bar[1]) for page in pages for bar in page if isinstance(bar, tuple))
+    kept = next(bar for bar in bars_read(pages) if len(bar["lengths"]) == short)
+    assert kept["lengths"] == ["note_8"] * short and doubted(kept)
 
 
 @with_homr
@@ -819,15 +950,63 @@ def test_printed_lines_the_scan_reader_missed_are_found_by_their_place(printed, 
     assert lines_read_before_each_left_out(printed, read) == left_out
 
 
-def test_lines_the_scan_reader_missed_are_told_with_their_place(monkeypatch):
-    read = {1: page(PICKUP)}
-    lines = read_homr._lines_of_music(read[1].find("part"))
-    tops = [100 * place for place in range(1, len(lines) + 3)]
-    monkeypatch.setattr(pdf_reader, "staves_printed_on", lambda data, *pages: [printed_at(*tops)])
-    read_homr._mark_lines_left_out(read, {1: [[top / 1000] for top in (tops[0], *tops[3:])]}, b"")
-    score = joined_pages([read[1]])
-    last = score_index(score).measures[len(lines[0]) - 1].printed
-    assert f"2 whole lines of music printed after bar {last} in your copy were not read, so that music is left out." in pdf_reader.notice(score, True, [])
+LINES_OF_PAGE_1 = [[0.1114, 0.178], [0.2665, 0.3283], [0.4132, 0.4754], [0.5603, 0.619], [0.7058, 0.7692], [0.8565, 0.9203]]
+READS_ONLY_PAGE_1 = """#!{python}
+import json, os, shutil, sys
+script, arguments = sys.argv[2], sys.argv[3:]
+if script.endswith("homr_pages.py"):
+    os.execv({python!r}, [{python!r}, *sys.argv[2:]])
+shutil.copy({read!r}, arguments[1].replace(".png", ".musicxml"))
+print(json.dumps({{"image": arguments[1], "outcome": "done", "lines": {lines}}}))
+print(json.dumps({{"image": arguments[2], "outcome": "failed"}}))
+"""
+
+
+def checks_run_out_of_time(monkeypatch, looking_at: int, clock: list[float]) -> None:
+    check = pdf_reader._drawn_apart
+
+    def checked(work, data, *numbers):
+        if looking_at not in numbers and f"page-{looking_at}.png".encode() not in data:
+            return check(work, data, *numbers)
+        clock[0] += pdf_reader.STAFF_CHECK_SECONDS
+        return None
+
+    monkeypatch.setattr(pdf_reader, "_drawn_apart", checked)
+
+
+@pytest.mark.parametrize("hidden", [0, 2], ids=["all-read", "two-lines-missed"])
+def test_lines_missed_on_a_page_are_told_when_the_next_page_fails(tmp_path, monkeypatch, hidden):
+    score = ET.parse(PAGES / "chopin-op67-joseffy-p1.musicxml")
+    part = score.find("part")
+    lines = read_homr._lines_of_music(part)
+    for bar in sum(lines[2:2 + hidden], []):
+        part.remove(bar)
+    score.write(tmp_path / "read.musicxml")
+    stand_in = tmp_path / "homr"
+    stand_in.write_text(READS_ONLY_PAGE_1.format(python=sys.executable, read=str(tmp_path / "read.musicxml"),
+                                                 lines=LINES_OF_PAGE_1[:2] + LINES_OF_PAGE_1[2 + hidden:]))
+    stand_in.chmod(0o755)
+
+    def nothing(*args, **kwargs):
+        raise pdf_reader.ReadError(pdf_reader.NOTHING_READ, [{"outcome": "no music", "problems": ["no staff lines found"]}])
+
+    monkeypatch.setattr(pdf_reader, "read_pdf", nothing)
+    checks_run_out_of_time(monkeypatch, 2, [0.0])
+    reading = read_homr._read_scan((DATA / "chopin-op67-joseffy-two-mazurkas-scan.pdf").read_bytes(), str(stand_in), [])
+    last = score_index(reading.musicxml).measures[len(lines[0] + lines[1]) - 1].printed
+    told = f"2 whole lines of music printed after bar {last} in your copy were not read, so that music is left out."
+    assert reading.skipped == [2] and (told in pdf_reader.notice(reading.musicxml, True, [2])) == bool(hidden)
+
+
+@pytest.mark.parametrize("faulty_pages, left", [((1, 2, 3), pdf_reader.TIMEOUT), ((2,), read_homr.HOMR_SECONDS - pdf_reader.STAFF_CHECK_SECONDS)],
+                         ids=["no-page-read", "one-page-not-read"])
+def test_no_check_takes_time_from_our_reader_before_it_is_needed(tmp_path, monkeypatch, faulty_pages, left):
+    clock, given = [0.0], []
+    monkeypatch.setattr(read_homr, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    checks_run_out_of_time(monkeypatch, 1, clock)
+    monkeypatch.setattr(pdf_reader, "read_pdf", lambda *args, seconds: given.append(seconds) or pdf_reader.PdfReading(READING, 3, True))
+    read_homr.read_pdf(THREE_PAGES, homr_with_a_fault(tmp_path, 'record["outcome"] = "crashed"', faulty_pages))
+    assert given[0] == left
 
 
 @with_homr
@@ -859,3 +1038,164 @@ def test_a_short_excerpt_of_ordinary_size_is_not_enlarged_and_each_staff_of_a_pi
         if name == "whole":
             assert {len(system) for system in passes[0]["lines"]} == {2}
     assert abs(heads["excerpt"] - heads["whole"]) < 0.15 * heads["whole"]
+
+
+def slurred(*bars: list[tuple[str, ...]]) -> ET.Element:
+    written = "".join(f'<measure number="{number}">' + "".join(
+        "<note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><staff>1</staff><notations>"
+        + "".join(f'<slur type="{kind}" number="1"/>' for kind in note) + "</notations></note>" for note in bar) + "</measure>" for number, bar in enumerate(bars, 1))
+    return ET.fromstring(f"<part>{written}</part>")
+
+
+def slurs_of(part: ET.Element) -> list[tuple[int, int]]:
+    opened, found = {}, []
+    for place, note in enumerate(part.iter("note")):
+        for slur in note.iter("slur"):
+            if slur.get("type") == "start":
+                opened[slur.get("number")] = place
+            else:
+                found.append((opened.pop(slur.get("number")), place))
+    assert not opened
+    return sorted(found)
+
+
+@pytest.mark.parametrize("bars, slurs", [
+    ([[("start",), ("start",), ("stop",), ("stop",)]], [(0, 3), (1, 2)]),
+    ([[("start",), (), ("start",), ("stop",)]], [(2, 3)]),
+    ([[("stop",), ("start",), ("stop", "start"), ("stop",)]], [(1, 2), (2, 3)]),
+    ([[("start",)], *[[()]] * 12, [("stop",)]], []),
+], ids=["nested", "one never ends", "end to end", "too far apart"])
+def test_each_slur_ends_where_the_nearest_open_one_fits(bars, slurs):
+    part = slurred(*bars)
+    read_homr.pair_slurs(part)
+    assert slurs_of(part) == slurs
+
+
+def test_a_slur_from_a_grace_note_ends_on_the_note_it_leads_to():
+    part = slurred([("start",), ("stop",)], [()], [("start",), ("stop",)])
+    for bar in (part[0], part[2]):
+        bar[0].remove(bar[0].find("duration"))
+        bar[0].insert(0, ET.Element("grace"))
+    read_homr.pair_slurs(part)
+    assert slurs_of(part) == [(0, 1), (3, 4)]
+
+
+def test_a_page_repeats_no_clef_or_time_that_still_holds():
+    first, second = page(PICKUP), page(PICKUP)
+    second.find("part/measure/attributes/time").set("id", f"{pdf_reader.CARRIED_TIME}-2-P1-1")
+    bars = len(second.findall("part/measure"))
+    score = ET.fromstring(joined_pages([first, second]))
+    opening = score.findall("part/measure")[bars]
+    assert not opening.findall("attributes/time") and not opening.findall("attributes/clef")
+
+
+def test_a_plain_note_tied_over_into_the_same_note_with_a_double_flat_has_it_too():
+    def note(alter: str, sign: str, tie: str = "", chord: bool = False) -> str:
+        return (f"<note>{'<chord/>' if chord else ''}<pitch><step>B</step>{alter}<octave>3</octave></pitch><duration>1</duration>"
+                f"{f'<tie type={chr(34)}{tie}{chr(34)}/>' if tie else ''}<staff>1</staff><accidental>{sign}</accidental></note>")
+
+    def d_flat(tie: str) -> str:
+        return f'<note><pitch><step>D</step><alter>-1</alter><octave>4</octave></pitch><duration>1</duration><tie type="{tie}"/><staff>1</staff></note>'
+
+    tied = ET.fromstring("<measure>" + d_flat("start") + note("", "natural", chord=True) + d_flat("stop")
+                         + note("<alter>-2</alter>", "flat-flat", chord=True) + "</measure>")
+    printed = ET.fromstring("<measure>" + note("", "natural") + note("<alter>-2</alter>", "flat-flat") + "</measure>")
+    for bar in (tied, printed):
+        read_homr.carry_double_flats(bar)
+    assert [note.findtext("pitch/alter", "0") for note in tied if note.findtext("pitch/step") == "B"] == ["-2", "-2"]
+    assert [note.findtext("pitch/alter", "0") for note in printed] == ["0", "-2"]
+
+
+def test_slurs_open_at_once_never_share_a_number():
+    part = slurred([("start",), *[("start",), ("stop",)] * 17, ("stop",)])
+    read_homr.pair_slurs(part)
+    assert slurs_of(part)[0] == (0, 35) and len(slurs_of(part)) == 18
+
+
+def test_a_slur_from_one_staff_to_the_other_keeps_both_ends():
+    part = slurred([("start",), ()], [("stop",)])
+    part.findall("measure/note")[-1].find("staff").text = "2"
+    read_homr.pair_slurs(part)
+    assert slurs_of(part) == [(0, 2)]
+
+
+def test_a_page_that_prints_its_time_signature_again_keeps_it():
+    first, second = page(PICKUP), page(PICKUP)
+    bars = len(second.findall("part/measure"))
+    opening = ET.fromstring(joined_pages([first, second])).findall("part/measure")[bars]
+    assert opening.findall("attributes/time") and not opening.findall("attributes/clef")
+
+
+def test_a_page_of_other_parts_keeps_the_clef_that_changes_its_staff():
+    first = page(PICKUP)
+    piano = first.find("part")
+    voice = copy.deepcopy(piano)
+    for bar in voice.findall("measure"):
+        for element in bar.findall("*"):
+            if element.tag == "backup" or element.findtext("staff", "1") == "2":
+                bar.remove(element)
+        for attributes in bar.findall("attributes"):
+            for element in attributes.findall("*"):
+                if element.tag in ("staves", "part-symbol") or element.get("number") == "2":
+                    attributes.remove(element)
+    first.insert(list(first).index(piano), voice)
+    piano.set("id", "P2")
+    ET.SubElement(first.find("part-list"), "score-part", id="P2").append(ET.fromstring("<part-name>Piano</part-name>"))
+    low = piano.find("measure/attributes/clef[@number='1']")
+    low.find("sign").text, low.find("line").text = "F", "4"
+    bars = len(piano.findall("measure"))
+    joined = ET.fromstring(joined_pages([first, page(PICKUP)])).findall("part")[1]
+    assert joined.findall("measure")[bars].find("attributes/clef[@number='1']/sign").text == "G"
+
+
+QUARTERS = ("barline", voice("note_4", "note_4", "note_4", beam=False))
+
+
+@with_homr
+@pytest.mark.parametrize("others, doubt", [
+    ([("barline", voice("note_4", "note_16", "note_16", "note_16", "note_16")), QUARTERS], False),
+    ([QUARTERS, QUARTERS], True),
+    ([("barline", voice("note_4", beam=False)), QUARTERS], True),
+], ids=["as-short-in-every-part", "filled-by-another-part", "shorter-in-another-part"])
+def test_a_short_opening_bar_costs_nothing_only_when_every_part_is_as_short(others, doubt):
+    short = ("barline", voice("note_4", "note_16", "note_16", "note_16", "note_16"))
+    first, second = parts_read([[["timeSignature3/4", short, QUARTERS, QUARTERS], ["timeSignature3/4", *others, QUARTERS]]])
+    assert first[0]["lengths"] == ["note_4"] + ["note_16"] * 4 and (first[0]["cost"] > 0) == doubt
+    assert first[1]["cost"] == second[1]["cost"] == 0
+
+
+PIANO_FULL = together(voice("note_4", "note_4", "note_4", beam=False), voice("note_2.", position="lower"))
+PIANO_SHORT = together(voice("note_4", "note_4", beam=False), voice("note_2", position="lower"))
+TWO_QUARTERS = voice("note_4", "note_4", beam=False)
+
+
+@with_homr
+def test_no_short_bar_is_trusted_when_the_parts_do_not_have_the_same_number_of_bars():
+    piano = ["timeSignature3/4", ("barline", PIANO_FULL + PIANO_FULL), ("doublebarline", PIANO_FULL), ("barline", PIANO_SHORT), ("barline", PIANO_FULL)]
+    song = ["timeSignature3/4", QUARTERS, ("doublebarline", QUARTERS[1]), ("barline", TWO_QUARTERS), QUARTERS, QUARTERS]
+    piano_read, song_read = parts_read([[piano, song]])
+    assert (len(piano_read), len(song_read)) == (4, 5)
+    assert piano_read[2]["lengths"] == ["note_4", "note_2", "note_4"] and song_read[2]["lengths"] == ["note_4", "note_4"]
+    assert piano_read[2]["cost"] > 0 and song_read[2]["cost"] > 0
+
+
+@with_homr
+@pytest.mark.parametrize("song, others, trusted", [
+    ([[("rest_1", "_", "upper")]], [], True), ([[("rest_4", "_", "upper")]], [], True),
+    ([[("rest_4", "_", "upper")]], [QUARTERS[1]], False),
+], ids=["a-whole-bar-rest", "a-rest-as-short", "a-rest-as-short-beside-a-full-part"])
+def test_a_part_that_only_rests_neither_confirms_nor_contradicts_an_upbeat(song, others, trusted):
+    upbeat = together(voice("note_4"), voice("note_4", position="lower"))
+    parts = [["timeSignature3/4", ("barline", upbeat), ("barline", PIANO_FULL)], ["timeSignature3/4", ("barline", song), QUARTERS],
+             *(["timeSignature3/4", ("barline", bar), QUARTERS] for bar in others)]
+    piano_read, *_ = parts_read([parts])
+    assert piano_read[0]["lengths"] == ["note_4", "note_4"] and (piano_read[0]["cost"] == 0) == trusted
+
+
+@with_homr
+def test_a_short_opening_bar_that_the_other_parts_fill_is_doubted():
+    trio = DATA / "users/trio-four-staves-scan-mostly-shaded.pdf"
+    if not trio.exists():
+        pytest.skip("users' files are kept out of the repository")
+    reading = read_homr._read_scan(trio.read_bytes(), HOMR, [])
+    assert 1 in problem_spots(reading.musicxml)[0]

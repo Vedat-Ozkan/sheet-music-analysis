@@ -16,7 +16,7 @@ from engine.check_analysis import as_text as student_check
 from engine.export import export_musicxml
 from engine.part_writing import applies, as_text, check
 from engine.performance import marked_index, perform
-from engine.overlay import PageLayout, S
+from engine.overlay import NotOnPage, S
 from engine.read_pdf import problem_spots
 from engine.render import Engraving, ScoreError, load_toolkit, musicxml_file, require_notes
 from engine.score import PositionError, ScoreIndex
@@ -38,8 +38,6 @@ SCORES = {
     "additive-and-mixed-meters": DATA / "awkward" / "additive-and-mixed-meters.musicxml",
 }
 KNOWN: dict[tuple[str, str], str] = {
-    ("clear_strip", "grace-mixed-meter"): "with every bar marked, the marks of two systems still meet; so they did before the gaps followed the marks",
-    ("clear_strip", "key-change-tuplets"): "with every bar marked, the marks of two systems still meet; so they did before the gaps followed the marks",
 }
 HALF_A_STAFF = 24
 
@@ -281,18 +279,15 @@ def test_typed_answer_parses_or_asks(line):
 
 
 @score_ids
-def test_alternative_bracket_reaches_every_chord_it_replaces(request, name, monkeypatch):
+def test_alternative_bracket_reaches_every_chord_it_replaces(request, name):
     known(request, "alternative_bracket", name)
     data, index = load(name)
     bars = [measure.number for measure in index.measures if measure.number > 0][:3]
     harmonies = [{"type": "harmony", "at": {"measure": bar, "beat": 1}, "key": "C", "label": "I"} for bar in bars]
     alternative = Alternative.model_validate({"type": "alternative", "start": {"measure": bars[0]}, "end": {"measure": bars[-1], "beat": 1},
                                               "label": " ".join(["V"] * len(bars))})
-    drawn = []
-    to_svg = PageLayout.to_svg
-    monkeypatch.setattr(PageLayout, "to_svg", lambda layout: drawn.append(layout) or to_svg(layout))
-    render(data, AnnotationList.model_validate({"annotations": harmonies + [alternative.model_dump()]}), measures=(bars[0], bars[-1]))
-    for layout in drawn:
+    page = render(data, AnnotationList.model_validate({"annotations": harmonies + [alternative.model_dump()]}), measures=(bars[0], bars[-1]))
+    for layout in page.layouts:
         pieces = {piece.system.index: piece for piece in layout.segments(alternative.start, layout.alternative_end(alternative))}
         for system, centre, *_ in layout.numerals.values():
             assert system in pieces and pieces[system].x0 <= centre <= pieces[system].x1, (name, bars)
@@ -406,20 +401,26 @@ def test_marks_of_neighbouring_systems_leave_a_clear_strip_between_them(name, re
 
 
 @score_ids
-def test_bracket_for_the_second_staff_stays_below_the_first_staff(request, name, monkeypatch):
+def test_bracket_for_the_second_staff_stays_below_the_first_staff(request, name):
     known(request, "staff_bracket", name)
     data, index = load(name)
     bars = [measure.number for measure in index.measures if measure.number > 0][:4]
     region = {"type": "region", "start": {"measure": bars[0]}, "end": {"measure": bars[-1]}, "staff": 2, "label": "pedal"}
-    drawn = []
-    to_svg = PageLayout.to_svg
-    monkeypatch.setattr(PageLayout, "to_svg", lambda layout: drawn.append(layout) or to_svg(layout))
-    render(data, AnnotationList.model_validate({"annotations": [region]}), measures=(bars[0], bars[-1]))
-    for layout in drawn:
+    marks = AnnotationList.model_validate({"annotations": [region]})
+    page = render(data, marks, measures=(bars[0], bars[-1]))
+    drawn = 0
+    for layout in page.layouts:
+        try:
+            pieces = layout.segments(marks.annotations[0].start, marks.annotations[0].end)
+        except NotOnPage:
+            pieces = []
         brackets = [float(re.findall(r"L[-\d]+,([-\d]+)", path.get("d"))[0]) for path in layout.over if path.get("stroke-dasharray") == "110 70"]
-        for system, line in zip(layout.systems, brackets):
-            first_staff = [measure.numbered[1].bottom for measure in system.measures if {1, 2} <= measure.numbered.keys()]
-            assert line > max(first_staff, default=-1e9), (name, system.index)
+        assert len(brackets) == len(pieces), (name, len(brackets), len(pieces))
+        drawn += len(brackets)
+        for piece, line in zip(pieces, brackets):
+            first_staff = [measure.numbered[1].bottom for measure in piece.system.measures if {1, 2} <= measure.numbered.keys()]
+            assert line > max(first_staff, default=-1e9), (name, piece.system.index)
+    assert drawn, name
 
 
 @score_ids

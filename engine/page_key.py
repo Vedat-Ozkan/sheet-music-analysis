@@ -103,6 +103,10 @@ def covered(layout: PageLayout, height: float, foot: float) -> float:
     return layout.systems[-1].bottom() - (_sheet_bottom(layout) - foot - height)
 
 
+def last_page_with_music(layouts: list[PageLayout]) -> PageLayout:
+    return next(layout for layout in reversed(layouts) if layout.systems)
+
+
 def height(layouts: list[PageLayout], left: float, right: float, size: float = PRINT_SIZE, notice: str = "") -> float:
     pieces = _pieces(layouts, True, notice)
     if not pieces:

@@ -22,7 +22,7 @@ TOLERANCE = Fraction(1, 96)
 CHORD_SYMBOL = re.compile(r"[A-G]|N\.?C\.?$")
 BEAT_DENOMINATOR = 96
 POSITION_DENOMINATOR = 960
-GUESSED_TIME = "guessed-time"
+GUESSED_TIME, CARRIED_TIME = "guessed-time", "carried-time"
 
 
 class PositionError(UserError):
@@ -113,8 +113,9 @@ class Measure:
 
     @property
     def sounding_length(self) -> Fraction:
-        starts_past_the_end = any(event.onset >= self.length for event in self.events)
-        return self.content_length if starts_past_the_end else self.length
+        length = self.length
+        starts_past_the_end = any(event.onset >= length for event in self.events)
+        return self.content_length if starts_past_the_end else length
 
     @property
     def is_short(self) -> bool:
@@ -137,12 +138,13 @@ class Measure:
 
     def offset_of(self, beat: float) -> Fraction:
         offset = (Fraction(beat).limit_denominator(BEAT_DENOMINATOR) - 1) * self.beat_length
-        if round(beat, 2) == beat:
+        if round(beat, 2) == beat and not any(event.onset == offset for event in self.events):
             nearest = min((event.onset for event in self.events), key=lambda onset: abs(onset - offset), default=offset)
             if abs(nearest - offset) <= self.beat_length / 200:
                 offset = nearest
-        if offset < 0 or (self.sounding_length and offset >= self.sounding_length):
-            beats = float(self.sounding_length / self.beat_length)
+        sounding_length = self.sounding_length
+        if offset < 0 or (sounding_length and offset >= sounding_length):
+            beats = float(sounding_length / self.beat_length)
             raise PositionError(f"Measure {self.name} has no beat {beat}; its beats run from 1 up to {1 + beats:g}")
         return offset
 
@@ -319,7 +321,7 @@ def _pitch(note: ET.Element) -> str:
     return f"{note.get('pname').upper()}{ACCIDENTALS.get(accidental or '', '')}{octave}"
 
 
-def _duration(element: ET.Element, ppq: int) -> Fraction:
+def duration_of(element: ET.Element, ppq: int) -> Fraction:
     if element.get("dur.ppq") is not None:
         return Fraction(int(element.get("dur.ppq")), ppq)
     if element.get("dur") is None or not element.get("dur").isdigit():
@@ -523,7 +525,7 @@ class ScoreIndex:
             if tag not in ("note", "chord", "rest", "space"):
                 continue
             grace = child.get("grace") is not None
-            duration = Fraction(0) if grace else _duration(child, ppq)
+            duration = Fraction(0) if grace else duration_of(child, ppq)
             notes = child.findall(f"{MEI}note") if tag == "chord" else [child] if tag == "note" else []
             notes = [note for note in notes if note.get("pname")]
             for note in notes:

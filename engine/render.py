@@ -23,15 +23,19 @@ from xml.sax.saxutils import escape, unescape
 import resvg_py
 from PIL import Image, ImageChops
 
+from engine.broken_marks import mend_marks
+from engine.clefs import place_clefs, time_clefs
 from engine.errors import UserError
 from engine.lengths import one_division, write_types
-from engine.score import TOLERANCE, Measure, PositionError, ScoreIndex, midi
+from engine.score import TOLERANCE, Event, Measure, PositionError, ScoreIndex, midi
 from engine.signs import write_signs
 from engine.text import FONT_DIR, FONT_FILES, MAIN as TEXT_FONT
 from engine.voices import number_from_the_top
 
 if TYPE_CHECKING:
     import verovio
+
+    from engine.overlay import PageLayout
 
 
 
@@ -146,6 +150,7 @@ class Engraving:
     spanned_bars: set[int] = field(default_factory=set, kw_only=True)
     marked: bool = field(default=False, kw_only=True)
     shaded_on_preview: list[int] = field(default_factory=list, kw_only=True)
+    layouts: list[PageLayout] = field(default_factory=list, kw_only=True, repr=False, compare=False)
 
     @property
     def preview(self) -> Engraving:
@@ -342,6 +347,22 @@ def _with_a_last_line_to_lose(mei: str, selected: str) -> tuple[str, str]:
     return break_before(mei, [following]), f"{first}-{last + 1}"
 
 
+class RememberedPages:
+    def __init__(self, toolkit: verovio.toolkit):
+        self._toolkit = toolkit
+        self._pages: dict[int, str] = {}
+
+    def __getattr__(self, name: str):
+        if name in ("loadData", "redoLayout", "select", "setOptions"):
+            self._pages.clear()
+        return getattr(self._toolkit, name)
+
+    def renderToSVG(self, page: int = 1) -> str:
+        if page not in self._pages:
+            self._pages[page] = self._toolkit.renderToSVG(page)
+        return self._pages[page]
+
+
 class SilentSystemsShown:
     def __init__(self, toolkit: verovio.toolkit, bars: list[tuple[str, bool]]):
         self._toolkit = toolkit
@@ -421,7 +442,8 @@ def _tidy(toolkit: verovio.toolkit, musicxml: str, names: dict[str, str], keep_p
         flags=re.S,
     )
     patched = re.sub(r'<staffDef\b(?![^>]*clef\.shape)([^>]*?)/>', r'<staffDef\1><clef shape="G" line="2" /></staffDef>', patched)
-    cancelled = re.findall(r'<clef\b[^>]*xml:id="([^"]+)"[^>]*/>(?=\s*<clef\b)', patched)
+    patched = place_clefs(patched)
+    cancelled = re.findall(r'<clef\b[^>]*xml:id="([^"]+)"[^>]*/>(?=\s*<clef\b(?![^>]*\bsameas=))', patched)
     for clef in cancelled:
         patched = re.sub(rf'<clef\b[^>]*(?:xml:id="{clef}"|sameas="#{clef}")[^>]*/>', "", patched)
     patched = re.sub(
@@ -443,7 +465,8 @@ def _tidy(toolkit: verovio.toolkit, musicxml: str, names: dict[str, str], keep_p
     patched = re.sub(r"<dir\b[^>]*>(?:(?!</dir>).)*?\bPed(?:ale?|\b)(?:(?!</dir>).)*?</dir>", "", patched, flags=re.S)
     patched = re.sub(r"<dir\b[^>]*>(?:\s|<[^>]+>)*\*(?:\s|<[^>]+>)*</dir>", "", patched)
     patched = re.sub(r"(<tempo\b[^>]*>(?:(?!</tempo>).)*?</rend>)\(", r"\1 (", patched, flags=re.S)
-    patched = re.sub(r"<measure\b.*?</measure>", _end_hairpins_at_dynamics, patched, flags=re.S)
+    patched = _dashes_to_words(patched)
+    patched = _end_marks_at_dynamics(patched)
     patched = re.sub(r"<measure\b.*?</measure>", _join_words_to_dynamics, patched, flags=re.S)
     patched = re.sub(r"<measure\b.*?</measure>", _drop_duplicate_marks, patched, flags=re.S)
     patched = re.sub(r"<measure\b.*?</measure>", _merge_simultaneous_dynamics, patched, flags=re.S)
@@ -678,7 +701,8 @@ def _importable(text: str) -> str:
     if write_types(root) or any(rescaled):
         text = ET.tostring(root, encoding="unicode")
     segments = [segment for segment in root.iter() if segment.find("note") is not None]
-    changed = [_start_orphan_chords_in(segment) | _separate_voices_in(segment) | _printed_harmonies_in(segment) for segment in segments]
+    changed = [mend_marks(root), time_clefs(root)]
+    changed += [_start_orphan_chords_in(segment) | _separate_voices_in(segment) | _printed_harmonies_in(segment) for segment in segments]
     changed += [write_signs(part.findall("measure")) for part in root.findall("part")]
     return ET.tostring(root, encoding="unicode") if any(changed) else text
 
@@ -758,22 +782,85 @@ def _readable_names(score: bytes) -> dict[str, str]:
     return names
 
 
-def _end_hairpins_at_dynamics(measure: re.Match) -> str:
-    text = measure.group(0)
-    dynamics = [(staff, float(beat)) for staff, beat in re.findall(r'<dynam\b(?=[^>]*\bstaff="(\d+)")(?=[^>]*\btstamp="([\d.]+)")', text)]
+_MEASURE = re.compile(r"(<measure\b.*?</measure>)", flags=re.S)
+OWN_DASHES = re.compile(r"-\s*-")
+GROWING = re.compile(r"\b(cresc|decresc|dim)", re.I)
+_LOUDNESS = re.compile(r"(?:\s|<[^>]*>)*(?:p{1,6}|f{1,6}|mp|mf)\b")
 
-    def shorten(match: re.Match) -> str:
-        tag = match.group(0)
-        staff, begin = re.search(r'\bstaff="(\d+)"', tag), re.search(r'\btstamp="([\d.]+)"', tag)
-        finish = re.search(r'\btstamp2="0m\+([\d.]+)"', tag)
-        if not (staff and begin and finish):
+
+def _attribute(tag: str, name: str) -> str | None:
+    found = re.search(rf'\s{name}="([^"]*)"', tag)
+    return found.group(1) if found else None
+
+
+def _side(tag: str) -> tuple[str | None, str]:
+    return _attribute(tag, "staff"), _attribute(tag, "place") or "below"
+
+
+def _span(bar: int, tag: str) -> tuple[tuple[int, float], tuple[int, float]] | None:
+    begin, finish = _attribute(tag, "tstamp"), re.fullmatch(r"(\d+)m\+([\d.]+)", _attribute(tag, "tstamp2") or "")
+    return ((bar, float(begin)), (bar + int(finish.group(1)), float(finish.group(2)))) if begin and finish else None
+
+
+def _ending_at(bar: int, tag: str, finish: tuple[int, float]) -> str:
+    return re.sub(r'\btstamp2="[^"]*"', f'tstamp2="{finish[0] - bar}m+{finish[1]:g}"', tag)
+
+
+def _dashes_to_words(mei: str) -> str:
+    def moment(tag: str) -> tuple[str | None, str | None]:
+        return _attribute(tag, "staff"), _attribute(tag, "tstamp")
+
+    def attach(measure: re.Match) -> str:
+        text = measure.group(0)
+        lines = re.findall(r'<bracketSpan\b(?=[^>]*\blform="dashed")(?=[^>]*\blstartsym="none")(?=[^>]*\btstamp2=")[^>]*/>', text)
+        words = [(opening, plain) for opening, _, inside in re.findall(r"(<(dir|dynam|tempo)\b[^>]*(?<!/)>)(.*?)</\2>", text, flags=re.S)
+                 if (plain := re.sub(r"<[^>]*>", "", inside).strip())
+                 and (GROWING.search(plain) or not (_LOUDNESS.match(plain) or OWN_DASHES.search(plain)))]
+        for line in lines:
+            beside = [(opening, plain) for opening, plain in words if moment(opening) == moment(line)]
+            if len(beside) != 1 or [moment(other) for other in lines].count(moment(line)) != 1:
+                continue
+            opening, plain = beside[0]
+            if GROWING.search(plain) and "extender=" not in opening:
+                text = text.replace(line, "", 1).replace(opening, f'{opening[:-1]} extender="true" tstamp2="{_attribute(line, "tstamp2")}">', 1)
+        return text
+
+    return _MEASURE.sub(attach, mei)
+
+
+def _barlines(pieces: list[str]) -> list[float]:
+    beats, barlines = 0, []
+    for between in pieces[:-1:2]:
+        counts = re.findall(r'<(?:scoreDef|staffDef|meterSig)\b[^>]*?\b(?:meter\.)?count="([^"]+)"', between)
+        beats = sum(map(int, re.findall(r"\d+", counts[-1]))) if counts else beats
+        barlines.append(beats + 1.0)
+    return barlines
+
+
+def _end_marks_at_dynamics(mei: str) -> str:
+    pieces = _MEASURE.split(mei)
+    dynamics: dict[tuple[str | None, str], list[tuple[tuple[int, float], bool]]] = {}
+    for bar, measure in enumerate(pieces[1::2]):
+        for tag, text in re.findall(r"(<dynam\b[^>]*\btstamp=[^>]*>)(.*?)</dynam>", measure, flags=re.S):
+            dynamics.setdefault(_side(tag), []).append(((bar, float(_attribute(tag, "tstamp"))), bool(_LOUDNESS.match(text))))
+
+    barlines = _barlines(pieces)
+
+    def shorten(bar: int, tag: str) -> str:
+        span = _span(bar, tag)
+        if not span:
             return tag
-        inside = [beat for s, beat in dynamics if s == staff.group(1) and float(begin.group(1)) < beat < float(finish.group(1))]
+        begin, finish = span
+        inside = [at for at, loudness in dynamics.get(_side(tag), [])
+                  if begin < at < finish and (loudness or at[0] == finish[0] == bar)]
         if not inside:
             return tag
-        return tag.replace(finish.group(0), f'tstamp2="0m+{min(inside):g}"')
+        stop, beat = min(inside)
+        return _ending_at(bar, tag, (stop - 1, barlines[stop - 1]) if beat == 1 and stop > bar and barlines[stop - 1] > 1 else (stop, beat))
 
-    return re.sub(r"<hairpin\b[^>]*/>", shorten, text)
+    for bar, measure in enumerate(pieces[1::2]):
+        pieces[2 * bar + 1] = re.sub(r'<hairpin\b[^>]*/>|<(?:dir|dynam)\b[^>]*\bextender="true"[^>]*>', lambda mark: shorten(bar, mark.group(0)), measure)
+    return "".join(pieces)
 
 
 def _join_words_to_dynamics(measure: re.Match) -> str:
@@ -832,27 +919,62 @@ def _unalign_crowded_dynamics(measure: re.Match) -> str:
     return text
 
 
+@dataclass
+class Hairpin:
+    begin: tuple[int, float]
+    finish: tuple[int, float]
+    bar: int
+    tag: str
+    doubled: bool = False
+
+    @property
+    def redrawn(self) -> str:
+        begins = re.sub(r'\btstamp="[^"]*"', f'tstamp="{self.begin[1]:g}"', self.tag)
+        return "" if self.doubled else _ending_at(self.begin[0], begins, self.finish)
+
+
 def _separate_hairpins(mei: str) -> str:
-    measures = re.findall(r"<measure\b.*?</measure>", mei, flags=re.S)
-    starts = {
-        (position, staff, float(beat))
-        for position, measure in enumerate(measures)
-        for staff, beat in re.findall(r'<hairpin\b(?=[^>]*\bstaff="(\d+)")(?=[^>]*\btstamp="([\d.]+)")', measure)
-    }
+    pieces = _MEASURE.split(mei)
+    sides: dict[tuple[str | None, str], list[Hairpin]] = {}
+    for bar, measure in enumerate(pieces[1::2]):
+        for tag in re.findall(r"<hairpin\b[^>]*/>", measure):
+            if span := _span(bar, tag):
+                sides.setdefault(_side(tag), []).append(Hairpin(*span, bar, tag))
+    barlines = _barlines(pieces)
+    for hairpins in sides.values():
+        _spread_hairpins(hairpins, barlines)
+        for hairpin in hairpins:
+            written, drawn = 2 * hairpin.bar + 1, 2 * hairpin.begin[0] + 1
+            if written == drawn:
+                pieces[written] = pieces[written].replace(hairpin.tag, hairpin.redrawn, 1)
+            else:
+                pieces[written] = pieces[written].replace(hairpin.tag, "", 1)
+                pieces[drawn] = pieces[drawn].replace("</measure>", hairpin.redrawn + "</measure>")
+    return "".join(pieces)
 
-    def shorten(position: int, tag: str) -> str:
-        staff = re.search(r'\bstaff="(\d+)"', tag)
-        finish = re.search(r'\btstamp2="(\d+)m\+([\d.]+)"', tag)
-        if not staff or not finish:
-            return tag
-        bars, beat = int(finish.group(1)), float(finish.group(2))
-        if (position + bars, staff.group(1), beat) not in starts or beat - 0.5 < 1:
-            return tag
-        return tag.replace(finish.group(0), f'tstamp2="{bars}m+{beat - 0.5:g}"')
 
-    for position, measure in enumerate(measures):
-        mei = mei.replace(measure, re.sub(r"<hairpin\b[^>]*/>", lambda m: shorten(position, m.group(0)), measure), 1)
-    return mei
+def _spread_hairpins(hairpins: list[Hairpin], barlines: list[float]) -> None:
+    hairpins.sort(key=lambda hairpin: (hairpin.begin, hairpin.finish, _attribute(hairpin.tag, "form") != "cres"))
+    for first, second in zip(hairpins, hairpins[1:]):
+        if first.begin == second.begin:
+            if _attribute(first.tag, "form") == _attribute(second.tag, "form"):
+                first.doubled = True
+            else:
+                second.begin = first.finish = _middle(first, barlines) if first.finish == second.finish else first.finish
+    drawn = sorted((hairpin for hairpin in hairpins if not hairpin.doubled), key=lambda hairpin: (hairpin.begin, hairpin.finish))
+    for first, second in zip(drawn, drawn[1:]):
+        bar, beat = second.begin
+        room = beat - (first.begin[1] if first.begin[0] == bar else 1)
+        gap = min(0.5, room / 2) if first.begin[0] == bar else 0.5 if room >= 0.5 else 0
+        if first.finish > (bar, beat - gap):
+            first.finish = bar, beat - gap
+
+
+def _middle(hairpin: Hairpin, barlines: list[float]) -> tuple[int, float]:
+    (bar, beat), (last_bar, last_beat) = hairpin.begin, hairpin.finish
+    if last_bar == bar + 1 and last_beat == 1:
+        last_bar, last_beat = bar, max(barlines[bar], beat)
+    return (bar, (beat + last_beat) / 2) if bar == last_bar else ((bar + last_bar + 1) // 2, 1.0)
 
 
 def _drop_doubled_notes(mei: str) -> str:
@@ -942,18 +1064,33 @@ def _spread_ties(mei: str) -> str:
         for match in re.finditer(r'<(chord|note)\b[^>]*\bstaff="(\d+)"(?:[^>]*/>|.*?</\1>)', mei, flags=re.S)
         for id in re.findall(r'xml:id="([^"]+)"', match.group(0))
     }
+    sounding: dict[tuple[int, int], list[Event]] = {}
+    for event in events.values():
+        sounding.setdefault((event.measure, drawn_on.get(event.id, event.staff)), []).append(event)
     groups: dict[tuple, list[tuple[int, str]]] = {}
+    below_a_voice = []
     for tie, first in re.findall(r'<tie\b(?![^>]*curvedir)[^>]*xml:id="([^"]+)"[^>]*startid="#([^"]+)"', mei):
         if first in events:
             note = events[first]
-            groups.setdefault((note.measure, drawn_on.get(first, note.staff), note.onset), []).append((midi(note.pitch), tie))
+            staff = drawn_on.get(first, note.staff)
+            if _is_below_a_voice(note, sounding[note.measure, staff]):
+                below_a_voice.append(tie)
+            groups.setdefault((note.measure, staff, note.onset), []).append((midi(note.pitch), tie))
+    sides = {}
     for ties in groups.values():
         if len(ties) < 2:
             continue
         ties.sort()
-        for (_, tie), side in ((ties[0], "below"), (ties[-1], "above")):
-            mei = mei.replace(f'<tie xml:id="{tie}"', f'<tie xml:id="{tie}" curvedir="{side}"', 1)
+        sides |= {ties[0][1]: "below", ties[-1][1]: "above"}
+    for tie, side in (sides | dict.fromkeys(below_a_voice, "below")).items():
+        mei = mei.replace(f'<tie xml:id="{tie}"', f'<tie xml:id="{tie}" curvedir="{side}"', 1)
     return mei
+
+
+def _is_below_a_voice(note: Event, on_staff: list[Event]) -> bool:
+    top = max((midi(e.pitch), -e.layer) for e in on_staff if e.layer == note.layer and e.onset == note.onset)
+    others = [(midi(e.pitch), -e.layer) for e in on_staff if e.layer != note.layer and e.onset <= note.onset + note.duration and note.onset < e.onset + e.duration]
+    return bool(others) and min(others) > top
 
 
 def _slurs_to_chords(mei: str) -> str:

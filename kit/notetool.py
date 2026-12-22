@@ -32,7 +32,9 @@ WIDE_BOX = 'is much wider than most bars on this page: it may hold more than one
 def flat(g, k):
     k |= 1
     bg = cv2.blur(cv2.morphologyEx(g, cv2.MORPH_CLOSE, np.ones((k, k), np.uint8)), (k, k))
-    return np.clip(g.astype(np.float32) / np.maximum(bg, 1), 0, 1)
+    light = g.astype(np.float32)
+    light /= np.maximum(bg, 1)
+    return np.clip(light, 0, 1, out=light)
 
 
 def line_fives(ink):
@@ -59,17 +61,21 @@ def find_staves(ink, sp):
     col, m, d = line_fives(ink)
     keep = abs(d - sp) < 0.2 * sp
     col, m = col[keep], m[:, keep]
-    tracks = []
-    def miss(t, i):
-        a, b = t[-1], t[max(0, len(t) - 80)]
-        return abs(m[0, i] - m[0, a] - (m[0, a] - m[0, b]) / max(col[a] - col[b], 40) * (col[i] - col[a]))
-
-    for i in range(len(col)):
-        t = min(tracks, key=lambda t: miss(t, i), default=None)
-        if t is None or miss(t, i) >= 0.4 * sp:
+    tracks, ends = [], []
+    xs, ys = col.tolist(), m[0].tolist()
+    for i, (x, y) in enumerate(zip(xs, ys)):
+        misses = [abs(y - end_y - slope * (x - end_x)) for end_x, end_y, slope in ends]
+        miss = min(misses, default=np.inf)
+        if miss >= 0.4 * sp:
             tracks.append([i])
-        elif col[i] > col[t[-1]]:
+            ends.append((x, y, 0.0))
+            continue
+        nearest = misses.index(miss)
+        if x > ends[nearest][0]:
+            t = tracks[nearest]
             t.append(i)
+            b = t[max(0, len(t) - 80)]
+            ends[nearest] = x, y, (y - ys[b]) / max(x - xs[b], 40)
     most = max((len(t) for t in tracks), default=0)
     kept = []
     for t in sorted(tracks, key=len, reverse=True):
@@ -224,7 +230,7 @@ def bar_lines(wide, wider, blobs, staves, sp):
     return [int(np.mean(g)) for g in groups]
 
 
-def analyse(path):
+def analyse(path, with_bar_lines=True):
     g = cv2.imread(path, 0)
     if g is None:
         raise SystemExit(f'cannot read image {path}')
@@ -251,11 +257,11 @@ def analyse(path):
         systems.append([staves[0]])
         for a, b in zip(staves, staves[1:]):
             lo, hi = max(min(a['x0'], b['x0']) - int(2 * sp * z), 0), min(a['x1'], b['x1']) + k
-            joined = max(vfrac(wide, a['L'][4], b['L'][0], sh, a['L'][4])[lo:hi].max() for sh in SHEARS) >= 0.9
+            joined = any(vfrac(wide, a['L'][4], b['L'][0], sh, a['L'][4])[lo:hi].max() >= 0.9 for sh in SHEARS)
             systems[-1].append(b) if joined else systems.append([b])
     out, H = [], g.shape[0]
     for st in systems:
-        lines = [x // z for x in bar_lines(wide, wider, blobs, st, sp * z)]
+        lines = [x // z for x in bar_lines(wide, wider, blobs, st, sp * z)] if with_bar_lines else []
         for s in st:
             s.update(x0=s['x0'] // z, x1=s['x1'] // z, L=(s['L'][:, ::z] + 0.5) / z - 0.5)
         x0, x1 = min(s['x0'] for s in st), max(s['x1'] for s in st)
@@ -335,6 +341,14 @@ def rectify(img, sy, scale, xa, xb):
     return np.clip(R, 0, 1), xs, my, [t + 4 * scale for t in tops]
 
 
+STRETCH_SAMPLES = 3
+HEAD_OVAL = (23, 17)
+SAMPLE_GAP = 0.75
+FIT_SPAN = 1
+SLOPE_LEAST, SLOPE_MOST = 0.8, 1.25
+FIT_REACH = 1
+
+
 def ledger_steps(ink, cx, out, edge, sign):
     rows = (edge + sign * np.arange(8, 10 * out + 7)).astype(int)
     rows = rows[(rows >= 0) & (rows < len(ink))]
@@ -347,19 +361,43 @@ def ledger_steps(ink, cx, out, edge, sign):
         return 2 * len(lines) + (10 * out - lines[-1]) / 10
 
 
+def _one_oval_covers(whole, p, q):
+    a, b = HEAD_OVAL[0] / 2, HEAD_OVAL[1] / 2
+    (x1, y1), (x2, y2) = (p['x'] / 2, p['y'] / 2), (q['x'] / 2, q['y'] / 2)
+    if abs(x1 - x2) >= 2 * a or abs(y1 - y2) >= 2 * b:
+        return False
+    ys, xs = np.mgrid[int(max(y1, y2) - b):int(min(y1, y2) + b) + 1, int(max(x1, x2) - a):int(min(x1, x2) + a) + 1]
+    inside = (((xs - x1) / a) ** 2 + ((ys - y1) / b) ** 2 <= 1) & (((xs - x2) / a) ** 2 + ((ys - y2) / b) ** 2 <= 1)
+    inside &= (ys >= 0) & (ys < whole.shape[0]) & (xs >= 0) & (xs < whole.shape[1])
+    return bool(whole[ys[inside], xs[inside]].any())
+
+
+def _one_per_head(heads, whole):
+    kept = []
+    for h in heads:
+        twin = next((o for o in kept if o['shape'][0] == h['shape'][0] and o['shape'][1] != h['shape'][1] and _one_oval_covers(whole, o, h)), None)
+        if twin:
+            twin['step'] = (twin['step'] + h['step']) / 2
+        else:
+            kept.append(h)
+    return kept
+
+
 def find_heads(R, bottoms):
     s = S // 2
     small = cv2.resize(R, None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA)
     ink = (small < 0.65).astype(np.uint8)
     core = cv2.erode(ink, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 11)))
+    whole = cv2.erode(ink, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, HEAD_OVAL))
     stems = cv2.morphologyEx((small < 0.85).astype(np.uint8), cv2.MORPH_OPEN, np.ones((30, 1), np.uint8))
     n, lab, stat, _ = cv2.connectedComponentsWithStats(core)
     heads, usual = [], np.median([a for _, _, w, h, a in stat[1:] if 8 <= h <= 20 and w <= 24] or [0])
+    stretch = {}
     for k, (x, y, w, h, area) in enumerate(stat[1:], 1):
         if h < 8 or w > 44 or w > 24 and h < 18 or h <= 20 and area < 0.7 * usual:
             continue
         blob = lab[y:y + h, x:x + w] == k
-        for band in np.array_split(np.arange(w), 1 if w <= 24 else 2):
+        for side, band in enumerate(np.array_split(np.arange(w), 1 if w <= 24 else 2)):
             part = blob[:, band]
             inked = np.nonzero(part.any(1))[0]
             for rows in np.array_split(inked, max(1, round((len(inked) - 12) / 20) + 1)):
@@ -371,8 +409,18 @@ def find_heads(R, bottoms):
                     out = step - 8 if step > 4 else -step
                     seen = ledger_steps(ink, int(cx), out, bottoms[j] / 2 - (4 * s if step > 4 else 0), -1 if step > 4 else 1) if out > 1.5 else None
                     counted = seen is not None and abs(seen - out) < 1.3
-                    out = seen if counted else out
-                    heads.append(dict(x=2 * cx, y=2 * cy, staff=j, step=8 + out if step > 4 else -out, loose=out > 1.5 and not counted))
+                    if counted and abs(seen - out) < SAMPLE_GAP:
+                        stretch.setdefault((j, step > 4), []).append((out, seen))
+                    heads.append(dict(x=2 * cx, y=2 * cy, staff=j, step=8 + (seen if counted else out) if step > 4 else -(seen if counted else out),
+                                      loose=out > 1.5 and not counted, out=out, above=step > 4, shape=(k, side)))
+    fits = {side: (min(o for o, _ in found), max(o for o, _ in found), np.polyfit(*zip(*found), 1)) for side, found in stretch.items()
+            if len(found) >= STRETCH_SAMPLES and np.ptp([o for o, _ in found]) >= FIT_SPAN}
+    for h in heads:
+        lo, hi, (scale, shift) = fits.get((h['staff'], h['above']), (0, 0, (0, 0)))
+        if h['loose'] and lo - FIT_REACH <= h['out'] <= hi + FIT_REACH and SLOPE_LEAST <= scale <= SLOPE_MOST:
+            out = h['out'] * scale + shift
+            h['step'] = 8 + out if h['above'] else -out
+    heads = _one_per_head(heads, whole)
     for h in heads:
         r = round(h['step'])
         near = any(o is not h and np.hypot(o['x'] - h['x'], o['y'] - h['y']) < 1.3 * S for o in heads)
@@ -418,7 +466,7 @@ def key_signs(img, sy, j):
             signs.append(('#', pair[0]))
             k += 2
             continue
-        right = bare[y:y + h, x + w + 2:x + w + int(0.7 * S)]
+        right = bare[y:y + h, x + w + 2:min(x + w + int(0.7 * S), pair[0] - 1 if pair else len(bare[0]))]
         upper, lower = right[:h // 3].mean(), right[-(h // 3):].mean()
         if not (lower > 0.15 and upper < 0.5 * lower):
             break

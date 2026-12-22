@@ -33,10 +33,10 @@ from engine import printed_numbers, text, tint, verovio_workers
 from engine.errors import UserError
 from engine.lengths import one_division
 from engine.line_signs import positions_under_a_sign_of_one_line
-from engine.missing_staves import positions_before_left_out_lines, positions_without_a_staff, printed_staves, read_staves
+from engine.missing_staves import lines_left_out, positions_before_left_out_lines, positions_without_a_staff, printed_staves, read_staves
 from engine.overlay import S, Box, PageLayout
 from engine.render import NUMBERED_AS_PRINTED, Engraving, ScoreError, load_toolkit, read_by_homr, score_index, xml_text
-from engine.score import GUESSED_TIME, NOTE_TYPE_LENGTH, TOLERANCE, ScoreIndex, bar_length, musicxml_meter
+from engine.score import CARRIED_TIME, GUESSED_TIME, NOTE_TYPE_LENGTH, TOLERANCE, ScoreIndex, bar_length, musicxml_meter
 from engine.triplets import infer_triplets
 from engine.tuplet_rests import infer_tuplet_rests
 
@@ -561,8 +561,13 @@ def staves_printed_on(data: bytes, *numbers: int) -> list[dict | None] | None:
     return _drawn_apart(printed_staves, data, *numbers)
 
 
+def lines_not_read(pages: list[tuple[Path, list[list[float]]]]) -> list[list[int]]:
+    return _drawn_apart(lines_left_out, json.dumps([(str(picture), lines) for picture, lines in pages]).encode()) or []
+
+
 def _drawn_apart(work, data: bytes, *numbers: int):
-    command = [sys.executable, "-c", f"from engine import read_pdf; read_pdf.answer(read_pdf.{work.__name__})", *map(str, numbers)]
+    command = [sys.executable, "-c", f"import json, sys; from {work.__module__} import {work.__name__} as work; "
+               "print(json.dumps(work(sys.stdin.buffer.read(), *map(int, sys.argv[1:]))))", *map(str, numbers)]
     try:
         answered = subprocess.run(command, input=data, stdout=subprocess.PIPE, timeout=STAFF_CHECK_SECONDS, check=True,
                                   cwd=Path(__file__).parent.parent)
@@ -570,10 +575,6 @@ def _drawn_apart(work, data: bytes, *numbers: int):
     except (subprocess.SubprocessError, OSError, ValueError) as error:
         log.warning("Staves not looked for: %s", type(error).__name__)
         return None
-
-
-def answer(work) -> None:
-    print(json.dumps(work(sys.stdin.buffer.read(), *map(int, sys.argv[1:]))))
 
 
 def has_staves(page) -> bool:
@@ -1619,7 +1620,7 @@ def _drop_restated_signs(part: ET.Element) -> None:
         for measure in part.iter("measure"):
             for attributes in measure.findall("attributes"):
                 for sign in attributes.findall(tag):
-                    state = [(child.tag, child.text) for child in sign]
+                    state = _meaning(sign)
                     staff = sign.get("number", "1" if tag == "clef" else None)
                     if staff is None:
                         restated = whole == state and all(other == state for other in per_staff.values())
@@ -1627,7 +1628,14 @@ def _drop_restated_signs(part: ET.Element) -> None:
                     else:
                         restated = per_staff.get(staff, whole) == state
                         per_staff[staff] = state
-                    if restated:
+                    if restated and (tag != "time" or sign.get("id", "").startswith(CARRIED_TIME)):
                         attributes.remove(sign)
                 if len(attributes) == 0:
                     measure.remove(attributes)
+
+
+def _meaning(sign: ET.Element, ignored: tuple = ("number", "id")) -> tuple:
+    return (sign.tag, (sign.text or "").strip(), sorted((name, value) for name, value in sign.attrib.items() if name not in ignored),
+            [_meaning(child, ()) for child in sign])
+
+
