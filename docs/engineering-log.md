@@ -7388,6 +7388,33 @@ The build-up has two causes:
 
 **Last review of the second round (same day).** Two faults in the new upbeat step, each with a test that failed first. (1) Bars were matched across parts by their count on the page, so after a missed bar line two unrelated short bars could confirm each other (a piano that missed a bar line and a voice: both short bars lost their doubt). When the parts of a page do not have the same number of bars, no short bar at an edge is trusted now; bars are not matched by place. (2) A part that only rests in the bar is no evidence: a voice with a whole-bar rest beside a piano upbeat no longer makes the upbeat doubted, and a rest no longer confirms one. Read again with the real scan reader: the trio keeps bar 1 shaded; of the three Mendelssohn quartet scans two are unchanged, and in the finale the upbeat bar is shaded now (33 to 34 of 127 bars), because one part of page 1 was read with fewer bars than the others. That bar was read right: the price of (1) is a true upbeat shaded on any page where a part loses a bar line. `tests/test_read_homr.py` with the scan reader, this PC: 131 passed. **Known limits, left by the architect as too small:** our own breaks can still hold a line whose bars need up to about 1.235 pages, a little over the 1.2 the check allows, because the target of our breaks counts the clef and key at a line's start and may be raised by an engraved line of up to 1.2 pages; the printed page is also a little narrower than the card the check measures. And when two labels stand one above the other between the same staves, the gap left in the bar line depends on which is drawn first: one order starts the line again 5 units under the lower label instead of 55. Each label also looks through every bar line of the page (65 ms for 2,000 labels on a card of 21 bars; no slow long score was found). The scan reader's version is still `a10`: readings stored under `a10` by an earlier commit of this branch, if it ran anywhere, would be reused without the upbeat step. **NOT RUN after the last fix:** pc1 (the architect's full suite is running there), the compare tool (the fix touches only the scan reader's length step, which that tool does not run).
 
+### 347. Scans: pages and staves read side by side (2026-12-21, branch `fifteen-opus`, nothing deployed)
+
+**Question (owner):** can a scan be read in 15 seconds a page or less, from file to answer, on the server as it is, without losing accuracy? Live: 132 s for 4 pages, 69 s for 2.
+
+**Answer: not with this change alone.** Worked out for the server, not measured there: 17 to 23 s a page for 4 pages, 19 to 22 for 2, about 16 for one.
+
+**Where the time went** (this PC, 4 processors, K. 545 scan, 4 pages, 65 s in the scan reader): writing down the symbols one by one 25 s, finding staves and note heads 15, looking at each staff 7.5, straightening the staff pictures 5.5, the rest 12. Each model split its work over 4 threads, which wastes most of them: finding staves in 16 tiles took 3.9 processor seconds that way and 2.3 with four tiles side by side.
+
+**Change.** Two pages are prepared at a time and all staves are read side by side, each model on one processor (`engine/homr_read.py`, `engine/homr_staffs.py`). The part that writes the symbols copied everything it remembers of a staff, about 40 MB, for every symbol; `server/homr_decoder_in_place.py` rewrites that model when the image is built so that it adds to the memory in place: the same scores, half the time. Finding which triangle a point of a staff picture is in, one point at a time, is now one calculation. Page pictures are saved with less packing (same pixels).
+
+| This PC, 4 processors | before | after |
+|---|---|---|
+| K. 545, 4 pages, scan reader | 62.4 s | 31.5 s |
+| Chopin op. 67, 2 pages, scan reader | 33.8 s | 17.8 s |
+| Bartok op. 6 no. 4, 1 page, scan reader | 11.2 s | 7.4 s |
+| K. 545 on 2 processors | 63.6 s | 40.1 s |
+| Highest memory, 4 pages | 1.8 GB | 2.4 GB |
+
+**Found on the way: a page could be read otherwise after another page than alone, before this change too.** homr fits an ellipse to each note head; for a degenerate shape OpenCV nudges the points at random, and its random state went on from page to page. Pleyel's quartet B. 309, second movement, cello, page 2: a few notes and the bar count differ. Each page now starts from the same state, so it is read as it was when read alone. Side by side, pages would otherwise have depended on which thread took them. No page of the scans in `tests/data` shows it, so there is no test for it.
+
+**Accuracy, old reader against new on the same PC.** 68 of 83 scans with correct scores (193 pages) were read with the version before that last repair: the notes, lengths, accidentals, clefs, time signatures and certainties are the same on every page but one, Pleyel page 2 above. That scan has 130 of 269 bars right against 131, and 24 wrong bars unshaded in both. Three pages have one note's position a pixel off, from rounding, and one Liszt page a measured note head of 19.4 against 19.3. With the repair, 27 scans were read again: no note differs. Pages 3 and 4 of the other scans were not read again with the repair, and 15 scans were not read at all. Preparing one page at a time and leaving the random state alone gives the old reading of the Pleyel scan exactly; K. 545 then took 40 s instead of 36 in one run.
+
+**Tried and left.** Another engine for the same models: 5% faster at finding staves, 15% at looking at a staff, 184 MB more. The staff-finding model in 8 bits: twice as fast, but on 5 pages 2 had notes read otherwise. Eight processors: no faster on this PC (26 and 37 s against 29 and 30).
+
+**Checks.** `tests/test_read_homr.py`, `tests/test_pictures.py` and `tests/test_scan_size.py` with the scan reader and the PDF reader (sma8), this PC, before the last repair: 203 passed; three tests of real scans after it: passed. `tests/test_awkward.py`: 413 passed. NOT RUN: the full suite (stopped at two thirds, no result), the image build with the new step, anything on the server, a review by another model.
+
+
 ## Reproducing
 
 ```bash
