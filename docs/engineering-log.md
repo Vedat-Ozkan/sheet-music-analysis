@@ -7581,6 +7581,8 @@ That is 27 to 34 s a page for 2 and 4 pages, not 17 to 23. In the 256 s reading 
 
 **On the closed test server (2026-12-22, 870a6b4, no traffic).** The image was built with both new steps; the decoder check read the 134 signs of its staff alike. One scan of a page (Chopin op. 67) was read there and drawn as a clean copy and as an analysis of bars 1 to 8, and a quartet as a clean piano version: every download answered, the pages were looked at beside the scan, the doubtful bars were shaded on the card and named at the foot of the clean PDF and picture, an empty analysis was refused with the question, and the sentence about the MusicXML and MIDI files stood on the piano version only. NOT RUN: a real chat in Claude or ChatGPT.
 
+**Output compared, same branch and day.** `tools/diff_check.py --base combined-release all` on this PC: 385 inputs, 0 changed, no errors, the 28 drawings included. It does not run the scan reader; the 83 scans above cover that.
+
 ## Reproducing
 
 ```bash
