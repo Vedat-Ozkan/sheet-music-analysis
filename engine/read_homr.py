@@ -17,7 +17,6 @@ from pathlib import Path
 from statistics import median
 
 from engine import read_pdf as ours
-from engine.missing_staves import lines_read_before_each_left_out
 from engine.read_pdf import PdfReading
 from engine.render import HOMR_READING, score_index
 
@@ -74,22 +73,26 @@ def read_pdf(data: bytes, homr: str = HOMR, audiveris: str = ours.AUDIVERIS) -> 
 
 
 def _read_scan(data: bytes, homr: str, passes: list[dict], audiveris: str = ours.AUDIVERIS) -> PdfReading:
+    with tempfile.TemporaryDirectory(prefix="read_homr_") as work:
+        return _read_scan_in(work, data, homr, passes, audiveris)
+
+
+def _read_scan_in(work: str, data: bytes, homr: str, passes: list[dict], audiveris: str) -> PdfReading:
     deadline = time.monotonic() + HOMR_SECONDS
     pdf = ours.open_pdf(data)
-    with tempfile.TemporaryDirectory(prefix="read_homr_") as work:
-        source = Path(work) / "score.pdf"
-        source.write_bytes(data)
-        env = {"PATH": os.defpath, "HOME": work}
-        drawn = subprocess.run([homr, "-I", str(RENDER_PAGES), str(source), work, str(PAGE_WIDTH), str(ours.MOST_DRAWN_PIXELS), str(TOO_TALL)],
-                               env=env, capture_output=True, timeout=HOMR_SECONDS)
-        if drawn.returncode == TOO_TALL:
-            raise HomrFailed(drawn.stderr.decode(errors="replace").strip())
-        drawn.check_returncode()
-        images = {number: Path(work) / f"page-{number}.png" for number in range(1, len(pdf.pages) + 1)}
-        records = _read_images(homr, images, env, deadline)
-        passes += records
-        read = {record["page"]: ET.fromstring(images[record["page"]].with_suffix(".musicxml").read_bytes(), parser=_with_comments())
-                for record in records if record["outcome"] == "done"}
+    source = Path(work) / "score.pdf"
+    source.write_bytes(data)
+    env = {"PATH": os.defpath, "HOME": work}
+    drawn = subprocess.run([homr, "-I", str(RENDER_PAGES), str(source), work, str(PAGE_WIDTH), str(ours.MOST_DRAWN_PIXELS), str(TOO_TALL)],
+                           env=env, capture_output=True, timeout=HOMR_SECONDS)
+    if drawn.returncode == TOO_TALL:
+        raise HomrFailed(drawn.stderr.decode(errors="replace").strip())
+    drawn.check_returncode()
+    images = {number: Path(work) / f"page-{number}.png" for number in range(1, len(pdf.pages) + 1)}
+    records = _read_images(homr, images, env, deadline)
+    passes += records
+    read = {record["page"]: ET.fromstring(images[record["page"]].with_suffix(".musicxml").read_bytes(), parser=_with_comments())
+            for record in records if record["outcome"] == "done"}
     if not read:
         crashed = any(record["outcome"] == "crashed" for record in records)
         raise (HomrCrashed if crashed else HomrFailed)("; ".join(f"page {record['page']}: {record.get('problem', record['outcome'])}" for record in records))
@@ -110,7 +113,7 @@ def _read_scan(data: bytes, homr: str, passes: list[dict], audiveris: str = ours
             with_other_staves.append(number)
     if len(with_other_staves) > len(read):
         raise HomrFailed(f"our reader found other staves on pages {with_other_staves} than homr on the other pages")
-    _mark_lines_left_out(read, {record["page"]: record["lines"] for record in records if "lines" in record}, data)
+    _mark_lines_left_out(read, {record["page"]: record["lines"] for record in records if "lines" in record}, images)
     numbers = {record["page"]: record.get("printed_numbers", []) for record in records}
     musicxml = joined_pages([page for _, page in sorted(read.items())], [numbers[number] for number in sorted(read)])
     if ours.guessed_times(ET.fromstring(musicxml)):
@@ -119,12 +122,12 @@ def _read_scan(data: bytes, homr: str, passes: list[dict], audiveris: str = ours
                       low_resolution=spacing is not None and spacing < SHARP_SCAN_SPACING)
 
 
-def _mark_lines_left_out(read: dict[int, ET.Element], lines_read: dict[int, list[list[float]]], data: bytes) -> None:
-    for number, printed in zip(lines_read, ours.staves_printed_on(data, *lines_read) or []):
+def _mark_lines_left_out(read: dict[int, ET.Element], lines_read: dict[int, list[list[float]]], images: dict[int, Path]) -> None:
+    for number, left_out in zip(lines_read, ours.lines_not_read([(images[number], lines) for number, lines in lines_read.items()])):
         bars = _lines_of_music(read[number].find("part"))
-        if not printed or len(bars) != len(lines_read[number]):
+        if len(bars) != len(lines_read[number]):
             continue
-        for place, lines_before in enumerate(lines_read_before_each_left_out(printed, lines_read[number])):
+        for place, lines_before in enumerate(left_out):
             mark, bar = (ours.UNREAD_LINE_AFTER, bars[lines_before - 1][-1]) if lines_before else (ours.UNREAD_LINE_BEFORE, bars[0][0])
             ET.SubElement(bar, "bookmark", id=f"{mark}-{number}-{place}")
 

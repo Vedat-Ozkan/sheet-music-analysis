@@ -10,6 +10,7 @@ import time
 import xml.etree.ElementTree as ET
 from collections import Counter, defaultdict
 from pathlib import Path
+from types import SimpleNamespace
 
 import anyio
 import pikepdf
@@ -949,15 +950,63 @@ def test_printed_lines_the_scan_reader_missed_are_found_by_their_place(printed, 
     assert lines_read_before_each_left_out(printed, read) == left_out
 
 
-def test_lines_the_scan_reader_missed_are_told_with_their_place(monkeypatch):
-    read = {1: page(PICKUP)}
-    lines = read_homr._lines_of_music(read[1].find("part"))
-    tops = [100 * place for place in range(1, len(lines) + 3)]
-    monkeypatch.setattr(pdf_reader, "staves_printed_on", lambda data, *pages: [printed_at(*tops)])
-    read_homr._mark_lines_left_out(read, {1: [[top / 1000] for top in (tops[0], *tops[3:])]}, b"")
-    score = joined_pages([read[1]])
-    last = score_index(score).measures[len(lines[0]) - 1].printed
-    assert f"2 whole lines of music printed after bar {last} in your copy were not read, so that music is left out." in pdf_reader.notice(score, True, [])
+LINES_OF_PAGE_1 = [[0.1114, 0.178], [0.2665, 0.3283], [0.4132, 0.4754], [0.5603, 0.619], [0.7058, 0.7692], [0.8565, 0.9203]]
+READS_ONLY_PAGE_1 = """#!{python}
+import json, os, shutil, sys
+script, arguments = sys.argv[2], sys.argv[3:]
+if script.endswith("homr_pages.py"):
+    os.execv({python!r}, [{python!r}, *sys.argv[2:]])
+shutil.copy({read!r}, arguments[1].replace(".png", ".musicxml"))
+print(json.dumps({{"image": arguments[1], "outcome": "done", "lines": {lines}}}))
+print(json.dumps({{"image": arguments[2], "outcome": "failed"}}))
+"""
+
+
+def checks_run_out_of_time(monkeypatch, looking_at: int, clock: list[float]) -> None:
+    check = pdf_reader._drawn_apart
+
+    def checked(work, data, *numbers):
+        if looking_at not in numbers and f"page-{looking_at}.png".encode() not in data:
+            return check(work, data, *numbers)
+        clock[0] += pdf_reader.STAFF_CHECK_SECONDS
+        return None
+
+    monkeypatch.setattr(pdf_reader, "_drawn_apart", checked)
+
+
+@pytest.mark.parametrize("hidden", [0, 2], ids=["all-read", "two-lines-missed"])
+def test_lines_missed_on_a_page_are_told_when_the_next_page_fails(tmp_path, monkeypatch, hidden):
+    score = ET.parse(PAGES / "chopin-op67-joseffy-p1.musicxml")
+    part = score.find("part")
+    lines = read_homr._lines_of_music(part)
+    for bar in sum(lines[2:2 + hidden], []):
+        part.remove(bar)
+    score.write(tmp_path / "read.musicxml")
+    stand_in = tmp_path / "homr"
+    stand_in.write_text(READS_ONLY_PAGE_1.format(python=sys.executable, read=str(tmp_path / "read.musicxml"),
+                                                 lines=LINES_OF_PAGE_1[:2] + LINES_OF_PAGE_1[2 + hidden:]))
+    stand_in.chmod(0o755)
+
+    def nothing(*args, **kwargs):
+        raise pdf_reader.ReadError(pdf_reader.NOTHING_READ, [{"outcome": "no music", "problems": ["no staff lines found"]}])
+
+    monkeypatch.setattr(pdf_reader, "read_pdf", nothing)
+    checks_run_out_of_time(monkeypatch, 2, [0.0])
+    reading = read_homr._read_scan((DATA / "chopin-op67-joseffy-two-mazurkas-scan.pdf").read_bytes(), str(stand_in), [])
+    last = score_index(reading.musicxml).measures[len(lines[0] + lines[1]) - 1].printed
+    told = f"2 whole lines of music printed after bar {last} in your copy were not read, so that music is left out."
+    assert reading.skipped == [2] and (told in pdf_reader.notice(reading.musicxml, True, [2])) == bool(hidden)
+
+
+@pytest.mark.parametrize("faulty_pages, left", [((1, 2, 3), pdf_reader.TIMEOUT), ((2,), read_homr.HOMR_SECONDS - pdf_reader.STAFF_CHECK_SECONDS)],
+                         ids=["no-page-read", "one-page-not-read"])
+def test_no_check_takes_time_from_our_reader_before_it_is_needed(tmp_path, monkeypatch, faulty_pages, left):
+    clock, given = [0.0], []
+    monkeypatch.setattr(read_homr, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    checks_run_out_of_time(monkeypatch, 1, clock)
+    monkeypatch.setattr(pdf_reader, "read_pdf", lambda *args, seconds: given.append(seconds) or pdf_reader.PdfReading(READING, 3, True))
+    read_homr.read_pdf(THREE_PAGES, homr_with_a_fault(tmp_path, 'record["outcome"] = "crashed"', faulty_pages))
+    assert given[0] == left
 
 
 @with_homr

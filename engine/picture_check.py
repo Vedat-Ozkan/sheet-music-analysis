@@ -107,7 +107,7 @@ def page_image(pdf: bytes, number: int, path: str) -> None:
     import pypdfium2
 
     page = pypdfium2.PdfDocument(pdf)[number - 1]
-    page.render(scale=notetool.PAGE_WIDTH / page.get_width()).to_pil().convert("RGB").save(path)
+    page.render(scale=notetool.PAGE_WIDTH / page.get_width()).to_pil().convert("RGB").save(path, compress_level=1)
 
 
 def measure_page(pdf: bytes, number: int) -> list[dict]:
