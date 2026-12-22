@@ -7577,6 +7577,8 @@ That is 27 to 34 s a page for 2 and 4 pages, not 17 to 23. In the 256 s reading 
 
 **The same scan can be shaded differently by one bar on another machine.** This version shaded 10 bars of K. 545 and 17 of op. 67 on one machine, 11 and 16 on the next. The test deploy before the speed fixes gave 10 and 17, the combined release 11 and 16 every time. Probably a bar at the limit of certainty that falls on either side with the processor's rounding; not proven, and which bars they are was not looked up. The number of bars was the same in all readings.
 
+**Together with the clean copy (347), branch `clean-and-fast`, 2026-12-22.** Full suite with both PDF readers on this PC, two workers, 48 minutes: 5,253 passed, 23 skipped, 11 expected failures, 1 failed. The failed one lists every PDF of the test data and lacked a user's scan added on 20 December; it is listed now and the test passes. The long timing test of the careful reading (about 40 processor minutes) was not run.
+
 ## Reproducing
 
 ```bash
