@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 
 from engine import part_writing, text, tint
 from engine.overlay import ERROR, INK, LABEL_PAD, LABEL_SIZE, LINE, NUMERAL_SIZE, S, Box, PageLayout
+from engine.score import ScoreIndex
 
 PRINT_SIZE = LABEL_SIZE
 SCREEN_SIZE = NUMERAL_SIZE
@@ -61,8 +62,24 @@ def entries(shown: set[tuple[str, str]], printed: bool) -> list[Entry]:
     return result
 
 
-def draw(layouts: list[PageLayout], layout: PageLayout, size: float = PRINT_SIZE, foot: float | None = None) -> bool:
-    pieces = entries(set().union(*(page.shown for page in layouts)), printed=foot is not None)
+def misread(layouts: list[PageLayout], index: ScoreIndex, bars: list[int]) -> str:
+    return may_be_misread(index, tint.bars_on(layouts, index, bars))
+
+
+def may_be_misread(index: ScoreIndex, bars: list[int]) -> str:
+    if not bars:
+        return ""
+    named = text.listed(bars, lambda bar: index.measure(bar).printed)
+    return (f"Bar {named} may have been misread; check it against your own copy." if len(bars) == 1
+            else f"Bars {named} may have been misread; check them against your own copy.")
+
+
+def _pieces(layouts: list[PageLayout], printed: bool, notice: str) -> list[Entry]:
+    return [Entry("", notice)] if notice else entries(set().union(*(page.shown for page in layouts)), printed)
+
+
+def draw(layouts: list[PageLayout], layout: PageLayout, size: float = PRINT_SIZE, foot: float | None = None, notice: str = "") -> bool:
+    pieces = _pieces(layouts, foot is not None, notice)
     if not pieces:
         return False
     over = layout.over
@@ -73,7 +90,7 @@ def draw(layouts: list[PageLayout], layout: PageLayout, size: float = PRINT_SIZE
         last = layout.systems[-1]
         y = max([box.bottom for box in last.content + last.words] + [last.staff_bottom]) + GAP
     else:
-        y = _sheet_bottom(layout) - foot - height(layouts, left, right, size) + size
+        y = _sheet_bottom(layout) - foot - height(layouts, left, right, size, notice) + size
     pen = _Pen(layout, left, right, y, size)
     _write(pen, pieces)
     layout.over = over
@@ -90,8 +107,8 @@ def last_page_with_music(layouts: list[PageLayout]) -> PageLayout:
     return next(layout for layout in reversed(layouts) if layout.systems)
 
 
-def height(layouts: list[PageLayout], left: float, right: float, size: float = PRINT_SIZE) -> float:
-    pieces = entries(set().union(*(page.shown for page in layouts)), printed=True)
+def height(layouts: list[PageLayout], left: float, right: float, size: float = PRINT_SIZE, notice: str = "") -> float:
+    pieces = _pieces(layouts, True, notice)
     if not pieces:
         return 0.0
     pen = _Pen(None, left, right, 0.0, size)
@@ -101,6 +118,9 @@ def height(layouts: list[PageLayout], left: float, right: float, size: float = P
 
 def _write(pen: _Pen, pieces: list[Entry]) -> None:
     for number, entry in enumerate(pieces):
+        if not entry.sample and not entry.codes:
+            pen.keep([[("text", word, INK)] for word in entry.meaning.split()])
+            continue
         lead = [] if number == 0 else [("text", BETWEEN, INK)]
         if entry.sample:
             head = lead + [("sample", entry.sample, INK)]

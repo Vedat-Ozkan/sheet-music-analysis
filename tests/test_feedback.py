@@ -141,17 +141,37 @@ def test_only_chatgpt_lists_the_feedback_tool():
     assert f"at most {app.SUGGESTION_LENGTH} characters" in tool.description
 
 
-def test_the_usage_report_does_not_count_a_feedback_record_as_a_month(tmp_path):
+def test_a_returning_user_is_asked_after_a_clean_copy_too(on_day):
+    clean = {"score_id": "ABC", "measure_range": "1-1", "annotations": {"annotations": []}, "view": "clean"}
+    assert [asked(on_day(day, **clean)) for day in ("2026-12-01", "2026-12-02")] == [False, True]
+
+
+def usage_report(tmp_path, entries: str, objects: str) -> str:
     gcloud = tmp_path / "gcloud"
-    gcloud.write_text("""#!/bin/sh
+    gcloud.write_text(f"""#!/bin/sh
 case "$1" in
-  logging) echo '[]' ;;
-  storage) echo users/abc/2026-11; echo users/abc/2026-12; echo users/abc/feedback; echo users/claude-abc/2026-12 ;;
+  logging) echo '{entries}' ;;
+  storage) {objects} ;;
 esac
 """)
     gcloud.chmod(0o755)
     run = subprocess.run([sys.executable, str(ROOT / "tools/usage_report.py")], capture_output=True, text=True,
                          env={**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"})
     assert run.returncode == 0, run.stderr
-    assert [line for line in run.stdout.splitlines() if "active" in line] == [
+    return run.stdout
+
+
+def test_the_usage_report_counts_a_clean_copy_on_its_own(tmp_path):
+    drawn = {"event": "render_analysis", "platform": "chatgpt", "outcome": "ok", "measure_range": "all"}
+    entries = [{"timestamp": "2026-12-21T10:00:00Z", "jsonPayload": {**drawn, **line}}
+               for line in ({"view": "all"}, {"view": "clean"}, {"view": "clean", "piano": True})]
+    [line] = [line for line in usage_report(tmp_path, json.dumps(entries), "true").splitlines() if line.startswith("2026-12-21")]
+    assert "renders 1  piano 0  clean copies 2  " in line
+    assert "views [all 1]  ranges [all x1]" in line
+
+
+def test_the_usage_report_does_not_count_a_feedback_record_as_a_month(tmp_path):
+    objects = "echo users/abc/2026-11; echo users/abc/2026-12; echo users/abc/feedback; echo users/claude-abc/2026-12"
+    report = usage_report(tmp_path, "[]", objects)
+    assert [line for line in report.splitlines() if "active" in line] == [
         "2026-11  active 1  new 1  returning 0", "2026-12  active 1  new 0  returning 1", "2026-12  active 1  new 1  returning 0"]

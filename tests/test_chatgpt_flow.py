@@ -1,8 +1,11 @@
+import asyncio
 import base64
+import gzip
 import hashlib
 import io
 import json
 import re
+import sys
 import zipfile
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
@@ -13,7 +16,7 @@ import pikepdf
 import pypdfium2
 import pytest
 from mcp.client.client import Client
-from PIL import Image
+from PIL import Image, ImageOps
 
 from engine import tint
 from engine.annotate import render
@@ -123,12 +126,254 @@ def test_a_music_file_that_cannot_be_made_never_costs_the_reading(server, monkey
     assert [line["export_error"] for line in logged(capsys, "read_pdf") if "export_error" in line] == ["ValueError"]
 
 
-def test_drawing_with_no_marks_is_refused_and_points_to_the_analysis(server):
+CLEAN = {"annotations": {"annotations": []}, "view": "clean"}
+ONE_CHORD = {"annotations": [{"type": "harmony", "at": {"measure": 1, "beat": 1}, "label": "i", "key": "e"}]}
+
+
+def test_drawing_with_no_marks_draws_nothing_and_asks_whether_a_copy_or_the_analysis_is_wanted(server, capsys):
     score_id = score_id_of(call("read_pdf", ATTACHED))
     result = call("render_analysis", {"score_id": score_id, "annotations": {"annotations": []}, "measure_range": "1-4"})
-    assert result.is_error and result.content[0].type == "text"
-    assert text_of(result).startswith("Nothing is drawn: the annotation list is empty, and a drawn analysis needs at least one mark.")
-    assert f"the notes for an analysis come from draft_analysis with score_id {score_id}." in text_of(result)
+    assert result.is_error and [part.type for part in result.content] == ["text"]
+    text = text_of(result)
+    assert text.startswith("Nothing is drawn: the annotation list is empty.")
+    assert f'render_analysis with score_id {score_id}, view "clean" and an empty annotation list' in text
+    assert f"draft_analysis with score_id {score_id}" in text
+    assert "no question is needed" in text and 'Question for the user: "Would you like a clean copy' in text
+    assert logged(capsys, "render_analysis")[-1]["error"] == "NothingToDraw" and charged(server, "render") == 0
+
+
+def test_marks_sent_with_the_clean_copy_are_not_dropped_silently(server, capsys):
+    score_id = score_id_of(call("read_pdf", ATTACHED))
+    result = call("render_analysis", {"score_id": score_id, "annotations": ONE_CHORD, "view": "clean"})
+    assert result.is_error and [part.type for part in result.content] == ["text"]
+    assert text_of(result).startswith("Nothing is drawn: a clean copy has no marks, and the annotation list has 1.")
+    assert logged(capsys, "render_analysis")[-1]["error"] == "MarksOnACleanCopy" and charged(server, "render") == 0
+
+
+def test_a_clean_copy_is_drawn_without_marks_and_without_a_word_of_analysis(server, monkeypatch, capsys):
+    score_id = score_id_of(call("read_pdf", ATTACHED))
+    drawings = []
+    monkeypatch.setattr(app, "render", lambda *args, **kwargs: drawings.append(render(*args, **kwargs)) or drawings[-1])
+    result = call("render_analysis", {"score_id": score_id, **CLEAN, "measure_range": "17-20"})
+    assert not result.is_error and [part.type for part in result.content] == ["image", "text"]
+    links = result.structured_content
+    assert sorted(links) == ["caption", "image_url", "midi_url", "musicxml_url", "page_url", "pdf_url", "shaded_bars"]
+    assert (links["caption"], links["shaded_bars"]) == ("Clean copy of bars 17\u201320", [18])
+    text = text_of(result)
+    assert "Clean copy, measures 17-20, shown in a card." in text and app.CLEAN_COPY in text
+    assert 'Note for the user: "The shaded bars (18) may have been misread, so check them against your own copy;' in text
+    for words in ("their analysis", "callout", "Bars without a chord mark", "Blank worksheet", "Analysis as text", "harmony labels", "view clean"):
+        assert words not in text
+    [drawing] = drawings
+    assert tint.FLAG_BAR in drawing.svgs[0] and 'class="page-key"' in drawing.svgs[-1]
+    line = logged(capsys, "render_analysis")[-1]
+    assert (line["outcome"], line["view"], line["annotations"], line["harmony"]) == ("ok", "clean", 0, 0)
+    assert "chords_missing" not in line or line["chords_missing"] is None
+    assert charged(server, "render") == 1
+    kept = server.get(f"files/{links['musicxml_url'].rsplit('/', 1)[1]}")
+    assert bars_and_notes(kept) == bars_and_notes(server.get(f"scores/{score_id}")) and b"<harmony" not in kept
+
+
+def kept_file(server, url):
+    return server.get(f"files/{url.rsplit('/', 1)[1]}")
+
+
+def is_shaded(picture):
+    return any(count > 200 and red > 240 and red - blue > 25
+               for count, (red, _, blue) in picture.convert("RGB").getcolors(picture.width * picture.height))
+
+
+def downloads(server, score_id, view="clean", annotations=CLEAN["annotations"], bars="all"):
+    drawn = call("render_analysis", {"score_id": score_id, "annotations": annotations, "view": view, "measure_range": bars})
+    links = drawn.structured_content
+    pdf = pypdfium2.PdfDocument(kept_file(server, links["pdf_url"]))
+    words = " ".join(" ".join(page.get_textpage().get_text_range() for page in pdf).split())
+    pictures = {name: Image.open(io.BytesIO(kept_file(server, links[name]))) for name in ("image_url", "page_url") if name in links}
+    return drawn, words, {"pdf": any(is_shaded(page.render(scale=1).to_pil()) for page in pdf)} | {
+        name: is_shaded(picture) for name, picture in pictures.items()}
+
+
+def test_the_downloads_of_a_clean_copy_name_the_doubtful_bar_at_the_foot_and_only_the_card_shades_it(server):
+    score_id = score_id_of(call("read_pdf", ATTACHED))
+    drawn, words, shaded = downloads(server, score_id)
+    assert shaded == {"image_url": True, "page_url": False, "pdf": False}
+    assert words.endswith("Bar 18 may have been misread; check it against your own copy.")
+    assert f"PNG: {drawn.structured_content['page_url']}\n" in text_of(drawn)
+    _, words, shaded = downloads(server, score_id, "all", ONE_CHORD)
+    assert shaded == {"image_url": True, "pdf": True} and "check it against the original" in words
+
+
+def test_a_long_list_of_doubtful_bars_is_written_out_in_full_at_the_foot(server):
+    score_id = score_id_of(call("read_pdf", ATTACHED))
+    server.put(app.shaded_key(score_id), json.dumps([1, 2, 3, 5, 7, 9, 10, 12, 14, 16, 18, 20, 22, 24]).encode())
+    _, words, shaded = downloads(server, score_id)
+    assert words.endswith("Bars 1 to 3, 5, 7, 9, 10, 12, 14, 16, 18, 20, 22 and 24 may have been misread; check them against your own copy.")
+    assert shaded == {"image_url": True, "page_url": False, "pdf": False}
+    _, words, _ = downloads(server, score_id, bars="4-8")
+    assert words.endswith("Bars 5 and 7 may have been misread; check them against your own copy.")
+
+
+def test_a_clean_copy_without_doubtful_bars_has_no_line_at_the_foot(server):
+    score_id = score_id_of(call("read_pdf", ATTACHED))
+    drawn, words, shaded = downloads(server, score_id, bars="1-8")
+    assert "misread" not in words and shaded == {"image_url": False, "pdf": False}
+    assert f"PNG: {drawn.structured_content['image_url']}\n" in text_of(drawn)
+
+
+def test_a_clean_copy_of_a_reading_says_what_may_be_missing_and_one_of_a_music_file_does_not(server):
+    missing = 'Note for the user: "The title, words, slurs and some signs of your score may be missing."'
+    score_id = score_id_of(call("read_pdf", ATTACHED))
+    server.put("scores/TYPED", READING)
+    assert missing in text_of(call("render_analysis", {"score_id": score_id, **CLEAN}))
+    assert "missing" not in text_of(call("render_analysis", {"score_id": "TYPED", **CLEAN}))
+    assert "may be missing" not in text_of(call("render_analysis", {"score_id": score_id, "annotations": ONE_CHORD}))
+
+
+FILES_ARE_THE_ORIGINAL = 'Note for the user: "The MusicXML and MIDI files hold your original score, not the piano version."'
+
+
+def test_a_clean_piano_version_says_its_music_files_are_the_original_score(server):
+    server.put("scores/QUARTET", (DATA / "mozart-quartet-k155-reading.musicxml").read_bytes())
+    bars = {"score_id": "QUARTET", "measure_range": "1-4"}
+    piano = call("render_analysis", {**bars, "piano": True, **CLEAN})
+    assert FILES_ARE_THE_ORIGINAL in text_of(piano)
+    assert len(ET.fromstring(kept_file(server, piano.structured_content["musicxml_url"])).findall("part")) == 4
+    for other in (CLEAN, {"annotations": ONE_CHORD}, {"piano": True, "annotations": ONE_CHORD}):
+        assert "original score" not in text_of(call("render_analysis", {**bars, **other}))
+
+
+@pytest.mark.parametrize("missing, said", [(["export_musicxml"], True), (["export_midi"], True), (["export_musicxml", "export_midi"], False)])
+def test_the_sentence_on_the_music_files_comes_only_with_one_of_them(server, monkeypatch, missing, said):
+    def fails(*_):
+        raise ValueError
+
+    for name in missing:
+        monkeypatch.setattr(app, name, fails)
+    server.put("scores/TYPED", READING)
+    drawn = call("render_analysis", {"score_id": "TYPED", "measure_range": "1-4", "piano": True, **CLEAN})
+    assert not drawn.is_error and (FILES_ARE_THE_ORIGINAL in text_of(drawn)) == said
+
+
+def test_a_clean_piano_version_says_what_it_leaves_out_whatever_the_score_came_from(server):
+    leaves_out = 'Note for the user: "This piano version leaves out the title, words, slurs, pedal marks and some other signs of your score."'
+    server.put("scores/TYPED", NOCTURNE)
+    for score_id in ("TYPED", score_id_of(call("read_pdf", ATTACHED))):
+        drawn = text_of(call("render_analysis", {"score_id": score_id, "piano": True, "measure_range": "1-4", **CLEAN}))
+        assert leaves_out in drawn and "may be missing" not in drawn
+        assert "leaves out" not in text_of(call("render_analysis", {"score_id": score_id, "measure_range": "1-4", **CLEAN}))
+        assert "leaves out" not in text_of(call("render_analysis", {"score_id": score_id, "piano": True, "measure_range": "1-4", "annotations": ONE_CHORD}))
+
+
+FILES_HOLD_MORE = "The downloaded files hold more bars than the card shows. Of those, "
+
+
+@pytest.mark.parametrize("marks, view, bars, why", [
+    ([{**ONE_CHORD["annotations"][0], "views": ["harmony"]}], "form", "1-8", "marks not shown in view \"form\": 1"),
+    (ONE_CHORD["annotations"], "all", "5-8", "marks outside bars 5-8: 1"),
+    ([{**ONE_CHORD["annotations"][0], "at": {"measure": 99, "beat": 1}}], "all", "all", "marks that do not fit the score: 1"),
+    ([ONE_CHORD["annotations"][0], {**ONE_CHORD["annotations"][0], "at": {"measure": 99, "beat": 1}},
+      {"type": "cadence", "at": {"measure": 12, "beat": 1}, "label": "HC"}], "form", "1-8",
+     "marks not shown in view \"form\": 1; marks outside bars 1-8: 1; marks that do not fit the score: 1"),
+    ([{"type": "phrase", "start": {"measure": 1, "beat": 1}, "end": {"measure": 1, "beat": 1}, "label": "A"}], "form", "1-4",
+     "marks that draw nothing, such as a phrase that ends where it begins: 1"),
+    ([{"type": "phrase", "start": {"measure": 2, "beat": 1}, "end": {"measure": 2, "beat": 1}, "label": "first theme"},
+      {"type": "phrase", "start": {"measure": 9, "beat": 1}, "end": {"measure": 12}, "label": "B"}], "all", "1-4",
+     "marks outside bars 1-4: 1; marks that draw nothing, such as a phrase that ends where it begins: 1"),
+])
+def test_an_analysis_none_of_whose_marks_would_be_on_the_page_is_not_drawn(server, capsys, marks, view, bars, why):
+    score_id = score_id_of(call("read_pdf", ATTACHED))
+    result = call("render_analysis", {"score_id": score_id, "annotations": {"annotations": marks}, "view": view, "measure_range": bars})
+    assert result.is_error and [part.type for part in result.content] == ["text"]
+    text = text_of(result)
+    assert text.startswith(f"Nothing is drawn: no mark on the list would be on the page ({why}).")
+    assert ("Measure 99 does not exist" in text) == ("do not fit" in why)
+    assert f'render_analysis with score_id {score_id}, view "clean" and an empty annotation list' in text
+    assert 'Question for the user: "Would you like a clean copy' in text
+    assert logged(capsys, "render_analysis")[-1]["error"] == "NoMarkOnThePage"
+
+
+def test_a_callout_alone_is_drawn(server):
+    score_id = score_id_of(call("read_pdf", ATTACHED))
+    marks = [{"type": "callout", "at": {"measure": 1, "beat": 1}, "number": 1}]
+    assert not call("render_analysis", {"score_id": score_id, "annotations": {"annotations": marks}, "measure_range": "1-4"}).is_error
+
+
+def with_doubtful_bars(server, bars):
+    server.put("scores/LONG", NOCTURNE)
+    server.put(app.shaded_key("LONG"), json.dumps(bars).encode())
+    return "LONG"
+
+
+def test_the_card_speaks_only_of_the_shaded_bars_it_shows_and_the_reply_and_the_pdf_of_all(server):
+    drawn, words, shaded = downloads(server, with_doubtful_bars(server, [2, 30, 31]))
+    assert drawn.structured_content["shaded_bars"] == [2] and shaded == {"image_url": True, "page_url": False, "pdf": False}
+    assert words.endswith("Bars 2, 30 and 31 may have been misread; check them against your own copy.")
+    assert 'Note for the user: "The shaded bars (2) may have been misread' in text_of(drawn)
+    assert f'Note for the user: "{FILES_HOLD_MORE}bars 30 and 31 may have been misread; check them against your own copy."' in text_of(drawn)
+    drawn, words, _ = downloads(server, with_doubtful_bars(server, [30]))
+    assert drawn.structured_content["shaded_bars"] == [] and "The shaded bars" not in text_of(drawn)
+    assert FILES_HOLD_MORE + "bar 30 may have been misread; check it against your own copy." in text_of(drawn)
+    assert words.endswith("Bar 30 may have been misread; check it against your own copy.")
+
+
+def test_an_analysis_calls_shaded_only_the_bars_shaded_on_the_pages_it_shows(server):
+    beyond = call("render_analysis", {"score_id": with_doubtful_bars(server, [30]), "annotations": ONE_CHORD})
+    assert beyond.structured_content["shaded_bars"] == [] and "The shaded bars" not in text_of(beyond)
+    assert FILES_HOLD_MORE + "bar 30 may have been misread; check it against your own copy." in text_of(beyond)
+    both = call("render_analysis", {"score_id": with_doubtful_bars(server, [2, 30]), "annotations": ONE_CHORD})
+    assert both.structured_content["shaded_bars"] == [2] and "The shaded bars (2) may have been misread, so their analysis" in text_of(both)
+    assert FILES_HOLD_MORE + "bar 30 may have been misread; check it against your own copy." in text_of(both)
+
+
+def test_an_excerpt_names_the_doubtful_bars_the_whole_score_file_holds_besides(server):
+    score_id = score_id_of(call("read_pdf", ATTACHED))
+    for arguments in (CLEAN, {"annotations": ONE_CHORD}):
+        drawn = call("render_analysis", {"score_id": score_id, "measure_range": "1-8", **arguments})
+        assert FILES_HOLD_MORE + "bar 18 may have been misread; check it against your own copy." in text_of(drawn)
+        assert drawn.structured_content["shaded_bars"] == [] and "The shaded bars" not in text_of(drawn)
+        assert bars_and_notes(kept_file(server, drawn.structured_content["musicxml_url"]))[18][0] == "18"
+    assert FILES_HOLD_MORE not in text_of(call("render_analysis", {"score_id": score_id, **CLEAN, "measure_range": "17-20"}))
+
+
+def test_the_reading_card_speaks_only_of_the_shaded_bars_it_shows(server, monkeypatch):
+    mozart = gzip.decompress((DATA / "pdf_warnings/mozart_k545_scan_reading.musicxml.gz").read_bytes())
+    monkeypatch.setattr(app.pdf_reader, "read_pdf", lambda data: pdf_reader.PdfReading(mozart, 4, True, [], [{"setting": 0, "outcome": "done"}]))
+    for _ in range(2):
+        shown = call("read_pdf", ATTACHED).structured_content["shaded_bars"]
+        assert shown and shown == [bar for bar in asyncio.run(app.shaded_bars(score_id_of(call("read_pdf", ATTACHED)))) if bar <= shown[-1]]
+        assert shown[-1] < 60
+
+
+def test_a_pdf_made_without_the_pdf_tools_follows_the_normal_one(server, monkeypatch):
+    score_id = score_id_of(call("read_pdf", ATTACHED))
+    normal = call("render_analysis", {"score_id": score_id, **CLEAN}).structured_content["pdf_url"]
+    monkeypatch.setitem(sys.modules, "cairosvg", None)
+    plain = call("render_analysis", {"score_id": score_id, **CLEAN}).structured_content["pdf_url"]
+    normal, plain = (pypdfium2.PdfDocument(kept_file(server, url)) for url in (normal, plain))
+    assert len(normal) == len(plain) and [page.get_size() for page in plain] == [pytest.approx((612, 792), abs=1)] * len(plain)
+    assert "misread" in normal[len(normal) - 1].get_textpage().get_text_range() and not plain[0].get_textpage().get_text_range()
+    for pages in zip(normal, plain):
+        one, other = (ImageOps.invert(page.render(scale=1).to_pil().convert("L")).point(lambda ink: 255 * (ink > 60)).getbbox() for page in pages)
+        assert other == pytest.approx(one, abs=3)
+    assert not any(is_shaded(page.render(scale=1).to_pil()) for page in plain)
+
+
+@pytest.mark.parametrize("arguments, name", [(CLEAN, "clean-copy"), ({"annotations": ONE_CHORD}, "analysis")])
+def test_the_files_of_a_clean_copy_are_named_after_it(server, arguments, name):
+    from starlette.requests import Request
+
+    score_id = score_id_of(call("read_pdf", ATTACHED))
+    links = call("render_analysis", {"score_id": score_id, **arguments}).structured_content
+    for key, ending in (("image_url", "png"), ("page_url", "png"), ("pdf_url", "pdf"), ("musicxml_url", "musicxml"), ("midi_url", "mid")):
+        if key in links:
+            request = Request({"type": "http", "method": "GET", "path_params": {"name": links[key].rsplit("/", 1)[1]}, "headers": []})
+            assert anyio.run(app.files, request).headers["content-disposition"].endswith(f'filename="{name}.{ending}"')
+
+
+def test_a_stored_reading_of_unknown_kind_gets_the_sentence_of_a_quick_reading(server):
+    server.put("scores/OLD", READING)
+    server.put(app.shaded_key("OLD"), b"[18]")
+    assert app.MAY_BE_MISSING in text_of(call("render_analysis", {"score_id": "OLD", **CLEAN}))
 
 
 def test_marks_that_fit_are_drawn_and_the_rest_are_listed(server):

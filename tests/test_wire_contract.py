@@ -50,12 +50,19 @@ def wire(address, profile, caller):
     tools = rpc(address, caller, "tools/list", {})["tools"]
     resources = rpc(address, caller, "resources/list", {})["resources"]
     app.store.put("scores/READ18", READING)
+    app.store.put("scores/DOUBT18", READING)
+    app.store.put(app.shaded_key("DOUBT18"), b"[18]")
     calls = {
         "choose_score": called(address, caller, "choose_score"),
         "read": first_read(address, profile, caller),
         "draft_analysis": called(address, caller, "draft_analysis", score_id="READ18"),
         "render_analysis": called(address, caller, "render_analysis", score_id="READ18",
                                   annotations={"annotations": MARKS}, measure_range="1-4"),
+        "render_analysis without marks": called(address, caller, "render_analysis", score_id="READ18", annotations={"annotations": []}),
+        "render_analysis, a clean copy": called(address, caller, "render_analysis", score_id="READ18",
+                                                annotations={"annotations": []}, view="clean", measure_range="1-4"),
+        "render_analysis, a clean copy with a doubtful bar": called(address, caller, "render_analysis", score_id="DOUBT18",
+                                                                    annotations={"annotations": []}, view="clean"),
         "play": called(address, caller, "play", score_id="READ18", measure_range="1-4"),
     }
     return {

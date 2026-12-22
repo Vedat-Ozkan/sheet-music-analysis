@@ -1042,6 +1042,21 @@ def scan_of_three_pages(tmp_path, monkeypatch):
     app.store.put(app.reading_key("QUICK1"), json.dumps({"pages": 3}).encode())
 
 
+def test_a_clean_copy_of_a_careful_reading_keeps_its_words_and_slurs_and_says_what_may_be_missing(scan_of_three_pages):
+    page = (DATA / "careful/schubert-kraehe-voice-opening.n1").read_text().replace("1.1: 12 C5 B4 C5 G4", "1.1: 12 (C5 B4 C5 G4)", 1)
+    code = text_of(hand_in([page])).split()[1]
+    corrected = asyncio.run(app.mcp.call_tool("correct_bars", {"score_id": code, "replacement_bars": "N1 div=24 ts=2/4 ks=3f\nm7 len=48\n1.1: 24 Bb4 24 G4"}))
+    missing = 'Note for the user: "The title, the signs for loud and soft, and some other signs of your score may be missing."'
+    for score_id in (code, corrected.structured_content["score_id"]):
+        drawn = asyncio.run(app.mcp.call_tool("render_analysis", {"score_id": score_id, "annotations": {"annotations": []}, "view": "clean"}))
+        assert missing in text_of(drawn) and "words, slurs" not in text_of(drawn)
+        kept = ET.fromstring(app.store.get(f"files/{drawn.structured_content['musicxml_url'].rsplit('/', 1)[1]}"))
+        assert "Krä" in [syllable.text for syllable in kept.iter("text")] and kept.find(".//slur") is not None
+        reduced = text_of(asyncio.run(app.mcp.call_tool("render_analysis", {"score_id": score_id, "annotations": {"annotations": []}, "view": "clean", "piano": True})))
+        assert "This piano version leaves out the title, words, slurs, pedal marks and some other signs of your score." in reduced
+        assert "may be missing" not in reduced
+
+
 def test_a_page_that_disagrees_is_sent_back_once_then_shaded_and_named_by_its_pdf_page(scan_of_three_pages):
     reading = careful_id()
     first = text_of(hand_in(rules("octave-apart-page2", "octave-apart-page3"), reading))

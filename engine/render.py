@@ -50,6 +50,7 @@ def _font_config() -> str:
 os.environ.setdefault("FONTCONFIG_FILE", _font_config())
 
 PAPER = (8.5, 11)
+FALLBACK_WIDTH = 2100
 VEROVIO_OPTIONS = {
     "xmlIdChecksum": True,
     "svgViewBox": True,
@@ -141,16 +142,23 @@ def parse_measures(measure_range: str | None) -> tuple[str, str] | None:
 class Engraving:
     svgs: list[str]
     preview_svgs: list[str] | None = field(default=None, kw_only=True)
+    unshaded_svgs: list[str] | None = field(default=None, kw_only=True)
     print_pages: Callable[[], list[str]] | None = field(default=None, kw_only=True, repr=False, compare=False)
     key_drawn: bool = field(default=False, kw_only=True)
     preview_key_drawn: bool = field(default=False, kw_only=True)
     callouts: list[int] = field(default_factory=list, kw_only=True)
     spanned_bars: set[int] = field(default_factory=set, kw_only=True)
+    marked: bool = field(default=False, kw_only=True)
+    shaded_on_preview: list[int] = field(default_factory=list, kw_only=True)
     layouts: list[PageLayout] = field(default_factory=list, kw_only=True, repr=False, compare=False)
 
     @property
     def preview(self) -> Engraving:
         return replace(self, svgs=self.preview_svgs, preview_svgs=None, key_drawn=self.preview_key_drawn) if self.preview_svgs else self
+
+    @property
+    def unshaded(self) -> Engraving | None:
+        return Engraving(self.unshaded_svgs) if self.unshaded_svgs else None
 
     @property
     def page_count(self) -> int:
@@ -177,9 +185,13 @@ class Engraving:
             import cairosvg
             import pikepdf
         except (ImportError, OSError):
-            pages = [Image.open(io.BytesIO(self.png(page, width=2100))).convert("RGB") for page in range(1, self.page_count + 1)]
+            if self.print_pages:
+                sheets = Engraving(self.print_pages())
+                pages = [sheets._raster(page, FALLBACK_WIDTH) for page in range(1, sheets.page_count + 1)]
+            else:
+                pages = [Image.open(io.BytesIO(self.png(page, width=FALLBACK_WIDTH))).convert("RGB") for page in range(1, self.page_count + 1)]
             out = io.BytesIO()
-            pages[0].save(out, "PDF", save_all=True, append_images=pages[1:], resolution=254)
+            pages[0].save(out, "PDF", save_all=True, append_images=pages[1:], resolution=FALLBACK_WIDTH / PAPER[0])
             return out.getvalue()
         documents = []
         printed = self.print_pages() if self.print_pages else []

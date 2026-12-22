@@ -31,7 +31,7 @@ SMALLEST_USEFUL_SPACING = 3.5
 WIDEST_PICKUP = 0.7
 TOO_TALL = 3
 LONGEST_SLUR = 8
-READER = f"homr-1.0-c9e60c0-a10-else-{ours.READER}"
+READER = f"homr-1.0-c9e60c0-a11-else-{ours.READER}"
 RENDER_PAGES = Path(__file__).with_name("homr_pages.py")
 READ_IMAGES = Path(__file__).with_name("homr_read.py")
 CERTAINTY = re.compile("cost of the lengths, least certain length, pitch, accidental: (.+)")
@@ -82,7 +82,7 @@ def _read_scan_in(work: str, data: bytes, homr: str, passes: list[dict], audiver
     pdf = ours.open_pdf(data)
     source = Path(work) / "score.pdf"
     source.write_bytes(data)
-    env = {"PATH": os.defpath, "HOME": work}
+    env = {"PATH": os.defpath, "HOME": work, "MALLOC_ARENA_MAX": "2"}
     drawn = subprocess.run([homr, "-I", str(RENDER_PAGES), str(source), work, str(PAGE_WIDTH), str(ours.MOST_DRAWN_PIXELS), str(TOO_TALL)],
                            env=env, capture_output=True, timeout=HOMR_SECONDS)
     if drawn.returncode == TOO_TALL:

@@ -297,6 +297,16 @@ def test_analysis_card_opens_links_through_openai_when_it_is_there(page, server)
     assert opened(page) == []
 
 
+def test_a_clean_copy_s_picture_opens_the_page_without_shading(page, server):
+    card = open_card(page, server, "card.html")
+    result = links(server, caption="Clean copy of the whole score", page_url=f"{base(server)}/plain.png", shaded_bars=[3])
+    deliver(page, result)
+    expect(card.locator("#page")).to_have_attribute("src", result["image_url"])
+    card.locator("#open-page").click()
+    page.wait_for_function("received.some((m) => m.method === 'ui/open-link')")
+    assert opened(page) == [result["page_url"]]
+
+
 def test_analysis_card_hides_downloads_it_has_no_url_for(page, server):
     card = open_card(page, server, "card.html")
     deliver(page, links(server, musicxml_url=None, worksheet_url=None, romantext_url=None))

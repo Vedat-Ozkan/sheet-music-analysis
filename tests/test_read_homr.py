@@ -23,6 +23,7 @@ from engine.missing_staves import lines_read_before_each_left_out
 from engine.read_homr import joined_pages, regroup_voices
 from engine.read_pdf import preview, problem_spots, without_slurs
 from engine.render import score_index
+from engine.score import CARRIED_TIME
 from server import app
 from tests.test_chatgpt_flow import text_of
 
@@ -613,6 +614,89 @@ def test_homr_goes_on_after_a_page_it_cannot_read(tmp_path):
     env = {"PATH": os.defpath, "HOME": str(tmp_path)}
     read = read_homr._read_images(HOMR, images, env, time.monotonic() + 120)
     assert [record["outcome"] for record in read] == ["crashed", "crashed"]
+
+
+GOES_WRONG = """#!{homr}
+import os, runpy, sys, time
+from pathlib import Path
+import homr.main
+import homr.staff_parsing
+sys.argv = sys.argv[2:]
+search_page, read_staff = homr.main.detect_staffs_in_image, homr.staff_parsing.parse_staff_image
+def end_once_another_page_is_read(folder):
+    while not list(folder.glob("*.musicxml")):
+        time.sleep(0.1)
+    time.sleep(2)
+    os._exit(9)
+{fault}
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+ENDS_IN_THE_SEARCH_OF_PAGE_2 = """
+def search(image, config):
+    return end_once_another_page_is_read(Path(image).parent) if image.endswith("page-2.png") else search_page(image, config)
+homr.main.detect_staffs_in_image = search
+"""
+ENDS_IN_A_STAFF_OF_PAGE_1 = """
+def read_a_staff(debug, number, *staff):
+    if number == 0 and debug.base_filename.endswith("page-1"):
+        end_once_another_page_is_read(Path(debug.base_filename).parent)
+    return read_staff(debug, number, *staff)
+homr.staff_parsing.parse_staff_image = read_a_staff
+"""
+PAGE_1_IS_READ_LAST = """
+def read_a_staff(debug, number, *staff):
+    while debug.base_filename.endswith("page-1") and not number and not list(Path(debug.base_filename).parent.glob("*.musicxml")):
+        time.sleep(0.1)
+    return read_staff(debug, number, *staff)
+homr.staff_parsing.parse_staff_image = read_a_staff
+"""
+FIRST_STAFF_FAILS_AND_THE_OTHERS_NEVER_END = """
+def read_a_staff(debug, number, *staff):
+    if number == 0:
+        raise ValueError("a staff that cannot be read")
+    time.sleep(3600)
+homr.staff_parsing.parse_staff_image = read_a_staff
+"""
+
+
+def pages_read_when(tmp_path, scan, pages, fault, seconds) -> list[dict]:
+    (tmp_path / "score.pdf").write_bytes(pdf_reader.only_pages((DATA / scan).read_bytes(), pages))
+    program = tmp_path / "homr"
+    program.write_text(GOES_WRONG.format(homr=HOMR, fault=fault))
+    program.chmod(0o755)
+    subprocess.run([HOMR, "-I", str(read_homr.RENDER_PAGES), str(tmp_path / "score.pdf"), str(tmp_path), str(read_homr.PAGE_WIDTH),
+                    str(pdf_reader.MOST_DRAWN_PIXELS), str(read_homr.TOO_TALL)], check=True)
+    images = {page: tmp_path / f"page-{page}.png" for page in range(1, len(pages) + 1)}
+    return read_homr._read_images(str(program), images, {"PATH": os.defpath, "HOME": str(tmp_path)}, time.monotonic() + seconds)
+
+
+@with_homr
+@pytest.mark.parametrize("fault, outcomes", [(ENDS_IN_A_STAFF_OF_PAGE_1, ["crashed", "done"]), (ENDS_IN_THE_SEARCH_OF_PAGE_2, ["done", "crashed"])],
+                         ids=["page-1", "page-2"])
+def test_a_page_that_is_read_is_kept_whatever_another_page_does(tmp_path, fault, outcomes):
+    read = pages_read_when(tmp_path, "chopin-op67-joseffy-two-mazurkas-scan.pdf", [1, 2], fault, 120)
+    assert [record["outcome"] for record in read] == outcomes
+
+
+@with_homr
+def test_a_page_read_before_the_page_it_follows_still_gets_its_time_signature(tmp_path):
+    read = pages_read_when(tmp_path, "mozart-k545-1-scan.pdf", [1, 2], PAGE_1_IS_READ_LAST, 200)
+    assert [(record["outcome"], record.get("metre")) for record in read] == [("done", None), ("done", None)]
+    [time_sign] = ET.parse(tmp_path / "page-2.musicxml").iter("time")
+    assert time_sign.get("id").startswith(CARRIED_TIME) and time_sign.findtext("beats") == "4"
+
+
+@with_homr
+def test_a_page_with_a_staff_that_fails_does_not_wait_for_its_other_staves(tmp_path):
+    started = time.monotonic()
+    [read] = pages_read_when(tmp_path, SCAN.name, [1], FIRST_STAFF_FAILS_AND_THE_OTHERS_NEVER_END, 90)
+    assert "a staff that cannot be read" in read["problem"] and time.monotonic() - started < 90
+
+
+@with_homr
+def test_the_rewritten_decoder_reads_a_staff_as_the_original_does():
+    check = Path(app.__file__).with_name("check_homr_decoder.py")
+    subprocess.run([HOMR, "-I", str(check), str(DATA / "chopin-op67-one-staff.png")], check=True)
 
 
 @with_audiveris

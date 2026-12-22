@@ -164,7 +164,7 @@
     image.onload = reportSize;
     image.alt = description;
     if (image.getAttribute("src") !== data.image_url) image.src = data.image_url;
-    pageUrl = data.image_url;
+    pageUrl = data.page_url || data.image_url;
     const opener = document.getElementById("open-page");
     opener.setAttribute("aria-label", "Open the page full size: " + description);
     opener.hidden = false;

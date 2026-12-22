@@ -44,6 +44,11 @@ def flag_bars(layout: PageLayout, index: ScoreIndex, bars) -> None:
                 layout.shown.add(("shaded", ""))
 
 
+def bars_on(layouts: list[PageLayout], index: ScoreIndex, bars: list[int]) -> list[int]:
+    drawn = set().union(*(layout.measures for layout in layouts))
+    return [bar for bar in bars if any(segment.id in drawn for segment in index.measure(bar).segments)]
+
+
 def _courtesy_x(layout: PageLayout) -> dict[str, float]:
     found = {}
     for group in layout.root.iter(f"{S}g"):

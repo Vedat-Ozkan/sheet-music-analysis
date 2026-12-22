@@ -1390,10 +1390,10 @@ class PageLayout:
             pieces = self.segments(phrase.start, phrase.end)
         except NotOnPage:
             return
-        self.shown.add((phrase.type, ""))
         for piece in pieces:
             if not piece.starts:
                 continue
+            self.shown.add((phrase.type, ""))
             size = PHRASE_LETTER_SIZE
             height = PHRASE_LETTER_SIZE * LETTER_BOX
             width = max(height, text.width(phrase.label, size, True) + 2 * NUMERAL_SIZE * 0.2)
@@ -1411,6 +1411,8 @@ class PageLayout:
             pieces = self.segments(phrase.start, phrase.end)
         except NotOnPage:
             return
+        if not pieces:
+            return
         self.shown.add((phrase.type, ""))
         if isinstance(phrase, Region):
             for piece in pieces:
@@ -1421,7 +1423,7 @@ class PageLayout:
         fitted = {id(piece): wrapped(string, _bracket_label_size(string), piece.system.right - piece.system.left) for piece in pieces}
         widest = {id(piece): max((text.width(line, size) for line in lines), default=0.0) for piece in pieces for lines, size in [fitted[id(piece)]]}
         wide = [piece for piece in pieces if piece.x1 - piece.x0 >= widest[id(piece)] + 2 * LABEL_PAD]
-        labelled = wide or ([max(pieces, key=lambda piece: piece.x1 - piece.x0)] if pieces else [])
+        labelled = wide or [max(pieces, key=lambda piece: piece.x1 - piece.x0)]
 
         def label_at(piece: Segment, y: float) -> list[tuple[str, float, float]]:
             lines, size = fitted[id(piece)]

@@ -342,23 +342,25 @@ def test_a_bar_stands_alone_on_a_thin_line_only_when_no_neighbour_fits_beside_it
 
 
 @score_ids
+@pytest.mark.parametrize("view", ["all", "clean"])
 @pytest.mark.parametrize("excerpt", [False, True], ids=["whole", "excerpt"])
-def test_every_page_of_the_pdf_is_a_letter_sheet_with_the_guide_at_its_foot(name, excerpt, monkeypatch):
+def test_every_page_of_the_pdf_is_a_letter_sheet_with_the_guide_at_its_foot(name, excerpt, view, monkeypatch):
     from pypdf import PdfReader
 
     pages, draw = [], page_key.draw
 
-    def watch(layouts, layout, size=page_key.PRINT_SIZE, foot=None):
+    def watch(layouts, layout, size=page_key.PRINT_SIZE, foot=None, **more):
         if foot is not None:
             pages.extend(layouts)
-        return draw(layouts, layout, size, foot)
+        return draw(layouts, layout, size, foot, **more)
 
     monkeypatch.setattr(page_key, "draw", watch)
 
     data, index = load(name)
     numbers = [measure.number for measure in index.measures if measure.number > 0]
-    marks = AnnotationList.model_validate({"annotations": [{"type": "cadence", "at": {"measure": numbers[0], "beat": 1}, "label": "PAC"}]})
-    engraving = render(data, marks, measures=(numbers[0], numbers[min(7, len(numbers) - 1)]) if excerpt else None, key=True)
+    marks = AnnotationList.model_validate({"annotations": [{"type": "cadence", "at": {"measure": numbers[0], "beat": 1}, "label": "PAC"}] if view == "all" else []})
+    engraving = render(data, marks, measures=(numbers[0], numbers[min(7, len(numbers) - 1)]) if excerpt else None, view=view,
+                       shaded_bars=numbers[::2] if view == "clean" else None, key=True)
     sheets = PdfReader(io.BytesIO(engraving.pdf())).pages
     assert {(round(float(sheet.mediabox.width)), round(float(sheet.mediabox.height))) for sheet in sheets} == {(612, 792)}, name
     assert len(pages) == len(sheets), name

@@ -678,6 +678,9 @@ HOW_TO_START_AFTER_THE_ANALYSIS = (
     'quick reading works."')
 
 
+HOW_TO_START_AFTER_A_CLEAN_COPY = HOW_TO_START_AFTER_THE_ANALYSIS.replace("This analysis rests", "This copy rests")
+
+
 def store_pdfs_per_route(tmp_path, kind):
     scores = tmp_path / "scores"
     scores.mkdir()
@@ -725,6 +728,14 @@ def test_the_note_after_the_analysis_is_once_per_person_only_for_a_pdf_reading_a
         called(url, ORDINARY_TURN, "read_fetched_pdf", pdf_id="UNKNOWNNO")
         off = called(url, ORDINARY_TURN, "render_analysis", score_id="QUICKUNKNOWNN", annotations=CHOPIN_MARK)
     assert "careful" not in off["content"][-1]["text"].lower()
+
+
+def test_the_note_after_a_clean_copy_speaks_of_the_copy(tmp_path):
+    store_pdfs_per_route(tmp_path, "typeset")
+    with running_server(tmp_path, CAREFUL_READING="chatgpt") as (url, _):
+        called(url, ORDINARY_TURN, "read_fetched_pdf", pdf_id="ORDINARYNO")
+        drawn = called(url, ORDINARY_TURN, "render_analysis", score_id="QUICKORDINARYN", annotations={"annotations": []}, view="clean")
+    assert drawn["content"][-1]["text"].endswith(HOW_TO_START_AFTER_A_CLEAN_COPY)
 
 
 def test_a_read_started_by_an_ordinary_turn_is_the_callers_quick_reading_and_the_next_agent_turn_is_not_asked(tmp_path):

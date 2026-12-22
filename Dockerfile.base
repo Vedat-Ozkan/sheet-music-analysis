@@ -27,7 +27,7 @@ RUN mkdir /audiveris/opt/audiveris/tessdata \
 
 # homr reads scans (engine/read_homr.py) when the deploy names SCAN_READER=homr: its source at the commit we tested, with its licences and weights.
 ARG SCAN_READER=
-COPY server/homr-requirements.txt server/homr-weights.sha256 /tmp/
+COPY server/homr-requirements.txt server/homr-weights.sha256 server/homr_decoder_in_place.py /tmp/
 RUN mkdir /opt/homr && if [ "$SCAN_READER" = homr ]; then set -e; \
     uv venv /opt/homr; \
     uv pip install --python /opt/homr/bin/python --no-deps --require-hashes -r /tmp/homr-requirements.txt; \
@@ -36,6 +36,7 @@ RUN mkdir /opt/homr && if [ "$SCAN_READER" = homr ]; then set -e; \
     tar xzf /tmp/homr.tar.gz --strip-components=1 --wildcards '*/homr/*' '*/LICENSE*'; \
     /opt/homr/bin/python -c "from homr.main import download_weights; download_weights(False, False, False)"; \
     sha256sum -c /tmp/homr-weights.sha256 || { echo "BUILD STOPPED: homr's weights are not the ones we tested (server/homr-weights.sha256)" >&2; exit 1; }; \
+    cd homr/transformer; uv run --no-project --with onnx==1.24.0 python /tmp/homr_decoder_in_place.py decoder_pytorch_model_*.onnx decoder_in_place.onnx; \
   fi
 
 FROM python:3.11-slim

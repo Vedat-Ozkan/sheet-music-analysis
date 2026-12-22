@@ -9,7 +9,7 @@ from engine.errors import UnknownView
 from engine.score import read_key
 
 View = Literal["harmony", "voice_leading", "form"]
-VIEWS = ("all", "harmony", "voice_leading", "form")
+VIEWS = ("all", "harmony", "voice_leading", "form", "clean")
 Role = Literal["student", "composer"]
 Style = Literal["current", "abrsm", "figured_bass"]
 

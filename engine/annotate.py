@@ -227,9 +227,9 @@ def render(
     def fit(output: str, layouts: list[PageLayout] | None = None) -> list[PageLayout]:
         return layouts or draw_pages() if results is not None else _fit_marks(toolkit, relayout, index, draw_pages, annotations, layouts, output)
 
-    def draw_pages() -> list[PageLayout]:
+    def draw_pages(count: int | None = None) -> list[PageLayout]:
         layouts = []
-        for page in range(1, toolkit.getPageCount() + 1):
+        for page in range(1, (count or toolkit.getPageCount()) + 1):
             layout = PageLayout(page_svg(page), index)
             if results is None:
                 layout.draw(annotations, view, role)
@@ -248,12 +248,14 @@ def render(
         set_page_height(VEROVIO_OPTIONS["pageHeight"])
     drawn = fit("card", None if paged else drawn)
     output_checks.check_drawing(drawn, "card", analysed)
+    marked = any(len(layout.over) for layout in drawn)
     for layout in drawn:
         tint.flag_bars(layout, index, shaded_bars)
     pages = [layout.to_svg() for layout in drawn]
     callouts = sorted({int(number) for layout in drawn for kind, number in layout.shown if kind == "callout"})
     spanned_bars = set().union(*(layout.spanned_bars for layout in drawn))
     with_key = key and results is None
+    unshaded_print = view == "clean" and with_key
 
     def print_with(bottom_margin: int) -> list[PageLayout]:
         toolkit.setOptions({**PRINT_OPTIONS, "pageMarginBottom": bottom_margin})
@@ -273,10 +275,11 @@ def render(
 
     def print_pages() -> list[str]:
         systems = [system for layout in drawn for system in layout.systems]
+        notice = page_key.misread(drawn, index, shaded_bars) if unshaded_print else ""
         guide = 0.0
         if with_key and systems:
             right = max(system.right for system in systems) - (PRINT_RIGHT_MARGIN - SIDE_MARGIN) * UNIT
-            guide = page_key.height(drawn, min(system.left for system in systems), right)
+            guide = page_key.height(drawn, min(system.left for system in systems), right, notice=notice)
         room = round(FOOT_MARGIN + guide / UNIT + KEY_GAP) if guide else PRINT_MARGIN
         printed = print_with(room)
         for _ in range(3):
@@ -287,24 +290,31 @@ def render(
             printed = print_with(room)
         output_checks.report(output_checks.SYSTEM_INSIDE_PAGE, output_checks.systems_off_the_page(printed), "PDF")
         output_checks.check_drawing(printed, "PDF", analysed)
-        for layout in printed:
-            tint.flag_bars(layout, index, shaded_bars)
+        if not unshaded_print:
+            for layout in printed:
+                tint.flag_bars(layout, index, shaded_bars)
         if guide:
-            page_key.draw(printed, page_key.last_page_with_music(printed), foot=FOOT_MARGIN * UNIT)
+            page_key.draw(printed, page_key.last_page_with_music(printed), foot=FOOT_MARGIN * UNIT, notice=notice)
         return [layout.to_svg() for layout in printed]
 
     if not with_key:
-        return Engraving(pages, print_pages=print_pages if results is None else None, callouts=callouts, spanned_bars=spanned_bars, layouts=drawn)
+        return Engraving(pages, print_pages=print_pages if results is None else None, callouts=callouts, spanned_bars=spanned_bars, marked=marked, layouts=drawn)
     from engine import page_key
     shown = drawn[:preview_pages]
+    on_preview = tint.bars_on(shown, index, shaded_bars)
     preview_key = page_key.draw(shown, shown[-1], page_key.SCREEN_SIZE)
     preview = [*pages[: len(shown) - 1], shown[-1].to_svg(), *pages[len(shown) :]]
+    unshaded = None
+    if unshaded_print and (notice := page_key.misread(shown, index, shaded_bars)):
+        plain = draw_pages(len(shown))
+        page_key.draw(plain, page_key.last_page_with_music(plain), page_key.SCREEN_SIZE, notice=notice)
+        unshaded = [layout.to_svg() for layout in plain]
     if len(drawn) == len(shown):
-        return Engraving(preview, preview_svgs=preview, print_pages=print_pages, key_drawn=preview_key, preview_key_drawn=preview_key,
-                         callouts=callouts, spanned_bars=spanned_bars, layouts=drawn)
+        return Engraving(preview, preview_svgs=preview, unshaded_svgs=unshaded, print_pages=print_pages, key_drawn=preview_key, preview_key_drawn=preview_key,
+                         callouts=callouts, spanned_bars=spanned_bars, marked=marked, shaded_on_preview=on_preview, layouts=drawn)
     key_drawn = page_key.draw(drawn, drawn[-1])
-    return Engraving([*pages[:-1], drawn[-1].to_svg()], preview_svgs=preview, print_pages=print_pages, key_drawn=key_drawn,
-                     preview_key_drawn=preview_key, callouts=callouts, spanned_bars=spanned_bars, layouts=drawn)
+    return Engraving([*pages[:-1], drawn[-1].to_svg()], preview_svgs=preview, unshaded_svgs=unshaded, print_pages=print_pages, key_drawn=key_drawn,
+                     preview_key_drawn=preview_key, callouts=callouts, spanned_bars=spanned_bars, marked=marked, shaded_on_preview=on_preview, layouts=drawn)
 
 
 def _sections_from(first: Measure, annotations: AnnotationList, index: ScoreIndex) -> AnnotationList:
