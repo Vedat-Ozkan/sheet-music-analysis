@@ -185,7 +185,7 @@ def test_only_link_parsing_catches_a_bare_value_error_in_the_server():
 def test_a_drawing_logs_the_harmony_marks_it_draws_and_its_bars_without_the_pickup(local_store, capsys, measure_range, view,
                                                                                    harmony, bars):
     app.store.put("scores/CHORALE", CHORALE.read_bytes())
-    marks = [{"type": "phrase", "start": {"measure": 1, "beat": 1}, "end": {"measure": 5, "beat": 1}, "label": "transcribed score"},
+    marks = [{"type": "phrase", "start": {"measure": 1, "beat": 1}, "end": {"measure": 5}, "label": "transcribed score"},
              {"type": "harmony", "at": {"measure": 1, "beat": 1}, "label": "I", "key": "C"},
              {"type": "harmony", "at": {"measure": 2, "beat": 1}, "label": "V", "key": "C"}]
     asyncio.run(call("render_analysis", {"score_id": "CHORALE", "annotations": {"annotations": marks},
