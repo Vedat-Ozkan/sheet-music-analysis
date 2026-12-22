@@ -256,7 +256,7 @@ def test_the_first_room_for_a_dense_stack_is_no_taller_than_the_page(monkeypatch
     heights = []
     spacer = annotate._room_spacer
     monkeypatch.setattr(annotate, "_room_spacer", lambda staff, height, top: (heights.append(height), spacer(staff, height, top))[1])
-    annotate._reserve_bracket_room(toolkit, ScoreIndex(toolkit.getMEI()), AnnotationList.model_validate({"annotations": DENSE_STACK}))
+    annotate._with_room_reserved(toolkit, ScoreIndex(toolkit.getMEI()), AnnotationList.model_validate({"annotations": DENSE_STACK}))
     assert heights and max(heights) <= usable
 
 

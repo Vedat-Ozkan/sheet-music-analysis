@@ -20,6 +20,7 @@ SIGN = re.compile(BOX.pattern.replace("stem|note|tupletNum|tie", "accid|artic|cl
 OWN = re.compile(BOX.pattern.replace("stem|note|tupletNum|tie", "note|stem|artic|accid"))
 LINE = re.compile(r'<polyline\b[^>]*points="([^"]+)"')
 ROOM = re.compile(r'<g id="([^"]+)" class="[^"]*\banalysis-room\b')
+GROUP_TAG = re.compile(r"<g\b(?![^>]*/>)|</g>")
 POLYGON = re.compile(r'<polygon points="([^"]+)"')
 SVG = "{http://www.w3.org/2000/svg}"
 END_ZONE = 0.15
@@ -166,19 +167,26 @@ def _boxes(pattern: re.Pattern, svg: str) -> list[tuple]:
 
 
 def _without_rooms(svg: str) -> str:
-    for id in ROOM.findall(svg):
-        svg = svg.replace(_group(svg, id), "", 1)
-    return svg
+    kept, end = [], 0
+    for room in ROOM.finditer(svg):
+        if room.start() >= end:
+            kept.append(svg[end:room.start()])
+            end = _group_end(svg, room.start())
+    return "".join([*kept, svg[end:]])
 
 
 def _group(svg: str, id: str) -> str:
     start = svg.find(f'<g id="{id}"')
+    return svg[start:_group_end(svg, start)] if start >= 0 else ""
+
+
+def _group_end(svg: str, start: int) -> int:
     depth = 0
-    for tag in re.compile(r"<g\b(?![^>]*/>)|</g>").finditer(svg, max(start, 0)):
+    for tag in GROUP_TAG.finditer(svg, start):
         depth += 1 if tag.group(0) == "<g" else -1
         if not depth:
-            return svg[start:tag.end()] if start >= 0 else ""
-    return ""
+            return tag.end()
+    return start
 
 
 def _thinner(curve: list[float], side: int) -> list[float]:
@@ -257,6 +265,8 @@ def _clearest(curves, ends: list[tuple[float, float]] | None, boxes, beams, clea
         fixed = [(curve[0], curve[1]), (curve[6], curve[7])] if ends is None else ends
         touching = cost
         for t, x, heights in taken:
+            if fewest is not None and touching >= fewest:
+                break
             y = _bezier(t, *curve)[1]
             if any(math.hypot(x - ex, y - ey) <= UNIT for ex, ey in fixed):
                 continue

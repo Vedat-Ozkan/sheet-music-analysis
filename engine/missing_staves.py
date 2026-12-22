@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import tempfile
 import xml.etree.ElementTree as ET
@@ -20,24 +21,42 @@ NEIGHBOUR_FILL, BAR_LINE_INK, FEWEST_BAR_LINES = 0.3, 0.95, 2
 
 def printed_staves(data: bytes, *numbers: int) -> list[dict | None]:
     from engine.picture_check import page_image
-    from kit import notetool
 
     pages = []
     with tempfile.TemporaryDirectory() as folder:
         path = os.path.join(folder, "page.png")
         for number in numbers:
             page_image(data, number, path)
-            try:
-                image, systems = notetool.analyse(path)
-            except SystemExit:
-                pages.append(None)
-                continue
-            pages.append({"height": len(image), "space": float(np.median([system["sp"] for system in systems])),
-                          "systems": [{"tops": [float(staff["L"][0][_middle(system)]) for staff in system["staves"]],
-                                       "music": _staves_with_music(image, system),
-                                       "one_line": _one_line_staves(image < 0.5, systems, index)}
-                                      for index, system in enumerate(systems)]})
+            image, systems = _traced(path)
+            pages.append(_places(image, systems, lambda index: {
+                "music": _staves_with_music(image, systems[index]), "one_line": _one_line_staves(image < 0.5, systems, index)}) if systems else None)
     return pages
+
+
+def lines_left_out(pages: bytes) -> list[list[int]]:
+    return [_lines_left_out(path, read) for path, read in json.loads(pages)]
+
+
+def _lines_left_out(path: str, read: list[list[float]]) -> list[int]:
+    image, systems = _traced(path)
+    if not systems or not lines_read_before_each_left_out(_places(image, systems, lambda index: {"music": [True]}), read):
+        return []
+    return lines_read_before_each_left_out(_places(image, systems, lambda index: {"music": _staves_with_music(image, systems[index])}), read)
+
+
+def _traced(path: str) -> tuple[np.ndarray | None, list[dict]]:
+    from kit import notetool
+
+    try:
+        return notetool.analyse(path, with_bar_lines=False)
+    except SystemExit:
+        return None, []
+
+
+def _places(image: np.ndarray, systems: list[dict], more_about) -> dict:
+    return {"height": len(image), "space": float(np.median([system["sp"] for system in systems])),
+            "systems": [{"tops": [float(staff["L"][0][_middle(system)]) for staff in system["staves"]], **more_about(index)}
+                        for index, system in enumerate(systems)]}
 
 
 def _middle(system: dict) -> int:

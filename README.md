@@ -54,7 +54,7 @@ This project would not exist without [AnalysisGNN](https://github.com/manoskary/
 
 ## Licence
 
-Our code is under the MIT licence (`LICENSE`), except `engine/homr_read.py` and `engine/homr_lengths.py`. They replace functions inside homr while homr runs, so we treat them as a change to homr: they are licensed under AGPL-3.0 (`LICENSES/AGPL-3.0.txt`) with the homr app permission (`LICENSES/homr-app-permission.md`). `engine/read_homr.py` only starts homr as a separate program and stays under MIT. The credits users can find are in `site/terms.html`; the server's `/source` address leads to this repository at the commit that is running.
+Our code is under the MIT licence (`LICENSE`), except `engine/homr_read.py`, `engine/homr_staffs.py`, `engine/homr_lengths.py` and `server/homr_decoder_in_place.py`. They replace functions inside homr while homr runs, so we treat them as a change to homr: they are licensed under AGPL-3.0 (`LICENSES/AGPL-3.0.txt`) with the homr app permission (`LICENSES/homr-app-permission.md`). `engine/read_homr.py` only starts homr as a separate program and stays under MIT. The credits users can find are in `site/terms.html`; the server's `/source` address leads to this repository at the commit that is running.
 
 ## Layout
 

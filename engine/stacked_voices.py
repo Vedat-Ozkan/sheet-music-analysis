@@ -79,21 +79,27 @@ def _written(tag: str) -> Fraction:
 
 def into_columns(toolkit, page: int, index: ScoreIndex) -> str:
     svg = toolkit.renderToSVG(page)
+    if not any(staff.count('class="layer"') > 1 for staff in svg.split('class="staff"')[1:]):
+        return svg
     events = {event.id: event for measure in index.measures for event in measure.events if event.pitch}
     tried: set[str] = set()
-    mei = None
-    while move := next(((staff, *pair) for staff in ET.fromstring(svg).iter(f"{SVG}g") if staff.get("class") == "staff"
+    mei, on_another_staff = None, set()
+    root = ET.fromstring(svg)
+    while move := next(((staff, *pair) for staff in root.iter(f"{SVG}g") if staff.get("class") == "staff"
                         for pair in _off_the_column(staff, events) if pair[0].id not in tried), None):
         staff, sound, beside, shift = move
         tried.add(sound.id)
-        mei = mei or toolkit.getMEI()
+        if mei is None:
+            mei = toolkit.getMEI()
+            on_another_staff = _shown_on_another_staff(mei)
         follow = _curves_to_follow(svg, mei, sound, beside)
-        if follow is None or {sound.id, beside.id, *sound.notes, *beside.notes} & _shown_on_another_staff(mei) \
+        if follow is None or {sound.id, beside.id, *sound.notes, *beside.notes} & on_another_staff \
                 or not _own_ledgers(staff, sound) or not _clear(staff, sound, beside, shift):
             continue
         svg = _within(svg, staff.get("id"), lambda drawn: _ledgers_follow(_within(drawn, sound.id, lambda group: _shifted(group, shift)), sound, shift))
         for curve, at_start in follow:
             svg = _within(svg, curve, lambda group: _curve_follows(group, at_start, shift))
+        root = ET.fromstring(svg)
     return svg
 
 

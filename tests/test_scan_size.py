@@ -10,7 +10,7 @@ from PIL import Image
 from engine import read_homr
 from engine import read_pdf as pdf_reader
 from engine.read_pdf import AudiverisRun, RawReading, ReadError, ScanTooSmall, audiveris_facts, pages_to_read, read_pdf, scan_staff_spacing
-from tests.test_read_homr import AUDIVERIS, HOMR, with_audiveris, with_homr
+from tests.test_read_homr import AUDIVERIS, HOMR, checks_run_out_of_time, homr_with_a_fault, with_audiveris, with_homr
 
 DATA = Path(__file__).parent / "data"
 READING = (DATA / "chopin_prelude_op28_no4_audiveris.mxl").read_bytes()
@@ -145,6 +145,12 @@ def test_homr_reads_a_normal_scan_however_its_pictures_are_placed(data):
 def test_a_truly_small_scan_is_refused_after_homr(data):
     with pytest.raises(ScanTooSmall, match="only about [23] pixels apart"):
         read_homr.read_pdf(data, HOMR, "/audiveris/is/not/here")
+
+
+def test_a_truly_small_scan_is_refused_when_its_next_page_fails(tmp_path, monkeypatch):
+    checks_run_out_of_time(monkeypatch, 2, [0.0])
+    with pytest.raises(ScanTooSmall, match="only about 2 pixels apart"):
+        read_homr.read_pdf(pdf_of(whole(40), whole(40)), homr_with_a_fault(tmp_path, 'record["outcome"] = "crashed"'))
 
 
 @with_audiveris
