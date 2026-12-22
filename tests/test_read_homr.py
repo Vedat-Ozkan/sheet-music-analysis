@@ -693,6 +693,12 @@ def test_a_page_with_a_staff_that_fails_does_not_wait_for_its_other_staves(tmp_p
     assert "a staff that cannot be read" in read["problem"] and time.monotonic() - started < 90
 
 
+@with_homr
+def test_the_rewritten_decoder_reads_a_staff_as_the_original_does():
+    check = Path(app.__file__).with_name("check_homr_decoder.py")
+    subprocess.run([HOMR, "-I", str(check), str(DATA / "chopin-op67-one-staff.png")], check=True)
+
+
 @with_audiveris
 def test_our_reader_reads_a_scan_that_homr_cannot():
     reading = read_homr.read_pdf(SCAN.read_bytes(), "/homr/is/not/here", AUDIVERIS)
