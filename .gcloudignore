@@ -15,5 +15,6 @@
 !/tests/data/
 /tests/data/*
 !/tests/data/chopin-op67-small-page-scan.pdf
+!/tests/data/chopin-op67-one-staff.png
 __pycache__/
 .uuid

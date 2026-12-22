@@ -1,36 +1,43 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-import contextlib
-import io
 import json
 import os
 import re
 import sys
+import threading
 import time
 import xml.etree.ElementTree as ET
 from collections import defaultdict, namedtuple
+from concurrent.futures import FIRST_EXCEPTION, ThreadPoolExecutor, wait
+from copy import deepcopy
 from itertools import pairwise, zip_longest
 from pathlib import Path
+from queue import SimpleQueue
 from statistics import median
 from types import SimpleNamespace
 
 import cv2
 import homr.main
+import homr.segmentation.inference_segnet
 import homr.staff_detection
 import homr.staff_parsing
+import homr.staff_parsing_tromr
 import homr.staff_relations
-import homr.transformer.decoder_inference
 import homr.transformer.vocabulary
 import numpy as np
 import onnxruntime
-from homr.main import NoStaffDetectedError, ProcessingConfig, process_image
+from homr.main import NoStaffDetectedError, ProcessingConfig, detect_staffs_in_image
 from homr.model import BarLine, MultiStaff
 from homr.music_xml.builder import PartBuilder
-from homr.music_xml_generator import XmlGeneratorArguments, last_time_signatures
+from homr.music_xml_generator import XmlGeneratorArguments, generate_xml, last_time_signatures
 from homr.resize import calc_target_image_size
+from homr.segmentation.inference_segnet import Segnet
+from homr.staff_dewarping import DelaunayTriangulation
 from homr.staff_parsing import _assign_parts
-from homr.transformer.vocabulary import EncodedSymbol, _flatten_chords, _group_into_chords
+from homr.transformer.configs import default_config
+from homr.transformer.vocabulary import _flatten_chords, _group_into_chords
 
 sys.path += [os.path.dirname(__file__), os.path.dirname(os.path.dirname(__file__))]
+from homr_staffs import StaffReader
 from homr_lengths import SIGN, has, in_the_metre, is_unmeasured, printed_metre, trust_the_upbeats_all_parts_share, with_tuplets_doubted
 from number_places import number_in_picture
 from engine.score import CARRIED_TIME, GUESSED_TIME
@@ -50,6 +57,7 @@ AT_A_BAR_LINE = (-0.5, 0.5)
 BAR_LINE_IN_PLACE, BAR_LINE_OUT_OF_PLACE = 1, 2
 JOINED, NOT_JOINED = 4, 4
 ENOUGH = 2
+SAME_FOR_EVERY_PAGE = 0
 FEWEST_GAPS, EVEN_GAPS = 3, 0.09
 TOGETHER, APART = 1, -1
 BRANCHES = ("length", "pitch", "accidental")
@@ -63,16 +71,11 @@ detect_single_staffs = homr.main.detect_single_staffs
 repair_systems = homr.main.repair_systems
 left_page = homr.staff_detection._left_page
 join_pieces = homr.staff_relations.join_pieces_with_model
-parse_staffs = homr.main.parse_staffs
+parse_staffs, parse_staff_image = homr.main.parse_staffs, homr.staff_parsing.parse_staff_image
 add_notes, on_time, build = PartBuilder.on_notes, PartBuilder.on_time, PartBuilder.build
-cropped_widths, out_of_level = [], []
-cropped_at, lines_read = [], []
-last_crop, sides_kept = [], [None]
-staffs_before_grouping = []
+reading, one_page_at_a_time = threading.local(), threading.Semaphore(1)
 carried_over, symbols_in, times_in, carried_times = {}, defaultdict(list), {}, set()
-time_signs = SimpleNamespace(page=False, printed=False, none=False, unmeasured=False)
-printed_numbers, numbers_not_read = [], []
-apart_by_spacing = []
+time_signs = SimpleNamespace()
 Boundary = namedtuple("Boundary", "in_place out_of_place joined_at_the_left joined")
 
 
@@ -84,25 +87,26 @@ class GroupingNotKnown(Exception):
     pass
 
 
-class LastOutputs(onnxruntime.IOBinding):
-    def get_outputs(self):
-        LastOutputs.kept = super().get_outputs()
-        return LastOutputs.kept
-
-
-def symbol_with_its_chances(**read):
-    symbol = EncodedSymbol(**read)
-    symbol.chances = [output.numpy()[0, -1] for output in LastOutputs.kept[:len(BRANCHES)]]
-    return symbol
-
-
-def open_without_busy_waiting(*args, **kwargs):
+def open_on_one_processor(*args, **kwargs):
     options = onnxruntime.SessionOptions()
-    options.intra_op_num_threads = threads
-    options.add_session_config_entry("session.intra_op.allow_spinning", "0")
-    model = open_model(*args, **kwargs | {"sess_options": options})
-    model.io_binding = lambda: LastOutputs(model)
-    return model
+    options.intra_op_num_threads = 1
+    options.enable_mem_pattern = False
+    return open_model(*args, **kwargs | {"sess_options": options})
+
+
+def tiles_side_by_side(segnet, tiles):
+    return np.concatenate(list(tiles_read.map(lambda tile: segnet.model.run(None, {"input": tile[None].astype(np.float32)})[0], tiles)))
+
+
+def triangles_with(triangulation, points):
+    (x0, y0), (x1, y1), (x2, y2) = triangulation.points[triangulation.simplices].transpose(1, 2, 0)
+    around = (y1 - y2) * (x0 - x2) + (x2 - x1) * (y0 - y2)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        x, y = np.atleast_2d(points).T[:, :, None]
+        first = ((y1 - y2) * (x - x2) + (x2 - x1) * (y - y2)) / around
+        second = ((y2 - y0) * (x - x2) + (x0 - x2) * (y - y2)) / around
+        inside = (abs(around) >= 1e-10) & (first >= -1e-10) & (second >= -1e-10) & (1 - first - second >= -1e-10)
+    return np.where(inside.any(axis=1), inside.argmax(axis=1), -1)
 
 
 def as_read(symbols):
@@ -113,9 +117,9 @@ def clefs_in(chords):
     return {symbol.rhythm for chord in chords for symbol in chord if symbol.rhythm.startswith("clef")}
 
 
-def parts_in_their_metre(*args, **kwargs):
-    parts = [_group_into_chords(symbols) for symbols in parse_staffs(*args, **kwargs)]
-    if any(apart_by_spacing) and any(len(clefs_in(chords)) > 1 for chords in parts):
+def parts_in_their_metre(page):
+    parts = [_group_into_chords(symbols) for symbols in deepcopy(page.parts)]
+    if page.apart_by_spacing and any(len(clefs_in(chords)) > 1 for chords in parts):
         raise GroupingNotKnown("evenly spaced staves with different clefs")
     time_signs.page = any(has(chords, SIGN) for chords in parts)
     time_signs.unmeasured = not (time_signs.page or time_signs.printed) and (time_signs.none or is_unmeasured(parts))
@@ -195,7 +199,7 @@ def sides_around_tiny_music(staffs, shown_width):
     spacing = median(staff.average_unit_size for staff in staffs)
     if spacing >= TINY_SPACING:
         return None
-    [image], width = last_crop, last_crop[0].shape[1]
+    image, width = reading.page.last_crop, reading.page.last_crop.shape[1]
     grey = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
     ink = np.flatnonzero((grey < DARKER_THAN_AROUND * cv2.blur(grey, (SURROUNDINGS, SURROUNDINGS))).any(axis=0))
     scale, margin = width / shown_width, KEPT_MARGIN * width
@@ -208,14 +212,15 @@ def sides_around_tiny_music(staffs, shown_width):
 
 def crop_level_and_keep_width(image):
     cropped, offset = crop(image)
-    last_crop[:] = [cropped]
-    if sides_kept[-1]:
-        cropped = cropped[:, slice(*sides_kept[-1])]
+    page = reading.page
+    page.last_crop = cropped
+    if page.sides_kept:
+        cropped = cropped[:, slice(*page.sides_kept)]
     height = cropped.shape[0]
-    if abs(out_of_level[-1]) >= LEVEL_ENOUGH:
-        cropped = turned(cropped, out_of_level[-1])
-    cropped_widths.append(cropped.shape[1])
-    cropped_at[:] = offset[1] - (cropped.shape[0] - height) / 2, cropped.shape[0], image.shape[0]
+    if abs(page.out_of_level) >= LEVEL_ENOUGH:
+        cropped = turned(cropped, page.out_of_level)
+    page.cropped_width = cropped.shape[1]
+    page.cropped_at = offset[1] - (cropped.shape[0] - height) / 2, cropped.shape[0], image.shape[0]
     return cropped, offset
 
 
@@ -230,12 +235,11 @@ def degrees_out_of_level(staffs):
 
 
 def staffs_of_a_level_page(*args):
-    out_of_level.append(0)
-    sides_kept.append(None)
+    page = reading.page
     found = detect_single_staffs(*args)
-    out_of_level.append(degrees_out_of_level(found.staffs))
-    sides_kept.append(sides_around_tiny_music(found.staffs, found.debug.original_image.shape[1]))
-    return found if abs(out_of_level[-1]) < LEVEL_ENOUGH and not sides_kept[-1] else detect_single_staffs(*args)
+    page.out_of_level = degrees_out_of_level(found.staffs)
+    page.sides_kept = sides_around_tiny_music(found.staffs, found.debug.original_image.shape[1])
+    return found if abs(page.out_of_level) < LEVEL_ENOUGH and not page.sides_kept else detect_single_staffs(*args)
 
 
 def both_pages_or_none(staffs):
@@ -256,8 +260,8 @@ def staffs_of_the_music(*args):
 
 
 def join_pieces_and_keep_staffs(*args):
-    staffs_before_grouping[:] = sorted(join_pieces(*args), key=lambda staff: staff.min_y)
-    return list(staffs_before_grouping)
+    reading.page.staffs_before_grouping = sorted(join_pieces(*args), key=lambda staff: staff.min_y)
+    return list(reading.page.staffs_before_grouping)
 
 
 def line_height(staff, line, x):
@@ -350,23 +354,22 @@ def number_printed_beside(system, following, image):
 
 
 def place_on_the_page(staff, shown_height):
-    start, height, page_height = cropped_at
+    start, height, page_height = reading.page.cropped_at
     return round((start + line_height(staff, 0, (staff.min_x + staff.max_x) / 2) / shown_height * height) / page_height, 4)
 
 
-def systems_and_their_numbers(debug, systems):
-    found = systems_of_the_page(debug, systems)
-    lines_read[:] = [[place_on_the_page(staff, debug.original_image.shape[0]) for found_staff in system.staffs
-                      for staff in (found_staff.split() if found_staff.is_grandstaff else [found_staff])] for system in found]
+def lines_and_numbers(debug, found):
+    lines = [[place_on_the_page(staff, debug.original_image.shape[0]) for found_staff in system.staffs
+              for staff in (found_staff.split() if found_staff.is_grandstaff else [found_staff])] for system in found]
     try:
-        printed_numbers[:] = [number_printed_beside(system, following, debug.original_image) for system, following in zip_longest(found, found[1:])]
+        numbers = [number_printed_beside(system, following, debug.original_image) for system, following in zip_longest(found, found[1:])]
+        return {"printed_numbers": numbers, "lines": lines}
     except Exception as error:
-        numbers_not_read.append(f"{type(error).__name__}: {error}"[-300:])
-    return found
+        return {"printed_numbers": [], "lines": lines, "numbers_not_read": f"{type(error).__name__}: {error}"[-300:]}
 
 
 def systems_of_the_page(debug, systems):
-    staffs = staffs_before_grouping
+    page_read, staffs = reading.page, reading.page.staffs_before_grouping
     grey = cv2.cvtColor(debug.original_image, cv2.COLOR_BGR2GRAY)
     ink = grey < DARKER_THAN_AROUND * cv2.blur(grey, (SURROUNDINGS, SURROUNDINGS))
     lean = lean_of_upright_lines(staffs)
@@ -376,9 +379,9 @@ def systems_of_the_page(debug, systems):
     pools = [pool for pool in (page[::2], page[1::2]) if pool]
     apart = all_are(APART, pools, lines_would_show)
     agreeing_bar_lines = sum(boundary.in_place - boundary.out_of_place for boundary in page) > 0
-    apart_by_spacing[:] = [not apart and not any_joined and not agreeing_bar_lines and are_evenly_spaced(staffs)
-                           and all_are(APART, pools, True)]
-    if apart or any(apart_by_spacing):
+    page_read.apart_by_spacing = (not apart and not any_joined and not agreeing_bar_lines and are_evenly_spaced(staffs)
+                                  and all_are(APART, pools, True))
+    if apart or page_read.apart_by_spacing:
         return [MultiStaff([staff], []) for staff in staffs]
     repaired = repair_systems(debug, systems)
     by_place = any_joined and boundaries_by_place(repaired, staffs, page)
@@ -387,60 +390,128 @@ def systems_of_the_page(debug, systems):
     raise GroupingNotKnown("nothing shows for certain which staves belong together")
 
 
-onnxruntime.InferenceSession = open_without_busy_waiting
+onnxruntime.InferenceSession = open_on_one_processor
 onnxruntime.set_default_logger_severity(3)
 homr.main.autocrop_with_offset = crop_level_and_keep_width
 homr.main.detect_staff = staffs_of_the_music
 homr.main.detect_single_staffs = staffs_of_a_level_page
-homr.main.repair_systems = systems_and_their_numbers
 homr.staff_relations.join_pieces_with_model = join_pieces_and_keep_staffs
 homr.staff_detection._left_page = both_pages_or_none
-homr.transformer.decoder_inference.EncodedSymbol = symbol_with_its_chances
+homr.staff_parsing_tromr.inference = StaffReader(open_on_one_processor)
+Segnet.run = tiles_side_by_side
+homr.segmentation.inference_segnet._segnet_inference = Segnet(use_gpu_inference=False)
+DelaunayTriangulation.find_simplex = triangles_with
 homr.transformer.vocabulary._fix_over_eager_tuplets = as_read
 homr.staff_parsing.restore_unmarked_triplets = as_read
-homr.main.parse_staffs = parts_in_their_metre
 PartBuilder.on_notes = add_notes_and_remember_them
 PartBuilder.on_time = time_and_whether_guessed
 PartBuilder.build = built_and_a_time_without_a_sign_guessed
 config = ProcessingConfig(enable_debug=False, enable_cache=False, write_staff_positions=False, read_staff_positions=False,
                           selected_staff=-1, transformer_use_gpu=False, segnet_use_gpu=False, coreml_encoder=False,
                           title_detection=False)
-meters = None
-pages_without_a_sign = []
-waiting = list(images)
-for place, image in enumerate(waiting, start=1):
-    started = time.monotonic()
-    printed = io.StringIO()
-    symbols_in.clear()
-    times_in.clear()
-    printed_numbers.clear()
-    numbers_not_read.clear()
-    time_signs.unmeasured = False
-    carried_times.clear()
+
+
+def note_the_head_height(*printed):
+    if found := re.match(r"Average note head height: ([\d.]+)", " ".join(map(str, printed))):
+        width = reading.page.cropped_width
+        reading.page.note_head = round(float(found[1]) * width / calc_target_image_size(width, 1)[0], 1)
+
+
+def start_reading(layout, staves):
+    def start_one(*staff):
+        staves.append(side_by_side.submit(parse_staff_image, *staff))
+        return []
+
+    reading.staff = start_one
+    parse_staffs(*layout)
+
+
+def as_parts(layout, staves):
+    read, _ = wait(staves, return_when=FIRST_EXCEPTION)
+    for staff in read:
+        staff.result()
+    in_order = iter(staves)
+    reading.staff = lambda *_: next(in_order).result()
+    return parse_staffs(*layout)
+
+
+def read_page(place, image):
+    page = reading.page = SimpleNamespace(place=place, image=image, problem=None, note_head=None, out_of_level=0, sides_kept=None)
+    staves = []
     try:
-        with contextlib.redirect_stderr(printed):
-            read = process_image(image, config, XmlGeneratorArguments(), meters)
-        score = ET.parse(read, parser=ET.XMLParser(target=ET.TreeBuilder(insert_comments=True)))
-        write_certainty(score)
-        if not (time_signs.page or a_time_is_known()):
-            without_times(score)
-        if time_signs.unmeasured:
-            waiting[place:place] = pages_without_a_sign
-            pages_without_a_sign.clear()
-        mark_guessed_and_carried_times(score, Path(image).stem)
-        score.write(read, encoding="utf-8", xml_declaration=True)
-        meters = last_time_signatures(score.getroot())
-        record = {"outcome": "done", "printed_numbers": list(printed_numbers), "lines": list(lines_read),
-                  **({"numbers_not_read": numbers_not_read[0]} if numbers_not_read else {}), **({"metre": "none"} if not a_time_is_known() else {"metre": "guessed"} if any(times_in.values()) else {})}
-        if not (time_signs.printed or time_signs.unmeasured):
-            pages_without_a_sign.append(image)
-    except NoStaffDetectedError:
-        record = {"outcome": "no music"}
+        with one_page_at_a_time:
+            started = time.monotonic()
+            cv2.setRNGSeed(SAME_FOR_EVERY_PAGE)
+            systems, picture, debug, _, _, to_input_image = detect_staffs_in_image(image, config)
+            systems = systems_of_the_page(debug, systems)
+            layout = debug, systems, picture, default_config, -1, to_input_image
+            start_reading(layout, staves)
+            page.found = lines_and_numbers(debug, systems)
+        page.parts = as_parts(layout, staves)
     except Exception as error:
-        refused = isinstance(error, (TwoPagesSideBySide, GroupingNotKnown))
-        record = {"outcome": "failed" if refused else "crashed", "problem": f"{type(error).__name__}: {error}"[-300:]}
-    note_heads = re.findall(r"Average note head height: ([\d.]+)", printed.getvalue())
-    if note_heads:
-        width = cropped_widths[-1]
-        record["note_head"] = round(float(note_heads[-1]) * width / calc_target_image_size(width, 1)[0], 1)
-    print(json.dumps({"image": image, **record, "seconds": round(time.monotonic() - started, 1)}), flush=True)
+        page.problem = error.with_traceback(None)
+    for staff in staves:
+        staff.cancel()
+    page.last_crop = None
+    page.seconds = round(time.monotonic() - started, 1)
+    pages_read.put(page)
+
+
+def start_from_the_first_page():
+    carried_over.clear()
+    pages_without_a_sign.clear()
+    vars(time_signs).update(page=False, printed=False, none=False, unmeasured=False, on_the_page_before=None)
+
+
+def write_pages(waiting):
+    for place, page in enumerate(waiting, start=1):
+        symbols_in.clear()
+        times_in.clear()
+        time_signs.unmeasured = False
+        carried_times.clear()
+        try:
+            if page.problem:
+                raise page.problem
+            score = ET.ElementTree(generate_xml(XmlGeneratorArguments(), parts_in_their_metre(page), "", time_signs.on_the_page_before))
+            write_certainty(score)
+            if not (time_signs.page or a_time_is_known()):
+                without_times(score)
+            if time_signs.unmeasured:
+                waiting[place:place] = pages_without_a_sign
+                pages_without_a_sign.clear()
+            mark_guessed_and_carried_times(score, Path(page.image).stem)
+            unfinished = Path(page.image).with_suffix(".unfinished")
+            score.write(unfinished, encoding="utf-8", xml_declaration=True)
+            unfinished.replace(unfinished.with_suffix(".musicxml"))
+            time_signs.on_the_page_before = last_time_signatures(score.getroot())
+            record = {"outcome": "done", **page.found,
+                      **({"metre": "none"} if not a_time_is_known() else {"metre": "guessed"} if any(times_in.values()) else {})}
+            if not (time_signs.printed or time_signs.unmeasured):
+                pages_without_a_sign.append(page)
+        except NoStaffDetectedError:
+            record = {"outcome": "no music"}
+        except Exception as error:
+            refused = isinstance(error, (TwoPagesSideBySide, GroupingNotKnown))
+            record = {"outcome": "failed" if refused else "crashed", "problem": f"{type(error).__name__}: {error}"[-300:]}
+        if page.note_head:
+            record["note_head"] = page.note_head
+        print(json.dumps({"image": page.image, **record, "seconds": page.seconds}), flush=True)
+
+
+homr.main.eprint = note_the_head_height
+homr.staff_parsing.parse_staff_image = lambda *staff: reading.staff(*staff)
+tiles_read, side_by_side = ThreadPoolExecutor(threads), ThreadPoolExecutor(threads)
+pages_read, pages, pages_without_a_sign = SimpleQueue(), [], []
+start_from_the_first_page()
+for place, image in enumerate(images):
+    threading.Thread(target=read_page, args=(place, image), daemon=True).start()
+for _ in images:
+    page = pages_read.get()
+    comes_last = all(page.place > other.place for other in pages)
+    pages.append(page)
+    if comes_last:
+        write_pages([page])
+    else:
+        start_from_the_first_page()
+        write_pages(sorted(pages, key=lambda page: page.place))
+os._exit(0)
