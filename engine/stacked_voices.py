@@ -79,6 +79,8 @@ def _written(tag: str) -> Fraction:
 
 def into_columns(toolkit, page: int, index: ScoreIndex) -> str:
     svg = toolkit.renderToSVG(page)
+    if not any(staff.count('class="layer"') > 1 for staff in svg.split('class="staff"')[1:]):
+        return svg
     events = {event.id: event for measure in index.measures for event in measure.events if event.pitch}
     tried: set[str] = set()
     mei, on_another_staff = None, set()
