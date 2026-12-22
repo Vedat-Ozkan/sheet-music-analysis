@@ -7434,6 +7434,8 @@ After the owner's answers: six new tests failed on the code before. Drawing, awk
 
 **NOT RUN.** A real chat in ChatGPT or Claude, staging, the full suite, `tests/test_read_pdf.py`, the tests with the real PDF and scan readers, OpenAI's check of the changed tool description, a real reading card stored by an earlier release.
 
+**Third review (another model).** Seven ordinary analyses are the same on this branch and on the combined release: card, every page and PDF. The sentence about the MusicXML and MIDI files stands only where it should. Two cases are left as they are. (1) An analysis whose only mark is a chord label of one invisible character (a non-breaking space) is still drawn as a bare page; an empty label or an ordinary space is refused. Never seen in a real request. (2) If the parts that write vector PDFs cannot be loaded on the server, the picture PDF of an ordinary analysis is now a whole letter sheet with the foot line, where it was a cropped page before.
+
 ### 348. Drawing a marked piece takes 33 to 44 % less time: no page laid out, parsed or drawn twice for the same result (2026-12-21, branch `speed-draw`, nothing deployed)
 
 **Problem.** On staging the combined release drew a whole marked piece in 19 s where the live version takes 11 s (73 bars), and 13.6 s against 7 s (57 bars). On this PC the Chopin ballade op. 23 (262 bars, a chord name in every bar and a section every eight) took 37 s against 13 s.
