@@ -7517,6 +7517,18 @@ So a page takes 0.2 to 0.8 s more than live here, where it took 3.1 to 3.5 s mor
 
 **Second review (another model, 2026-12-22).** The page pictures and the check for missed lines are as in the combined release. Pages that fail or stall no longer take the others with them, except when the program itself is ended (above). One gap was closed: the check in the image build compared signs and places but not the certainties, which decide what is shaded. A decoder with its length scores scaled by an eighth passed; now that stops, and so does a scaling by 0.97. The two decoders' certainties are equal on the test staff. Left as they are: the ended program; a staff that hangs inside a library keeps its processor until the time runs out; a record cut off in the middle (it would need more than 4,096 bytes, for example a long error message in non-Latin letters on a page of 30 lines).
 
+**On the test server (2026-12-22, 3d70d65 beside the combined release e731723, two readings each, seconds as the caller waits).** This replaces the times worked out at the top of this entry, which were too hopeful.
+
+| | combined release | this version |
+|---|---|---|
+| K. 545, 4 pages | 156 and 256 | 116 and 136 |
+| Chopin op. 67, 2 pages | 78 and 78 | 54 and 53 |
+| Chopin op. 67, 1 page | 50 and 46 | 48 and 36 |
+
+That is 27 to 34 s a page for 2 and 4 pages, not 17 to 23. In the 256 s reading two pages took 85 and 80 s in the scan reader instead of 36 and 24; the cause is not known. The scan reader took 92 and 118 s for the same four pages on two machines. Outside it, 4 pages take 17 to 23 s, 2 pages 11 to 13, 1 page 6 to 7.
+
+**The same scan can be shaded differently by one bar on another machine.** This version shaded 10 bars of K. 545 and 17 of op. 67 on one machine, 11 and 16 on the next. The test deploy before the speed fixes gave 10 and 17, the combined release 11 and 16 every time. Probably a bar at the limit of certainty that falls on either side with the processor's rounding; not proven, and which bars they are was not looked up. The number of bars was the same in all readings.
+
 ## Reproducing
 
 ```bash
