@@ -7471,9 +7471,9 @@ So a page takes 0.2 to 0.8 s more than live here, where it took 3.1 to 3.5 s mor
 
 **Where the time went** (this PC, 4 processors, K. 545 scan, 4 pages, 65 s in the scan reader): writing down the symbols one by one 25 s, finding staves and note heads 15, looking at each staff 7.5, straightening the staff pictures 5.5, the rest 12. Each model split its work over 4 threads, which wastes most of them: finding staves in 16 tiles took 3.9 processor seconds that way and 2.3 with four tiles side by side.
 
-**Change.** Two pages are prepared at a time and all staves are read side by side, each model on one processor (`engine/homr_read.py`, `engine/homr_staffs.py`). The part that writes the symbols copied everything it remembers of a staff, about 40 MB, for every symbol; `server/homr_decoder_in_place.py` rewrites that model when the image is built so that it adds to the memory in place: the same scores, half the time. Finding which triangle a point of a staff picture is in, one point at a time, is now one calculation.
+**Change.** While the staves of one page are read side by side, the next page is already searched for its staves, each model on one processor (`engine/homr_read.py`, `engine/homr_staffs.py`). The part that writes the symbols copied everything it remembers of a staff, about 40 MB, for every symbol; `server/homr_decoder_in_place.py` rewrites that model when the image is built so that it adds to the memory in place: the same scores, half the time. Finding which triangle a point of a staff picture is in, one point at a time, is now one calculation.
 
-| This PC, 4 processors | before | after |
+| This PC, 4 processors, version before the review | before | after |
 |---|---|---|
 | K. 545, 4 pages, scan reader | 62.4 s | 31.5 s |
 | Chopin op. 67, 2 pages, scan reader | 33.8 s | 17.8 s |
@@ -7483,11 +7483,37 @@ So a page takes 0.2 to 0.8 s more than live here, where it took 3.1 to 3.5 s mor
 
 **Found on the way: a page could be read otherwise after another page than alone, before this change too.** homr fits an ellipse to each note head; for a degenerate shape OpenCV nudges the points at random, and its random state went on from page to page. Pleyel's quartet B. 309, second movement, cello, page 2: a few notes and the bar count differ. Each page now starts from the same state, so it is read as it was when read alone. Side by side, pages would otherwise have depended on which thread took them. No page of the scans in `tests/data` shows it, so there is no test for it.
 
-**Accuracy, old reader against new on the same PC.** 68 of 83 scans with correct scores (193 pages) were read with the version before that last repair: the notes, lengths, accidentals, clefs, time signatures and certainties are the same on every page but one, Pleyel page 2 above. That scan has 130 of 269 bars right against 131, and 24 wrong bars unshaded in both. Three pages have one note's position a pixel off, from rounding, and one Liszt page a measured note head of 19.4 against 19.3. With the repair, 27 scans were read again: no note differs. Pages 3 and 4 of the other scans were not read again with the repair, and 15 scans were not read at all. Preparing one page at a time and leaving the random state alone gives the old reading of the Pleyel scan exactly; K. 545 then took 40 s instead of 36 in one run.
+**Accuracy, old reader against new on the same PC.** 68 of 83 scans with correct scores (193 pages) were read with the version before that last repair: the notes, lengths, accidentals, clefs, time signatures and certainties are the same on every page but one, Pleyel page 2 above. That scan has 130 of 269 bars right against 131, and 24 wrong bars unshaded in both. Three pages have one note's position a pixel off, from rounding, and one Liszt page a measured note head of 19.4 against 19.3. All 83 scans were read again with the version after the review, see below.
 
 **Tried and left.** Another engine for the same models: 5% faster at finding staves, 15% at looking at a staff, 184 MB more. The staff-finding model in 8 bits: twice as fast, but on 5 pages 2 had notes read otherwise. Eight processors: no faster on this PC (26 and 37 s against 29 and 30).
 
-**Checks.** `tests/test_read_homr.py`, `tests/test_pictures.py` and `tests/test_scan_size.py` with the scan reader and the PDF reader (sma8), this PC, before the last repair: 203 passed; three tests of real scans after it: passed. `tests/test_awkward.py`: 413 passed. NOT RUN: the full suite (stopped at two thirds, no result), the image build with the new step, anything on the server, a review by another model.
+**Checks.** `tests/test_read_homr.py`, `tests/test_pictures.py` and `tests/test_scan_size.py` with the scan reader and the PDF reader (sma8), this PC, before the last repair: 203 passed; three tests of real scans after it: passed. `tests/test_awkward.py`: 413 passed.
+
+**After the review (2026-12-22).** Another model reviewed the branch, which was then merged with the combined release (its page pictures and its check for missed lines are kept as they are).
+- *A page that was read could be lost to another page (findings 1 and 4; made worse by this branch).* All pages had to be searched before the first was reported, so when one stalled or ended the reader, nothing was left of the others. Each page now has its own thread, waits only for its own staves and is written and reported when it is read. If a later page is ready first, it is written without what the page before would have told it (its time signature), and all pages read so far are written again in order when that page arrives; the last record of a page counts. When a staff fails, the page is reported at once and its waiting staves are dropped; the reader ends when every page is reported, whatever still runs. Four tests with real scans; they fail on the version before.
+- *Memory (finding 3).* Four pages of 19.9 million pixels, each made of two pages of the K. 545 scan, reader and server together: 2.4 and 2.5 GB in two runs, against 3.2 before the repair and 2.1 in the combined release. The same with pages of the Tristan prelude: 2.4 and 2.6 GB, combined release 2.3. (The message of commit d476042 says 2.1 GB: that is the scan reader alone, in one run.) The server's drawing processes can hold about 1.2 GB beside that (log on the third drawing process), so 3.2 GB was too much. The peak came from two pages searched at once beside the staves of two others. One page is searched at a time now, and the reader gets the server's own limit of two memory arenas. Cost, three runs each in turn: K. 545 28.4 s against 26.5, Chopin op. 67 14.0 against 13.2.
+- *The decoder is checked in the image build (finding 7).* After the one-page test, Cloud Build reads one staff with homr's own decoder and with the rewritten one (`server/check_homr_decoder.py`); another sign, or a place more than a hundredth of a pixel off, stops the build. Tried with a damaged decoder: it stops.
+- *The scan reader's version goes to a11*, so stored readings of the old reader are not used again.
+- *Accuracy, all 83 scans (234 pages), combined release against this version, same PC.* The notes and everything else written down are the same on 233 pages. The one other page is Pleyel page 2 again: 130 of 269 bars right against 131, 24 wrong bars unshaded in both. Seven pages have a position one pixel off, and the Liszt page its note head of 19.4 against 19.3. Two pages fail in both versions and go to our own reader. Leaving out the line that sets the random state no longer brings back the old reading of the Pleyel page: each page has its own thread, and OpenCV keeps a random state per thread.
+- *Time, from file to score,* three runs each in turn, other work running on this PC:
+
+| This PC, 4 processors | combined release | this version |
+|---|---|---|
+| K. 545, 4 pages | 67.4 s (61.6 to 71.6) | 39.4 s (36.1 to 42.3) |
+| Chopin op. 67, 2 pages | 32.9 s (29.5 to 36.9) | 18.5 s (16.4 to 20.6) |
+| Chopin op. 67, 1 page | 20.7 s (19.1 to 23.2) | 12.0 s (10.4 to 13.9) |
+| scan reader alone, mean of 34 scans of 4 pages, one run each | 52.2 s | 26.9 s |
+
+- `seconds` of a page is now the time from the start of its search to its last staff. Pages overlap, so they add up to more than the reading took.
+
+**There before this branch, left as it is.**
+- After the scan reader ran out of time, our own reader is started for the missing page with no time left, fails, and then reads the whole PDF in the 200 seconds that remain; the pages that were read are not used (finding 2). The code is the same in the combined release. The branch gets there less often, because it is faster.
+- A staff of more than 608 signs is cut there without a word, as in homr itself (finding 6). No scan is known to reach it.
+- A line cut off in the middle by the end of the reader would lose all pages (part of finding 1). A record is one write of far less than 4,096 bytes, which Linux does not split, so it was not changed.
+
+**Worse than the combined release in one case, known.** If the program itself is ended (a crash inside a library, not an error it reports) while a page is searched, the staves of the page before may still be unread, and that page is lost too; read one after another it would have been finished. It did not happen in any reading of the 83 scans. Our own reader then reads both pages.
+
+**Checks after the review.** `tests/test_read_homr.py`, `tests/test_pictures.py`, `tests/test_scan_size.py` and `tests/test_printed_numbers.py` with the scan reader and the PDF reader (sma9), this PC: 244 passed, none skipped. `tests/test_awkward.py`: 413 passed. `tests/test_deploy_guard.py` and `tests/test_site_facts.py`: 22 passed. NOT RUN: the full suite, `tools/diff_check.py`, the image build with its two new steps, anything on the server, this version under a hard limit of 4 GiB (pc2 went off the network; the version before the memory repair stayed under it there, 3.1 GB at most), a second review.
 
 ## Reproducing
 
