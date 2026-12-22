@@ -30,8 +30,7 @@ class StaffReader:
 
     def predict(self, image):
         picture = self.encoder.run(None, {"input": _transform(image=image)})[0]
-        *scores, place, memories = self._first(picture)
-        binding = self._bound_to(memories, picture)
+        scores, place, binding = self._first_step(picture)
         symbols = []
         for step in range(1, default_config.max_seq_len + 1):
             chosen = [int(score[0, -1].argmax()) for score in scores]
@@ -49,11 +48,11 @@ class StaffReader:
             *scores, place = [output.numpy().copy() for output in binding.get_outputs()[:len(BRANCHES) + 1]]
         return symbols
 
-    def _first(self, picture):
+    def _first_step(self, picture):
         inputs = {branch: np.array([[token]]) for branch, token in START.items()}
         inputs |= {"context": picture, "cache_len": np.array([0])} | {f"cache_in{number}": NOTHING_YET for number in range(MEMORIES)}
         outputs = self.first_step.run(None, inputs)
-        return *outputs[:len(BRANCHES) + 1], outputs[len(BRANCHES) + 1:]
+        return outputs[:len(BRANCHES)], outputs[len(BRANCHES)], self._bound_to(outputs[-MEMORIES:], picture)
 
     def _bound_to(self, memories, picture):
         binding = self.next_steps.io_binding()
