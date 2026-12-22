@@ -949,12 +949,19 @@ def test_printed_lines_the_scan_reader_missed_are_found_by_their_place(printed, 
     assert lines_read_before_each_left_out(printed, read) == left_out
 
 
-def test_lines_the_scan_reader_missed_are_told_with_their_place(monkeypatch):
+def test_the_pictures_drawn_for_the_scan_reader_show_the_staves_of_the_pages(tmp_path):
+    scan = DATA / "chopin-op67-joseffy-two-mazurkas-scan.pdf"
+    subprocess.run([sys.executable, str(read_homr.RENDER_PAGES), str(scan), str(tmp_path), str(read_homr.PAGE_WIDTH),
+                    str(pdf_reader.MOST_DRAWN_PIXELS), str(read_homr.TOO_TALL)], check=True)
+    seen = pdf_reader.staves_drawn_in([tmp_path / "page-1.png", tmp_path / "page-2.png"])
+    assert all(seen) and seen == pdf_reader.staves_printed_on(scan.read_bytes(), 1, 2)
+
+
+def test_lines_the_scan_reader_missed_are_told_with_their_place():
     read = {1: page(PICKUP)}
     lines = read_homr._lines_of_music(read[1].find("part"))
     tops = [100 * place for place in range(1, len(lines) + 3)]
-    monkeypatch.setattr(pdf_reader, "staves_printed_on", lambda data, *pages: [printed_at(*tops)])
-    read_homr._mark_lines_left_out(read, {1: [[top / 1000] for top in (tops[0], *tops[3:])]}, b"")
+    read_homr._mark_lines_left_out(read, {1: [[top / 1000] for top in (tops[0], *tops[3:])]}, {1: printed_at(*tops)})
     score = joined_pages([read[1]])
     last = score_index(score).measures[len(lines[0]) - 1].printed
     assert f"2 whole lines of music printed after bar {last} in your copy were not read, so that music is left out." in pdf_reader.notice(score, True, [])

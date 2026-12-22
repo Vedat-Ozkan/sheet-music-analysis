@@ -11,6 +11,7 @@ import tempfile
 import time
 import xml.etree.ElementTree as ET
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from itertools import pairwise
 from pathlib import Path
@@ -86,7 +87,10 @@ def _read_scan(data: bytes, homr: str, passes: list[dict], audiveris: str = ours
             raise HomrFailed(drawn.stderr.decode(errors="replace").strip())
         drawn.check_returncode()
         images = {number: Path(work) / f"page-{number}.png" for number in range(1, len(pdf.pages) + 1)}
-        records = _read_images(homr, images, env, deadline)
+        with ThreadPoolExecutor(1) as beside_the_reader:
+            looked_at = beside_the_reader.submit(ours.staves_drawn_in, list(images.values()))
+            records = _read_images(homr, images, env, deadline)
+        printed = dict(zip(images, looked_at.result() or []))
         passes += records
         read = {record["page"]: ET.fromstring(images[record["page"]].with_suffix(".musicxml").read_bytes(), parser=_with_comments())
                 for record in records if record["outcome"] == "done"}
@@ -110,7 +114,7 @@ def _read_scan(data: bytes, homr: str, passes: list[dict], audiveris: str = ours
             with_other_staves.append(number)
     if len(with_other_staves) > len(read):
         raise HomrFailed(f"our reader found other staves on pages {with_other_staves} than homr on the other pages")
-    _mark_lines_left_out(read, {record["page"]: record["lines"] for record in records if "lines" in record}, data)
+    _mark_lines_left_out(read, {record["page"]: record["lines"] for record in records if "lines" in record}, printed)
     numbers = {record["page"]: record.get("printed_numbers", []) for record in records}
     musicxml = joined_pages([page for _, page in sorted(read.items())], [numbers[number] for number in sorted(read)])
     if ours.guessed_times(ET.fromstring(musicxml)):
@@ -119,12 +123,12 @@ def _read_scan(data: bytes, homr: str, passes: list[dict], audiveris: str = ours
                       low_resolution=spacing is not None and spacing < SHARP_SCAN_SPACING)
 
 
-def _mark_lines_left_out(read: dict[int, ET.Element], lines_read: dict[int, list[list[float]]], data: bytes) -> None:
-    for number, printed in zip(lines_read, ours.staves_printed_on(data, *lines_read) or []):
+def _mark_lines_left_out(read: dict[int, ET.Element], lines_read: dict[int, list[list[float]]], printed: dict[int, dict | None]) -> None:
+    for number, lines in lines_read.items():
         bars = _lines_of_music(read[number].find("part"))
-        if not printed or len(bars) != len(lines_read[number]):
+        if not printed.get(number) or len(bars) != len(lines):
             continue
-        for place, lines_before in enumerate(lines_read_before_each_left_out(printed, lines_read[number])):
+        for place, lines_before in enumerate(lines_read_before_each_left_out(printed[number], lines)):
             mark, bar = (ours.UNREAD_LINE_AFTER, bars[lines_before - 1][-1]) if lines_before else (ours.UNREAD_LINE_BEFORE, bars[0][0])
             ET.SubElement(bar, "bookmark", id=f"{mark}-{number}-{place}")
 

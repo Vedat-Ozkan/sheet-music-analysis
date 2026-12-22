@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import tempfile
 import xml.etree.ElementTree as ET
@@ -20,24 +21,32 @@ NEIGHBOUR_FILL, BAR_LINE_INK, FEWEST_BAR_LINES = 0.3, 0.95, 2
 
 def printed_staves(data: bytes, *numbers: int) -> list[dict | None]:
     from engine.picture_check import page_image
-    from kit import notetool
 
     pages = []
     with tempfile.TemporaryDirectory() as folder:
         path = os.path.join(folder, "page.png")
         for number in numbers:
             page_image(data, number, path)
-            try:
-                image, systems = notetool.analyse(path)
-            except SystemExit:
-                pages.append(None)
-                continue
-            pages.append({"height": len(image), "space": float(np.median([system["sp"] for system in systems])),
-                          "systems": [{"tops": [float(staff["L"][0][_middle(system)]) for staff in system["staves"]],
-                                       "music": _staves_with_music(image, system),
-                                       "one_line": _one_line_staves(image < 0.5, systems, index)}
-                                      for index, system in enumerate(systems)]})
+            pages.append(_staves_in_picture(path))
     return pages
+
+
+def staves_in_pictures(paths: bytes) -> list[dict | None]:
+    return list(map(_staves_in_picture, json.loads(paths)))
+
+
+def _staves_in_picture(path: str) -> dict | None:
+    from kit import notetool
+
+    try:
+        image, systems = notetool.analyse(path, with_bar_lines=False)
+    except SystemExit:
+        return None
+    return {"height": len(image), "space": float(np.median([system["sp"] for system in systems])),
+            "systems": [{"tops": [float(staff["L"][0][_middle(system)]) for staff in system["staves"]],
+                         "music": _staves_with_music(image, system),
+                         "one_line": _one_line_staves(image < 0.5, systems, index)}
+                        for index, system in enumerate(systems)]}
 
 
 def _middle(system: dict) -> int:

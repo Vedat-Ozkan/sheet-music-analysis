@@ -59,17 +59,21 @@ def find_staves(ink, sp):
     col, m, d = line_fives(ink)
     keep = abs(d - sp) < 0.2 * sp
     col, m = col[keep], m[:, keep]
-    tracks = []
-    def miss(t, i):
-        a, b = t[-1], t[max(0, len(t) - 80)]
-        return abs(m[0, i] - m[0, a] - (m[0, a] - m[0, b]) / max(col[a] - col[b], 40) * (col[i] - col[a]))
-
-    for i in range(len(col)):
-        t = min(tracks, key=lambda t: miss(t, i), default=None)
-        if t is None or miss(t, i) >= 0.4 * sp:
+    tracks, ends = [], []
+    xs, ys = col.tolist(), m[0].tolist()
+    for i, (x, y) in enumerate(zip(xs, ys)):
+        misses = [abs(y - end_y - slope * (x - end_x)) for end_x, end_y, slope in ends]
+        miss = min(misses, default=np.inf)
+        if miss >= 0.4 * sp:
             tracks.append([i])
-        elif col[i] > col[t[-1]]:
+            ends.append((x, y, 0.0))
+            continue
+        nearest = misses.index(miss)
+        if x > ends[nearest][0]:
+            t = tracks[nearest]
             t.append(i)
+            b = t[max(0, len(t) - 80)]
+            ends[nearest] = x, y, (y - ys[b]) / max(x - xs[b], 40)
     most = max((len(t) for t in tracks), default=0)
     kept = []
     for t in sorted(tracks, key=len, reverse=True):
@@ -224,7 +228,7 @@ def bar_lines(wide, wider, blobs, staves, sp):
     return [int(np.mean(g)) for g in groups]
 
 
-def analyse(path):
+def analyse(path, with_bar_lines=True):
     g = cv2.imread(path, 0)
     if g is None:
         raise SystemExit(f'cannot read image {path}')
@@ -251,11 +255,11 @@ def analyse(path):
         systems.append([staves[0]])
         for a, b in zip(staves, staves[1:]):
             lo, hi = max(min(a['x0'], b['x0']) - int(2 * sp * z), 0), min(a['x1'], b['x1']) + k
-            joined = max(vfrac(wide, a['L'][4], b['L'][0], sh, a['L'][4])[lo:hi].max() for sh in SHEARS) >= 0.9
+            joined = any(vfrac(wide, a['L'][4], b['L'][0], sh, a['L'][4])[lo:hi].max() >= 0.9 for sh in SHEARS)
             systems[-1].append(b) if joined else systems.append([b])
     out, H = [], g.shape[0]
     for st in systems:
-        lines = [x // z for x in bar_lines(wide, wider, blobs, st, sp * z)]
+        lines = [x // z for x in bar_lines(wide, wider, blobs, st, sp * z)] if with_bar_lines else []
         for s in st:
             s.update(x0=s['x0'] // z, x1=s['x1'] // z, L=(s['L'][:, ::z] + 0.5) / z - 0.5)
         x0, x1 = min(s['x0'] for s in st), max(s['x1'] for s in st)

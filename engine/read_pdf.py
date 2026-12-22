@@ -33,7 +33,7 @@ from engine import printed_numbers, text, tint, verovio_workers
 from engine.errors import UserError
 from engine.lengths import one_division
 from engine.line_signs import positions_under_a_sign_of_one_line
-from engine.missing_staves import positions_before_left_out_lines, positions_without_a_staff, printed_staves, read_staves
+from engine.missing_staves import positions_before_left_out_lines, positions_without_a_staff, printed_staves, read_staves, staves_in_pictures
 from engine.overlay import S, Box, PageLayout
 from engine.render import NUMBERED_AS_PRINTED, Engraving, ScoreError, load_toolkit, read_by_homr, score_index, xml_text
 from engine.score import CARRIED_TIME, GUESSED_TIME, NOTE_TYPE_LENGTH, TOLERANCE, ScoreIndex, bar_length, musicxml_meter
@@ -559,6 +559,10 @@ def _pages_with_music(data: bytes) -> tuple[list[int], list[int]]:
 
 def staves_printed_on(data: bytes, *numbers: int) -> list[dict | None] | None:
     return _drawn_apart(printed_staves, data, *numbers)
+
+
+def staves_drawn_in(pictures: list[Path]) -> list[dict | None] | None:
+    return _drawn_apart(staves_in_pictures, json.dumps(list(map(str, pictures))).encode())
 
 
 def _drawn_apart(work, data: bytes, *numbers: int):
