@@ -57,6 +57,7 @@ BAR_LINE_IN_PLACE, BAR_LINE_OUT_OF_PLACE = 1, 2
 JOINED, NOT_JOINED = 4, 4
 ENOUGH = 2
 PAGES_AT_ONCE = 2
+SAME_FOR_EVERY_PAGE = 0
 FEWEST_GAPS, EVEN_GAPS = 3, 0.09
 TOGETHER, APART = 1, -1
 BRANCHES = ("length", "pitch", "accidental")
@@ -436,6 +437,7 @@ def as_parts(layout, staves):
 
 
 def page_with_staves_being_read(image):
+    cv2.setRNGSeed(SAME_FOR_EVERY_PAGE)
     page = reading.page = SimpleNamespace(image=image, problem=None, note_head=None, out_of_level=0, sides_kept=None)
     try:
         systems, picture, debug, _, _, to_input_image = detect_staffs_in_image(image, config)
