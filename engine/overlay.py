@@ -290,8 +290,7 @@ class PageLayout:
                 continue
             for group in measure.iter(f"{S}g"):
                 classes = set(group.get("class", "").split())
-                boxes = [box for rect in group.iter(f"{S}rect") if (box := self._rect_box(rect))]
-                if {"tempo", "analysis-room"} <= classes and boxes:
+                if {"tempo", "analysis-room"} <= classes and (boxes := [box for rect in group.iter(f"{S}rect") if (box := self._rect_box(rect))]):
                     top, bottom = min(box.y for box in boxes), max(box.bottom for box in boxes)
                     left, right = min(box.x for box in boxes), max(box.right for box in boxes)
                     found.append((measure.get("id"), Box(left, top, right - left, bottom - top), "top-room" in classes))
