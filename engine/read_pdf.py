@@ -865,13 +865,19 @@ def _pixels(count: int) -> str:
     return f"{count} pixel{'' if count == 1 else 's'}"
 
 
-def scan_staff_spacing(data: bytes, drawn_spacings: dict[int, float],
-                       drawn_pixels_per_point=lambda width: READER_DPI / 72) -> float | None:
+def scan_staff_spacing(data: bytes, drawn_spacings: dict[int, float]) -> float | None:
     if not drawn_spacings:
         return None
-    measured = _drawn_apart(_widths_and_sharpness, data, *drawn_spacings) or []
-    return min((spacing / drawn_pixels_per_point(width) * sharpness
-                for spacing, (width, sharpness) in zip(drawn_spacings.values(), measured) if sharpness), default=None)
+    return smallest_spacing(drawn_spacings, widths_and_sharpness(data, *drawn_spacings), lambda width: READER_DPI / 72)
+
+
+def widths_and_sharpness(data: bytes, *numbers: int) -> dict[int, tuple[float, float | None]]:
+    return dict(zip(numbers, _drawn_apart(_widths_and_sharpness, data, *numbers) or []))
+
+
+def smallest_spacing(drawn_spacings: dict[int, float], measured: dict[int, tuple[float, float | None]], drawn_pixels_per_point) -> float | None:
+    return min((drawn_spacings[number] / drawn_pixels_per_point(width) * sharpness
+                for number, (width, sharpness) in measured.items() if sharpness and number in drawn_spacings), default=None)
 
 
 def _widths_and_sharpness(data: bytes, *numbers: int) -> list[tuple[float, float | None]]:

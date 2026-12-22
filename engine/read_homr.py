@@ -89,6 +89,7 @@ def _read_scan(data: bytes, homr: str, passes: list[dict], audiveris: str = ours
         images = {number: Path(work) / f"page-{number}.png" for number in range(1, len(pdf.pages) + 1)}
         with ThreadPoolExecutor(1) as beside_the_reader:
             looked_at = beside_the_reader.submit(ours.staves_drawn_in, list(images.values()))
+            measured = beside_the_reader.submit(ours.widths_and_sharpness, data, *images)
             records = _read_images(homr, images, env, deadline)
         printed = dict(zip(images, looked_at.result() or []))
         passes += records
@@ -98,7 +99,7 @@ def _read_scan(data: bytes, homr: str, passes: list[dict], audiveris: str = ours
         crashed = any(record["outcome"] == "crashed" for record in records)
         raise (HomrCrashed if crashed else HomrFailed)("; ".join(f"page {record['page']}: {record.get('problem', record['outcome'])}" for record in records))
     heads = {record["page"]: record["note_head"] for record in records if record["outcome"] == "done" and "note_head" in record}
-    spacing = ours.scan_staff_spacing(data, heads, lambda width: PAGE_WIDTH / width)
+    spacing = ours.smallest_spacing(heads, measured.result(), lambda width: PAGE_WIDTH / width)
     if spacing is not None and spacing < SMALLEST_USEFUL_SPACING:
         raise ours.ScanTooSmall(ours.SCAN_TOO_SMALL.format(ours._pixels(max(1, round(spacing))), ours.SHARP_SCAN_INTERLINE), passes, lasting=True)
     staves_homr_found = {_staves_in_all(page) for page in read.values()}
