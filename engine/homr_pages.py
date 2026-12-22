@@ -9,4 +9,4 @@ for number, page in enumerate(pypdfium2.PdfDocument(pdf), start=1):
     if width * page.get_height() * scale > most_pixels:
         print(f"page {number} is too tall to draw", file=sys.stderr)
         sys.exit(int(sys.argv[5]))
-    page.render(scale=scale).to_pil().convert("RGB").save(folder / f"page-{number}.png")
+    page.render(scale=scale).to_pil().convert("RGB").save(folder / f"page-{number}.png", compress_level=1)
