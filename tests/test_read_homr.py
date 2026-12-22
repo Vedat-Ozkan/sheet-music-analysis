@@ -615,6 +615,64 @@ def test_homr_goes_on_after_a_page_it_cannot_read(tmp_path):
     assert [record["outcome"] for record in read] == ["crashed", "crashed"]
 
 
+GOES_WRONG = """#!{homr}
+import os, runpy, sys, time
+from pathlib import Path
+import homr.main
+sys.argv = sys.argv[2:]
+sys.path.insert(0, str(Path(sys.argv[0]).parent))
+import homr_staffs
+find_staffs = homr.main.detect_staffs_in_image
+{fault}
+homr.main.detect_staffs_in_image = found
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+ENDS_THE_READER_ONCE_THE_OTHER_PAGE_IS_READ = """
+def found(image, config):
+    if Path(image).stem != "page-{page}":
+        return find_staffs(image, config)
+    while not list(Path(image).parent.glob("*.musicxml")):
+        time.sleep(0.1)
+    time.sleep(2)
+    os._exit(9)
+"""
+FIRST_STAFF_FAILS_AND_THE_OTHERS_NEVER_END = """
+found, read = find_staffs, []
+def predict(self, image):
+    read.append(image)
+    if len(read) == 1:
+        raise ValueError("a staff that cannot be read")
+    time.sleep(3600)
+homr_staffs.StaffReader.predict = predict
+"""
+
+
+def pages_read_when(tmp_path, scan, pages, fault, seconds) -> list[dict]:
+    (tmp_path / "score.pdf").write_bytes(pdf_reader.only_pages((DATA / scan).read_bytes(), pages))
+    program = tmp_path / "homr"
+    program.write_text(GOES_WRONG.format(homr=HOMR, fault=fault))
+    program.chmod(0o755)
+    subprocess.run([HOMR, "-I", str(read_homr.RENDER_PAGES), str(tmp_path / "score.pdf"), str(tmp_path), str(read_homr.PAGE_WIDTH),
+                    str(pdf_reader.MOST_DRAWN_PIXELS), str(read_homr.TOO_TALL)], check=True)
+    images = {page: tmp_path / f"page-{page}.png" for page in range(1, len(pages) + 1)}
+    return read_homr._read_images(str(program), images, {"PATH": os.defpath, "HOME": str(tmp_path)}, time.monotonic() + seconds)
+
+
+@with_homr
+@pytest.mark.parametrize("page", [1, 2])
+def test_a_page_that_is_read_is_kept_whatever_another_page_does(tmp_path, page):
+    fault = ENDS_THE_READER_ONCE_THE_OTHER_PAGE_IS_READ.format(page=page)
+    read = pages_read_when(tmp_path, "chopin-op67-joseffy-two-mazurkas-scan.pdf", [1, 2], fault, 120)
+    assert [record["outcome"] for record in read] == (["crashed", "done"] if page == 1 else ["done", "crashed"])
+
+
+@with_homr
+def test_a_page_with_a_staff_that_fails_does_not_wait_for_its_other_staves(tmp_path):
+    started = time.monotonic()
+    [read] = pages_read_when(tmp_path, SCAN.name, [1], FIRST_STAFF_FAILS_AND_THE_OTHERS_NEVER_END, 90)
+    assert "a staff that cannot be read" in read["problem"] and time.monotonic() - started < 90
+
+
 @with_audiveris
 def test_our_reader_reads_a_scan_that_homr_cannot():
     reading = read_homr.read_pdf(SCAN.read_bytes(), "/homr/is/not/here", AUDIVERIS)
