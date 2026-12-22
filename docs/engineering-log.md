@@ -7417,6 +7417,12 @@ Concert band, 30 parts, 130 bars, whole score with marks, on pc1 with other work
 
 **Checks.** `tools/diff_check.py --base combined-release`, all areas: 385 inputs, 0 changed, the 28 drawings included. Whole scores with marks, every card and PDF page compared as a drawing with the combined release: 13 cases (ballade, the K. 545 scan reading, songs, a chorale, excerpts) 126 pages, 0 differ; the band score 51 pages, 0 differ. New test: no page of an excerpt is drawn twice from one layout; it fails on the combined release. Thirteen drawing test files with `tests/test_awkward.py`, pc1: 1,611 passed, 6 skipped, 10 known failures. Ten more files that use the drawing code, this PC: 330 passed, 1 skipped. NOT RUN: Cloud Run times, the full suite, the scan-reader and browser tests, a review by another model.
 
+**After the review (same day).** Two findings, both made with edited input.
+- *A bar drawn without any staff or ledger line stopped the drawing.* Neither the old nor the new way can measure such a bar, but the old code left a page with one system alone before it measured anything, and the new code measured first. The question whether there is one system comes first again. 21 edited cases (staves without lines, or hidden, in a lead sheet and a piano piece; one bar, eight bars, whole piece) now end as on the combined release, one of them in the same error there: a whole piece with no staff line anywhere. No stored score reaches it: 96 scores, 12,735 bar drawings in three layouts, none without a line. One more file, kept because it stops the engraver, could not be measured. No test added: only edited engraver input reaches it.
+- *Bar-line positions kept with a page would be wrong if a bar line were edited later.* The only code that changes a bar line is the step that opens it around a label, and that step updates the positions too. On 22 pages with sections on the lower staff (1,072 bar lines, 31 cuts) the kept positions equal the drawn ones. Nothing changed.
+
+Checks at the new commit: 126 pages compared as drawings with the combined release, 0 differ; five drawing test files with `tests/test_awkward.py`: 849 passed, 4 skipped. NOT RUN again: `tools/diff_check.py`, the band score, timings.
+
 ## Reproducing
 
 ```bash
