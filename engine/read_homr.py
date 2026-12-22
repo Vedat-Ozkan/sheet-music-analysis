@@ -82,7 +82,7 @@ def _read_scan_in(work: str, data: bytes, homr: str, passes: list[dict], audiver
     pdf = ours.open_pdf(data)
     source = Path(work) / "score.pdf"
     source.write_bytes(data)
-    env = {"PATH": os.defpath, "HOME": work}
+    env = {"PATH": os.defpath, "HOME": work, "MALLOC_ARENA_MAX": "2"}
     drawn = subprocess.run([homr, "-I", str(RENDER_PAGES), str(source), work, str(PAGE_WIDTH), str(ours.MOST_DRAWN_PIXELS), str(TOO_TALL)],
                            env=env, capture_output=True, timeout=HOMR_SECONDS)
     if drawn.returncode == TOO_TALL:

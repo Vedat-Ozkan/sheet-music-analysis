@@ -57,7 +57,6 @@ AT_A_BAR_LINE = (-0.5, 0.5)
 BAR_LINE_IN_PLACE, BAR_LINE_OUT_OF_PLACE = 1, 2
 JOINED, NOT_JOINED = 4, 4
 ENOUGH = 2
-PAGES_AT_ONCE = 2
 SAME_FOR_EVERY_PAGE = 0
 FEWEST_GAPS, EVEN_GAPS = 3, 0.09
 TOGETHER, APART = 1, -1
@@ -74,7 +73,7 @@ left_page = homr.staff_detection._left_page
 join_pieces = homr.staff_relations.join_pieces_with_model
 parse_staffs, parse_staff_image = homr.main.parse_staffs, homr.staff_parsing.parse_staff_image
 add_notes, on_time, build = PartBuilder.on_notes, PartBuilder.on_time, PartBuilder.build
-reading, one_at_a_time = threading.local(), threading.Lock()
+reading, one_page_at_a_time = threading.local(), threading.Semaphore(1)
 carried_over, symbols_in, times_in, carried_times = {}, defaultdict(list), {}, set()
 time_signs = SimpleNamespace()
 Boundary = namedtuple("Boundary", "in_place out_of_place joined_at_the_left joined")
@@ -363,8 +362,7 @@ def lines_and_numbers(debug, found):
     lines = [[place_on_the_page(staff, debug.original_image.shape[0]) for found_staff in system.staffs
               for staff in (found_staff.split() if found_staff.is_grandstaff else [found_staff])] for system in found]
     try:
-        with one_at_a_time:
-            numbers = [number_printed_beside(system, following, debug.original_image) for system, following in zip_longest(found, found[1:])]
+        numbers = [number_printed_beside(system, following, debug.original_image) for system, following in zip_longest(found, found[1:])]
         return {"printed_numbers": numbers, "lines": lines}
     except Exception as error:
         return {"printed_numbers": [], "lines": lines, "numbers_not_read": f"{type(error).__name__}: {error}"[-300:]}
@@ -441,7 +439,7 @@ def read_page(place, image):
     page = reading.page = SimpleNamespace(place=place, image=image, problem=None, note_head=None, out_of_level=0, sides_kept=None)
     staves = []
     try:
-        with two_at_a_time:
+        with one_page_at_a_time:
             started = time.monotonic()
             cv2.setRNGSeed(SAME_FOR_EVERY_PAGE)
             systems, picture, debug, _, _, to_input_image = detect_staffs_in_image(image, config)
@@ -502,7 +500,7 @@ def write_pages(waiting):
 
 homr.main.eprint = note_the_head_height
 homr.staff_parsing.parse_staff_image = lambda *staff: reading.staff(*staff)
-tiles_read, side_by_side, two_at_a_time = ThreadPoolExecutor(threads), ThreadPoolExecutor(threads), threading.Semaphore(PAGES_AT_ONCE)
+tiles_read, side_by_side = ThreadPoolExecutor(threads), ThreadPoolExecutor(threads)
 pages_read, pages, pages_without_a_sign = SimpleQueue(), [], []
 start_from_the_first_page()
 for place, image in enumerate(images):
