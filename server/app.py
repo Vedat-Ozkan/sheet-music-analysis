@@ -1124,6 +1124,7 @@ MAY_BE_MISSING_CAREFULLY = ("Note for the user: \"The title, the signs for loud 
                             "be missing.\"")
 LEFT_OUT_FOR_PIANO = ("Note for the user: \"This piano version leaves out the title, words, slurs, pedal marks and some other signs "
                       "of your score.\"")
+MUSIC_FILES_ARE_THE_ORIGINAL = "Note for the user: \"The MusicXML and MIDI files hold your original score, not the piano version.\""
 CLEAN_COPY = "This is a clean copy: no marks are drawn on it, and no analysis or commentary goes with it."
 
 
@@ -1215,10 +1216,13 @@ async def what_may_be_missing(score_id: str, piano: bool) -> str:
     return MAY_BE_MISSING if await anyio.to_thread.run_sync(store.get, shaded_key(score_id)) is not None else ""
 
 
-def why_no_mark_shows(annotations: AnnotationList, asked: int, view: str, named: tuple[str, str] | None) -> str:
-    hidden = sum(not annotations.visible(annotation.type, annotation, view, None) for annotation in annotations.annotations)
-    elsewhere = f"outside bars {named[0]}-{named[1]}" if named else "with no place on the page"
-    counts = {f"not shown in view \"{view}\"": hidden, elsewhere: len(annotations.annotations) - hidden,
+def why_no_mark_shows(annotations: AnnotationList, asked: int, view: str, named: tuple[str, str] | None, chosen: set[int]) -> str:
+    visible = [annotation for annotation in annotations.annotations if annotations.visible(annotation.type, annotation, view, None)]
+    spans = [[place.measure for place in vars(annotation).values() if hasattr(place, "measure")] for annotation in visible]
+    outside = sum(not any(min(span) <= bar <= max(span) for bar in chosen) for span in spans)
+    counts = {f"not shown in view \"{view}\"": len(annotations.annotations) - len(visible),
+              f"outside bars {'-'.join(named or ())}": outside,
+              "that draw nothing, such as a phrase that ends where it begins": len(visible) - outside,
               "that do not fit the score": asked - len(annotations.annotations)}
     return "; ".join(f"marks {why}: {count}" for why, count in counts.items() if count)
 
@@ -1286,7 +1290,7 @@ async def render_analysis(
         with stage("render"):
             engraving, annotations, left_out = await draw(score, annotations, index, measures, view, piano, shaded)
         if not clean and not engraving.marked:
-            why = NO_MARK_ON_THE_PAGE.format(why=why_no_mark_shows(annotations, asked, view, named))
+            why = NO_MARK_ON_THE_PAGE.format(why=why_no_mark_shows(annotations, asked, view, named, chosen))
             raise NoMarkOnThePage("\n\n".join([NOTHING_TO_DRAW.format(why=why, score_id=clean_id(score_id)), *left_out]))
     except AnnotationError as error:
         log("render_analysis", platform=source, problems=len(error.problems))
@@ -1344,8 +1348,7 @@ async def render_analysis(
                     and annotations.visible("harmony", annotation, view, None) for annotation in annotations.annotations),
         bars=index.bars_drawn(measures), chords_missing=sum(map(len, stretches)) or None)
     on_card = engraving.shaded_on_preview
-    noted = on_card if clean else shaded
-    besides = [bar for bar in (doubtful if musicxml is not None else shaded) if bar not in noted]
+    besides = [bar for bar in (doubtful if musicxml is not None else shaded) if bar not in on_card]
     partial = await partial_reading(score_id)
     structured_content = {**links, "caption": card_caption(drawn, view, piano) + partial.get("caption", ""),
                           "shaded_bars": [index.measure(bar).printed for bar in on_card]}
@@ -1356,14 +1359,16 @@ async def render_analysis(
     left_out.append(CLEAN_COPY if clean else callouts_text(engraving.callouts))
     if engraving.preview.key_drawn and not clean:
         left_out.append(KEY_ON_PAGE)
-    if noted:
-        named_bars = ", ".join(str(index.measure(bar).printed) for bar in noted)
+    if on_card:
+        named_bars = ", ".join(str(index.measure(bar).printed) for bar in on_card)
         left_out.append((SHADED_ON_A_CLEAN_COPY if clean else SHADED_ON_PAGE).format(bars=named_bars))
     if besides:
         sentence = page_key.may_be_misread(index, besides)
         left_out.append(MORE_IN_THE_FILES.format(bars=sentence[0].lower() + sentence[1:]))
     if clean and (missing := await what_may_be_missing(score_id, piano)):
         left_out.append(missing)
+    if clean and piano and ("musicxml_url" in links or "midi_url" in links):
+        left_out.append(MUSIC_FILES_ARE_THE_ORIGINAL)
     unread = [key for key in dict.fromkeys(annotations.harmony_keys()) if not read_key(key)]
     if unread and "romantext_url" not in links:
         left_out.append(NO_TEXT_DOWNLOAD.format(keys=" and ".join(f"\u201c{key}\u201d" for key in unread)))

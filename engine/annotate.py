@@ -248,7 +248,7 @@ def render(
         set_page_height(VEROVIO_OPTIONS["pageHeight"])
     drawn = fit("card", None if paged else drawn)
     output_checks.check_drawing(drawn, "card", analysed)
-    marked = any(layout.harmony_labels or layout.shown for layout in drawn)
+    marked = any(len(layout.over) for layout in drawn)
     for layout in drawn:
         tint.flag_bars(layout, index, shaded_bars)
     pages = [layout.to_svg() for layout in drawn]

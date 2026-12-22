@@ -229,6 +229,31 @@ def test_a_clean_copy_of_a_reading_says_what_may_be_missing_and_one_of_a_music_f
     assert "may be missing" not in text_of(call("render_analysis", {"score_id": score_id, "annotations": ONE_CHORD}))
 
 
+FILES_ARE_THE_ORIGINAL = 'Note for the user: "The MusicXML and MIDI files hold your original score, not the piano version."'
+
+
+def test_a_clean_piano_version_says_its_music_files_are_the_original_score(server):
+    server.put("scores/QUARTET", (DATA / "mozart-quartet-k155-reading.musicxml").read_bytes())
+    bars = {"score_id": "QUARTET", "measure_range": "1-4"}
+    piano = call("render_analysis", {**bars, "piano": True, **CLEAN})
+    assert FILES_ARE_THE_ORIGINAL in text_of(piano)
+    assert len(ET.fromstring(kept_file(server, piano.structured_content["musicxml_url"])).findall("part")) == 4
+    for other in (CLEAN, {"annotations": ONE_CHORD}, {"piano": True, "annotations": ONE_CHORD}):
+        assert "original score" not in text_of(call("render_analysis", {**bars, **other}))
+
+
+@pytest.mark.parametrize("missing, said", [(["export_musicxml"], True), (["export_midi"], True), (["export_musicxml", "export_midi"], False)])
+def test_the_sentence_on_the_music_files_comes_only_with_one_of_them(server, monkeypatch, missing, said):
+    def fails(*_):
+        raise ValueError
+
+    for name in missing:
+        monkeypatch.setattr(app, name, fails)
+    server.put("scores/TYPED", READING)
+    drawn = call("render_analysis", {"score_id": "TYPED", "measure_range": "1-4", "piano": True, **CLEAN})
+    assert not drawn.is_error and (FILES_ARE_THE_ORIGINAL in text_of(drawn)) == said
+
+
 def test_a_clean_piano_version_says_what_it_leaves_out_whatever_the_score_came_from(server):
     leaves_out = 'Note for the user: "This piano version leaves out the title, words, slurs, pedal marks and some other signs of your score."'
     server.put("scores/TYPED", NOCTURNE)
@@ -249,6 +274,11 @@ FILES_HOLD_MORE = "The downloaded files hold more bars than the card shows. Of t
     ([ONE_CHORD["annotations"][0], {**ONE_CHORD["annotations"][0], "at": {"measure": 99, "beat": 1}},
       {"type": "cadence", "at": {"measure": 12, "beat": 1}, "label": "HC"}], "form", "1-8",
      "marks not shown in view \"form\": 1; marks outside bars 1-8: 1; marks that do not fit the score: 1"),
+    ([{"type": "phrase", "start": {"measure": 1, "beat": 1}, "end": {"measure": 1, "beat": 1}, "label": "A"}], "form", "1-4",
+     "marks that draw nothing, such as a phrase that ends where it begins: 1"),
+    ([{"type": "phrase", "start": {"measure": 2, "beat": 1}, "end": {"measure": 2, "beat": 1}, "label": "first theme"},
+      {"type": "phrase", "start": {"measure": 9, "beat": 1}, "end": {"measure": 12}, "label": "B"}], "all", "1-4",
+     "marks outside bars 1-4: 1; marks that draw nothing, such as a phrase that ends where it begins: 1"),
 ])
 def test_an_analysis_none_of_whose_marks_would_be_on_the_page_is_not_drawn(server, capsys, marks, view, bars, why):
     score_id = score_id_of(call("read_pdf", ATTACHED))
@@ -284,8 +314,15 @@ def test_the_card_speaks_only_of_the_shaded_bars_it_shows_and_the_reply_and_the_
     assert drawn.structured_content["shaded_bars"] == [] and "The shaded bars" not in text_of(drawn)
     assert FILES_HOLD_MORE + "bar 30 may have been misread; check it against your own copy." in text_of(drawn)
     assert words.endswith("Bar 30 may have been misread; check it against your own copy.")
-    analysis = call("render_analysis", {"score_id": "LONG", "annotations": ONE_CHORD})
-    assert analysis.structured_content["shaded_bars"] == [] and "The shaded bars (30) may have been misread" in text_of(analysis)
+
+
+def test_an_analysis_calls_shaded_only_the_bars_shaded_on_the_pages_it_shows(server):
+    beyond = call("render_analysis", {"score_id": with_doubtful_bars(server, [30]), "annotations": ONE_CHORD})
+    assert beyond.structured_content["shaded_bars"] == [] and "The shaded bars" not in text_of(beyond)
+    assert FILES_HOLD_MORE + "bar 30 may have been misread; check it against your own copy." in text_of(beyond)
+    both = call("render_analysis", {"score_id": with_doubtful_bars(server, [2, 30]), "annotations": ONE_CHORD})
+    assert both.structured_content["shaded_bars"] == [2] and "The shaded bars (2) may have been misread, so their analysis" in text_of(both)
+    assert FILES_HOLD_MORE + "bar 30 may have been misread; check it against your own copy." in text_of(both)
 
 
 def test_an_excerpt_names_the_doubtful_bars_the_whole_score_file_holds_besides(server):

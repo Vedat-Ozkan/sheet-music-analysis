@@ -534,6 +534,41 @@ def test_the_pdf_says_its_callouts_are_explained_in_the_chat_and_the_card_says_b
     assert "see below" in _key_text(engraving.preview.svgs[-1])
 
 
+BAR_2 = {"measure": 2, "beat": 1}
+NO_TIME = {"start": BAR_2, "end": BAR_2}
+
+
+@pytest.mark.parametrize("mark", [
+    {"type": "phrase", **NO_TIME, "label": "A"},
+    {"type": "phrase", **NO_TIME, "label": "first theme"},
+    {"type": "phrase", **NO_TIME},
+    {"type": "phrase", "start": {"measure": 2, "beat": 2}, "end": BAR_2, "label": "A"},
+    {"type": "region", **NO_TIME, "label": "pedal on E"},
+    {"type": "region", **NO_TIME, "label": "pedal on E", "staff": 2},
+    {"type": "harmony", "at": BAR_2, "label": ""},
+    {"type": "harmony", "at": BAR_2, "label": " "},
+])
+def test_a_mark_that_draws_nothing_does_not_count_as_drawn(chopin, mark):
+    page = _page(chopin, [mark], key=True)
+    assert (page.marked, page.key_drawn) == (False, False)
+
+
+@pytest.mark.parametrize("mark", [
+    {"type": "phrase", "start": BAR_2, "end": {"measure": 3}, "label": "A"},
+    {"type": "phrase", "start": BAR_2, "end": {"measure": 3}},
+    {"type": "region", "start": BAR_2, "end": {"measure": 3}, "label": "pedal on E"},
+    {"type": "alternative", "start": BAR_2, "end": {"measure": 3}, "label": ""},
+    {"type": "harmony", "at": BAR_2, "label": "V"},
+    {"type": "cadence", "at": BAR_2, "label": "HC"},
+    {"type": "callout", "at": BAR_2, "number": 1},
+    {"type": "nct", "note": EB4, "label": "PT"},
+    {"type": "voice_leading", "kind": "ring", "from_note": EB4},
+    *({"type": "voice_leading", "kind": kind, "from_note": EB4, "to_note": D4} for kind in ("line", "arrow", "bracket")),
+])
+def test_one_mark_of_any_kind_counts_as_drawn(chopin, mark):
+    assert _page(chopin, [mark], key=True).marked
+
+
 def test_page_key_names_exactly_the_part_writing_codes_drawn():
     path = Path(__file__).parent / "data" / "part_writing_bwv102.7.musicxml"
     marks = [{"type": "voice_leading", "kind": "ring", "from_note": _ref(1, 3, 4, "Ab3"), "label": "VO"},
