@@ -7579,6 +7579,8 @@ That is 27 to 34 s a page for 2 and 4 pages, not 17 to 23. In the 256 s reading 
 
 **Together with the clean copy (347), branch `clean-and-fast`, 2026-12-22.** Full suite with both PDF readers on this PC, two workers, 48 minutes: 5,253 passed, 23 skipped, 11 expected failures, 1 failed. The failed one lists every PDF of the test data and lacked a user's scan added on 20 December; it is listed now and the test passes. The long timing test of the careful reading (about 40 processor minutes) was not run.
 
+**On the closed test server (2026-12-22, 870a6b4, no traffic).** The image was built with both new steps; the decoder check read the 134 signs of its staff alike. One scan of a page (Chopin op. 67) was read there and drawn as a clean copy and as an analysis of bars 1 to 8, and a quartet as a clean piano version: every download answered, the pages were looked at beside the scan, the doubtful bars were shaded on the card and named at the foot of the clean PDF and picture, an empty analysis was refused with the question, and the sentence about the MusicXML and MIDI files stood on the piano version only. NOT RUN: a real chat in Claude or ChatGPT.
+
 ## Reproducing
 
 ```bash
