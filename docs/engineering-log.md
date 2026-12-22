@@ -7388,6 +7388,41 @@ The build-up has two causes:
 
 **Last review of the second round (same day).** Two faults in the new upbeat step, each with a test that failed first. (1) Bars were matched across parts by their count on the page, so after a missed bar line two unrelated short bars could confirm each other (a piano that missed a bar line and a voice: both short bars lost their doubt). When the parts of a page do not have the same number of bars, no short bar at an edge is trusted now; bars are not matched by place. (2) A part that only rests in the bar is no evidence: a voice with a whole-bar rest beside a piano upbeat no longer makes the upbeat doubted, and a rest no longer confirms one. Read again with the real scan reader: the trio keeps bar 1 shaded; of the three Mendelssohn quartet scans two are unchanged, and in the finale the upbeat bar is shaded now (33 to 34 of 127 bars), because one part of page 1 was read with fewer bars than the others. That bar was read right: the price of (1) is a true upbeat shaded on any page where a part loses a bar line. `tests/test_read_homr.py` with the scan reader, this PC: 131 passed. **Known limits, left by the architect as too small:** our own breaks can still hold a line whose bars need up to about 1.235 pages, a little over the 1.2 the check allows, because the target of our breaks counts the clef and key at a line's start and may be raised by an engraved line of up to 1.2 pages; the printed page is also a little narrower than the card the check measures. And when two labels stand one above the other between the same staves, the gap left in the bar line depends on which is drawn first: one order starts the line again 5 units under the lower label instead of 55. Each label also looks through every bar line of the page (65 ms for 2,000 labels on a card of 21 bars; no slow long score was found). The scan reader's version is still `a10`: readings stored under `a10` by an earlier commit of this branch, if it ran anywhere, would be reused without the upbeat step. **NOT RUN after the last fix:** pc1 (the architect's full suite is running there), the compare tool (the fix touches only the scan reader's length step, which that tool does not run).
 
+### 348. Drawing a marked piece takes 33 to 44 % less time: no page laid out, parsed or drawn twice for the same result (2026-12-21, branch `speed-draw`, nothing deployed)
+
+**Problem.** On staging the combined release drew a whole marked piece in 19 s where the live version takes 11 s (73 bars), and 13.6 s against 7 s (57 bars). On this PC the Chopin ballade op. 23 (262 bars, a chord name in every bar and a section every eight) took 37 s against 13 s.
+
+**Cause, measured before any change.** The engraver took 16 of the 37 to 41 s (9 to 10 s live); the rest was our own work on pages, done again at every one of about 50 page drawings:
+- Taking the invisible room for the marks out of a page, before slurs are checked, searched the whole page once per bar: 13 s with the slur checks, 2.4 s now.
+- Finding a beat worked out the length of the bar once for every note in it, for every chord name of the piece on every page, also names that are not on that page.
+- Three drawings of the whole piece, with the outline of every sign, only to measure how wide the bars are.
+- The score was loaded twice to make room for chord names and for brackets; the last drawing of the step that parts the lines was thrown away for a whole piece, and drawn a second time from the same layout for an excerpt.
+- On orchestral pages the step that sets crossed voices into one column read the page and the whole score again for every note it looked at.
+
+**Change.** Each of these is done once. Bar widths are read from the staff and ledger lines of a page drawn without outlines; on 80 test scores, 3 layouts each, they equal the old widths in all 240 cases. No result is stored between drawings.
+
+**Numbers.** Processor time on this PC, smallest of three drawings taken in turn while other work ran, so only the relations count. Marks: a chord name in every bar, a section every eight.
+
+| Piece | live | combined release | now | now against live |
+|---|---|---|---|---|
+| Chopin ballade op. 23, 262 bars, with marks | 16.0 s | 46.2 s | 26.1 s | 1.6 times |
+| the same without marks | 14.9 s | 21.7 s | 19.8 s | 1.3 |
+| Chopin nocturne op. 9 no. 2 | 1.9 s | 4.8 s | 3.2 s | 1.7 |
+| Mozart K. 545, scan reading | 1.8 s | 4.3 s | 2.9 s | 1.6 |
+| Mozart quartet K. 155, reading | 1.0 s | 2.7 s | 1.8 s | 1.8 |
+
+Concert band, 30 parts, 130 bars, whole score with marks, on pc1 with other work running: card 346 s to 229 s, PDF 225 s to 150 s (once each).
+
+**The aim was at most a quarter slower than live, and it is not met.** What is left is mostly the engraver: 14 loads and 18 layouts against 9 and 11 live, because the release moves rests and slurs, makes room for the marks and fits them on the laid-out page. Every score is laid out a second time after each load. Leaving that out would save about 2 s of the ballade, but it moves a few signs: 3 of 126 compared pages change; leaving it out only where a layout is measured and not delivered changes 1 of 126. Not built.
+
+**Checks.** `tools/diff_check.py --base combined-release`, all areas: 385 inputs, 0 changed, the 28 drawings included. Whole scores with marks, every card and PDF page compared as a drawing with the combined release: 13 cases (ballade, the K. 545 scan reading, songs, a chorale, excerpts) 126 pages, 0 differ; the band score 51 pages, 0 differ. New test: no page of an excerpt is drawn twice from one layout; it fails on the combined release. Thirteen drawing test files with `tests/test_awkward.py`, pc1: 1,611 passed, 6 skipped, 10 known failures. Ten more files that use the drawing code, this PC: 330 passed, 1 skipped. NOT RUN: Cloud Run times, the full suite, the scan-reader and browser tests, a review by another model.
+
+**After the review (same day).** Two findings, both made with edited input.
+- *A bar drawn without any staff or ledger line stopped the drawing.* Neither the old nor the new way can measure such a bar, but the old code left a page with one system alone before it measured anything, and the new code measured first. The question whether there is one system comes first again. 21 edited cases (staves without lines, or hidden, in a lead sheet and a piano piece; one bar, eight bars, whole piece) now end as on the combined release, one of them in the same error there: a whole piece with no staff line anywhere. No stored score reaches it: 96 scores, 12,735 bar drawings in three layouts, none without a line. One more file, kept because it stops the engraver, could not be measured. No test added: only edited engraver input reaches it.
+- *Bar-line positions kept with a page would be wrong if a bar line were edited later.* The only code that changes a bar line is the step that opens it around a label, and that step updates the positions too. On 22 pages with sections on the lower staff (1,072 bar lines, 31 cuts) the kept positions equal the drawn ones. Nothing changed.
+
+Checks at the new commit: 126 pages compared as drawings with the combined release, 0 differ; five drawing test files with `tests/test_awkward.py`: 849 passed, 4 skipped. NOT RUN again: `tools/diff_check.py`, the band score, timings.
+
 ## Reproducing
 
 ```bash

@@ -86,15 +86,15 @@ def test_typed_numerals_stay_off_the_page_and_unparsed_labels_print_as_typed(nam
 
 
 def test_our_numeral_spacers_are_not_read_as_chord_symbols():
-    from engine.annotate import _reserve_numeral_room
+    from engine.annotate import _with_room_reserved
     from engine.render import load_toolkit
     from engine.score import ScoreIndex
 
     toolkit = load_toolkit(LEAD_SHEET)
     index = ScoreIndex(toolkit.getMEI())
     printed = [measure.chord_symbols for measure in index.measures]
-    _reserve_numeral_room(toolkit, index, AnnotationList.model_validate({"annotations": [
+    toolkit.loadData(_with_room_reserved(toolkit, index, AnnotationList.model_validate({"annotations": [
         {"type": "harmony", "at": {"measure": 2, "beat": 2}, "label": "Ger65", "key": "G"},
-        {"type": "harmony", "at": {"measure": 3, "beat": 3}, "label": "Cad64"}]}))
+        {"type": "harmony", "at": {"measure": 3, "beat": 3}, "label": "Cad64"}]})))
     assert 'type="analysis-room"' in toolkit.getMEI()
     assert [measure.chord_symbols for measure in ScoreIndex(toolkit.getMEI()).measures] == printed
