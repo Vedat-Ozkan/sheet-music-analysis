@@ -629,10 +629,11 @@ def _balance_systems(toolkit, index: ScoreIndex, measures: tuple[int, int] | Non
     if toolkit.getPageCount() != 1:
         return
     toolkit.setOptions({"svgBoundingBoxes": False})
-    systems = _bars_by_system(toolkit.renderToSVG(1))
+    svg = toolkit.renderToSVG(1)
     toolkit.setOptions({"svgBoundingBoxes": True})
-    if len(systems) < 2 and not output_checks.crushed(PageLayout(toolkit.renderToSVG(1), index)):
+    if svg.count('class="system"') < 2 and not output_checks.crushed(PageLayout(toolkit.renderToSVG(1), index)):
         return
+    systems = _bars_by_system(svg)
     page = max(system[-1].right - system[0].left for system in systems)
     toolkit.setOptions({"noJustification": True, "svgBoundingBoxes": False})
     toolkit.redoLayout()
