@@ -10,15 +10,36 @@ from homr.transformer.configs import default_config
 from homr.transformer.staff2score import Staff2Score
 
 sys.path.append(str(Path(__file__).parents[1] / "engine"))
-from homr_staffs import BRANCHES, StaffReader
+from homr_staffs import BRANCHES, WITH_CHANCES, StaffReader
 
-SAME_PLACE = 0.01
+SAME_PLACE, SAME_CHANCE = 0.01, 0.001
+
+
+class KeptOutputs(onnxruntime.IOBinding):
+    chances = []
+
+    def get_outputs(self):
+        outputs = super().get_outputs()
+        self.chances.append([output.numpy()[0, -1] for output in outputs[:WITH_CHANCES]])
+        return outputs
+
+
+def chances_in(scores):
+    return [np.exp(score - score.max()) / np.exp(score - score.max()).sum() for score in scores]
+
+
+def same(symbol, other, scores):
+    return (all(getattr(symbol, branch.removesuffix("s")) == getattr(other, branch.removesuffix("s")) for branch in BRANCHES)
+            and np.allclose(symbol.coordinates, other.coordinates, atol=SAME_PLACE)
+            and all(np.allclose(chance, chance_rewritten, atol=SAME_CHANCE)
+                    for chance, chance_rewritten in zip(chances_in(scores), chances_in(other.chances))))
+
 
 default_config.use_gpu_inference = False
 staff = cv2.imread(sys.argv[1], cv2.IMREAD_GRAYSCALE)
-original, rewritten = Staff2Score(default_config).predict(staff), StaffReader(onnxruntime.InferenceSession).predict(staff)
-signs, signs_rewritten = ([[getattr(symbol, branch.removesuffix("s")) for branch in BRANCHES] for symbol in symbols] for symbols in (original, rewritten))
-if not signs or signs != signs_rewritten or not all(np.allclose(symbol.coordinates, other.coordinates, atol=SAME_PLACE)
-                                                    for symbol, other in zip(original, rewritten)):
+homr_itself = Staff2Score(default_config)
+homr_itself.decoder.io_binding = KeptOutputs(homr_itself.decoder.net)
+original, rewritten = homr_itself.predict(staff), StaffReader(onnxruntime.InferenceSession).predict(staff)
+if not original or len(original) != len(rewritten) or not all(map(same, original, rewritten, KeptOutputs.chances)):
     sys.exit("BUILD STOPPED: homr's rewritten decoder does not read a staff as the original does")
-print(f"homr's rewritten decoder reads the {len(signs)} symbols of a staff as the original does")
+print(f"homr's rewritten decoder reads the {len(original)} symbols of a staff as the original does")
