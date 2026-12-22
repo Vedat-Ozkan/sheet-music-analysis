@@ -33,7 +33,7 @@ from engine import printed_numbers, text, tint, verovio_workers
 from engine.errors import UserError
 from engine.lengths import one_division
 from engine.line_signs import positions_under_a_sign_of_one_line
-from engine.missing_staves import positions_before_left_out_lines, positions_without_a_staff, printed_staves, read_staves, staves_in_pictures
+from engine.missing_staves import lines_left_out, positions_before_left_out_lines, positions_without_a_staff, printed_staves, read_staves
 from engine.overlay import S, Box, PageLayout
 from engine.render import NUMBERED_AS_PRINTED, Engraving, ScoreError, load_toolkit, read_by_homr, score_index, xml_text
 from engine.score import CARRIED_TIME, GUESSED_TIME, NOTE_TYPE_LENGTH, TOLERANCE, ScoreIndex, bar_length, musicxml_meter
@@ -561,12 +561,13 @@ def staves_printed_on(data: bytes, *numbers: int) -> list[dict | None] | None:
     return _drawn_apart(printed_staves, data, *numbers)
 
 
-def staves_drawn_in(pictures: list[Path]) -> list[dict | None] | None:
-    return _drawn_apart(staves_in_pictures, json.dumps(list(map(str, pictures))).encode())
+def lines_not_read(pages: list[tuple[Path, list[list[float]]]]) -> list[list[int]]:
+    return _drawn_apart(lines_left_out, json.dumps([(str(picture), lines) for picture, lines in pages]).encode()) or []
 
 
 def _drawn_apart(work, data: bytes, *numbers: int):
-    command = [sys.executable, "-c", f"from engine import read_pdf; read_pdf.answer(read_pdf.{work.__name__})", *map(str, numbers)]
+    command = [sys.executable, "-c", f"import json, sys; from {work.__module__} import {work.__name__} as work; "
+               "print(json.dumps(work(sys.stdin.buffer.read(), *map(int, sys.argv[1:]))))", *map(str, numbers)]
     try:
         answered = subprocess.run(command, input=data, stdout=subprocess.PIPE, timeout=STAFF_CHECK_SECONDS, check=True,
                                   cwd=Path(__file__).parent.parent)
@@ -574,10 +575,6 @@ def _drawn_apart(work, data: bytes, *numbers: int):
     except (subprocess.SubprocessError, OSError, ValueError) as error:
         log.warning("Staves not looked for: %s", type(error).__name__)
         return None
-
-
-def answer(work) -> None:
-    print(json.dumps(work(sys.stdin.buffer.read(), *map(int, sys.argv[1:]))))
 
 
 def has_staves(page) -> bool:
@@ -865,19 +862,13 @@ def _pixels(count: int) -> str:
     return f"{count} pixel{'' if count == 1 else 's'}"
 
 
-def scan_staff_spacing(data: bytes, drawn_spacings: dict[int, float]) -> float | None:
+def scan_staff_spacing(data: bytes, drawn_spacings: dict[int, float],
+                       drawn_pixels_per_point=lambda width: READER_DPI / 72) -> float | None:
     if not drawn_spacings:
         return None
-    return smallest_spacing(drawn_spacings, widths_and_sharpness(data, *drawn_spacings), lambda width: READER_DPI / 72)
-
-
-def widths_and_sharpness(data: bytes, *numbers: int) -> dict[int, tuple[float, float | None]]:
-    return dict(zip(numbers, _drawn_apart(_widths_and_sharpness, data, *numbers) or []))
-
-
-def smallest_spacing(drawn_spacings: dict[int, float], measured: dict[int, tuple[float, float | None]], drawn_pixels_per_point) -> float | None:
-    return min((drawn_spacings[number] / drawn_pixels_per_point(width) * sharpness
-                for number, (width, sharpness) in measured.items() if sharpness and number in drawn_spacings), default=None)
+    measured = _drawn_apart(_widths_and_sharpness, data, *drawn_spacings) or []
+    return min((spacing / drawn_pixels_per_point(width) * sharpness
+                for spacing, (width, sharpness) in zip(drawn_spacings.values(), measured) if sharpness), default=None)
 
 
 def _widths_and_sharpness(data: bytes, *numbers: int) -> list[tuple[float, float | None]]:

@@ -32,7 +32,9 @@ WIDE_BOX = 'is much wider than most bars on this page: it may hold more than one
 def flat(g, k):
     k |= 1
     bg = cv2.blur(cv2.morphologyEx(g, cv2.MORPH_CLOSE, np.ones((k, k), np.uint8)), (k, k))
-    return np.clip(g.astype(np.float32) / np.maximum(bg, 1), 0, 1)
+    light = g.astype(np.float32)
+    light /= np.maximum(bg, 1)
+    return np.clip(light, 0, 1, out=light)
 
 
 def line_fives(ink):

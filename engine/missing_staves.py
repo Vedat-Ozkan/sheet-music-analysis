@@ -27,25 +27,35 @@ def printed_staves(data: bytes, *numbers: int) -> list[dict | None]:
         path = os.path.join(folder, "page.png")
         for number in numbers:
             page_image(data, number, path)
-            pages.append(_staves_in_picture(path))
+            image, systems = _traced(path)
+            pages.append(_places(image, systems, lambda index: {
+                "music": _staves_with_music(image, systems[index]), "one_line": _one_line_staves(image < 0.5, systems, index)}) if systems else None)
     return pages
 
 
-def staves_in_pictures(paths: bytes) -> list[dict | None]:
-    return list(map(_staves_in_picture, json.loads(paths)))
+def lines_left_out(pages: bytes) -> list[list[int]]:
+    return [_lines_left_out(path, read) for path, read in json.loads(pages)]
 
 
-def _staves_in_picture(path: str) -> dict | None:
+def _lines_left_out(path: str, read: list[list[float]]) -> list[int]:
+    image, systems = _traced(path)
+    if not systems or not lines_read_before_each_left_out(_places(image, systems, lambda index: {"music": [True]}), read):
+        return []
+    return lines_read_before_each_left_out(_places(image, systems, lambda index: {"music": _staves_with_music(image, systems[index])}), read)
+
+
+def _traced(path: str) -> tuple[np.ndarray | None, list[dict]]:
     from kit import notetool
 
     try:
-        image, systems = notetool.analyse(path, with_bar_lines=False)
+        return notetool.analyse(path, with_bar_lines=False)
     except SystemExit:
-        return None
+        return None, []
+
+
+def _places(image: np.ndarray, systems: list[dict], more_about) -> dict:
     return {"height": len(image), "space": float(np.median([system["sp"] for system in systems])),
-            "systems": [{"tops": [float(staff["L"][0][_middle(system)]) for staff in system["staves"]],
-                         "music": _staves_with_music(image, system),
-                         "one_line": _one_line_staves(image < 0.5, systems, index)}
+            "systems": [{"tops": [float(staff["L"][0][_middle(system)]) for staff in system["staves"]], **more_about(index)}
                         for index, system in enumerate(systems)]}
 
 
