@@ -7,10 +7,11 @@ import threading
 import time
 import xml.etree.ElementTree as ET
 from collections import defaultdict, namedtuple
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import FIRST_EXCEPTION, ThreadPoolExecutor, wait
 from copy import deepcopy
 from itertools import pairwise, zip_longest
 from pathlib import Path
+from queue import SimpleQueue
 from statistics import median
 from types import SimpleNamespace
 
@@ -75,7 +76,7 @@ parse_staffs, parse_staff_image = homr.main.parse_staffs, homr.staff_parsing.par
 add_notes, on_time, build = PartBuilder.on_notes, PartBuilder.on_time, PartBuilder.build
 reading, one_at_a_time = threading.local(), threading.Lock()
 carried_over, symbols_in, times_in, carried_times = {}, defaultdict(list), {}, set()
-time_signs = SimpleNamespace(page=False, printed=False, none=False, unmeasured=False)
+time_signs = SimpleNamespace()
 Boundary = namedtuple("Boundary", "in_place out_of_place joined_at_the_left joined")
 
 
@@ -118,7 +119,7 @@ def clefs_in(chords):
 
 
 def parts_in_their_metre(page):
-    parts = [_group_into_chords(symbols) for symbols in as_parts(page.layout, page.staves)]
+    parts = [_group_into_chords(symbols) for symbols in deepcopy(page.parts)]
     if page.apart_by_spacing and any(len(clefs_in(chords)) > 1 for chords in parts):
         raise GroupingNotKnown("evenly spaced staves with different clefs")
     time_signs.page = any(has(chords, SIGN) for chords in parts)
@@ -418,73 +419,101 @@ def note_the_head_height(*printed):
         reading.page.note_head = round(float(found[1]) * width / calc_target_image_size(width, 1)[0], 1)
 
 
-def start_reading(layout):
-    staves = []
-
+def start_reading(layout, staves):
     def start_one(*staff):
         staves.append(side_by_side.submit(parse_staff_image, *staff))
         return []
 
     reading.staff = start_one
     parse_staffs(*layout)
-    return staves
 
 
 def as_parts(layout, staves):
-    staves = iter(staves)
-    reading.staff = lambda *_: deepcopy(next(staves).result())
+    read, _ = wait(staves, return_when=FIRST_EXCEPTION)
+    for staff in read:
+        staff.result()
+    in_order = iter(staves)
+    reading.staff = lambda *_: next(in_order).result()
     return parse_staffs(*layout)
 
 
-def page_with_staves_being_read(image):
-    cv2.setRNGSeed(SAME_FOR_EVERY_PAGE)
-    page = reading.page = SimpleNamespace(image=image, problem=None, note_head=None, out_of_level=0, sides_kept=None)
+def read_page(place, image):
+    page = reading.page = SimpleNamespace(place=place, image=image, problem=None, note_head=None, out_of_level=0, sides_kept=None)
+    staves = []
     try:
-        systems, picture, debug, _, _, to_input_image = detect_staffs_in_image(image, config)
-        systems = systems_of_the_page(debug, systems)
-        page.layout = debug, systems, picture, default_config, -1, to_input_image
-        page.staves = start_reading(page.layout)
-        page.found = lines_and_numbers(debug, systems)
+        with two_at_a_time:
+            started = time.monotonic()
+            cv2.setRNGSeed(SAME_FOR_EVERY_PAGE)
+            systems, picture, debug, _, _, to_input_image = detect_staffs_in_image(image, config)
+            systems = systems_of_the_page(debug, systems)
+            layout = debug, systems, picture, default_config, -1, to_input_image
+            start_reading(layout, staves)
+            page.found = lines_and_numbers(debug, systems)
+        page.parts = as_parts(layout, staves)
     except Exception as error:
-        page.problem = error
-    return page
+        page.problem = error.with_traceback(None)
+    for staff in staves:
+        staff.cancel()
+    page.last_crop = None
+    page.seconds = round(time.monotonic() - started, 1)
+    pages_read.put(page)
+
+
+def start_from_the_first_page():
+    carried_over.clear()
+    pages_without_a_sign.clear()
+    vars(time_signs).update(page=False, printed=False, none=False, unmeasured=False, on_the_page_before=None)
+
+
+def write_pages(waiting):
+    for place, page in enumerate(waiting, start=1):
+        symbols_in.clear()
+        times_in.clear()
+        time_signs.unmeasured = False
+        carried_times.clear()
+        try:
+            if page.problem:
+                raise page.problem
+            score = ET.ElementTree(generate_xml(XmlGeneratorArguments(), parts_in_their_metre(page), "", time_signs.on_the_page_before))
+            write_certainty(score)
+            if not (time_signs.page or a_time_is_known()):
+                without_times(score)
+            if time_signs.unmeasured:
+                waiting[place:place] = pages_without_a_sign
+                pages_without_a_sign.clear()
+            mark_guessed_and_carried_times(score, Path(page.image).stem)
+            unfinished = Path(page.image).with_suffix(".unfinished")
+            score.write(unfinished, encoding="utf-8", xml_declaration=True)
+            unfinished.replace(unfinished.with_suffix(".musicxml"))
+            time_signs.on_the_page_before = last_time_signatures(score.getroot())
+            record = {"outcome": "done", **page.found,
+                      **({"metre": "none"} if not a_time_is_known() else {"metre": "guessed"} if any(times_in.values()) else {})}
+            if not (time_signs.printed or time_signs.unmeasured):
+                pages_without_a_sign.append(page)
+        except NoStaffDetectedError:
+            record = {"outcome": "no music"}
+        except Exception as error:
+            refused = isinstance(error, (TwoPagesSideBySide, GroupingNotKnown))
+            record = {"outcome": "failed" if refused else "crashed", "problem": f"{type(error).__name__}: {error}"[-300:]}
+        if page.note_head:
+            record["note_head"] = page.note_head
+        print(json.dumps({"image": page.image, **record, "seconds": page.seconds}), flush=True)
 
 
 homr.main.eprint = note_the_head_height
 homr.staff_parsing.parse_staff_image = lambda *staff: reading.staff(*staff)
-tiles_read, side_by_side = ThreadPoolExecutor(threads), ThreadPoolExecutor(threads)
-meters = None
-pages_without_a_sign = []
-finished = time.monotonic()
-waiting = list(ThreadPoolExecutor(PAGES_AT_ONCE).map(page_with_staves_being_read, images))
-for place, page in enumerate(waiting, start=1):
-    symbols_in.clear()
-    times_in.clear()
-    time_signs.unmeasured = False
-    carried_times.clear()
-    try:
-        if page.problem:
-            raise page.problem
-        score = ET.ElementTree(generate_xml(XmlGeneratorArguments(), parts_in_their_metre(page), "", meters))
-        write_certainty(score)
-        if not (time_signs.page or a_time_is_known()):
-            without_times(score)
-        if time_signs.unmeasured:
-            waiting[place:place] = pages_without_a_sign
-            pages_without_a_sign.clear()
-        mark_guessed_and_carried_times(score, Path(page.image).stem)
-        score.write(Path(page.image).with_suffix(".musicxml"), encoding="utf-8", xml_declaration=True)
-        meters = last_time_signatures(score.getroot())
-        record = {"outcome": "done", **page.found,
-                  **({"metre": "none"} if not a_time_is_known() else {"metre": "guessed"} if any(times_in.values()) else {})}
-        if not (time_signs.printed or time_signs.unmeasured):
-            pages_without_a_sign.append(page)
-    except NoStaffDetectedError:
-        record = {"outcome": "no music"}
-    except Exception as error:
-        refused = isinstance(error, (TwoPagesSideBySide, GroupingNotKnown))
-        record = {"outcome": "failed" if refused else "crashed", "problem": f"{type(error).__name__}: {error}"[-300:]}
-    if page.note_head:
-        record["note_head"] = page.note_head
-    before, finished = finished, time.monotonic()
-    print(json.dumps({"image": page.image, **record, "seconds": round(finished - before, 1)}), flush=True)
+tiles_read, side_by_side, two_at_a_time = ThreadPoolExecutor(threads), ThreadPoolExecutor(threads), threading.Semaphore(PAGES_AT_ONCE)
+pages_read, pages, pages_without_a_sign = SimpleQueue(), [], []
+start_from_the_first_page()
+for place, image in enumerate(images):
+    threading.Thread(target=read_page, args=(place, image), daemon=True).start()
+for _ in images:
+    page = pages_read.get()
+    comes_last = all(page.place > other.place for other in pages)
+    pages.append(page)
+    if comes_last:
+        write_pages([page])
+    else:
+        start_from_the_first_page()
+        write_pages(sorted(pages, key=lambda page: page.place))
+os._exit(0)
