@@ -7525,7 +7525,7 @@ NOT RUN: a phone; the file window of Claude's card (the file was sent to the car
 
 The 12 are October test readings with the known clef change fault (entries 129 and 130). They were never given to users, and the server survives such a file. So no public file shows the user's fault by itself; it takes a cut one.
 
-**Another way to such a bar?** 4,011 of the files, 1,276 of them different, have staves marked as hidden in the file itself, the other way we could think of. Of the first 787 none stops the coming release; the other 489 are still waiting for their turn.
+**Another way to such a bar?** None found. 4,011 of the files, 1,276 of them different, have staves marked as hidden in the file itself, the other way we could think of. 1,254 get past the step that failed. The other 22 end the engraver while it loads them; they are raw files of our PDF reader from November, and all 22 load and get past that step after the cleaning every PDF reading goes through.
 
 **On the version online alone.** Possible and small: the new file (138 lines) and a few lines each in `engine/render.py`, `engine/export.py` and `engine/correct.py`. It is on the local branch `live-fixes` (5d385156). The user's file is drawn there, and the same choral reading with bar 86 cut stops the version online with the user's own error and is drawn with the repair. One thing is less than here: where a part changes its counting unit in the middle (*Die Stadt*), a correction of a filled bar is still refused, as before.
 
