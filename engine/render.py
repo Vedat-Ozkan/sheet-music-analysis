@@ -23,6 +23,7 @@ from xml.sax.saxutils import escape, unescape
 import resvg_py
 from PIL import Image, ImageChops
 
+from engine.absent_bars import fill_absent_bars
 from engine.broken_marks import mend_marks
 from engine.clefs import place_clefs, time_clefs
 from engine.errors import UserError
@@ -685,8 +686,9 @@ def _importable(text: str) -> str:
         root = ET.fromstring(text)
     except ET.ParseError:
         return text
+    filled = fill_absent_bars(root)
     rescaled = [one_division(part) for part in root.findall("part")]
-    if write_types(root) or any(rescaled):
+    if write_types(root) or filled or any(rescaled):
         text = ET.tostring(root, encoding="unicode")
     segments = [segment for segment in root.iter() if segment.find("note") is not None]
     changed = [mend_marks(root), time_clefs(root)]
