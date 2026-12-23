@@ -141,6 +141,18 @@ def test_rests_and_long_notes_without_a_type_keep_their_beats_and_are_drawn():
     assert all("dur=" in element for element in re.findall(r"<(?:note|rest|chord)\b[^>]*>", mei))
 
 
+def one_note_without_a_type(length: str, inside: str = "") -> bytes:
+    return ("<score-partwise><part-list><score-part id='P1'><part-name/></score-part></part-list><part id='P1'><measure number='1'>"
+            "<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>"
+            f"<note><pitch><step>C</step><octave>4</octave></pitch><duration>{length}</duration>{inside}</note>"
+            "</measure></part></score-partwise>").encode()
+
+
+@pytest.mark.parametrize("length", ["33", "13000", "1000000"])
+def test_a_note_without_a_type_that_is_longer_than_any_note_value_is_not_cut_into_tied_notes(length):
+    assert load_toolkit(one_note_without_a_type(length)).getMEI().count("<note ") == 1
+
+
 def with_a_section_name_over_every_bar(data: bytes) -> bytes:
     root = ET.fromstring(musicxml_text(data))
     for number, bar in enumerate(root.findall("part")[0].findall("measure"), 1):
