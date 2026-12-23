@@ -311,7 +311,7 @@ def test_a_file_that_stops_the_drawing_step_is_called_the_files_fault_and_a_good
         results = [json.loads(answer.result())["result"] for answer in answers]
     for stopped in (results[0], results[1], results[3], results[4]):
         said = " ".join(part["text"] for part in stopped["content"] if part["type"] == "text")
-        assert "could not be drawn" in said and "Exporting it again" in said and "on our side" not in said
+        assert "could not be drawn" in said and "exporting it again" in said and "on our side" not in said
     assert results[1]["_meta"]["report"]["text"] == app.CANNOT_BE_DRAWN_FOR_CARD
     assert all(not good.get("isError") and "NOTES" in good["content"][0]["text"] for good in (results[2], results[5]))
     stopped = [line for line in logged_lines(store, "draft_analysis") if line.get("verovio")]

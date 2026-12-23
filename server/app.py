@@ -472,7 +472,7 @@ def observed(fn):
         timings = {}
         call_token, timings_token = current_call.set(call), draft.timings.set(timings)
         started = time.perf_counter()
-        result, stopped_by_the_file = None, False
+        result, stopped_as_it_loaded = None, False
         try:
             with trace.use_span(span, end_on_exit=False, record_exception=False, set_status_on_exception=False):
                 async with verovio_request(DRAWING_WAIT):
@@ -485,7 +485,7 @@ def observed(fn):
             call["stack_trace"] = traceback.format_exc()
             if isinstance(error, verovio_workers.VerovioFailed):
                 call["verovio"] = error.reason
-                stopped_by_the_file = error.stopped_in == "loadData"
+                stopped_as_it_loaded = error.crashed_in == "loadData"
         except BaseException:
             call["outcome"] = "cancelled"
             raise
@@ -505,7 +505,7 @@ def observed(fn):
                         "message": f"{tool} {outcome}", "timings_ms": timings})
             with anyio.move_on_after(5):
                 await anyio.to_thread.run_sync(flush_traces, abandon_on_cancel=True)
-        return our_error(call["reference"], tool, call["platform"], stopped_by_the_file) if outcome == "server_error" else result
+        return our_error(call["reference"], tool, call["platform"], stopped_as_it_loaded) if outcome == "server_error" else result
 
     return wrapper
 
@@ -618,12 +618,12 @@ OUR_ERROR_MESSAGE = (
 )
 OUR_ERROR_FOR_CARD = "Something went wrong on our side, not with your score."
 CANNOT_BE_DRAWN = (
-    "This score could not be drawn: something in its file stops the drawing, so the same call fails again (reference {reference}).\n"
-    "Note for the user: \"I could not draw this score: something in the file is damaged or written in a way I cannot handle. "
-    "Exporting it again as MusicXML from your music program, or sending a PDF of the score, may work. If it does not, email "
+    "This score could not be drawn: something in it stops the drawing, so the same call fails again (reference {reference}).\n"
+    "Note for the user: \"I could not draw this score: something in it stops the drawing. If it comes from a music program, "
+    "exporting it again as MusicXML may work, and so may another copy of the score. If not, email "
     "support@sheetmusicanalysis.com and mention reference {reference}.\""
 )
-CANNOT_BE_DRAWN_FOR_CARD = "This score could not be drawn: something in its file is damaged or written in a way we cannot handle."
+CANNOT_BE_DRAWN_FOR_CARD = "This score could not be drawn: something in it stops the drawing."
 UNREAD_PDF_FOR_CARD = (
     "The music in this PDF could not be read. If it has printed music, a PDF exported from notation software reads "
     "best, and a scan should be straight and sharp. A MusicXML file needs no reading at all."
@@ -955,8 +955,8 @@ def failure(message: str, report: dict | None) -> CallToolResult:
     return structured_result(message, {}, meta={"report": report})
 
 
-def our_error(reference: str, tool: str, source: str, stopped_by_the_file: bool = False) -> CallToolResult:
-    said, on_the_card = (CANNOT_BE_DRAWN, CANNOT_BE_DRAWN_FOR_CARD) if stopped_by_the_file else (OUR_ERROR_MESSAGE, OUR_ERROR_FOR_CARD)
+def our_error(reference: str, tool: str, source: str, stopped_as_it_loaded: bool = False) -> CallToolResult:
+    said, on_the_card = (CANNOT_BE_DRAWN, CANNOT_BE_DRAWN_FOR_CARD) if stopped_as_it_loaded else (OUR_ERROR_MESSAGE, OUR_ERROR_FOR_CARD)
     message = said.format(reference=reference)
     if tool not in FAILURES_IN_CARD or source == "claude":
         return error_result(message)
