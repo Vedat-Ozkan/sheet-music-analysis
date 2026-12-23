@@ -7506,6 +7506,35 @@ NOT RUN: a phone; the file window of Claude's card (the file was sent to the car
 
 **NOT RUN:** a crafted picture against the old version.
 
+### 394. A score that was read but could not be drawn: bars without any staff (2026-12-23, branch `live-crash`, nothing deployed)
+
+**The fault.** A user's scan, eight parts, was read; then the drawing stopped ("max() arg is an empty sequence", in the coming release "min() iterable argument is empty"). Seven parts have 337 bars, the last 335.
+
+**The cause.** In a score of more than five staves, staves that rest for a whole line are left out. Where the only staff left on a line belongs to the part that lacks bars, those bars have no staff at all: four bars in this score. The version online also drew the last part's notes after the gap in the wrong bars. (The first note on this fault said the engraver made 674 bars, half of them empty. It makes 337; the outline drawn beside each bar had been counted too.)
+
+**Changed.** The bar filling of entry 363 (branch `late-part`, already in `next-bundle`): `engine/absent_bars.py` and its use in drawing, download and corrections. Its other half, the rests on another voice's notes, and its tidying of the PDF reading are left out.
+
+**Test.** The user's file stays private. In the public choral reading `movements/choral-songs-02-invalid-page-1.mxl` bar 85 is cut from the seventh part, which sings alone there: it stops the coming release with the same error and is drawn now. Four other public scores with bars cut out did not stop it.
+
+**Count.** 54,554 public scores and scan readings on this PC were looked at, many of them versions of the same piece. 481 have parts with unequal bars, 234 of them different.
+
+| The 234, up to and past the step that failed | Before | After |
+|---|---|---|
+| Stop with an error of ours | 0 | 0 |
+| End the engraver while it loads the file | 12 | 12 |
+
+The 12 are October test readings with the known clef change fault (entries 129 and 130). They were never given to users, and the server survives such a file. So no public file shows the user's fault by itself; it takes a cut one.
+
+**Another way to such a bar?** 4,011 of the files, 1,276 of them different, have staves marked as hidden in the file itself, the other way we could think of. Of the first 787 none stops the coming release; the other 489 are still waiting for their turn.
+
+**On the version online alone.** Possible and small: the new file (138 lines) and a few lines each in `engine/render.py`, `engine/export.py` and `engine/correct.py`. With it the user's file is drawn there.
+
+**Checked.** The user's file is drawn, in 32 s. `tools/diff_check.py --base 823d27f0`: typed 191, part writing 80, PDF warnings 80, export 6 and render 28 inputs, 0 changed, no errors. Tests of awkward files, corrections, rests, export, drawing, piano versions and both PDF readings, 1,275 in all: 1,179 passed, 85 skipped (most need a PDF reader), 10 expected failures, 1 failed. That one lists every PDF of the test data and lacks a user's scan added on 20 December; `next-bundle` has it. A trial merge with `next-bundle` leaves one line in `engine/render.py` (its side, `return text, [], {}`, is right) and this log to settle by hand.
+
+**NOT RUN:** the full suite; the tests that need a PDF reader; the server; a review by another model.
+
+
+
 ## Reproducing
 
 ```bash
