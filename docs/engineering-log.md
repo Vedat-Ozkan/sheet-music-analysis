@@ -7527,13 +7527,11 @@ The 12 are October test readings with the known clef change fault (entries 129 a
 
 **Another way to such a bar?** 4,011 of the files, 1,276 of them different, have staves marked as hidden in the file itself, the other way we could think of. Of the first 787 none stops the coming release; the other 489 are still waiting for their turn.
 
-**On the version online alone.** Possible and small: the new file (138 lines) and a few lines each in `engine/render.py`, `engine/export.py` and `engine/correct.py`. With it the user's file is drawn there.
+**On the version online alone.** Possible and small: the new file (138 lines) and a few lines each in `engine/render.py`, `engine/export.py` and `engine/correct.py`. It is on the local branch `live-fixes` (5d385156). The user's file is drawn there, and the same choral reading with bar 86 cut stops the version online with the user's own error and is drawn with the repair. One thing is less than here: where a part changes its counting unit in the middle (*Die Stadt*), a correction of a filled bar is still refused, as before.
 
 **Checked.** The user's file is drawn, in 32 s. `tools/diff_check.py --base 823d27f0`: typed 191, part writing 80, PDF warnings 80, export 6 and render 28 inputs, 0 changed, no errors. Tests of awkward files, corrections, rests, export, drawing, piano versions and both PDF readings, 1,275 in all: 1,179 passed, 85 skipped (most need a PDF reader), 10 expected failures, 1 failed. That one lists every PDF of the test data and lacks a user's scan added on 20 December; `next-bundle` has it. A trial merge with `next-bundle` leaves one line in `engine/render.py` (its side, `return text, [], {}`, is right) and this log to settle by hand.
 
 **NOT RUN:** the full suite; the tests that need a PDF reader; the server; a review by another model.
-
-
 
 ## Reproducing
 
