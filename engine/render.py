@@ -266,7 +266,7 @@ class TooManyStaffLines(ScoreError):
 
 def refuse_staves_that_cannot_be_drawn(text: str) -> None:
     try:
-        written = ["".join(lines.itertext()) for lines in ET.fromstring(text).iter("staff-lines")]
+        written = ["".join(lines.itertext()) for lines in ET.fromstring(text).iterfind(".//{*}staff-lines")]
     except ET.ParseError:
         written = [CHARACTER_BY_NUMBER.sub(lambda named: chr(int(named[1] or named[2], 10 if named[1] else 16)), found)
                    for found in STAFF_LINES_IN_TEXT.findall(NOT_READ_AS_TEXT.sub("", text))]

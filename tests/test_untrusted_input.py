@@ -201,6 +201,7 @@ TOO_MANY_LINES = {
     "remark before, in such a file": staff_of("<!--x-->" + MANY, "staff-lines id='a'").replace("<part-name>P", "<part-name>&nbsp;P").encode(),
     "cdata, in such a file": staff_of(f"<![CDATA[{MANY}]]>").replace("<part-name>P", "<part-name>&nbsp;P").encode(),
     "character by its number, in such a file": staff_of("&#49;000000000").replace("<part-name>P", "<part-name>&nbsp;P").encode(),
+    "names of its own": staff_of(MANY).replace("<score-partwise", "<score-partwise xmlns='http://www.musicxml.org/ns'", 1).encode(),
     "21 lines": staff_of("21").encode(), "100 lines, attribute": staff_of("100", "staff-lines id='a'").encode(),
 }
 FEW_ENOUGH_LINES = {
