@@ -230,3 +230,8 @@ def test_a_slur_carried_into_a_line_keeps_its_arc_when_room_is_reserved_above_it
                    re.findall(r'<g (?:id="([^"]+)" class="slur"|class="slur id-([^" ]+) spanning")[^>]*>\s*<path d="([^"]+)"', line))
 
     assert highest_slur(numerals + [region]) < highest_slur(numerals) + slurs.UNIT
+
+
+def test_a_tie_to_a_hidden_note_keeps_the_engravers_curve():
+    page = render((DATA / "debussy-voiles-bar-17.musicxml").read_bytes(), AnnotationList(annotations=[])).svgs[0]
+    assert page.count('class="tie"') == 8

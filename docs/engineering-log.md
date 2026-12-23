@@ -7486,6 +7486,14 @@ Every download offered answered. The log has no server error; one `correct_bars`
 
 NOT RUN: a phone; the file window of Claude's card (the file was sent to the card's address instead); an interrupted careful reading taken up again; which model Claude's page helper really was (the chat does not show it).
 
+### 367. A piece that could not be drawn at all: a tie that ends on a hidden note (2026-12-22, branch `combined-release`, nothing deployed)
+
+**Found.** A top-down look at the drawing drew 50 public pieces and Debussy's *Voiles* stopped with an error. The version online draws it. The step that draws ties between the staves anew (`engine/slurs.py`, on the release branch only) looks for the head of the note at each end. In bar 17 the last chord is tied to notes the file hides, as a sign to let them ring: they have an accidental box but no head, and the search for one ended the whole drawing.
+
+**Changed.** A curve whose end has no drawn head stays as the engraver drew it. Test: bar 17 of the piece (`tests/data/debussy-voiles-bar-17.musicxml`, cut from the MuseScore file named in it), which stops on the code before and has all its 8 ties now, as online.
+
+**Why no check found it.** The comparisons before a release draw 28 pieces, none with a tie to a hidden note between the staves. The release now also has to draw a large set of public scores without an error; the result is below.
+
 ## Reproducing
 
 ```bash

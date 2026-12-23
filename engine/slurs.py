@@ -96,7 +96,7 @@ def redraw(svg: str, between_staves: dict[str, tuple[str, str, bool]]) -> str:
                 return match.group(0)
             *ends, stated = between_staves[first]
             notes = [_boxes(OWN, _group(svg, id)) for id in ends]
-            if not all(notes):
+            if not all(any(box[0] == "note" for box in boxes) for boxes in notes):
                 return match.group(0)
             others = [box for box in boxes if box not in notes[0] and box not in notes[1]]
             if kind == "tie":
