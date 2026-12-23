@@ -6713,6 +6713,18 @@ The tests passed where a machine shows few processors. On 4 processors small fil
 
 **Outside review** (Gemini Neon): merge. Files of 9,999 notes take at most 271 MB. It found the second half of the cause (entry 316) and that the first version of the test looked only for numpy.
 
+### 387. Two libraries with published security faults replaced (2026-12-23, branch `security-update`, for release on its own)
+
+**How it was found.** The first run of a weekly look at every library in use, for new versions and published faults.
+
+**What it is.** `opentelemetry-api` 1.45.1 to 1.45.2 (GHSA-mf5v-w3w3-f6cg): one crafted request could keep the server busy. Pillow 12.3.0 to 13.0.0 (GHSA-8g5g-8vmr-9782 and others): crafted pictures could write or read outside their memory. Our pictures are opened in a process of their own with limits on time and memory and without the server's settings, which lessens the harm. The logs were not searched for signs of their use.
+
+**Change.** `uv.lock` only: these two, with `opentelemetry-sdk` 1.45.2, its name list and `pillow-heif` 1.9.0, which belong to them. For the first the smallest version that holds the repair was taken, not the newest. The scan reader keeps Pillow 12.3.0 in its own environment: it gets pages we have drawn, not the user's file.
+
+**Checked.** The published request shape: 2.8 s before for one message and four times as long for each doubling, under 1 ms now; a proper value is still read. 38 pictures made from 8 test pages (JPEG in four turnings, PNG, WebP, HEIC, TIFF in grey and in black and white, two pages, 65 million pixels) look the same before and after.
+
+**NOT RUN:** a crafted picture against the old version.
+
 ## Reproducing
 
 ```bash
