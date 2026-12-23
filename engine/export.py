@@ -5,6 +5,7 @@ from fractions import Fraction
 
 from music21 import meter as m21meter
 
+from engine.absent_bars import fill_absent_bars
 from engine.comparison import beat_ratio
 from engine.performance import performance_midi
 from engine.render import check_range, musicxml_file, musicxml_text, score_index
@@ -28,6 +29,7 @@ def export_musicxml(original: bytes, analysis: dict) -> bytes:
                        key=lambda a: (a['at']['measure'], a['at'].get('beat', 1)))
     if not harmonies:
         return musicxml_file(original)
+    fill_absent_bars(root)
     index = score_index(original)
     bass = parts[-1]
     measures = bass.findall(tag('measure'))

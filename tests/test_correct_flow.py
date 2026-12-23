@@ -2,6 +2,7 @@ import asyncio
 import base64
 import json
 import re
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import pytest
@@ -264,14 +265,24 @@ def test_a_transposing_part_is_refused_as_not_correctable_and_not_as_bars_that_d
                                       'instrument are not supported yet. score_id SYMPHONY is unchanged.')
 
 
-def test_a_reading_whose_parts_have_different_bar_counts_is_refused_as_not_correctable(tmp_path, monkeypatch):
+def test_a_correction_is_refused_where_the_parts_cannot_be_lined_up(tmp_path, monkeypatch):
     monkeypatch.setattr(app, 'store', app.LocalStore(tmp_path))
-    app.store.put('scores/STADT', (ROOT / 'tests/data/pdf_warnings/schubert_die_stadt_audiveris.musicxml').read_bytes())
+    root = ET.fromstring((ROOT / 'tests/data/pdf_warnings/schubert_die_stadt_audiveris.musicxml').read_bytes())
+    root.find('part').findall('measure')[8].set('number', 'unknown')
+    app.store.put('scores/STADT', ET.tostring(root))
     result = asyncio.run(app.mcp.call_tool('correct_bars', {
-        'score_id': 'STADT', 'part': 'P1', 'replacement_bars': 'N1 div=1 ts=3/4 ks=0\nm2 len=3\n1.1: 3 r'}))
+        'score_id': 'STADT', 'part': 'P2', 'replacement_bars': 'N1 div=1 ts=3/4 ks=3f\nm3 len=3\n1.1: 3 r\n2.1: 3 r'}))
     assert result.is_error
     assert result.content[0].text == ('This score cannot be corrected here: its parts do not all have the same number of bars '
                                       '(part P1 has 39, part P2 has 40). score_id STADT is unchanged.')
+
+
+def test_server_writes_notes_into_a_bar_the_reading_left_out(tmp_path, monkeypatch):
+    monkeypatch.setattr(app, 'store', app.LocalStore(tmp_path))
+    app.store.put('scores/STADT', (ROOT / 'tests/data/pdf_warnings/schubert_die_stadt_audiveris.musicxml').read_bytes())
+    result = asyncio.run(app.mcp.call_tool('correct_bars', {
+        'score_id': 'STADT', 'part': 'P1', 'replacement_bars': 'N1 div=1 ts=3/4 ks=3f\nm1 len=3\n1.1: 1 C5 1 D5 1 Eb5'}))
+    assert not result.is_error, result.content[0].text
 
 
 def test_server_corrects_a_time_signature_and_names_what_it_left_out(tmp_path, monkeypatch):

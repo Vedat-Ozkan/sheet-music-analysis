@@ -83,7 +83,9 @@ def test_pickup_part_attributes_and_boundary_marks():
     assert "m0 len=1" in text
     result = correct.replace_bars(original, text.replace("C4~", "D4"), part="P1")
     a, b = ET.fromstring(original), ET.fromstring(result)
-    assert ET.tostring(a.findall("part")[1]) == ET.tostring(b.findall("part")[1])
+    filled, *own = b.findall("part")[1].findall("measure")
+    assert filled.get("number") == "0" and [note.find("rest") is not None for note in filled.iter("note")] == [True]
+    assert [ET.tostring(note) for bar in own for note in bar.iter("note")] == [ET.tostring(note) for note in a.findall("part")[1].iter("note")]
     assert ET.tostring(a.find("part/measure/attributes")) == ET.tostring(b.find("part/measure/attributes"))
     assert b.find(".//tie") is None
     assert b.find(".//slur") is None
@@ -310,11 +312,21 @@ def test_what_a_correction_leaves_out_is_named(written, said):
     assert said in left_out
 
 
-def test_parts_of_different_length_are_a_plain_answer():
+def test_a_new_time_signature_reaches_a_part_that_lacks_the_last_bar():
     score = QUARTET.read_bytes()
-    assert correct.replace_bars(score, correct.bars_from_musicxml(score, 5, part="P2"), part="P2")
+    changed = correct.replace_bars(score, with_time_signatures(score, {"5": "3/4"}, "P2"), part="P2")
+    parts = ET.fromstring(changed).findall("part")
+    assert {len(part.findall("measure")) for part in parts} == {51}
+    assert len({tuple(place for place, bar in enumerate(part.findall("measure")) if bar.find("attributes/time") is not None) for part in parts}) == 1
+    assert [bar.meter for bar in index(changed).measures[4:7]] == ["6/8", "3/4", "3/4"]
+
+
+def test_parts_whose_bars_cannot_be_matched_are_a_plain_answer():
+    root = ET.fromstring(QUARTET.read_bytes())
+    root.findall("part")[3].findall("measure")[8].set("number", "unknown")
+    score = ET.tostring(root)
     with pytest.raises(correct.NotCorrectable, match="its parts do not all have the same number of bars"):
-        correct.replace_bars(score, with_time_signatures(score, {"5": "3/4"}, "P2"), part="P2")
+        correct.replace_bars(score, "N1 div=1 ts=3/4 ks=2s\nm5\n1.1: 3 r", part="P2")
 
 
 def test_a_new_time_signature_after_a_pickup_keeps_slurs_ties_and_shading():
