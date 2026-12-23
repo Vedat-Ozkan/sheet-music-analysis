@@ -108,7 +108,8 @@ def _rests_for_the_whole_bar(note: ET.Element, length: Fraction, bar_length: Fra
 
 
 def _piece_in_tuplet(ratio: ET.Element, length: Fraction) -> Piece | None:
-    written = length * int(ratio.findtext("actual-notes")) / int(ratio.findtext("normal-notes"))
+    actual, normal = (musicxml_unit(ratio.findtext(notes)) for notes in ("actual-notes", "normal-notes"))
+    written = length * actual / normal if actual and normal else None
     return Piece(length, written) if written in WRITTEN else None
 
 

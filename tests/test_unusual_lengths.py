@@ -153,6 +153,12 @@ def test_a_note_without_a_type_that_is_longer_than_any_note_value_is_not_cut_int
     assert load_toolkit(one_note_without_a_type(length)).getMEI().count("<note ") == 1
 
 
+@pytest.mark.parametrize("ratio", ["<normal-notes>2</normal-notes>", "<actual-notes>3</actual-notes>", "<actual-notes>three</actual-notes><normal-notes>2</normal-notes>",
+                                   "<actual-notes>3</actual-notes><normal-notes>0</normal-notes>"])
+def test_a_note_without_a_type_in_a_tuplet_that_does_not_give_its_two_numbers_is_left_as_the_file_has_it(ratio):
+    assert load_toolkit(one_note_without_a_type("1", f"<time-modification>{ratio}</time-modification>")).getMEI().count("<note ") == 1
+
+
 def with_a_section_name_over_every_bar(data: bytes) -> bytes:
     root = ET.fromstring(musicxml_text(data))
     for number, bar in enumerate(root.findall("part")[0].findall("measure"), 1):
