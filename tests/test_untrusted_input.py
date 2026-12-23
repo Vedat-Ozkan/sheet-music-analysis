@@ -1,14 +1,17 @@
 import asyncio
 import codecs
+import io
 import json
 import threading
 import time
+import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
 from mcp.client.client import Client
 
+from engine import render
 from server import app
 
 CHOPIN = Path(__file__).parent / "data/chopin_nocturne_op9_no2.mxl"
@@ -163,3 +166,56 @@ def test_a_score_with_a_byte_order_mark_is_recognised_when_a_letter_is_cut_at_th
     assert score[65535:65537] == "é".encode()
     assert app.kind_of(score) == "musicxml"
 
+
+MANY = "1000000000"
+
+
+def staff_of(lines: str, tag: str = "staff-lines", closing: str = "staff-lines", before: str = "") -> str:
+    note = "<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>"
+    return (f"{before}<score-partwise><part-list><score-part id='P1'><part-name>P</part-name></score-part></part-list><part id='P1'><measure number='1'>"
+            "<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef>"
+            f"<staff-details><{tag}>{lines}</{closing}></staff-details></attributes>{note * 4}</measure></part></score-partwise>")
+
+
+def packed(score: str) -> bytes:
+    sink = io.BytesIO()
+    with zipfile.ZipFile(sink, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("META-INF/container.xml", "<container><rootfiles><rootfile full-path='a.xml'/></rootfiles></container>")
+        archive.writestr("a.xml", score)
+    return sink.getvalue()
+
+
+TOO_MANY_LINES = {
+    "plain": staff_of(MANY).encode(), "spaces round the number": staff_of(f" \n{MANY}\t ").encode(),
+    "space in the opening tag": staff_of(MANY, "staff-lines ").encode(), "space in the closing tag": staff_of(MANY, closing="staff-lines ").encode(),
+    "line break in the opening tag": staff_of(MANY, "staff-lines\n").encode(), "attribute": staff_of(MANY, "staff-lines id='a'").encode(),
+    "remark before": staff_of("<!--x-->" + MANY).encode(), "remark after": staff_of(MANY + "<!--x-->").encode(),
+    "remark in the middle": staff_of("10000<!--x-->00000").encode(), "plus sign": staff_of("+" + MANY).encode(),
+    "decimal": staff_of(MANY + ".5").encode(), "letter after": staff_of(MANY + "x").encode(), "character by its number": staff_of("&#49;000000000").encode(),
+    "cdata": staff_of(f"<![CDATA[{MANY}]]>").encode(), "named in the doctype": staff_of("&n;", before=f"<!DOCTYPE score-partwise [<!ENTITY n '{MANY}'>]>").encode(),
+    "20 digits": staff_of("1" * 20).encode(), "5000 digits": staff_of("1" * 5000).encode(),
+    "utf-16": staff_of(MANY, before="<?xml version='1.0' encoding='UTF-16'?>").encode("utf-16"),
+    "latin-1": staff_of(MANY, before="<?xml version='1.0' encoding='ISO-8859-1'?><!--\xe9-->").encode("latin-1"),
+    "packed": packed(staff_of(MANY)), "packed, attribute": packed(staff_of(MANY, "staff-lines id='a'")),
+    "attribute, in a file only the drawing step can read": staff_of(MANY, "staff-lines id='a'").replace("<part-name>P", "<part-name>&nbsp;P").encode(),
+    "remark before, in such a file": staff_of("<!--x-->" + MANY, "staff-lines id='a'").replace("<part-name>P", "<part-name>&nbsp;P").encode(),
+    "cdata, in such a file": staff_of(f"<![CDATA[{MANY}]]>").replace("<part-name>P", "<part-name>&nbsp;P").encode(),
+    "character by its number, in such a file": staff_of("&#49;000000000").replace("<part-name>P", "<part-name>&nbsp;P").encode(),
+    "21 lines": staff_of("21").encode(), "100 lines, attribute": staff_of("100", "staff-lines id='a'").encode(),
+}
+FEW_ENOUGH_LINES = {
+    "5 lines": staff_of("5").encode(), "20 lines": staff_of("20").encode(), "a negative number": staff_of("-" + MANY).encode(),
+    "inside a remark": staff_of("5").replace("<staff-details>", f"<!--<staff-lines>{MANY}</staff-lines>--><staff-details>").encode(),
+    "a doctype": staff_of("5", before="<!DOCTYPE score-partwise PUBLIC 'a' 'b'>").encode(),
+}
+
+
+@pytest.mark.parametrize("written", TOO_MANY_LINES)
+def test_a_staff_of_more_lines_than_can_be_drawn_is_refused_however_it_is_written(written):
+    with pytest.raises(render.TooManyStaffLines, match="more than 20 lines"):
+        render.refuse_staves_that_cannot_be_drawn(render.musicxml_text(TOO_MANY_LINES[written]))
+
+
+@pytest.mark.parametrize("written", FEW_ENOUGH_LINES)
+def test_a_staff_of_few_enough_lines_is_let_in(written):
+    render.refuse_staves_that_cannot_be_drawn(render.musicxml_text(FEW_ENOUGH_LINES[written]))

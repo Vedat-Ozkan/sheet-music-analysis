@@ -21,6 +21,7 @@ from mcp.client.client import Client
 
 from engine import correct, page_pictures
 from engine import read_pdf as pdf_reader
+from engine.render import TOO_MANY_STAFF_LINES
 from kit import notetool
 from server import app
 from tests.test_chord_symbols import PRINTED
@@ -319,11 +320,14 @@ def test_a_file_that_stops_the_drawing_step_is_called_the_files_fault_and_a_good
 
 def test_a_staff_with_more_lines_than_any_music_has_is_refused_at_once(server, store):
     (store / "scores").mkdir(exist_ok=True)
-    (store / "scores" / "LINES").write_bytes(damaged("</attributes> -> <staff-details><staff-lines>1000000000</staff-lines></staff-details></attributes>"))
+    (store / "scores" / "LINES").write_bytes(damaged("</attributes> -> <staff-details><staff-lines id='a'>1000000000</staff-lines></staff-details></attributes>"))
     marks = {"annotations": [{"type": "harmony", "at": {"measure": 1, "beat": 1}, "label": "I", "key": "C"}]}
+    bar = "N1 div=1 ts=4/4 ks=0\nm1 len=4\n1.1: 1 C4 D4 E4 F4"
     started = time.monotonic()
-    drawn = json.loads(as_client(server, CHATGPT, "tools/call", {"name": "render_analysis", "arguments": {"score_id": "LINES", "annotations": marks}}))["result"]
-    assert drawn["isError"] and "a staff of 1000000000 lines" in drawn["content"][0]["text"] and time.monotonic() - started < 20
+    answers = [json.loads(as_client(server, CHATGPT, "tools/call", {"name": name, "arguments": {"score_id": "LINES", **arguments}}))["result"]
+               for name, arguments in (("render_analysis", {"annotations": marks}), ("draft_analysis", {}), ("correct_bars", {"replacement_bars": bar}))]
+    assert time.monotonic() - started < 20
+    assert all(answer["isError"] and answer["content"][0]["text"] == TOO_MANY_STAFF_LINES for answer in answers)
 
 
 def as_claude(server, method, params):
