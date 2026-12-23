@@ -317,6 +317,15 @@ def test_a_file_that_stops_the_drawing_step_is_called_the_files_fault_and_a_good
     assert stopped and all(line["outcome"] == "server_error" and "loadData" in line["verovio"] for line in stopped)
 
 
+def test_a_staff_with_more_lines_than_any_music_has_is_refused_at_once(server, store):
+    (store / "scores").mkdir(exist_ok=True)
+    (store / "scores" / "LINES").write_bytes(damaged("</attributes> -> <staff-details><staff-lines>1000000000</staff-lines></staff-details></attributes>"))
+    marks = {"annotations": [{"type": "harmony", "at": {"measure": 1, "beat": 1}, "label": "I", "key": "C"}]}
+    started = time.monotonic()
+    drawn = json.loads(as_client(server, CHATGPT, "tools/call", {"name": "render_analysis", "arguments": {"score_id": "LINES", "annotations": marks}}))["result"]
+    assert drawn["isError"] and "a staff of 1000000000 lines" in drawn["content"][0]["text"] and time.monotonic() - started < 20
+
+
 def as_claude(server, method, params):
     return json.loads(as_client(server, "Claude-User", method, params))["result"]
 

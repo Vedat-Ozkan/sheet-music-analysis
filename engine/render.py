@@ -251,6 +251,18 @@ def local_toolkit() -> verovio.toolkit:
 new_toolkit: Callable[[], verovio.toolkit] = local_toolkit
 
 
+MOST_STAFF_LINES = 10
+STAFF_LINES = re.compile(r"<staff-lines>\s*(\d+)\s*</staff-lines>")
+TOO_MANY_STAFF_LINES = ("This file asks for a staff of {} lines, and the most that can be drawn is {}. Exporting it again from "
+                        "your music program may put it right.")
+
+
+def refuse_staves_that_cannot_be_drawn(text: str) -> None:
+    lines = max(map(int, STAFF_LINES.findall(text)), default=0)
+    if lines > MOST_STAFF_LINES:
+        raise ScoreError(TOO_MANY_STAFF_LINES.format(lines, MOST_STAFF_LINES))
+
+
 def require_notes(score: bytes) -> None:
     text = musicxml_text(score)
     if SCORE_ROOT.search(text[:5000]) and not SOUNDING_NOTE.search(text):
@@ -267,6 +279,7 @@ def load_toolkit(score: bytes, options: dict | None = None, *, keep_pedals: bool
     toolkit = ExcerptsKeepTheirLines(new_toolkit())
     toolkit.setOptions({**VEROVIO_OPTIONS, **(options or {})})
     text = musicxml_text(score)
+    refuse_staves_that_cannot_be_drawn(text)
     if not SCORE_ROOT.search(text[:5000]):
         raise ScoreError("This file is not MusicXML" + (" but a PDF" if score[:5] == b"%PDF-" else ""))
     loaded = toolkit.loadData(_importable(text))
