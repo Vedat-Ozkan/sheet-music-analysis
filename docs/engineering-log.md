@@ -7492,7 +7492,7 @@ NOT RUN: a phone; the file window of Claude's card (the file was sent to the car
 
 **Changed.** A curve whose end has no drawn head stays as the engraver drew it. Test: bar 17 of the piece (`tests/data/debussy-voiles-bar-17.musicxml`, cut from the MuseScore file named in it), which stops on the code before and has all its 8 ties now, as online.
 
-**Why no check found it.** The comparisons before a release draw 28 pieces, none with a tie to a hidden note between the staves. The release now also has to draw a large set of public scores without an error; the result is below.
+**Why no check found it.** The comparisons before a release draw 28 pieces, none with a tie to a hidden note between the staves. Another piece of work drew 1,589 public files with the same step the same evening (`tools/touching_rests_check.py`, branch `late-part`): *Voiles* was the only one of them that stopped this way.
 
 ## Reproducing
 
