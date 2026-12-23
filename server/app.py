@@ -62,7 +62,7 @@ from engine.file_kind import PICTURES, kind_of
 from engine.export import export_midi, export_musicxml, export_romantext
 from server import careful_pages
 from server.measuring import Busy, Measuring
-from engine.render import ScoreError, load_toolkit, parse_measures, read_by_homr, require_notes, score_index, xml_text
+from engine.render import ScoreError, TooManyStaffLines, load_toolkit, parse_measures, read_by_homr, require_notes, score_index, xml_text
 from engine.score import Measure, PositionError, ScoreIndex, read_key
 from kit import note_rules
 from server import IMPORTS_BEGUN, SERVER_FILES
@@ -3035,6 +3035,9 @@ async def correct_bars(
     except correct.NotCorrectable as error:
         log("correct_bars", platform=source, **logged(error))
         return error_result(f"This score cannot be corrected here: {error}. score_id {score_id} is unchanged.")
+    except TooManyStaffLines as error:
+        log("correct_bars", platform=source, **logged(error))
+        return error_result(str(error))
     except (correct.CorrectionError, ScoreError, PositionError) as error:
         log("correct_bars", platform=source, **logged(error))
         return error_result("The replacement bars do not fit: " + str(error)

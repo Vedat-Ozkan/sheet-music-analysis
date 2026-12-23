@@ -251,16 +251,28 @@ def local_toolkit() -> verovio.toolkit:
 new_toolkit: Callable[[], verovio.toolkit] = local_toolkit
 
 
-MOST_STAFF_LINES = 10
-STAFF_LINES = re.compile(r"<staff-lines>\s*(\d+)\s*</staff-lines>")
-TOO_MANY_STAFF_LINES = ("This file asks for a staff of {} lines, and the most that can be drawn is {}. Exporting it again from "
+MOST_STAFF_LINES = 20
+STAFF_LINES_IN_TEXT = re.compile(r"<staff-lines\b[^>]*>(.*?)</", re.S)
+NOT_READ_AS_TEXT = re.compile(r"<!--.*?-->|<!\[CDATA\[|\]\]>", re.S)
+CHARACTER_BY_NUMBER = re.compile(r"&#(?:(\d{1,6})|x([0-9a-fA-F]{1,5}));")
+LEADING_NUMBER = re.compile(r"\s*\+?0*(\d+)")
+TOO_MANY_STAFF_LINES = (f"This file asks for a staff of more than {MOST_STAFF_LINES} lines, which cannot be drawn. Exporting it again from "
                         "your music program may put it right.")
 
 
+class TooManyStaffLines(ScoreError):
+    pass
+
+
 def refuse_staves_that_cannot_be_drawn(text: str) -> None:
-    lines = max(map(int, STAFF_LINES.findall(text)), default=0)
-    if lines > MOST_STAFF_LINES:
-        raise ScoreError(TOO_MANY_STAFF_LINES.format(lines, MOST_STAFF_LINES))
+    try:
+        written = ["".join(lines.itertext()) for lines in ET.fromstring(text).iter("staff-lines")]
+    except ET.ParseError:
+        written = [CHARACTER_BY_NUMBER.sub(lambda named: chr(int(named[1] or named[2], 10 if named[1] else 16)), found)
+                   for found in STAFF_LINES_IN_TEXT.findall(NOT_READ_AS_TEXT.sub("", text))]
+    numbers = [number[1] for number in map(LEADING_NUMBER.match, written) if number]
+    if any(len(number) > 2 or int(number) > MOST_STAFF_LINES for number in numbers):
+        raise TooManyStaffLines(TOO_MANY_STAFF_LINES)
 
 
 def require_notes(score: bytes) -> None:
