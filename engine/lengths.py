@@ -13,6 +13,7 @@ from engine.score import musicxml_meter, musicxml_unit
 NOTE_TYPES = ("breve", "whole", "half", "quarter", "eighth", "16th", "32nd", "64th", "128th")
 WRITTEN = {Fraction(8, 2**power) * (2 - Fraction(1, 2**dots)): (kind, dots) for power, kind in enumerate(NOTE_TYPES) for dots in range(3)}
 NORMAL_NOTES = {1: 1, 3: 2, 5: 4, 7: 4}
+MAXIMA = 32
 
 
 @dataclass
@@ -57,7 +58,7 @@ def _write_types_in(part: ET.Element) -> bool:
         for onset, chord in list(_chords(bar, divisions)):
             first = chord[0]
             length = Fraction(first.findtext("duration") or 0) / divisions
-            if first.find("type") is not None or _rests_for_the_whole_bar(first, length, bar_length):
+            if first.find("type") is not None or length > MAXIMA or _rests_for_the_whole_bar(first, length, bar_length):
                 continue
             if first.find("grace") is not None:
                 _write_type(chord, Fraction(1, 2))
@@ -107,7 +108,8 @@ def _rests_for_the_whole_bar(note: ET.Element, length: Fraction, bar_length: Fra
 
 
 def _piece_in_tuplet(ratio: ET.Element, length: Fraction) -> Piece | None:
-    written = length * int(ratio.findtext("actual-notes")) / int(ratio.findtext("normal-notes"))
+    actual, normal = (musicxml_unit(ratio.findtext(notes)) for notes in ("actual-notes", "normal-notes"))
+    written = length * actual / normal if actual and normal else None
     return Piece(length, written) if written in WRITTEN else None
 
 

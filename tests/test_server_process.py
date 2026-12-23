@@ -21,6 +21,7 @@ from mcp.client.client import Client
 
 from engine import correct, page_pictures
 from engine import read_pdf as pdf_reader
+from engine.render import TOO_MANY_STAFF_LINES
 from kit import notetool
 from server import app
 from tests.test_chord_symbols import PRINTED
@@ -286,6 +287,47 @@ def test_a_reading_too_large_for_claude_still_ends_with_the_next_step(server, st
     content = as_claude(server, "tools/call", {"name": "read_fetched_pdf", "arguments": {"pdf_id": pdf_id}})["content"]
     assert "image" in [part["type"] for part in content] and "left out" in content[-2]["text"]
     assert content[-1]["text"].endswith("\nscore_id READ1N is ready for draft_analysis.")
+
+
+def damaged(written: str) -> bytes:
+    opening = ("<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time>"
+               "<clef><sign>G</sign><line>2</line></clef></attributes>")
+    note = "<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>"
+    bars = "".join(f"<measure number='{number}'>{opening if number == 1 else ''}{note * 4}</measure>" for number in range(1, 9))
+    score = f"<score-partwise><part-list><score-part id='P1'><part-name>P</part-name></score-part></part-list><part id='P1'>{bars}</part></score-partwise>"
+    return score.replace(*written.split(" -> ")).encode()
+
+
+def test_a_file_that_stops_the_drawing_step_is_called_the_files_fault_and_a_good_score_beside_it_is_answered(server, store):
+    (store / "scores").mkdir(exist_ok=True)
+    (store / "scores" / "DAMAGED").write_bytes(damaged("<beat-type>4</beat-type> -> <beat-type>0</beat-type>"))
+    (store / "scores" / "NOCTURNE").write_bytes(NOCTURNE.read_bytes())
+    marks = {"annotations": [{"type": "harmony", "at": {"measure": 1, "beat": 1}, "label": "I", "key": "C"}]}
+    with ThreadPoolExecutor() as together:
+        answers = [together.submit(as_client, server, agent, "tools/call", {"name": name, "arguments": arguments})
+                   for agent in (CHATGPT, CLAUDE)
+                   for name, arguments in (("draft_analysis", {"score_id": "DAMAGED"}), ("render_analysis", {"score_id": "DAMAGED", "annotations": marks}),
+                                           ("draft_analysis", {"score_id": "NOCTURNE", "measure_range": "1-2"}))]
+        results = [json.loads(answer.result())["result"] for answer in answers]
+    for stopped in (results[0], results[1], results[3], results[4]):
+        said = " ".join(part["text"] for part in stopped["content"] if part["type"] == "text")
+        assert "could not be drawn" in said and "exporting it again" in said and "on our side" not in said
+    assert results[1]["_meta"]["report"]["text"] == app.CANNOT_BE_DRAWN_FOR_CARD
+    assert all(not good.get("isError") and "NOTES" in good["content"][0]["text"] for good in (results[2], results[5]))
+    stopped = [line for line in logged_lines(store, "draft_analysis") if line.get("verovio")]
+    assert stopped and all(line["outcome"] == "server_error" and "loadData" in line["verovio"] for line in stopped)
+
+
+def test_a_staff_with_more_lines_than_any_music_has_is_refused_at_once(server, store):
+    (store / "scores").mkdir(exist_ok=True)
+    (store / "scores" / "LINES").write_bytes(damaged("</attributes> -> <staff-details><staff-lines id='a'>1000000000</staff-lines></staff-details></attributes>"))
+    marks = {"annotations": [{"type": "harmony", "at": {"measure": 1, "beat": 1}, "label": "I", "key": "C"}]}
+    bar = "N1 div=1 ts=4/4 ks=0\nm1 len=4\n1.1: 1 C4 D4 E4 F4"
+    started = time.monotonic()
+    answers = [json.loads(as_client(server, CHATGPT, "tools/call", {"name": name, "arguments": {"score_id": "LINES", **arguments}}))["result"]
+               for name, arguments in (("render_analysis", {"annotations": marks}), ("draft_analysis", {}), ("correct_bars", {"replacement_bars": bar}))]
+    assert time.monotonic() - started < 20
+    assert all(answer["isError"] and answer["content"][0]["text"] == TOO_MANY_STAFF_LINES for answer in answers)
 
 
 def as_claude(server, method, params):

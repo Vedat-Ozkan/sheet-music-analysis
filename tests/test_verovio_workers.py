@@ -192,13 +192,34 @@ def test_the_server_survives_a_score_that_crashes_the_drawing_library(server_pro
 
     before = workers_of(process)
     crashed = asyncio.run(draw("CRASH"))
-    assert text_of(crashed).startswith(app.FAILED_CALL + "Something went wrong on our side")
+    assert text_of(crashed).startswith(app.FAILED_CALL + "This score could not be drawn")
     drawn = asyncio.run(draw("CHORALE"))
     assert not drawn.is_error and "shown in a card" in text_of(drawn)
     assert process.poll() is None
     after = workers_of(process)
     assert len(after) == 2 and len(set(before) & set(after)) == 1
     assert "_verovio" not in Path(f"/proc/{process.pid}/maps").read_text()
+
+
+def test_a_score_that_crashes_the_drawing_as_it_is_loaded_is_not_called_our_fault_nor_the_files(pool, store):
+    said = text_of(call("draft_analysis", {"score_id": "CRASH"}))
+    assert said.startswith("This score could not be drawn: something in it stops the drawing") and "on our side" not in said
+    assert "file" not in said and "PDF" not in said
+
+
+@pytest.mark.parametrize("stopped", ["killed from outside", "over the time limit"])
+def test_a_load_that_we_stopped_or_that_was_killed_from_outside_stays_our_fault(pool, store, monkeypatch, stopped):
+    answer = verovio_workers._Worker.call
+
+    def stopping(worker, handle, method, args=()):
+        if method == "loadData" and stopped == "killed from outside":
+            worker.process.kill()
+        monkeypatch.setattr(verovio_workers, "CALL_SECONDS", 0.001 if method == "loadData" and stopped == "over the time limit" else 120)
+        return answer(worker, handle, method, args)
+
+    monkeypatch.setattr(verovio_workers._Worker, "call", stopping)
+    render.score_index.cache_clear()
+    assert text_of(call("draft_analysis", {"score_id": "BALLADE"})).startswith("Something went wrong on our side")
 
 
 def test_a_call_over_the_time_limit_is_stopped_and_the_next_request_gets_a_fresh_worker(pool, monkeypatch):

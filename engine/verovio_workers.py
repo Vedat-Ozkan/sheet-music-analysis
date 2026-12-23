@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import os
+import signal
 import subprocess
 import sys
 import threading
@@ -20,9 +21,10 @@ log = logging.getLogger(__name__)
 
 
 class VerovioFailed(RuntimeError):
-    def __init__(self, reason: str):
+    def __init__(self, reason: str, crashed_in: str | None = None):
         super().__init__(reason)
         self.reason = reason
+        self.crashed_in = crashed_in
 
 
 class WorkersBusy(Exception):
@@ -56,7 +58,8 @@ class _Worker:
             except (EOFError, OSError):
                 self.process.wait()
                 log.warning("Verovio worker %s crashed (exit %s) in %s", self.process.pid, self.process.returncode, method)
-                raise VerovioFailed(f"crashed (exit {self.process.returncode}) in {method}") from None
+                killed = self.process.returncode == -signal.SIGKILL
+                raise VerovioFailed(f"crashed (exit {self.process.returncode}) in {method}", None if killed else method) from None
         if status == "error":
             raise VerovioFailed(f"{method}: {value}")
         return value
