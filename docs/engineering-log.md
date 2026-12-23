@@ -7494,6 +7494,18 @@ NOT RUN: a phone; the file window of Claude's card (the file was sent to the car
 
 **Why no check found it.** The comparisons before a release draw 28 pieces, none with a tie to a hidden note between the staves. Another piece of work drew 1,589 public files with the same step the same evening (`tools/touching_rests_check.py`, branch `late-part`): *Voiles* was the only one of them that stopped this way.
 
+### 387. Two libraries with published security faults replaced (2026-12-23, branch `security-update`, for release on its own)
+
+**How it was found.** The first run of a weekly look at every library in use, for new versions and published faults.
+
+**What it is.** `opentelemetry-api` 1.45.1 to 1.45.2 (GHSA-mf5v-w3w3-f6cg): one crafted request could keep the server busy. Pillow 12.3.0 to 13.0.0 (GHSA-8g5g-8vmr-9782 and others): crafted pictures could write or read outside their memory. Our pictures are opened in a process of their own with limits on time and memory and without the server's settings, which lessens the harm. The logs were not searched for signs of their use.
+
+**Change.** `uv.lock` only: these two, with `opentelemetry-sdk` 1.45.2, its name list and `pillow-heif` 1.9.0, which belong to them. For the first the smallest version that holds the repair was taken, not the newest. The scan reader keeps Pillow 12.3.0 in its own environment: it gets pages we have drawn, not the user's file.
+
+**Checked.** The published request shape: 2.8 s before for one message and four times as long for each doubling, under 1 ms now; a proper value is still read. 38 pictures made from 8 test pages (JPEG in four turnings, PNG, WebP, HEIC, TIFF in grey and in black and white, two pages, 65 million pixels) look the same before and after.
+
+**NOT RUN:** a crafted picture against the old version.
+
 ## Reproducing
 
 ```bash
