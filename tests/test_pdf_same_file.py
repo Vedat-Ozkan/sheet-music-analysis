@@ -1,3 +1,4 @@
+import hashlib
 import io
 import json
 import re
@@ -57,6 +58,23 @@ def call_twice(second_after):
 
 def text_of(result):
     return " ".join(part.text for part in result.content if part.type == "text")
+
+
+READER_BEFORE_PRINTED_NUMBERS = "5.11.0-sma.9-best2-tuplet-rests-eight-leland-ocr-r9-page-size-marks-thin-beams-fingering"
+
+
+def test_a_reading_stored_before_bars_took_their_printed_numbers_is_not_served(monkeypatch, tmp_path):
+    reads = slow_reader(monkeypatch, tmp_path, 0)
+    stored = {"score_id": "BEFOREN", "pages": 3, "of_pages": 3, "scan": False, "measures": "1 to 25", "bars": 25, "notice": "",
+              "image_url": "", "pdf_url": "", "page_images": []}
+    app.store.put(f"scores/pdf-card-{READER_BEFORE_PRINTED_NUMBERS}-{hashlib.sha256(PDF).hexdigest()}.json", json.dumps(stored).encode())
+
+    async def read():
+        async with Client(app.mcp) as client:
+            return await client.call_tool("read_pdf", ATTACHED)
+
+    result = anyio.run(read)
+    assert len(reads) == 1 and "BEFOREN" not in text_of(result)
 
 
 def test_a_repeat_of_the_same_pdf_waits_for_the_reading_already_running(monkeypatch, tmp_path):
