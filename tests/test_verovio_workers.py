@@ -192,7 +192,7 @@ def test_the_server_survives_a_score_that_crashes_the_drawing_library(server_pro
 
     before = workers_of(process)
     crashed = asyncio.run(draw("CRASH"))
-    assert text_of(crashed).startswith(app.FAILED_CALL + "Something went wrong on our side")
+    assert text_of(crashed).startswith(app.FAILED_CALL + "This score could not be drawn")
     drawn = asyncio.run(draw("CHORALE"))
     assert not drawn.is_error and "shown in a card" in text_of(drawn)
     assert process.poll() is None
