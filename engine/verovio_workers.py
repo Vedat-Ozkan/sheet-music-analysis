@@ -20,9 +20,10 @@ log = logging.getLogger(__name__)
 
 
 class VerovioFailed(RuntimeError):
-    def __init__(self, reason: str):
+    def __init__(self, reason: str, stopped_in: str | None = None):
         super().__init__(reason)
         self.reason = reason
+        self.stopped_in = stopped_in
 
 
 class WorkersBusy(Exception):
@@ -51,12 +52,12 @@ class _Worker:
                     self.process.kill()
                     self.process.wait()
                     log.warning("Verovio worker %s stopped: %s took over %s s", self.process.pid, method, CALL_SECONDS)
-                    raise VerovioFailed(f"{method} took over {CALL_SECONDS} s")
+                    raise VerovioFailed(f"{method} took over {CALL_SECONDS} s", method)
                 status, value = self.replies.recv()
             except (EOFError, OSError):
                 self.process.wait()
                 log.warning("Verovio worker %s crashed (exit %s) in %s", self.process.pid, self.process.returncode, method)
-                raise VerovioFailed(f"crashed (exit {self.process.returncode}) in {method}") from None
+                raise VerovioFailed(f"crashed (exit {self.process.returncode}) in {method}", method) from None
         if status == "error":
             raise VerovioFailed(f"{method}: {value}")
         return value

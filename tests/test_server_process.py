@@ -288,6 +288,35 @@ def test_a_reading_too_large_for_claude_still_ends_with_the_next_step(server, st
     assert content[-1]["text"].endswith("\nscore_id READ1N is ready for draft_analysis.")
 
 
+def damaged(written: str) -> bytes:
+    opening = ("<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time>"
+               "<clef><sign>G</sign><line>2</line></clef></attributes>")
+    note = "<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>"
+    bars = "".join(f"<measure number='{number}'>{opening if number == 1 else ''}{note * 4}</measure>" for number in range(1, 9))
+    score = f"<score-partwise><part-list><score-part id='P1'><part-name>P</part-name></score-part></part-list><part id='P1'>{bars}</part></score-partwise>"
+    return score.replace(*written.split(" -> ")).encode()
+
+
+def test_a_file_that_stops_the_drawing_step_is_called_the_files_fault_and_a_good_score_beside_it_is_answered(server, store):
+    (store / "scores").mkdir(exist_ok=True)
+    (store / "scores" / "DAMAGED").write_bytes(damaged("<beat-type>4</beat-type> -> <beat-type>0</beat-type>"))
+    (store / "scores" / "NOCTURNE").write_bytes(NOCTURNE.read_bytes())
+    marks = {"annotations": [{"type": "harmony", "at": {"measure": 1, "beat": 1}, "label": "I", "key": "C"}]}
+    with ThreadPoolExecutor() as together:
+        answers = [together.submit(as_client, server, agent, "tools/call", {"name": name, "arguments": arguments})
+                   for agent in (CHATGPT, CLAUDE)
+                   for name, arguments in (("draft_analysis", {"score_id": "DAMAGED"}), ("render_analysis", {"score_id": "DAMAGED", "annotations": marks}),
+                                           ("draft_analysis", {"score_id": "NOCTURNE", "measure_range": "1-2"}))]
+        results = [json.loads(answer.result())["result"] for answer in answers]
+    for stopped in (results[0], results[1], results[3], results[4]):
+        said = " ".join(part["text"] for part in stopped["content"] if part["type"] == "text")
+        assert "could not be drawn" in said and "Exporting it again" in said and "on our side" not in said
+    assert results[1]["_meta"]["report"]["text"] == app.CANNOT_BE_DRAWN_FOR_CARD
+    assert all(not good.get("isError") and "NOTES" in good["content"][0]["text"] for good in (results[2], results[5]))
+    stopped = [line for line in logged_lines(store, "draft_analysis") if line.get("verovio")]
+    assert stopped and all(line["outcome"] == "server_error" and "loadData" in line["verovio"] for line in stopped)
+
+
 def as_claude(server, method, params):
     return json.loads(as_client(server, "Claude-User", method, params))["result"]
 
