@@ -10,6 +10,7 @@ from fractions import Fraction
 from music21.duration import Duration
 
 from engine import notes, tint
+from engine.absent_bars import fill_absent_bars
 from engine.beams import write_beams
 from engine.errors import UserError
 from engine.midi_score import without_assumed_meter
@@ -59,7 +60,9 @@ def _read(score: bytes, part: str | None):
     root = ET.fromstring(musicxml_text(score))
     if root.tag != "score-partwise":
         raise NotCorrectable("its file is not laid out part by part, which corrections cannot handle yet")
+    fill_absent_bars(root)
     parts = root.findall("part")
+    _refuse_parts_of_different_length(parts)
     names = {sp.get("id"): sp.findtext("part-name", "").strip() for sp in root.iter("score-part")}
     choices = ", ".join(f"{p.get('id')} {names.get(p.get('id'), '')}".strip() for p in parts)
     if part is None and len(parts) != 1:
@@ -76,7 +79,6 @@ def _read(score: bytes, part: str | None):
     index = score_index(ET.tostring(isolated))
     bars = selected.findall("measure")
     if [s.index for m in index.measures for s in m.segments] != list(range(1, len(bars) + 1)):
-        _refuse_parts_of_different_length(parts)
         raise CorrectionFault("XML measures cannot be mapped to indexed segments")
     if selected.find(".//transpose") is not None:
         raise NotCorrectable("corrections of parts written for a transposing instrument are not supported yet")
@@ -210,7 +212,6 @@ def _write_time_signatures(root: ET.Element, whole: ScoreIndex, wanted: dict[int
             new = asked if asked != measure.meter else None
         if not starts and not new:
             continue
-        _refuse_parts_of_different_length(root.findall("part"))
         _refuse_parts_of_different_time(root.findall("part"))
         written = True
         for bars in (part.findall("measure") for part in root.findall("part")):

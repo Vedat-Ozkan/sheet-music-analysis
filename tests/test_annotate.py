@@ -1,6 +1,7 @@
 import io
 import json
 import re
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import get_args
 
@@ -11,12 +12,13 @@ from engine.annotate import AnnotationError, render
 from engine.annotations import Annotation, AnnotationList
 from engine.export import export_midi
 from engine.overlay import ARROW, ERROR
-from engine.render import engrave, load_toolkit
+from engine.render import engrave, load_toolkit, musicxml_text
 from engine.score import PositionError, ScoreIndex
 from eval.review import problems_in
 
 GOLDEN = Path(__file__).parent / "golden" / "chopin_m1-8_all.png"
 SPEC = Path(__file__).parent.parent / "docs" / "annotation-spec.md"
+CHOIR_WITH_A_LONG_SOLO = Path(__file__).parent / "data" / "movements" / "choral-songs-02-invalid-page-1.mxl"
 
 
 def test_example_renders_on_one_page(chopin, chopin_annotations):
@@ -159,3 +161,10 @@ def test_the_spec_lists_exactly_the_fields_of_every_annotation_type():
     schema = {get_args(model.model_fields["type"].annotation)[0]: set(model.model_fields) - shared
               for model in Annotation.__subclasses__()}
     assert listed == schema
+
+
+def test_a_line_on_which_only_the_part_that_lacks_a_bar_sounds_is_drawn():
+    root = ET.fromstring(musicxml_text(CHOIR_WITH_A_LONG_SOLO.read_bytes()))
+    solo = root.findall("part")[6]
+    solo.remove(solo.find("measure[@number='86']"))
+    assert render(ET.tostring(root), AnnotationList(annotations=[])).svgs
