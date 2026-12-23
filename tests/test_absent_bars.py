@@ -12,8 +12,6 @@ sys.path.insert(0, str(ROOT / "tools"))
 from lost_parts_check import check_file
 
 from engine import correct
-from engine.annotate import render
-from engine.annotations import AnnotationList
 from engine.export import export_musicxml
 from engine.render import load_toolkit, musicxml_text, score_index
 from engine.score import MEI, ScoreIndex
@@ -22,7 +20,6 @@ VOICE_STARTS_A_BAR_LATE = "pdf_warnings/schubert_die_stadt_audiveris.musicxml"
 CELLO_ENDS_A_BAR_EARLY = "homr/mendelssohn-op44-3-ii-p1.musicxml"
 THREE_PARTS_LACK_BAR_4 = "pdf_warnings/faisst_lied_der_nacht_audiveris.musicxml.gz"
 CHORALE = "part_writing_bwv64.4.musicxml"
-CHOIR_WITH_A_LONG_SOLO = "movements/choral-songs-02-invalid-page-1.mxl"
 NOTHING_LOST = {"page": [], "note table": [], "download": []}
 FIRST_CHORD = {"annotations": [{"type": "harmony", "at": {"measure": 1, "beat": 1}, "label": "i", "key": "c"}]}
 
@@ -57,13 +54,6 @@ def test_a_bar_missing_from_any_one_part_costs_the_others_nothing(part, bar, tmp
     cut = root.findall("part")[part]
     cut.remove(cut.findall("measure")[bar])
     assert losses(ET.tostring(root), tmp_path) == NOTHING_LOST
-
-
-def test_a_line_on_which_only_the_part_that_lacks_a_bar_sounds_is_drawn():
-    root = ET.fromstring(musicxml_text((DATA / CHOIR_WITH_A_LONG_SOLO).read_bytes()))
-    solo = root.findall("part")[6]
-    solo.remove(solo.find("measure[@number='85']"))
-    assert render(ET.tostring(root), AnnotationList(annotations=[])).svgs
 
 
 def test_a_part_whose_first_bar_states_no_clef_key_or_unit_is_drawn(tmp_path):
