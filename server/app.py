@@ -61,7 +61,7 @@ from engine.file_kind import PICTURES, kind_of
 from engine.export import export_midi, export_musicxml, export_romantext
 from server import careful_pages
 from server.measuring import Busy, Measuring
-from engine.render import ScoreError, load_toolkit, parse_measures, read_by_homr, require_notes, score_index, xml_text
+from engine.render import ScoreError, TooManyStaffLines, load_toolkit, parse_measures, read_by_homr, require_notes, score_index, xml_text
 from engine.score import Measure, PositionError, ScoreIndex, read_key
 from kit import note_rules
 from server import IMPORTS_BEGUN, SERVER_FILES
@@ -467,7 +467,7 @@ def observed(fn):
         timings = {}
         call_token, timings_token = current_call.set(call), draft.timings.set(timings)
         started = time.perf_counter()
-        result = None
+        result, stopped_as_it_loaded = None, False
         try:
             with trace.use_span(span, end_on_exit=False, record_exception=False, set_status_on_exception=False):
                 async with verovio_request(DRAWING_WAIT):
@@ -475,9 +475,12 @@ def observed(fn):
         except verovio_workers.WorkersBusy:
             call["busy"] = True
             result = busy()
-        except Exception:
+        except Exception as error:
             call["outcome"] = "server_error"
             call["stack_trace"] = traceback.format_exc()
+            if isinstance(error, verovio_workers.VerovioFailed):
+                call["verovio"] = error.reason
+                stopped_as_it_loaded = error.crashed_in == "loadData"
         except BaseException:
             call["outcome"] = "cancelled"
             raise
@@ -497,7 +500,7 @@ def observed(fn):
                         "message": f"{tool} {outcome}", "timings_ms": timings})
             with anyio.move_on_after(5):
                 await anyio.to_thread.run_sync(flush_traces, abandon_on_cancel=True)
-        return our_error(call["reference"], tool, call["platform"]) if outcome == "server_error" else result
+        return our_error(call["reference"], tool, call["platform"], stopped_as_it_loaded) if outcome == "server_error" else result
 
     return wrapper
 
@@ -597,6 +600,13 @@ OUR_ERROR_MESSAGE = (
     "We read every message, and your feedback helps us fix it.\""
 )
 OUR_ERROR_FOR_CARD = "Something went wrong on our side, not with your score."
+CANNOT_BE_DRAWN = (
+    "This score could not be drawn: something in it stops the drawing, so the same call fails again (reference {reference}).\n"
+    "Note for the user: \"I could not draw this score: something in it stops the drawing. If it comes from a music program, "
+    "exporting it again as MusicXML may work, and so may another copy of the score. If not, email "
+    "support@sheetmusicanalysis.com and mention reference {reference}.\""
+)
+CANNOT_BE_DRAWN_FOR_CARD = "This score could not be drawn: something in it stops the drawing."
 UNREAD_PDF_FOR_CARD = (
     "The music in this PDF could not be read. If it has printed music, a PDF exported from notation software reads "
     "best, and a scan should be straight and sharp. A MusicXML file needs no reading at all."
@@ -928,11 +938,12 @@ def failure(message: str, report: dict | None) -> CallToolResult:
     return structured_result(message, {}, meta={"report": report})
 
 
-def our_error(reference: str, tool: str, source: str) -> CallToolResult:
-    message = OUR_ERROR_MESSAGE.format(reference=reference)
+def our_error(reference: str, tool: str, source: str, stopped_as_it_loaded: bool = False) -> CallToolResult:
+    said, on_the_card = (CANNOT_BE_DRAWN, CANNOT_BE_DRAWN_FOR_CARD) if stopped_as_it_loaded else (OUR_ERROR_MESSAGE, OUR_ERROR_FOR_CARD)
+    message = said.format(reference=reference)
     if tool not in FAILURES_IN_CARD or source == "claude":
         return error_result(message)
-    return failure(FAILED_CALL + message + CARD_SHOWS_PROBLEM, {"text": OUR_ERROR_FOR_CARD, "reference": reference})
+    return failure(FAILED_CALL + message + CARD_SHOWS_PROBLEM, {"text": on_the_card, "reference": reference})
 
 
 ANNOTATION_FORMAT = (
@@ -2923,6 +2934,9 @@ async def correct_bars(
     except correct.NotCorrectable as error:
         log("correct_bars", platform=source, **logged(error))
         return error_result(f"This score cannot be corrected here: {error}. score_id {score_id} is unchanged.")
+    except TooManyStaffLines as error:
+        log("correct_bars", platform=source, **logged(error))
+        return error_result(str(error))
     except (correct.CorrectionError, ScoreError, PositionError) as error:
         log("correct_bars", platform=source, **logged(error))
         return error_result("The replacement bars do not fit: " + str(error)

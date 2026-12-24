@@ -23,6 +23,7 @@ from xml.sax.saxutils import escape, unescape
 import resvg_py
 from PIL import Image, ImageChops
 
+from engine.absent_bars import fill_absent_bars
 from engine.errors import UserError
 from engine.score import TOLERANCE, Measure, PositionError, ScoreIndex, midi
 from engine.signs import write_signs
@@ -244,6 +245,30 @@ def local_toolkit() -> verovio.toolkit:
 new_toolkit: Callable[[], verovio.toolkit] = local_toolkit
 
 
+MOST_STAFF_LINES = 20
+STAFF_LINES_IN_TEXT = re.compile(r"<staff-lines\b[^>]*>(.*?)</", re.S)
+NOT_READ_AS_TEXT = re.compile(r"<!--.*?-->|<!\[CDATA\[|\]\]>", re.S)
+CHARACTER_BY_NUMBER = re.compile(r"&#(?:(\d{1,6})|x([0-9a-fA-F]{1,5}));")
+LEADING_NUMBER = re.compile(r"\s*\+?0*(\d+)")
+TOO_MANY_STAFF_LINES = (f"This file asks for a staff of more than {MOST_STAFF_LINES} lines, which cannot be drawn. Exporting it again from "
+                        "your music program may put it right.")
+
+
+class TooManyStaffLines(ScoreError):
+    pass
+
+
+def refuse_staves_that_cannot_be_drawn(text: str) -> None:
+    try:
+        written = ["".join(lines.itertext()) for lines in ET.fromstring(text).iterfind(".//{*}staff-lines")]
+    except ET.ParseError:
+        written = [CHARACTER_BY_NUMBER.sub(lambda named: chr(int(named[1] or named[2], 10 if named[1] else 16)), found)
+                   for found in STAFF_LINES_IN_TEXT.findall(NOT_READ_AS_TEXT.sub("", text))]
+    numbers = [number[1] for number in map(LEADING_NUMBER.match, written) if number]
+    if any(len(number) > 2 or int(number) > MOST_STAFF_LINES for number in numbers):
+        raise TooManyStaffLines(TOO_MANY_STAFF_LINES)
+
+
 def require_notes(score: bytes) -> None:
     text = musicxml_text(score)
     if SCORE_ROOT.search(text[:5000]) and not SOUNDING_NOTE.search(text):
@@ -260,6 +285,7 @@ def load_toolkit(score: bytes, options: dict | None = None, *, keep_pedals: bool
     toolkit = new_toolkit()
     toolkit.setOptions({**VEROVIO_OPTIONS, **(options or {})})
     text = musicxml_text(score)
+    refuse_staves_that_cannot_be_drawn(text)
     if not SCORE_ROOT.search(text[:5000]):
         raise ScoreError("This file is not MusicXML" + (" but a PDF" if score[:5] == b"%PDF-" else ""))
     loaded = toolkit.loadData(_importable(text))
@@ -606,8 +632,9 @@ def _importable(text: str) -> str:
         root = ET.fromstring(text)
     except ET.ParseError:
         return text
+    changed = [fill_absent_bars(root)]
     segments = [segment for segment in root.iter() if segment.find("note") is not None]
-    changed = [_start_orphan_chords_in(segment) | _separate_voices_in(segment) | _printed_harmonies_in(segment) for segment in segments]
+    changed += [_start_orphan_chords_in(segment) | _separate_voices_in(segment) | _printed_harmonies_in(segment) for segment in segments]
     changed += [write_signs(part.findall("measure")) for part in root.findall("part")]
     return ET.tostring(root, encoding="unicode") if any(changed) else text
 
