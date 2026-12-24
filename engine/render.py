@@ -818,7 +818,7 @@ def _span(bar: int, tag: str) -> tuple[tuple[int, float], tuple[int, float]] | N
 
 
 def _ending_at(bar: int, tag: str, finish: tuple[int, float]) -> str:
-    return re.sub(r'\btstamp2="[^"]*"', f'tstamp2="{finish[0] - bar}m+{finish[1]:g}"', tag)
+    return re.sub(r'\btstamp2="[^"]*"', f'tstamp2="{finish[0] - bar}m+{max(finish[1], 0):g}"', tag)
 
 
 def _dashes_to_words(mei: str) -> str:

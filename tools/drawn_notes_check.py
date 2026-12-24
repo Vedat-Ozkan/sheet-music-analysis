@@ -204,9 +204,9 @@ def summarise(results: dict[str, dict]) -> None:
     print("notes under an octave line: " + ", ".join(f"{sum(record[count] for record in read.values())} {count.removeprefix('under a line ')}"
                                                     for count in ("under a line in the file", "under a line as drawn")))
     steps = Counter(note["step"] for record in read.values() for note in record["lost"])
-    for step, count in steps.most_common():
+    for step, times in steps.most_common():
         files = {name: found for name, record in read.items() if (found := sum(note["step"] == step for note in record["lost"]))}
-        print(f"\n{step}: {count} notes in {len(files)} files")
+        print(f"\n{step}: {times} notes in {len(files)} files")
         for name, found in sorted(files.items(), key=lambda item: -item[1])[:25]:
             print(f"  {found:5d} of {read[name]['notes']:6d}  {name}")
     for name, error in unread.items():

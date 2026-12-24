@@ -293,6 +293,11 @@ def test_a_hairpin_from_before_the_first_beat_ends_after_it_begins():
     assert hairpins(drawn(root)) == [("0", "1", "0.5", "0m+1")]
 
 
+def test_a_hairpin_does_not_end_before_the_bar_of_a_dynamic_with_an_impossible_offset():
+    mei = load_toolkit((DATA / "verovio-crashes/webern-op3-2-bars-2-3.musicxml").read_bytes()).getMEI()
+    assert ("2", "2", "2.25", "1m+0") in hairpins(mei)
+
+
 def test_a_swell_of_one_bar_shows_both_halves():
     root, bars = brahms()
     mark(bars[1], wedge("crescendo", 1))
