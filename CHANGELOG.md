@@ -4,6 +4,8 @@ What changed for users, newest first. Numbers in brackets are entries in `docs/e
 
 ## Unreleased
 
+- A score in which one part has fewer bars than the others, as can happen when a large scan is read, is drawn; the missing bars are filled with rests. Before, some such scores ended with "Something went wrong on our side" [394].
+- A score that stops the drawing is answered with what to try, exporting it again or another copy of it; before, the answer was "Something went wrong on our side". Some damaged files are refused at once.
 - Not released yet: ordinary MIDI files are read again; since the release of 19 December even a file of a few bars was refused as "too large to analyse in one go" [335].
 - Not released yet: a MusicXML file that leaves out the sharp, flat and natural signs in front of its notes, which the format allows, is drawn with them; before, the page showed F where the file says F sharp. Signs that are in the file stay as they are; where one is missing, it is added [324].
 - Not released yet: in ChatGPT, someone who comes back on a later day is asked after their analysis what should be better, at most once in 30 days and not again after an answer; they can answer in the chat or in the box under the score, which is already open [320].
