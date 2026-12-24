@@ -7533,6 +7533,16 @@ The 12 are October test readings with the known clef change fault (entries 129 a
 
 **NOT RUN:** the full suite; the tests that need a PDF reader; the server; a review by another model.
 
+## 403. Damaged files that stopped the drawing or kept it busy (23 December 2026, live)
+
+**Found.** A test of the next release with damaged files. A file could end the engraver's worker process, which the user saw as "Something went wrong on our side"; and a file whose staff is said to have a huge number of lines kept the drawing step busy for 289 seconds while other callers waited. The whole server does not stop: only the one worker ends and is replaced (entry 130). Live logs of seven days: two ended workers on 19 December, no sign of such files being sent.
+
+**Repair.** (1) A staff with more than 20 lines is refused when the file comes in, read from the parsed file, so another way of writing the same file does not pass. (2) When the engraver itself breaks down while loading a score, the answer says what to try (export it again, or another copy) and blames nobody. (3) The first version read the text instead of the file and could be passed by spaces, comments, attributes or a name space of the file's own; a review found the first four, I found the last.
+
+**Checks.** The seven server test files 651 passed, 6 skipped; whole suite on the live branch in parts, with the PDF and photo readers, 3,014 + 1,430 + 336 passed, 1 failed (it lists private files that only this PC has); `diff_check`: 0 of 385 inputs changed. GitHub's run passed after one repair of a doubly used name.
+
+**Live** as pull request #132 with entry 394, server 00081-w6x, 23 December, 21:59 Toronto time. Checked there: started without a warning; Schubert's *Die Stadt* as our older reader gave it, whose voice part lacks its opening bars, has 40 bars, the voice enters in bar 6 on G, and bars 1 to 12 are drawn with rests before it. The files that keep the drawing busy were not tried on the live server. Way back: 00080-c7t.
+
 ## Reproducing
 
 ```bash
