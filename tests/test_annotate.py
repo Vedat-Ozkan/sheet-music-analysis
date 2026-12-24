@@ -11,7 +11,7 @@ from PIL import Image, ImageChops, ImageStat
 from engine.annotate import AnnotationError, render
 from engine.annotations import Annotation, AnnotationList
 from engine.export import export_midi
-from engine.overlay import ARROW, ERROR
+from engine.overlay import ARROW, ERROR, PageLayout
 from engine.render import engrave, load_toolkit, musicxml_text
 from engine.score import PositionError, ScoreIndex
 from eval.review import problems_in
@@ -91,8 +91,8 @@ def test_chord_symbols_and_regions_for_music_roman_numerals_do_not_fit(chopin):
         }
     )
     svg = render(chopin, annotations, measures=(1, 2)).svgs[0]
-    assert ">Ebmaj7<" in svg and ">C7(#11)<" in svg and ">E<" in svg
-    assert "stroke-dasharray" in svg and ">pedal on Eb<" in svg
+    assert ">E♭maj7<" in svg and ">C7(♯11)<" in svg and ">E<" in svg
+    assert "stroke-dasharray" in svg and ">pedal on E♭<" in svg
     assert ">tonic<" not in svg and ">dominant<" not in svg
 
 
@@ -104,6 +104,29 @@ def test_alternative_reading_is_a_dotted_bracket_under_the_numerals(chopin, chop
     assert page.page_count == 1
     assert ">c:<" in page.svgs[0] and 'stroke-dasharray="1 70"' in page.svgs[0]
     assert ">c:<" not in render(chopin, annotations, measures=(1, 8), view="form").svgs[0]
+
+
+@pytest.mark.parametrize("next_chord_after", [1, 2])
+def test_alternative_at_the_foot_of_a_page_is_drawn_once(chopin, monkeypatch, next_chord_after):
+    drawn = []
+    to_svg = PageLayout.to_svg
+    monkeypatch.setattr(PageLayout, "to_svg", lambda layout: drawn.append(layout) or to_svg(layout))
+    chord = lambda bar: {"type": "harmony", "at": {"measure": bar, "beat": 1}, "label": "I", **({"key": "Eb"} if bar == 1 else {})}
+    for bar in range(8, 30):
+        drawn.clear()
+        alternative = {"type": "alternative", "start": {"measure": bar}, "end": {"measure": bar, "beat": 1}, "label": "Gsus4"}
+        chords = [chord(1), chord(bar), chord(bar + next_chord_after), chord(bar + 4)]
+        render(chopin, AnnotationList.model_validate({"annotations": chords + [alternative]}))
+        last_bars = [layout.index.locate_segment(layout.systems[-1].measures[-1].id)[0].number for layout in drawn[:-1]]
+        if bar in last_bars:
+            break
+    else:
+        pytest.fail("no page ends with a marked bar")
+    dotted = [sum(path.get("stroke-dasharray") == "1 70" for path in layout.over) for layout in drawn]
+    named = [sum(string.startswith("G") for string, _ in layout.texts) for layout in drawn]
+    page = last_bars.index(bar)
+    assert dotted[page:page + 2] == [1, next_chord_after - 1] and sum(dotted) == next_chord_after
+    assert named[page] == sum(named) == 1
 
 
 def test_shipped_examples_still_validate():
@@ -166,5 +189,5 @@ def test_the_spec_lists_exactly_the_fields_of_every_annotation_type():
 def test_a_line_on_which_only_the_part_that_lacks_a_bar_sounds_is_drawn():
     root = ET.fromstring(musicxml_text(CHOIR_WITH_A_LONG_SOLO.read_bytes()))
     solo = root.findall("part")[6]
-    solo.remove(solo.find("measure[@number='86']"))
+    solo.remove(solo.find("measure[@number='85']"))
     assert render(ET.tostring(root), AnnotationList(annotations=[])).svgs

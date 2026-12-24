@@ -11,14 +11,15 @@ from music21.duration import Duration
 
 from engine import notes, tint
 from engine.absent_bars import fill_absent_bars
-from engine.beams import write_beams
+from engine.beams import beam_anew, write_beams
 from engine.errors import UserError
-from engine.midi_score import without_assumed_meter
+from engine.midi_score import MADE_FROM_MIDI, without_assumed_meter
 from engine.overlay import Box, PageLayout
 from engine.read_pdf import ASSUMED_PICKUP, GUESSED_METRE, guessed_times, has_fact, is_doubt_mark, without_fact
 from engine.render import Engraving, incoming_ties, load_toolkit, musicxml_text, score_index, shorten_ties
 from engine.score import PITCH, Mark, Measure, ScoreIndex, parse_meter, spelled
 from engine.signs import write_signs
+from kit import note_rules
 
 
 class CorrectionError(UserError):
@@ -33,6 +34,7 @@ class CorrectionFault(Exception):
     pass
 
 
+MADE_FROM_NOTES = "built-from-note-lists"
 BEFORE_TIME = {"footnote", "level", "divisions", "key"}
 SLUR_NUMBERS = range(1, 17)
 ORNAMENT_TAGS = {"tr": "trill-mark", "mu": "inverted-mordent", "ml": "mordent", "tu": "turn", "tl": "inverted-turn"}
@@ -50,10 +52,13 @@ class Group:
     accent: bool = False
     clef: str = ""
     word: str = ""
+    trill: bool = False
+    pause: bool = False
 
     def piece(self, names: str, duration: Fraction, first: bool, last: bool) -> Group:
         return Group(names, duration, False, self.slurs_opened if first else 0, self.slurs_closed if last else 0,
-                     self.staccato and first, self.accent and first, self.clef if first else "", self.word if first else "")
+                     self.staccato and first, self.accent and first, self.clef if first else "", self.word if first else "",
+                     self.trill and first, self.pause and last)
 
 
 def _read(score: bytes, part: str | None):
@@ -122,7 +127,7 @@ def _drop_absent_parts(part_list: ET.Element | None, kept: str) -> None:
 
 def bars_from_musicxml(score: bytes, first: int, last: int | None = None, *, part: str | None = None) -> str:
     _, selected, index = _read(score, part)
-    return _bars_from_index(selected, index, first, last)
+    return _bars_from_index([selected], index, first, last)
 
 
 def _durations(note_list: str) -> set[Fraction]:
@@ -132,8 +137,12 @@ def _durations(note_list: str) -> set[Fraction]:
             for token in line.split(":", 1)[1].split() if token.isdigit()}
 
 
-def _bars_from_index(selected, index, first, last=None, *, include_pickup=True):
-    staves = max([int(e.text) for e in selected.findall("measure/attributes/staves")] or [1])
+def bars_to_edit(score: bytes, index: ScoreIndex, first: int, last: int) -> str:
+    return _bars_from_index(ET.fromstring(musicxml_text(score)).findall("part"), index, first, last)
+
+
+def _bars_from_index(parts, index, first, last=None, *, include_pickup=True):
+    staves = sum(max([int(e.text) for e in part.findall("measure/attributes/staves")] or [1]) for part in parts)
     text = notes.encode(index, first, last if last is not None else first, include_pickup=include_pickup)
     div = index.ppq
     lines = []
@@ -151,7 +160,7 @@ def _bars_from_index(selected, index, first, last=None, *, include_pickup=True):
             finish()
             measure = index.bar(notes.bar_line_name(line))
             seen = set()
-        elif ":" in line:
+        elif ":" in line and not line.startswith("x:"):
             staff, voice = notes.voice_label(line.split(":")[0])
             seen.add(staff)
             events = [e for e in measure.events if e.staff == staff and e.layer == voice and e.pitch]
@@ -184,7 +193,7 @@ def _read_voice(body: str, div: int, name: str, label: str) -> tuple[Fraction, l
         if grace and names == "r":
             raise CorrectionError("Grace rests are not supported")
         groups.append(Group(names, Fraction(0) if grace else duration, grace, token.slurs_opened, token.slurs_closed,
-                            token.staccato, token.accent, clef))
+                            token.staccato, token.accent, clef, trill=token.trill, pause=token.pause))
         clef = ""
         if not grace:
             total += duration
@@ -201,6 +210,7 @@ def _written_on_bar_lines(corrected: str, index: ScoreIndex, sign: str) -> list[
 
 def _write_time_signatures(root: ET.Element, whole: ScoreIndex, wanted: dict[int, str]) -> bool:
     written, new, before = False, None, ""
+    wanted = _upbeat_with_its_first_bar(whole, wanted)
     for measure in whole.measures:
         if measure.meter != before:
             new = None
@@ -222,6 +232,13 @@ def _write_time_signatures(root: ET.Element, whole: ScoreIndex, wanted: dict[int
             if starts:
                 _write_time_signature(bars[places[0] - 1], asked)
     return written
+
+
+def _upbeat_with_its_first_bar(whole: ScoreIndex, wanted: dict[int, str]) -> dict[int, str]:
+    upbeat, *rest = whole.measures
+    if upbeat.is_upbeat and rest and rest[0].index in wanted and rest[0].meter == upbeat.meter:
+        return {upbeat.index: wanted[rest[0].index], **wanted}
+    return wanted
 
 
 def _write_time_signature(bar: ET.Element, meter: str) -> None:
@@ -249,7 +266,7 @@ def _refuse_another_bar_length(wanted: list[tuple[Measure, str]]) -> None:
 
 
 def _same_notes(selected: ET.Element, index: ScoreIndex, supplied: Measure) -> bool:
-    reference = notes.decode(_bars_from_index(selected, index, index.bar(supplied.name).number)).bar(supplied.name)
+    reference = notes.decode(_bars_from_index([selected], index, index.bar(supplied.name).number)).bar(supplied.name)
 
     def sounding(bar: Measure) -> list[tuple]:
         return [(e.staff, e.layer, e.onset, e.duration, e.pitch, e.grace, e.tied, e.attack) for e in bar.events]
@@ -260,7 +277,8 @@ def _same_notes(selected: ET.Element, index: ScoreIndex, supplied: Measure) -> b
 def _is_more_than_notes(line: str) -> bool:
     label, body = line.split(":", 1)
     return bool(notes.WORDS_LABEL.fullmatch(label)) or label != "x" and any(
-        token.slurs_opened or token.slurs_closed or token.staccato or token.accent for token in map(notes.token, body.split()))
+        token.slurs_opened or token.slurs_closed or token.staccato or token.accent or token.trill or token.pause and token.sounding != "r"
+        for token in map(notes.token, body.split()))
 
 
 def not_applied(score: bytes, corrected: str, *, part: str | None = None) -> list[str]:
@@ -315,6 +333,11 @@ def _voice_numbers(labels, written: set[tuple[int, int]]) -> dict[tuple[int, int
     return numbers
 
 
+def bars_named(score: bytes, corrected: str) -> set[int]:
+    index = score_index(score)
+    return {index.bar(notes.bar_line_name(line)).number for line in map(str.strip, corrected.splitlines()) if line.startswith("m")}
+
+
 def replace_bars(score: bytes, corrected: str, *, part: str | None = None) -> bytes:
     root, selected, index = _read(score, part)
     corrected = corrected.strip()
@@ -333,6 +356,8 @@ def replace_bars(score: bytes, corrected: str, *, part: str | None = None) -> by
                 if guessed and not guessed_times(root):
                     without_fact(root, GUESSED_METRE)
                     without_assumed_meter(root)
+                if has_fact(root, MADE_FROM_NOTES) or has_fact(root, MADE_FROM_MIDI):
+                    beam_anew(root)
                 root, selected, index = _read(ET.tostring(root), part)
         replacements = {}
         current = None
@@ -370,12 +395,12 @@ def replace_bars(score: bytes, corrected: str, *, part: str | None = None) -> by
         for number, voices in replacements.items():
             original = index.measure(number)
             name = original.name
-            canonical = _bars_from_index(selected, index, number, include_pickup=False)
+            canonical = _bars_from_index([selected], index, number, include_pickup=False)
             supplied = decoded.bar(name)
             canonical_voices = {line.split(":", 1)[0] for line in canonical.splitlines() if ":" in line}
             if (_same_notes(selected, index, supplied)
                     and {f"{staff}.{voice}" for staff, voice in voices} == canonical_voices
-                    and not any(group.clef for _, groups in voices.values() for group in groups)):
+                    and not any(group.clef or group.pause and group.names == "r" for _, groups in voices.values() for group in groups)):
                 unchanged.add(number)
                 continue
             for segment in original.segments:
@@ -561,15 +586,17 @@ def replace_bars(score: bytes, corrected: str, *, part: str | None = None) -> by
                         ET.SubElement(mod, "normal-notes").text = str(t.numberNotesNormal)
                         ET.SubElement(mod, "normal-type").text = t.durationNormal.type
                     ET.SubElement(note, "staff").text = str(staff)
-                    marked = not chord and (group.slurs_opened or group.slurs_closed or group.staccato or group.accent)
+                    marked = not chord and (group.slurs_opened or group.slurs_closed or group.staccato or group.accent or group.pause)
                     ornament = None if grace else _taken(printed, staff, voice, at, pitch)
+                    if ornament is None and group.trill and not chord:
+                        ornament = _ornament(Mark("ornament", at, "tr"))
                     if ties or marked or ornament is not None:
                         notations = ET.SubElement(note, "notations")
                         for kind in ties:
                             ET.SubElement(notations, "tied", type=kind)
                         if marked:
                             _write_marks(notations, group, open_slurs.setdefault((staff, voice), []), slur_numbers_taken,
-                                         f"Bar {owners[number].number}, voice {staff}.{voice}")
+                                         f"Bar {owners[number].number}, voice {staff}.{voice}", below=voice % 2 == 0)
                         if ornament is not None:
                             notations.append(ornament)
                     if group.word and not chord:
@@ -622,34 +649,36 @@ def _held_after(groups: list[Group], held: bool) -> bool:
     return held
 
 
+def _groups_as_printed(body: str, div: int) -> list[Group]:
+    return _read_voice(" ".join(token for token in body.split() if not note_rules.OCTAVE_LINE.fullmatch(token)), div, "", "")[1]
+
+
 def sung_notes(body: str, div: int, tied_into: bool) -> int:
-    return len(_sung_positions(_read_voice(body, div, "", "")[1], tied_into))
+    groups = _groups_as_printed(body, div)
+    return sum(not continues for _, continues in note_rules.word_places(_names_and_graces(groups), tied_into))
 
 
 def ends_tied(body: str, div: int, tied_into: bool) -> bool:
-    return _held_after(_read_voice(body, div, "", "")[1], tied_into)
+    return _held_after(_groups_as_printed(body, div), tied_into)
 
 
-def _sung_positions(groups: list[Group], held: bool) -> list[int]:
-    sung = []
-    for position, group in enumerate(groups):
-        if group.grace or group.names == "r":
-            held = held and bool(group.grace)
-            continue
-        if not held:
-            sung.append(position)
-        held = "~" in group.names
-    return sung
+def word_for_every_note(body: str, div: int, words: str, tied_into: bool) -> str:
+    groups = _names_and_graces(_groups_as_printed(body, div))
+    placed = dict(note_rules.placed_words(words.split(), groups, tied_into) or [])
+    return " ".join(f"~{placed.get(position, '')}" if continues else placed.get(position, "_")
+                    for position, continues in note_rules.word_places(groups, tied_into))
+
+
+def _names_and_graces(groups: list[Group]) -> list[tuple[str, bool]]:
+    return [(group.names, bool(group.grace)) for group in groups]
 
 
 def _with_words(groups: list[Group], words: list[str], held: bool, where: str) -> list[Group]:
-    sung = _sung_positions(groups, held)
-    if len(words) != len(sung):
-        raise CorrectionError(f"{where}: {len(words)} entries for {len(sung)} sung notes; write one entry for each note "
-                              "that is not a rest, a grace note or the continuation of a tie, and _ where no syllable is printed")
+    if found := note_rules.word_problems(where, words, _names_and_graces(groups), held):
+        raise CorrectionError(found[0])
     result = list(groups)
-    for position, word in zip(sung, words):
-        if word != "_":
+    for position, word in note_rules.placed_words(words, _names_and_graces(groups), held):
+        if word not in ("_", ""):
             result[position] = replace(groups[position], word=word)
     return result
 
@@ -664,7 +693,7 @@ def _clef_change(staff: int, sign: str, line: int, octave: int) -> ET.Element:
     return attributes
 
 
-def _write_marks(notations: ET.Element, group: Group, open_numbers: list[int], taken: set[int], where: str) -> None:
+def _write_marks(notations: ET.Element, group: Group, open_numbers: list[int], taken: set[int], where: str, below: bool) -> None:
     for _ in range(group.slurs_opened):
         number = next((n for n in SLUR_NUMBERS if n not in taken), None)
         if number is None:
@@ -677,6 +706,8 @@ def _write_marks(notations: ET.Element, group: Group, open_numbers: list[int], t
         for wanted, tag in ((group.accent, "accent"), (group.staccato, "staccato")):
             if wanted:
                 ET.SubElement(articulations, tag)
+    if group.pause:
+        ET.SubElement(notations, "fermata", type="inverted" if below else "upright")
     for _ in range(group.slurs_closed):
         if not open_numbers:
             raise CorrectionError(f"{where}: a slur ends here that was never started; write ( before its first note")
@@ -761,12 +792,17 @@ def review_correction(before: bytes, after: bytes, *, part: str | None = None) -
         marked |= {(corrected.number, e.staff + above, e.onset, e.duration, e.pitch, e.tied, e.grace)
                    for e in _changed_events(original, corrected)}
     ranges = []
-    for number in changed:
+    for number in sorted({*changed, *_bar_after_a_retimed_upbeat(new, retimed)}):
         if ranges and number == ranges[-1][1] + 1:
             ranges[-1] = (ranges[-1][0], number)
         else:
             ranges.append((number, number))
     return CorrectionReview(printed, ranges, [_engrave_marked(after, bounds, marked) for bounds in ranges], descriptions)
+
+
+def _bar_after_a_retimed_upbeat(index: ScoreIndex, retimed: dict[int, list[str]]) -> list[int]:
+    upbeat, *rest = index.measures
+    return [bar.number for bar in rest[:1] if upbeat.is_upbeat and upbeat.number in retimed]
 
 
 def _time_signature_notes(old: ScoreIndex, new: ScoreIndex) -> dict[int, list[str]]:

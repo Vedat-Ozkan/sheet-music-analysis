@@ -200,6 +200,15 @@ def test_our_reader_never_takes_over_a_photo_homr_could_not_read(server, monkeyp
     assert charged(server, "pdf_page") == 1
 
 
+def test_a_picture_whose_lines_cannot_be_grouped_gets_no_advice_about_light(server, monkeypatch):
+    def fails(data, homr, passes):
+        raise read_homr.HomrFailed("page 1: GroupingNotKnown: nothing shows for certain which staves belong together")
+
+    monkeypatch.setattr(read_homr, "_read_scan", fails)
+    said = text_of(attached("read_pdf", PHOTO, monkeypatch))
+    assert pictures.UNGROUPED + app.UNGROUPED_NEXT_STEP in said and "light" not in said
+
+
 HOMR_THAT_IS_KILLED = """#!/bin/sh
 echo started >> {starts}
 case "$2" in *homr_read.py) kill -9 $$;; esac

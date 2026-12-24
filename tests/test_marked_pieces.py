@@ -3,7 +3,9 @@ from pathlib import Path
 
 import pytest
 
-from engine import output_checks
+from engine import annotate, output_checks
+from engine.annotations import AnnotationList
+from engine.overlay import PageLayout
 from engine.render import load_toolkit, parse_measures
 from engine.score import ScoreIndex
 from tests.test_output_checks import drawn_failures
@@ -53,8 +55,7 @@ def piece(name: str) -> tuple[bytes, list[dict], tuple[int, int] | None]:
     "pickup-slice",
     "song-with-words",
     "chorale",
-    pytest.param("mozart-k545", marks=pytest.mark.xfail(
-        strict=True, reason="a function name meets a phrase label on the card and the top bracket runs off the second printed page")),
+    "mozart-k545",
     "six-voices-and-piano",
 ])
 def test_a_marked_piece_is_drawn_with_no_failed_check_on_the_card_or_the_print(name, caplog, monkeypatch):
@@ -69,3 +70,21 @@ def test_a_marked_piece_is_drawn_with_no_failed_check_on_the_card_or_the_print(n
     failed = drawn_failures(score, marks, caplog, measures)
     assert (failed, sorted(systems)) == (set(), ["PDF", "card"])
     assert all(0 not in counts and (len(counts) == 1 or counts[0] > 1) for counts in systems.values()), systems
+
+
+def test_no_page_of_an_excerpt_is_drawn_twice_from_one_layout(monkeypatch):
+    score, marks, measures = piece("song-with-words")
+    drawn = []
+
+    class Counted(PageLayout):
+        def __init__(self, svg, index):
+            super().__init__(svg, index)
+            self.source = svg
+
+        def draw(self, *given):
+            drawn.append(self.source)
+            super().draw(*given)
+
+    monkeypatch.setattr(annotate, "PageLayout", Counted)
+    annotate.render(score, AnnotationList.model_validate({"annotations": marks}), measures)
+    assert drawn and len(drawn) == len(set(drawn))

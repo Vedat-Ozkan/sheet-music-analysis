@@ -16,10 +16,10 @@ from engine.check_analysis import as_text as student_check
 from engine.export import export_musicxml
 from engine.part_writing import applies, as_text, check
 from engine.performance import marked_index, perform
-from engine.overlay import PageLayout, S
+from engine.overlay import NotOnPage, S
 from engine.read_pdf import problem_spots
 from engine.render import Engraving, ScoreError, load_toolkit, musicxml_file, require_notes
-from engine.score import ScoreIndex
+from engine.score import PositionError, ScoreIndex
 
 DATA = Path(__file__).parent / "data"
 SCORES = {
@@ -38,8 +38,6 @@ SCORES = {
     "additive-and-mixed-meters": DATA / "awkward" / "additive-and-mixed-meters.musicxml",
 }
 KNOWN: dict[tuple[str, str], str] = {
-    ("clear_strip", "grace-mixed-meter"): "with every bar marked, the marks of two systems still meet; so they did before the gaps followed the marks",
-    ("clear_strip", "key-change-tuplets"): "with every bar marked, the marks of two systems still meet; so they did before the gaps followed the marks",
 }
 HALF_A_STAFF = 24
 
@@ -200,7 +198,7 @@ def test_student_numerals_without_a_key_follow_a_change_of_key_signature():
 def test_student_numerals_outside_the_score_ask(name):
     data, index = load(name)
     last = index.measures[-1]
-    beats = int(last.length / last.beat_length + Fraction(95, 96))
+    beats = int(last.sounding_length / last.beat_length + Fraction(95, 96))
     for text in (f"m{last.number} b{beats + 1} I", f"m{last.number + 1} I", f"m{index.measures[0].number - 1} I"):
         with pytest.raises(ClarificationNeeded):
             student_labels(text, data, index)
@@ -281,18 +279,15 @@ def test_typed_answer_parses_or_asks(line):
 
 
 @score_ids
-def test_alternative_bracket_reaches_every_chord_it_replaces(request, name, monkeypatch):
+def test_alternative_bracket_reaches_every_chord_it_replaces(request, name):
     known(request, "alternative_bracket", name)
     data, index = load(name)
     bars = [measure.number for measure in index.measures if measure.number > 0][:3]
     harmonies = [{"type": "harmony", "at": {"measure": bar, "beat": 1}, "key": "C", "label": "I"} for bar in bars]
     alternative = Alternative.model_validate({"type": "alternative", "start": {"measure": bars[0]}, "end": {"measure": bars[-1], "beat": 1},
                                               "label": " ".join(["V"] * len(bars))})
-    drawn = []
-    to_svg = PageLayout.to_svg
-    monkeypatch.setattr(PageLayout, "to_svg", lambda layout: drawn.append(layout) or to_svg(layout))
-    render(data, AnnotationList.model_validate({"annotations": harmonies + [alternative.model_dump()]}), measures=(bars[0], bars[-1]))
-    for layout in drawn:
+    page = render(data, AnnotationList.model_validate({"annotations": harmonies + [alternative.model_dump()]}), measures=(bars[0], bars[-1]))
+    for layout in page.layouts:
         pieces = {piece.system.index: piece for piece in layout.segments(alternative.start, layout.alternative_end(alternative))}
         for system, centre, *_ in layout.numerals.values():
             assert system in pieces and pieces[system].x0 <= centre <= pieces[system].x1, (name, bars)
@@ -404,6 +399,29 @@ def test_marks_of_neighbouring_systems_leave_a_clear_strip_between_them(name, re
 
 
 @score_ids
+def test_bracket_for_the_second_staff_stays_below_the_first_staff(request, name):
+    known(request, "staff_bracket", name)
+    data, index = load(name)
+    bars = [measure.number for measure in index.measures if measure.number > 0][:4]
+    region = {"type": "region", "start": {"measure": bars[0]}, "end": {"measure": bars[-1]}, "staff": 2, "label": "pedal"}
+    marks = AnnotationList.model_validate({"annotations": [region]})
+    page = render(data, marks, measures=(bars[0], bars[-1]))
+    drawn = 0
+    for layout in page.layouts:
+        try:
+            pieces = layout.segments(marks.annotations[0].start, marks.annotations[0].end)
+        except NotOnPage:
+            pieces = []
+        brackets = [float(re.findall(r"L[-\d]+,([-\d]+)", path.get("d"))[0]) for path in layout.over if path.get("stroke-dasharray") == "110 70"]
+        assert len(brackets) == len(pieces), (name, len(brackets), len(pieces))
+        drawn += len(brackets)
+        for piece, line in zip(pieces, brackets):
+            first_staff = [measure.numbered[1].bottom for measure in piece.system.measures if {1, 2} <= measure.numbered.keys()]
+            assert line > max(first_staff, default=-1e9), (name, piece.system.index)
+    assert drawn, name
+
+
+@score_ids
 def test_page_key_sits_below_every_mark_of_the_last_system(name):
     data, index = load(name)
     bars = [measure for measure in index.measures if measure.number > 0][:4]
@@ -419,14 +437,27 @@ def test_page_key_sits_below_every_mark_of_the_last_system(name):
                "label": "PT"}]
     engraving = render(data, AnnotationList.model_validate({"annotations": marks}), measures=(bars[0].number, last.number), key=True)
     for svg in (engraving.preview.svgs[0], engraving.svgs[-1]):
-        root = ET.fromstring(svg)
-        for parent in root.iter():
-            for group in [child for child in parent if child.get("class") == "page-key"]:
-                parent.remove(group)
-        keyed, plain = (Engraving([page])._raster(1, 1400) for page in (svg, ET.tostring(root, encoding="unicode")))
-        marks_bottom = ImageChops.difference(plain, Image.new("RGB", plain.size, "#ffffff")).getbbox()[3]
-        key_box = ImageChops.difference(keyed, plain).getbbox()
-        assert key_box and key_box[1] > marks_bottom, (name, key_box, marks_bottom)
+        assert_key_below_marks(svg)
+
+
+def assert_key_below_marks(svg):
+    root = ET.fromstring(svg)
+    for parent in root.iter():
+        for group in [child for child in parent if child.get("class") == "page-key"]:
+            parent.remove(group)
+    keyed, plain = (Engraving([page])._raster(1, 1400) for page in (svg, ET.tostring(root, encoding="unicode")))
+    marks_bottom = ImageChops.difference(plain, Image.new("RGB", plain.size, "#ffffff")).getbbox()[3]
+    key_box = ImageChops.difference(keyed, plain).getbbox()
+    assert key_box and key_box[1] > marks_bottom, (key_box, marks_bottom)
+
+
+def test_key_at_the_foot_of_a_full_printed_page_sits_below_the_chord_labels():
+    data, index = load("key-change-tuplets")
+    bars = [measure.number for measure in index.measures if 0 < measure.number <= 38]
+    marks = [{"type": "harmony", "at": {"measure": bar, "beat": 1}, "key": "C", "label": "V65", "function": "D"} for bar in bars]
+    marks.append({"type": "region", "start": {"measure": bars[0]}, "end": {"measure": bars[0]}, "label": "x"})
+    engraving = render(data, AnnotationList.model_validate({"annotations": marks}), measures=(bars[0], bars[-1]), key=True)
+    assert_key_below_marks(engraving.print_pages()[-1])
 
 
 def test_every_score_in_the_test_data_has_notes():
@@ -439,3 +470,30 @@ def test_every_score_in_the_test_data_has_notes():
             except ScoreError:
                 refused.append(path.relative_to(DATA).as_posix())
     assert not refused
+
+
+def test_every_note_of_a_bar_longer_than_its_time_signature_is_listed_and_can_be_marked():
+    notes_of_the_bar = "".join(f"<note><pitch><step>{step}</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>" for step in "CDEFGAB")
+    score = (f'<score-partwise version="4.0"><part-list><score-part id="P1"><part-name/></score-part></part-list><part id="P1"><measure number="1">'
+             "<attributes><divisions>1</divisions><time><beats>1</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>"
+             f"{notes_of_the_bar}</measure></part></score-partwise>").encode()
+    index = ScoreIndex(load_toolkit(score).getMEI())
+    assert all(f"{step}4@{beat}" in reduce.as_text(index, None, None) for beat, step in enumerate("CDEFGAB", start=1))
+    assert index.measures[0].offset_of(7) == 6
+
+
+def test_a_note_held_past_the_end_of_its_bar_adds_no_beat():
+    index = ScoreIndex(load_toolkit((DATA / "piano/dvorak-9-2.mxl").read_bytes()).getMEI())
+    bar = index.measure(93)
+    assert bar.content_length > bar.length == bar.sounding_length
+    with pytest.raises(PositionError):
+        bar.offset_of(5)
+
+
+def test_a_bar_whose_length_no_single_rest_has_is_reduced_for_piano():
+    measures = "".join(f'<measure number="{bar}">' + ("<attributes><divisions>2</divisions><clef><sign>G</sign><line>2</line></clef></attributes>" if bar == 1 else "")
+                       + "<note><pitch><step>E</step><octave>5</octave></pitch><duration>1</duration><type>eighth</type></note>" * count + "</measure>"
+                       for bar, count in enumerate((5, 9, 10, 17, 21), start=1))
+    score = f'<score-partwise version="4.0"><part-list><score-part id="P1"><part-name/></score-part></part-list><part id="P1">{measures}</part></score-partwise>'
+    reduced = ScoreIndex(load_toolkit(piano.reduce(score.encode(), None)).getMEI())
+    assert [bar.content_length for bar in reduced.measures] == [Fraction(count, 2) for count in (5, 9, 10, 17, 21)]

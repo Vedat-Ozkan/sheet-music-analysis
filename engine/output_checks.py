@@ -14,7 +14,9 @@ log = logging.getLogger(__name__)
 SYSTEM_INSIDE_PAGE = "every system lies inside its page"
 PAGE_WITHIN_PAPER = "every page is within paper size"
 LABEL_INSIDE_PAGE = "every label lies inside its page"
+MARKS_FIT = "every mark above the staff fits its room and its page"
 TEXTS_APART = "no label overlaps another text"
+BAR_LINES_CLEAR_OF_LABELS = "no bar line runs through a label"
 STAFF_LINES_IN_EVERY_BAR = "every bar has its staff lines"
 NOTES_NOT_CRUSHED = "no notes crushed together"
 NO_JUNK_TEXT = "no junk text"
@@ -79,6 +81,15 @@ def _too_tall(sheets: float):
     return broken
 
 
+def marks_unfitted(layout: PageLayout) -> bool:
+    width, left, top, height = _frame(layout)
+    marks = layout.level_marks
+    return (layout.marks_above_room()
+            or any(_overlap(box, text) for _, _, box in marks for texts in layout.score_texts.values() for text in texts)
+            or any(_overlap(box, other_box) for number, (mark, _, box) in enumerate(marks) for other, _, other_box in marks[number + 1:] if mark != other)
+            or any(box.x + left < 0 or box.right + left > width or box.y + top < 0 or box.bottom + top > height for _, _, box in layout.level_marks))
+
+
 def _label_outside(layout: PageLayout) -> bool:
     width, left, top, height = _frame(layout)
     return any(box.x + left < 0 or box.right + left > width or box.y + top < 0 or box.bottom + top > height for _, box in layout.texts)
@@ -104,6 +115,10 @@ def _texts_meet(layout: PageLayout) -> bool:
     return (any(_overlap(a, b) > LABELS_SHARE * min(a.width * a.height, b.width * b.height) and not _one_mark(layout, a, b)
                 for number, a in enumerate(labels) for b in labels[number + 1 :])
             or any(_overlap(label, word) > 0 for label in labels for word in words))
+
+
+def _bar_line_through_a_label(layout: PageLayout) -> bool:
+    return any(box.x < x < box.right and top < box.bottom and bottom > box.y for _, box in layout.texts for x, top, bottom in layout.bar_lines())
 
 
 def _bar_without_lines(layout: PageLayout) -> bool:
@@ -139,7 +154,7 @@ def note_spacing(layout: PageLayout) -> list[float]:
     return spacing
 
 
-def _crushed(layout: PageLayout) -> bool:
+def crushed(layout: PageLayout) -> bool:
     return any(gap < CRUSHED_GAP for gap in note_spacing(layout))
 
 
@@ -150,7 +165,7 @@ def _junk(layout: PageLayout) -> bool:
 @only_logs
 def check_drawing(layouts: list[PageLayout], output: str, analysed: bool) -> None:
     for rule, broken in ((PAGE_WITHIN_PAPER, _too_tall(1.0 if output == "PDF" else CARD_SHEETS)), (LABEL_INSIDE_PAGE, _label_outside),
-                         (TEXTS_APART, _texts_meet), (STAFF_LINES_IN_EVERY_BAR, _bar_without_lines), (NOTES_NOT_CRUSHED, _crushed),
+                         (TEXTS_APART, _texts_meet), (BAR_LINES_CLEAR_OF_LABELS, _bar_line_through_a_label), (STAFF_LINES_IN_EVERY_BAR, _bar_without_lines), (NOTES_NOT_CRUSHED, crushed),
                          (NO_JUNK_TEXT, _junk)):
         report(rule, _pages(layouts, broken), output)
     if analysed and not any(layout.harmony_labels or any(kind != "callout" for kind, _ in layout.shown) for layout in layouts):

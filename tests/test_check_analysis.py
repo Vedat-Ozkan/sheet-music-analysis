@@ -224,3 +224,8 @@ def test_staging_chat_numerals_as_the_student_typed_them():
     index = ScoreIndex(load_toolkit(score).getMEI())
     labels = check.student_labels('m1 I, m2 V6, m3 I, m4 IV V', score, index)
     assert [(label.measure, label.beat, label.figure) for label in labels][-2:] == [(4, 1.0, 'IV'), (4, 2.0, 'V')]
+
+
+@pytest.mark.parametrize("text", ["Key: E flat major\nm1 I b4 V", "m1 in E-flat major: I, b4 V", "m1 E Flat major: I b4 V", "m1 Eb major: I b4 V"])
+def test_a_students_key_with_flat_in_words_is_read(text):
+    assert [(label.measure, label.beat, label.key, label.figure) for label in check.from_text(text)] == [(1, 1, "Eb", "I"), (1, 4, "Eb", "V")]

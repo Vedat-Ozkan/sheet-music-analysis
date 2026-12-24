@@ -22,7 +22,7 @@ TOLERANCE = Fraction(1, 96)
 CHORD_SYMBOL = re.compile(r"[A-G]|N\.?C\.?$")
 BEAT_DENOMINATOR = 96
 POSITION_DENOMINATOR = 960
-GUESSED_TIME = "guessed-time"
+GUESSED_TIME, CARRIED_TIME = "guessed-time", "carried-time"
 
 
 class PositionError(UserError):
@@ -112,12 +112,22 @@ class Measure:
         return self.declared_length if self.declared_length is not None else self.content_length
 
     @property
+    def sounding_length(self) -> Fraction:
+        length = self.length
+        starts_past_the_end = any(event.onset >= length for event in self.events)
+        return self.content_length if starts_past_the_end else length
+
+    @property
     def is_short(self) -> bool:
         return self.full_length is not None and 0 < self.content_length < self.full_length - TOLERANCE
 
     @property
     def is_pickup(self) -> bool:
         return self.index == 1 and self.number == 0
+
+    @property
+    def is_upbeat(self) -> bool:
+        return self.is_pickup or (self.index == 1 and self.is_short)
 
     @property
     def pickup_padding(self) -> Fraction:
@@ -128,12 +138,13 @@ class Measure:
 
     def offset_of(self, beat: float) -> Fraction:
         offset = (Fraction(beat).limit_denominator(BEAT_DENOMINATOR) - 1) * self.beat_length
-        if round(beat, 2) == beat:
+        if round(beat, 2) == beat and not any(event.onset == offset for event in self.events):
             nearest = min((event.onset for event in self.events), key=lambda onset: abs(onset - offset), default=offset)
             if abs(nearest - offset) <= self.beat_length / 200:
                 offset = nearest
-        if offset < 0 or (self.length and offset >= self.length):
-            beats = float(self.length / self.beat_length)
+        sounding_length = self.sounding_length
+        if offset < 0 or (sounding_length and offset >= sounding_length):
+            beats = float(sounding_length / self.beat_length)
             raise PositionError(f"Measure {self.name} has no beat {beat}; its beats run from 1 up to {1 + beats:g}")
         return offset
 
@@ -176,13 +187,14 @@ def pitch_class(name: str) -> int:
 
 KEY_LETTER = re.compile(r"(?P<letter>[A-Ga-g])(?P<signs>[#♯]{0,2}|[b♭]{0,2}|-{0,2})")
 KEY_IN_WORDS = re.compile(r"(?P<letter>[A-Ga-g])(?P<signs>[#♯]{0,2}|[b♭]{0,2}|-{1,2}(?=\s))(?:\s*(?P<mode>(?i:major|minor|maj|min))|(?P<m>m))")
+SIGN_IN_WORDS = re.compile(r"(?<=^[A-Ga-g])[ -]?(flat|sharp)\b", re.IGNORECASE)
 GERMAN_KEY = re.compile(r"(?P<letter>[A-Ha-h])(?P<signs>is|es|(?<=[AEae])s|[#♯b♭])?[- ]?(?P<mode>(?i:dur|moll))")
 GERMAN_SIGNS = {"is": "#", "es": "b", "s": "b", "#": "#", "♯": "#", "b": "b", "♭": "b"}
 PLAIN_SIGNS = str.maketrans("♭♯-", "b#b")
 
 
 def read_key(written: str | None) -> str | None:
-    text = (written or "").strip().removesuffix(":").strip()
+    text = SIGN_IN_WORDS.sub(lambda sign: "b" if sign[1].lower() == "flat" else "#", (written or "").strip().removesuffix(":").strip())
     if letters := KEY_LETTER.fullmatch(text):
         return letters["letter"] + letters["signs"].translate(PLAIN_SIGNS)
     if words := KEY_IN_WORDS.fullmatch(text):
@@ -206,10 +218,12 @@ NOTE_TYPE_LENGTH = {"whole": 4, "half": 2, "quarter": 1, "eighth": Fraction(1, 2
                     "16th": Fraction(1, 4), "32nd": Fraction(1, 8), "64th": Fraction(1, 16)}
 
 
+def is_compound(count: int, unit: int) -> bool:
+    return unit >= 8 and count > 3 and count % 3 == 0
+
+
 def beat_length(count: int, unit: int) -> Fraction:
-    if unit == 8 and count > 3 and count % 3 == 0:
-        return Fraction(3, 2)
-    return Fraction(4, unit)
+    return Fraction(12 if is_compound(count, unit) else 4, unit)
 
 
 def bar_length(count: int, unit: int) -> Fraction:
@@ -241,6 +255,13 @@ def musicxml_meter(time: ET.Element | None) -> tuple[int, int] | None:
     return read_meter(zip((beats.text for beats in time.findall("beats")), (unit.text for unit in time.findall("beat-type"))))
 
 
+def musicxml_unit(divisions: str | None) -> Fraction | None:
+    try:
+        return Fraction(divisions) or None
+    except (TypeError, ValueError):
+        return None
+
+
 def _whole(label: str) -> bool:
     return label.lstrip("-").isdigit()
 
@@ -250,7 +271,7 @@ def _printed_number(name: str) -> int | None:
     return int(digits.group(0)) if digits else None
 
 
-def _letters(count: int) -> str:
+def letters(count: int) -> str:
     letters = ""
     while count:
         count, rest = divmod(count - 1, 26)
@@ -300,7 +321,7 @@ def _pitch(note: ET.Element) -> str:
     return f"{note.get('pname').upper()}{ACCIDENTALS.get(accidental or '', '')}{octave}"
 
 
-def _duration(element: ET.Element, ppq: int) -> Fraction:
+def duration_of(element: ET.Element, ppq: int) -> Fraction:
     if element.get("dur.ppq") is not None:
         return Fraction(int(element.get("dur.ppq")), ppq)
     if element.get("dur") is None or not element.get("dur").isdigit():
@@ -450,7 +471,8 @@ class ScoreIndex:
         for staff in element.findall(f"{MEI}staff"):
             number = int(staff.get("n", "1"))
             for position, layer in enumerate(staff.findall(f"{MEI}layer"), start=1):
-                self._layer = int(layer.get("n")) if layer.get("n", "").isdigit() else position
+                voice = layer.get("label") or layer.get("n", "")
+                self._layer = int(voice) if voice.isdigit() else position
                 self._read_layer(layer, measure, number, Fraction(0))
         if self._meter_is_a_sum and full is not None and abs(measure.content_length - full) <= TOLERANCE:
             incomplete = False
@@ -503,7 +525,7 @@ class ScoreIndex:
             if tag not in ("note", "chord", "rest", "space"):
                 continue
             grace = child.get("grace") is not None
-            duration = Fraction(0) if grace else _duration(child, ppq)
+            duration = Fraction(0) if grace else duration_of(child, ppq)
             notes = child.findall(f"{MEI}note") if tag == "chord" else [child] if tag == "note" else []
             notes = [note for note in notes if note.get("pname")]
             for note in notes:
@@ -554,7 +576,7 @@ class ScoreIndex:
                 names.append(str(measure.number))
             else:
                 extra += 1
-                names.append(f"{base}{_letters(extra)}")
+                names.append(f"{base}{letters(extra)}")
         return names
 
     @property

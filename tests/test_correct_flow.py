@@ -1,12 +1,14 @@
 import asyncio
 import base64
 import json
+import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import pytest
 
 from engine import correct
+from engine.read_pdf import problem_spots, shaded_bars
 from engine.render import load_toolkit
 from engine.score import ScoreIndex
 from server import app
@@ -31,6 +33,28 @@ def check_correction(after):
     signature = lambda bar: [(e.staff, e.onset, e.duration, e.pitch) for e in bar.events]
     assert [signature(m) for m in old.measures if m.number != 18] == [
         signature(m) for m in new.measures if m.number != 18]
+
+
+def test_replacing_the_bars_of_a_line_read_without_its_key_signature_takes_their_shading_away(tmp_path, monkeypatch):
+    monkeypatch.setattr(app, 'store', app.LocalStore(tmp_path))
+    score = (ROOT / 'tests/data/mozart-quartet-k155-reading.musicxml').read_bytes()
+    app.store.put('scores/QUARTET', score)
+    app.store.put(app.shaded_key('QUARTET'), json.dumps(shaded_bars(score, problem_spots(score)[0])).encode())
+
+    def corrected(score_id, bar):
+        text = correct.bars_from_musicxml(app.store.get(f'scores/{score_id}'), bar, part='P4')
+        sharpened = re.sub(r'\b([FC])(\d)', r'\1#\2', text)
+        assert sharpened != text
+        result = asyncio.run(app.mcp.call_tool('correct_bars', {'score_id': score_id, 'replacement_bars': sharpened, 'part': 'P4'}))
+        assert not result.is_error, result.content
+        return result.structured_content['score_id']
+
+    lost_key, uneven = set(range(7, 13)), set(problem_spots(score)[0])
+    assert set(asyncio.run(app.shaded_bars('QUARTET'))) >= lost_key
+    once = corrected('QUARTET', 10)
+    assert set(asyncio.run(app.shaded_bars(once))) & lost_key == lost_key - ({10} - uneven)
+    twice = corrected(once, 11)
+    assert set(asyncio.run(app.shaded_bars(twice))) & lost_key == lost_key - ({10, 11} - uneven)
 
 
 def test_server_correct_real_triplet_and_draft_score_loading(tmp_path, monkeypatch):
@@ -126,7 +150,7 @@ def test_server_correct_missing_score_and_render_limit(tmp_path, monkeypatch):
     limited = asyncio.run(app.mcp.call_tool('correct_bars', {
         'score_id': 'READ18', 'replacement_bars': replacement()}))
     assert limited.is_error
-    assert limited.content[0].text == app.LIMIT_MESSAGE
+    assert limited.content[0].text == app.with_reset(app.LIMIT_MESSAGE)
     assert [p.name for p in (tmp_path / 'scores').iterdir()] == ['READ18']
     assert not (tmp_path / 'files').exists()
 
@@ -255,9 +279,9 @@ def test_a_correction_is_refused_where_the_parts_cannot_be_lined_up(tmp_path, mo
 
 def test_server_writes_notes_into_a_bar_the_reading_left_out(tmp_path, monkeypatch):
     monkeypatch.setattr(app, 'store', app.LocalStore(tmp_path))
-    app.store.put('scores/QUARTET', (ROOT / 'tests/data/homr/mendelssohn-op44-3-ii-p1.musicxml').read_bytes())
+    app.store.put('scores/STADT', (ROOT / 'tests/data/pdf_warnings/schubert_die_stadt_audiveris.musicxml').read_bytes())
     result = asyncio.run(app.mcp.call_tool('correct_bars', {
-        'score_id': 'QUARTET', 'part': 'P4', 'replacement_bars': 'N1 div=4 ts=6/8 ks=3f\nm50 len=12\n1.1: 6 C3 6 G2'}))
+        'score_id': 'STADT', 'part': 'P1', 'replacement_bars': 'N1 div=1 ts=3/4 ks=3f\nm1 len=3\n1.1: 1 C5 1 D5 1 Eb5'}))
     assert not result.is_error, result.content[0].text
 
 
@@ -286,3 +310,23 @@ def test_a_draft_says_how_long_a_beat_is_in_each_time_signature():
     assert app.beats_in_words({'': 1, '3/4': 1}) == '1 quarter note in the bars without a time signature and 1 in 3/4'
     assert app.beats_in_words({'': 1}) == '1 quarter note'
     assert 'One beat = 2 quarter notes in 2/2.' in app.make_draft(after, 'MIXED', ('1', '4'))
+
+
+@pytest.mark.parametrize('name, bar, printed, corrected', [
+    ('mozart-k545-1-simulated-scan-reading.musicxml', 9, '12 D4 ', '12 E4 '),
+    ('mozart-k545-1-simulated-scan-reading.musicxml', 2, '36 B4 ', '36 C5 '),
+    ('homr/dvorak-op8-1-p1.musicxml', 0, 'G#4+G#3', 'F#4+F#3'),
+    ('homr/dvorak-op8-1-p1.musicxml', 10, '2 Ab5', '2 Gb5'),
+    ('chopin_prelude_op28_no4_reading.musicxml', 23, '48 E4', '48 F#4'),
+])
+def test_bars_handed_out_for_editing_are_taken_back(tmp_path, monkeypatch, name, bar, printed, corrected):
+    score = (ROOT / 'tests/data' / name).read_bytes()
+    refused = call(tmp_path, monkeypatch, score, replacement_bars=f'N1 div=24 ts=4/4 ks=0\nm{bar} len=1\n1.1: 1 C4')
+    handed_out = refused.content[0].text.split('to edit:\n')[1]
+    lines = handed_out.splitlines()
+    asked = next(place for place, line in enumerate(lines) if line.startswith(f'm{bar} '))
+    edited = '\n'.join([lines[0], *lines[asked:]]).replace(printed, corrected, 1)
+    assert edited != handed_out
+    result = call(tmp_path, monkeypatch, score, replacement_bars=edited)
+    assert not result.is_error, result.content[0].text
+    assert result.structured_content['changed_bars'] == [bar]

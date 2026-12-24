@@ -4,26 +4,77 @@ What changed for users, newest first. Numbers in brackets are entries in `docs/e
 
 ## Unreleased
 
+- Not released yet: when two voices on one staff cross and their notes stand a third or more apart, the notes stand in one column, as in print, where that is clearly safe: 8 of the 15 such places in our test scores; the other 7 stay as before [343].
+- Not released yet: in a scan or photo, a bar is also shaded when the reader was unsure of a sharp, flat or natural in it. On 28 old scans for which we have the correct score, of the 112 wrong bars whose only mistake is a sharp, flat or natural, 81 are now shaded, before 53; 47% of all bars are shaded, before 45%. The limit was chosen on these same scans [341].
+- Not released yet: in a scan or photo, a bar that is shorter than its time signature but makes sense as printed, such as an upbeat, keeps its printed note lengths and is shaded for checking; before, note lengths were changed until the bar was full. Two or four notes under one beam are read as "two in the time of three" only in time signatures counted in threes, such as 6/8, so plain eighth notes in 3/4 no longer become dotted. On 29 scans with the correct score, the bars this step made worse fell from 61 to 20; the bars it puts right fell from 236 to 185, because 140 short bars are now left as printed and shaded; notes read right in all stay about the same, 28,003 of 33,441, before 28,029. These are the scans the rule was worked out on [340].
+- Not released yet: a section labelled by a letter is named by a boxed letter where it starts instead of a line over every bar, and an excerpt that starts inside a section shows its name; when several voices of a staff rest at the same time for the same length, one rest is drawn [337].
+- Not released yet: in the careful reading of a scan, the reader is told when the key signature it wrote differs from the one printed, also on prints whose flats stand close together; before, such pages could be read a flat short without a warning [337].
+- Not released yet: drawn pages are easier to read: rests no longer sit on top of the other voice's notes, slurs stay on the side the score gives them and curve between the two hands, crescendo and diminuendo signs no longer overlap, and lines of music stand closer together [336].
+- Not released yet: notes after a clef change in the middle of a bar are drawn at the right height in every voice; before, some stood at the wrong height [336].
+- Not released yet: pages with a single line of music, such as songs, chants and solo parts, are read in more cases; before, some were refused because few bar lines showed that the lines do not belong together [334].
+- Not released yet: in a scan of more than one page, no clef or time signature is drawn again in the middle of a line just because a new page begins there; a time signature that the print itself states again, as at a new section, stays [338]. A scan of only a few bars gets no invented time signature, and its note lengths stay as printed [334].
+- Not released yet: music without a time signature, such as chant, keeps its printed note lengths and gets no invented time signature, and correct bars are no longer shaded for it [334].
+- Not released yet: music in the middle of a wide, mostly empty page is read at its full size, and when a whole line of a scan or photo could not be read, the user is told where [334].
+- Not released yet: the notes given to the chat include every note of a bar that is longer than its time signature allows; before, the rest of the bar was left out [334].
+- Not released yet: a file from which nothing could be read no longer uses up one of the 10 new scores a day (up to 5 tries a day), and from this release on neither does the same file sent again after we improved the reader [334].
+- Not released yet: a reached daily limit says in how many hours it resets, and a picture that failed because its lines could not be told apart no longer gets advice about light [334].
+- Not released yet: in Claude, someone who comes back on a later day in the same browser finds the suggestion box under the score open, with the question what should be better, at most once in 30 days and not again after an answer, as in ChatGPT [333].
+- Not released yet: a careful reading that stopped, before any page was handed in or while a page had to be read again, goes on when the same person asks for it again, instead of starting at page 1: in Claude the notes already checked for each page are kept and completed, also when the same file is chosen again in the same browser; in ChatGPT this works for pages handed in, and for pages still in the same chat's workspace [330].
+- Not released yet: a careful reading can keep more of what is printed around the notes: trills, pause signs, endings marked "1.2.", and words under a tied note; a bar split over the end of a line counts as one bar, and the reader is told how to find the exact place of a chord name. The reader's check now asks about ties that may be missing inside a chord and about a sharp, flat or natural forgotten later in the same bar [331].
+- Not released yet: a time signature corrected on bar 1 also holds for the notes before bar 1, and in careful readings and MIDI files the notes are grouped anew for it [326].
+- Not released yet: when it is unclear where the first full bar of a MIDI file begins, the user is told in more cases; some files whose bars are right get the note too [326].
+- Not released yet: 6/16, 9/16 and 12/16 are counted in groups of three sixteenth notes, like 6/8 in eighths [326].
+- Not released yet: keys written as "E flat major" or "F sharp minor" are understood, also in an analysis the user sends to be checked [326].
+- Not released yet: for a score with one part, the bars shown after a correction that did not fit hold their empty staves and closing rests, so the next try is no longer refused for that [326].
+- Not released yet: a MusicXML file that leaves out the note types, as files written by small programs often do, is drawn with proper stems, flags and rests; before, every note was a black dot, and notes after a rest were analysed at the wrong beat [327].
+- Not released yet: a MusicXML file that changes its unit of time in the middle is analysed with the right note lengths; before, later notes could come out at half their length and chord names in the wrong place [327].
+- Not released yet: a score with long section names over its bars is no longer pressed onto two or three unreadable lines [327].
+- Not released yet: the PDF made from a reading shades the bars that may be misread, as the card does, and says so at its foot; before, the downloaded copy looked certain [325].
+- Not released yet: when a PDF opens with a single upbeat note that the reader took for bar 1, that bar is now 0, so the bars after it are no longer numbered one too high [325].
+- Not released yet: chord names are drawn with real flat and sharp signs (B♭m, not Bbm), and 13th and 11th chords with one number instead of two stacked digits [325].
+- Not released yet: the key at the foot of the PDF says that its numbered points are explained in the chat; before, it said "see below" with nothing below [325].
+- Not released yet: a score read from a PDF whose top staff is silent has its bar numbers again; before, it had none at all [328].
+- Not released yet: in the PDF download, chord labels on the last page no longer run into the key at the foot; the key gets more room, which can add a page [328].
+- Not released yet: a bracket for the left hand of a piano score, such as "pedal on E", stands between the staves and no longer runs through the notes of the right hand [328].
+- Not released yet: an "another reading" bracket that ends with a page no longer leaves a stray chord at the start of the next page [328].
+- Not released yet: bars get the numbers printed in your copy: a page that starts at bar 105 is numbered from 105, and a short first bar counts as bar 1 or bar 0 as your copy counts it. It works for PDFs, scans and careful readings, when the numbers printed at the line starts agree with each other; otherwise bars are counted from 1 as before. In a file with several movements whose numbers start again, only the first follows the print [323].
+- Not released yet: in hymns, a bar split over the end of a line counts as one bar, not two [323].
+- Not released yet: when a PDF reading has another key signature or clef for one line only, as happens when the reader misses the sign, the bars of that line are named and shaded; before, its wrong notes looked certain [329].
+- Not released yet: when a whole printed line of music is missing from a PDF reading, the user is told after which bar it stands; before, the page looked complete. Empty staves, such as those behind a title, are not counted [329].
+- Not released yet: a bar read from a PDF is shaded when one of its staves is empty or too short while another staff fills the bar, and bars before the first time signature that was read are checked too; before, such bars looked certain although notes or rests were missing [322].
+
+## 2026-12-23: server 00081-w6x
+
 - A score in which one part has fewer bars than the others, as can happen when a large scan is read, is drawn; the missing bars are filled with rests. Before, some such scores ended with "Something went wrong on our side" [394].
-- A score that stops the drawing is answered with what to try, exporting it again or another copy of it; before, the answer was "Something went wrong on our side". Some damaged files are refused at once.
-- Not released yet: ordinary MIDI files are read again; since the release of 19 December even a file of a few bars was refused as "too large to analyse in one go" [335].
-- Not released yet: a MusicXML file that leaves out the sharp, flat and natural signs in front of its notes, which the format allows, is drawn with them; before, the page showed F where the file says F sharp. Signs that are in the file stay as they are; where one is missing, it is added [324].
-- Not released yet: in ChatGPT, someone who comes back on a later day is asked after their analysis what should be better, at most once in 30 days and not again after an answer; they can answer in the chat or in the box under the score, which is already open [320].
-- Not released yet: in ChatGPT, the careful reading of a PDF goes 2 pages at a time: the chat draws the analysis of those pages, says how much of the plan's usage 2 more pages can take, and reads on only after a yes; before, it read up to 20 pages at once and could use up a five-hour allowance before anything was handed in [318].
-- Not released yet: bars corrected between two parts of a careful reading are not lost: with every later part the chat is told each correction word for word and makes the confirmed ones again, also in a new chat, and also when a part is refused. A corrected bar made again is no longer shaded as misread because both hands got the same voice number [318].
-- Not released yet: in Claude, the sentence that starts a careful reading says what to do if the chat goes quiet: write 'continue', and it carries on from where the reading was [318].
-- Not released yet: the notes on how to start the careful reading in ChatGPT say "choose Medium or higher in the model menu", since ChatGPT no longer has a Work mode to set [318].
-- Not released yet: a scan or picture too small for any reading (staff lines less than 3.5 pixels apart) is refused with the reason before a careful reading is offered [318].
-- Not released yet: four sixteenth notes on one beat are drawn under two unbroken beams, as in printed music, and eighth notes are grouped by half bar in 4/4 and by whole bar in 3/4; this covers careful readings, corrected bars, MIDI files and the piano version. A score that brings its own beams keeps them [319].
-- Not released yet: bar lines that run from a staff down or up to a one-line percussion staff are kept, so such systems are no longer merged into one long bar; two user scores now read 72 of 72 and 15 of 15 bars, against 21 and 5 (PDF reader 5.11.0-sma.9) [317].
-- Not released yet: when the PDF reader leaves out a whole printed staff, such as a one-line percussion staff or one hand of a piano part on small pasted pictures, the bars it is missing from are named and shaded: "Bars 32, 33, 34, 35 and 1 more are missing a staff that is printed in your copy, so that music is left out (shaded)." Before, those bars came out without that music and mostly unshaded [316].
-- Not released yet: a MusicXML file (.mxl) whose name inside has accented or other non-English letters, as Dorico writes it, is opened; before, it was refused as unreadable [308].
-- Not released yet: a scan that mixes pages of different kinds, such as a worksheet or a title page before a piece, keeps the good reading of the piece; a page that does not fit is left out and named [309].
-- Not released yet: in Claude, the careful reading of a PDF of more than 6 pages goes 6 pages at a time and tells the user after each group which pages are read, so a chat that stops keeps the finished pages; the time named before it starts follows the number of pages [310].
-- Not released yet: a photo whose reading fails because of a fault on our side is answered as our error, not as a bad picture, and is read again when it is sent again [311].
-- Not released yet: when the bar lines of a MIDI file are moved because the music seems to start with a pickup, the user is told, and long notes in the middle of the bar no longer move them [312].
-- Not released yet: when a scan or photo shows no readable time signature, the user is told that it was worked out from the bars; 6/8 is no longer written as 3/4 when the beams show groups of three eighth notes [313].
-- Not released yet: a wrong time signature can be corrected in the chat, from any bar on, to one whose bars are as long (3/4 and 6/8, 4/4 and 2/2); the note about a worked-out or assumed time signature goes once no bar is left under it; a part of a correction that is not used is named instead of being dropped silently [315].
+- A score that stops the drawing is answered with what to try, exporting it again or another copy of it; before, the answer was "Something went wrong on our side". Some damaged files are refused at once [403].
+
+## 2026-12-20: server 00079-d2z
+
+- Ordinary MIDI files are read again; since the release of 19 December even a file of a few bars was refused as "too large to analyse in one go" [335].
+
+## 2026-12-19: ChatGPT package 1.9.0
+
+- The listing in ChatGPT's directory says how to start a careful reading now that ChatGPT has no Work setting, and that it goes 2 pages at a time.
+
+## 2026-12-19: server 00077-qcq
+
+- In ChatGPT, someone who comes back on a later day is asked after their analysis what should be better, at most once in 30 days and not again after an answer; they can answer in the chat or in the box under the score, which is already open [320]. Switched on the same evening in 00078-2q5, the same image.
+- A MusicXML file that leaves out the sharp, flat and natural signs in front of its notes, which the format allows, is drawn with them; before, the page showed F where the file says F sharp. Signs that are in the file stay as they are; where one is missing, it is added [324].
+- In ChatGPT, the careful reading of a PDF goes 2 pages at a time: the chat draws the analysis of those pages, says how much of the plan's usage 2 more pages can take, and reads on only after a yes; before, it read up to 20 pages at once and could use up a five-hour allowance before anything was handed in [318].
+- Bars corrected between two parts of a careful reading are not lost: with every later part the chat is told each correction word for word and makes the confirmed ones again, also in a new chat, and also when a part is refused. A corrected bar made again is no longer shaded as misread because both hands got the same voice number [318].
+- In Claude, the sentence that starts a careful reading says what to do if the chat goes quiet: write 'continue', and it carries on from where the reading was [318].
+- The notes on how to start the careful reading in ChatGPT say "choose Medium or higher in the model menu", since ChatGPT no longer has a Work mode to set [318].
+- A scan or picture too small for any reading (staff lines less than 3.5 pixels apart) is refused with the reason before a careful reading is offered [318].
+- Four sixteenth notes on one beat are drawn under two unbroken beams, as in printed music, and eighth notes are grouped by half bar in 4/4 and by whole bar in 3/4; this covers careful readings, corrected bars, MIDI files and the piano version. A score that brings its own beams keeps them [319].
+- Bar lines that run from a staff down or up to a one-line percussion staff are kept, so such systems are no longer merged into one long bar; two user scores now read 72 of 72 and 15 of 15 bars, against 21 and 5 (PDF reader 5.11.0-sma.9) [317].
+- When the PDF reader leaves out a whole printed staff, such as a one-line percussion staff or one hand of a piano part on small pasted pictures, the bars it is missing from are named and shaded: "Bars 32, 33, 34, 35 and 1 more are missing a staff that is printed in your copy, so that music is left out (shaded)." Before, those bars came out without that music and mostly unshaded [316].
+- A MusicXML file (.mxl) whose name inside has accented or other non-English letters, as Dorico writes it, is opened; before, it was refused as unreadable [308].
+- A scan that mixes pages of different kinds, such as a worksheet or a title page before a piece, keeps the good reading of the piece; a page that does not fit is left out and named [309].
+- In Claude, the careful reading of a PDF of more than 6 pages goes 6 pages at a time and tells the user after each group which pages are read, so a chat that stops keeps the finished pages; the time named before it starts follows the number of pages [310].
+- A photo whose reading fails because of a fault on our side is answered as our error, not as a bad picture, and is read again when it is sent again [311].
+- When the bar lines of a MIDI file are moved because the music seems to start with a pickup, the user is told, and long notes in the middle of the bar no longer move them [312].
+- When a scan or photo shows no readable time signature, the user is told that it was worked out from the bars; 6/8 is no longer written as 3/4 when the beams show groups of three eighth notes [313].
+- A wrong time signature can be corrected in the chat, from any bar on, to one whose bars are as long (3/4 and 6/8, 4/4 and 2/2); the note about a worked-out or assumed time signature goes once no bar is left under it; a part of a correction that is not used is named instead of being dropped silently [315].
 
 ## 2026-12-17: ChatGPT package 1.8.0
 

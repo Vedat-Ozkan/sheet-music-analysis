@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "sheet-music-analysis",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "description": "Attach a MusicXML or MIDI score, a printed PDF or a photo of one page. See the chords, phrases and cadences marked on the page, with a short explanation.",
   "author": {
     "name": "Sheet Music Analysis",
@@ -160,7 +160,7 @@
         "commerce": false
       },
       "publication": {
-        "release_notes": "You can attach a photo of one printed page (JPEG, PNG, WebP, HEIC or TIFF) or a MIDI file. Files can be up to 25 MB.\nScanned PDFs of up to 4 pages and photos are read by a new reader. In our test on 24 old printed scans it got 58% of the bars completely right; the reader before it got 16%.\nMore of the doubtful bars are shaded, and the note under a reading says that bars without shading can be wrong too.\nBefore a careful reading, the chat says how long it should take for your piece: about 5 to 10 minutes for up to 3 pages, longer for longer pieces.\nA careful reading keeps a page that has a different number of staves from the others, and keeps the sharp or flat on a note tied over from the bar before.\nA very large score, such as a band of 30 parts, is drawn in about half the time.\nWhen an analysis leaves many bars without chords, the chat is told which bars, so it fills them or tells you which bars it analysed."
+        "release_notes": "For a careful reading of a PDF, choose Medium or higher in the model menu and ask for it. The Work setting that earlier notes named no longer exists in ChatGPT.\nA careful reading now goes 2 pages at a time: you get the analysis of those pages first, and the chat asks before it reads more.\nBars you corrected stay corrected when more pages are read.\nA MusicXML file that leaves out its sharp, flat and natural signs is now drawn with them.\nNotes are beamed by the beats of the bar, as in printed music.\nWhen a whole printed staff could not be read, the bars it is missing from are named and shaded.\nWhen the time signature of a scan or photo could not be read, the chat says that it was worked out, and you can correct it.\nA scan or picture that is too small to read is refused with the reason."
       }
     }
   }

@@ -204,8 +204,6 @@ def _respell(p: pitch.Pitch, flat_key: bool) -> pitch.Pitch:
 def _beat(signature: meter.TimeSignature | None) -> float:
     if signature is None:
         return 1.0
-    if signature.denominator == 8 and signature.numerator % 3 == 0:
-        return 1.5
     try:
         return float(signature.beatDuration.quarterLength)
     except meter.TimeSignatureException:
@@ -362,10 +360,14 @@ def _hands(notes: list[_Note], tune_at: Callable[[float], float | None], one_rig
         n.hand = h
 
 
+def _is_one_symbol(length: float) -> bool:
+    return note.Rest(quarterLength=length).duration.type not in ("complex", "inexpressible")
+
+
 def _lengths(start: float, end: float, beat: float, length: float, note: bool = False) -> list[float]:
     pieces, t = [], start
     while t < end:
-        if t == 0 and end == length and not note:
+        if t == 0 and end == length and not note and _is_one_symbol(length):
             size = length
         elif _on(t, beat) and t + beat <= end:
             whole = [beat * 2**k * dots for k in range(4) for dots in ((1, 1.5) if note else (1,))]
@@ -444,15 +446,15 @@ def _voice(notes: list[_Note], length: float, beat: float, flat_key: bool) -> st
     return voice
 
 
-def _rests(voice: stream.Voice, start: float, end: float, beat: float, length: float) -> None:
+def _rests(voice: stream.Stream, start: float, end: float, beat: float, length: float) -> None:
     for size in _lengths(start, end, beat, length):
         voice.insert(start, note.Rest(quarterLength=size))
         start = opFrac(start + size)
 
 
-def _staff(target: stream.Measure, voices: list[stream.Voice], length: float) -> None:
+def _staff(target: stream.Measure, voices: list[stream.Voice], length: float, beat: float) -> None:
     if not voices:
-        target.insert(0, note.Rest(quarterLength=length))
+        _rests(target, 0.0, length, beat, length)
         return
     if len(voices) == 1:
         target.insert(0, voices[0])
@@ -553,8 +555,8 @@ def _reduce_bar(bar, parts, ref, context, number, kept, flat_key, previous_lead,
             upper.insert(element.offset, element)
         _rests(upper, opFrac(upper.highestTime), length, beat, length)
         staves["R"] = [upper] + staves["R"]
-    _staff(right, staves["R"], length)
-    _staff(left, staves["L"], length)
+    _staff(right, staves["R"], length, beat)
+    _staff(left, staves["L"], length, beat)
     carry = {}
     for n in notes + lost:
         if n.goes_out:
