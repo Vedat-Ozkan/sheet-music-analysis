@@ -7506,7 +7506,7 @@ NOT RUN: a phone; the file window of Claude's card (the file was sent to the car
 
 **NOT RUN:** a crafted picture against the old version.
 
-### 394. A score that was read but could not be drawn: bars without any staff (2026-12-23, branch `live-crash`, nothing deployed)
+### 394. A score that was read but could not be drawn: bars without any staff (2026-12-23, live since 23 December as server 00081-w6x, entry 403)
 
 **The fault.** A user's scan, eight parts, was read; then the drawing stopped ("max() arg is an empty sequence", in the coming release "min() iterable argument is empty"). Seven parts have 337 bars, the last 335.
 
@@ -7533,7 +7533,7 @@ The 12 are October test readings with the known clef change fault (entries 129 a
 
 **NOT RUN:** the full suite; the tests that need a PDF reader; the server; a review by another model.
 
-## 403. Damaged files that stopped the drawing or kept it busy (23 December 2026, live)
+### 403. Damaged files that stopped the drawing or kept it busy (23 December 2026, live)
 
 **Found.** A test of the next release with damaged files. A file could end the engraver's worker process, which the user saw as "Something went wrong on our side"; and a file whose staff is said to have a huge number of lines kept the drawing step busy for 289 seconds while other callers waited. The whole server does not stop: only the one worker ends and is replaced (entry 130). Live logs of seven days: two ended workers on 19 December, no sign of such files being sent.
 
