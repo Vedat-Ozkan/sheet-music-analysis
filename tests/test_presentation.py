@@ -1,4 +1,6 @@
 import re
+import xml.etree.ElementTree as ET
+from pathlib import Path
 from xml.sax.saxutils import escape
 
 import pytest
@@ -34,6 +36,10 @@ def _mei(names: list[str], **kwargs) -> str:
         ("1st Violin", "Vln. I"),
         ("Violino I", "Vln. I"),
         ("Violoncello", "Vc."),
+        ("Violoncello.", "Vc."),
+        ("Violin II.", "Vln. II"),
+        ("Violone", "Vne."),
+        ("Violone e Organo", "Vne. e Org."),
         ("Contrabbasso", "D.B."),
         ("Violoncellos", "Vc."),
         ("Contrabasses", "D.B."),
@@ -88,9 +94,36 @@ def test_file_that_defines_a_group_is_untouched():
     assert 'symbol="brace"' in mei and 'symbol="bracket"' not in mei
 
 
-@pytest.mark.parametrize("word", ["Ped.", "2. Ped", "Ped. simile", "Pedal", "*"])
-def test_pedal_words_and_release_marks_are_removed(word):
-    assert word not in re.sub(r"<[^>]+>", "|", _mei(["Violin"], directions=(word,))).split("|")
+@pytest.mark.parametrize("word", ["Ped.", "Ped", "Pedal"])
+def test_typed_pedal_signs_are_removed(word):
+    assert not {word, "*"} & set(re.sub(r"<[^>]+>", "|", _mei(["Violin"], directions=(word, "*"))).split("|"))
+
+
+@pytest.mark.parametrize("word", ["2. Ped", "Ped. simile", "senza Ped.", "con Pedale"])
+def test_words_about_the_pedal_stay(word):
+    assert word in re.sub(r"<[^>]+>", "|", _mei(["Violin"], directions=(word,))).split("|")
+
+
+def test_typed_pedal_signs_stay_on_a_clean_copy():
+    mei = load_toolkit(_score(["Violin"], directions=("Ped.", "*")), print_pedals=True).getMEI()
+    assert {"Ped.", "*"} <= set(re.sub(r"<[^>]+>", "|", mei).split("|"))
+
+
+def test_a_star_that_points_to_a_footnote_stays():
+    score = (Path(__file__).parent / "data/words/schumann-op-48-9-bars-44-51.musicxml").read_bytes()
+    assert re.findall(r">\s*(\*)\s*<", load_toolkit(score).getMEI())
+
+
+def test_a_pedal_word_after_an_empty_mark_takes_no_bar_with_it():
+    passage = (Path(__file__).parent / "data/kinkel-op15-2-bars-1-3-piano.musicxml").read_bytes()
+    root = ET.fromstring(passage)
+    first, _, third = root.iter("measure")
+    for bar, words in ((first, "<words />"), (third, "<words>Ped.</words>")):
+        bar.append(ET.fromstring(f"<direction><direction-type>{words}</direction-type></direction>"))
+    count = lambda mei: (mei.count("<measure "), mei.count("<note "))
+    marked = load_toolkit(ET.tostring(root)).getMEI()
+    assert "Ped." not in marked
+    assert count(marked) == count(load_toolkit(passage).getMEI())
 
 
 def test_other_directions_stay():
@@ -111,3 +144,8 @@ def test_only_directions_that_name_the_piece_or_composer_are_dropped():
     text = re.sub(r"<[^>]+>", "|", load_toolkit(score.replace(b"<part-list>", header.encode(), 1)).getMEI().split("</meiHead>")[1]).split("|")
     assert "Tempo I" in text and "Il basso" in text
     assert "Sonata by W. A. Mozart" not in text and "W. A. Mozart" not in text
+
+
+def test_a_name_no_one_gave_a_part_is_not_printed():
+    labels = re.findall(r"<label\b[^>]*>([^<]*)</label>", _mei(["XPart 1", "XPart 0", "MusicXML Part", "Part of the choir"]))
+    assert labels == ["Part of the choir"]

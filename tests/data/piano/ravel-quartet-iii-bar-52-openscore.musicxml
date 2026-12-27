@@ -1,0 +1,728 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="3.1">
+ <work>
+  <work-title>String Quartet in F, third movement, bar 52</work-title>
+ </work>
+ <identification>
+  <rights>CC0, OpenScore</rights>
+ </identification>
+ <part-list>
+  <part-group type="start" number="1">
+   <group-symbol>bracket</group-symbol>
+  </part-group>
+  <score-part id="P1">
+   <part-name>Violin 1</part-name>
+   <score-instrument id="P1-I1">
+    <instrument-name>Violin</instrument-name>
+   </score-instrument>
+   <midi-device id="P1-I1" port="1" />
+   <midi-instrument id="P1-I1">
+    <midi-channel>1</midi-channel>
+    <midi-program>41</midi-program>
+    <volume>78.7402</volume>
+    <pan>-41</pan>
+   </midi-instrument>
+  </score-part>
+  <score-part id="P2">
+   <part-name>Violin 2</part-name>
+   <score-instrument id="P2-I1">
+    <instrument-name>Violin</instrument-name>
+   </score-instrument>
+   <midi-device id="P2-I1" port="1" />
+   <midi-instrument id="P2-I1">
+    <midi-channel>4</midi-channel>
+    <midi-program>41</midi-program>
+    <volume>78.7402</volume>
+    <pan>-10</pan>
+   </midi-instrument>
+  </score-part>
+  <score-part id="P3">
+   <part-name>Viola</part-name>
+   <score-instrument id="P3-I1">
+    <instrument-name>Viola</instrument-name>
+   </score-instrument>
+   <midi-device id="P3-I1" port="1" />
+   <midi-instrument id="P3-I1">
+    <midi-channel>7</midi-channel>
+    <midi-program>42</midi-program>
+    <volume>78.7402</volume>
+    <pan>12</pan>
+   </midi-instrument>
+  </score-part>
+  <score-part id="P4">
+   <part-name>Violoncello</part-name>
+   <score-instrument id="P4-I1">
+    <instrument-name>Violoncello</instrument-name>
+   </score-instrument>
+   <midi-device id="P4-I1" port="1" />
+   <midi-instrument id="P4-I1">
+    <midi-channel>11</midi-channel>
+    <midi-program>43</midi-program>
+    <volume>78.7402</volume>
+    <pan>34</pan>
+   </midi-instrument>
+  </score-part>
+  <part-group type="stop" number="1" />
+ </part-list>
+ <part id="P1">
+  <measure number="52">
+   <attributes>
+    <divisions>480</divisions>
+    <key>
+     <fifths>0</fifths>
+    </key>
+    <time>
+     <beats>3</beats>
+     <beat-type>4</beat-type>
+    </time>
+    <clef>
+     <sign>G</sign>
+     <line>2</line>
+    </clef>
+   </attributes>
+   <note>
+    <pitch>
+     <step>C</step>
+     <alter>1</alter>
+     <octave>6</octave>
+    </pitch>
+    <duration>240</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <accidental>sharp</accidental>
+    <time-modification>
+     <actual-notes>2</actual-notes>
+     <normal-notes>1</normal-notes>
+    </time-modification>
+    <stem>down</stem>
+    <notations>
+     <slur type="start" placement="above" number="1" />
+     <articulations>
+      <accent />
+     </articulations>
+     <ornaments>
+      <tremolo type="start">3</tremolo>
+     </ornaments>
+    </notations>
+   </note>
+   <note>
+    <pitch>
+     <step>D</step>
+     <alter>1</alter>
+     <octave>6</octave>
+    </pitch>
+    <duration>240</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <accidental>sharp</accidental>
+    <time-modification>
+     <actual-notes>2</actual-notes>
+     <normal-notes>1</normal-notes>
+    </time-modification>
+    <stem>down</stem>
+    <notations>
+     <slur type="stop" number="1" />
+     <ornaments>
+      <tremolo type="stop">3</tremolo>
+     </ornaments>
+    </notations>
+   </note>
+   <note>
+    <pitch>
+     <step>A</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>240</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <time-modification>
+     <actual-notes>2</actual-notes>
+     <normal-notes>1</normal-notes>
+    </time-modification>
+    <stem>down</stem>
+    <notations>
+     <slur type="start" placement="above" number="1" />
+     <ornaments>
+      <tremolo type="start">3</tremolo>
+     </ornaments>
+    </notations>
+   </note>
+   <note>
+    <pitch>
+     <step>B</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>240</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <time-modification>
+     <actual-notes>2</actual-notes>
+     <normal-notes>1</normal-notes>
+    </time-modification>
+    <stem>down</stem>
+    <notations>
+     <slur type="stop" number="1" />
+     <ornaments>
+      <tremolo type="stop">3</tremolo>
+     </ornaments>
+    </notations>
+   </note>
+   <note>
+    <pitch>
+     <step>A</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>96</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <time-modification>
+     <actual-notes>5</actual-notes>
+     <normal-notes>4</normal-notes>
+    </time-modification>
+    <stem>down</stem>
+    <beam number="1">begin</beam>
+    <beam number="2">begin</beam>
+    <notations>
+     <tuplet type="start" bracket="no" />
+     <slur type="start" placement="above" number="1" />
+    </notations>
+   </note>
+   <note>
+    <pitch>
+     <step>B</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>96</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <time-modification>
+     <actual-notes>5</actual-notes>
+     <normal-notes>4</normal-notes>
+    </time-modification>
+    <stem>down</stem>
+    <beam number="1">continue</beam>
+    <beam number="2">continue</beam>
+   </note>
+   <note>
+    <pitch>
+     <step>A</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>96</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <time-modification>
+     <actual-notes>5</actual-notes>
+     <normal-notes>4</normal-notes>
+    </time-modification>
+    <stem>down</stem>
+    <beam number="1">continue</beam>
+    <beam number="2">continue</beam>
+   </note>
+   <note>
+    <pitch>
+     <step>G</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>96</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <time-modification>
+     <actual-notes>5</actual-notes>
+     <normal-notes>4</normal-notes>
+    </time-modification>
+    <stem>down</stem>
+    <beam number="1">continue</beam>
+    <beam number="2">continue</beam>
+   </note>
+   <note>
+    <pitch>
+     <step>E</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>96</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <time-modification>
+     <actual-notes>5</actual-notes>
+     <normal-notes>4</normal-notes>
+    </time-modification>
+    <stem>down</stem>
+    <beam number="1">end</beam>
+    <beam number="2">end</beam>
+    <notations>
+     <tuplet type="stop" />
+     <slur type="stop" number="1" />
+    </notations>
+   </note>
+  </measure>
+ </part>
+ <part id="P2">
+  <measure number="52">
+   <attributes>
+    <divisions>480</divisions>
+    <key>
+     <fifths>0</fifths>
+    </key>
+    <time>
+     <beats>3</beats>
+     <beat-type>4</beat-type>
+    </time>
+    <clef>
+     <sign>G</sign>
+     <line>2</line>
+    </clef>
+   </attributes>
+   <note>
+    <pitch>
+     <step>G</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>240</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <time-modification>
+     <actual-notes>2</actual-notes>
+     <normal-notes>1</normal-notes>
+    </time-modification>
+    <stem>down</stem>
+    <notations>
+     <slur type="start" placement="above" number="1" />
+     <articulations>
+      <accent />
+     </articulations>
+     <ornaments>
+      <tremolo type="start">3</tremolo>
+     </ornaments>
+    </notations>
+   </note>
+   <note>
+    <pitch>
+     <step>A</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>240</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <time-modification>
+     <actual-notes>2</actual-notes>
+     <normal-notes>1</normal-notes>
+    </time-modification>
+    <stem>down</stem>
+    <notations>
+     <slur type="stop" number="1" />
+     <ornaments>
+      <tremolo type="stop">3</tremolo>
+     </ornaments>
+    </notations>
+   </note>
+   <note>
+    <pitch>
+     <step>E</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>240</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <time-modification>
+     <actual-notes>2</actual-notes>
+     <normal-notes>1</normal-notes>
+    </time-modification>
+    <stem>down</stem>
+    <notations>
+     <slur type="start" placement="above" number="1" />
+     <ornaments>
+      <tremolo type="start">3</tremolo>
+     </ornaments>
+    </notations>
+   </note>
+   <note>
+    <pitch>
+     <step>G</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>240</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <time-modification>
+     <actual-notes>2</actual-notes>
+     <normal-notes>1</normal-notes>
+    </time-modification>
+    <stem>down</stem>
+    <notations>
+     <slur type="stop" number="1" />
+     <ornaments>
+      <tremolo type="stop">3</tremolo>
+     </ornaments>
+    </notations>
+   </note>
+   <note>
+    <pitch>
+     <step>E</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>80</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <time-modification>
+     <actual-notes>6</actual-notes>
+     <normal-notes>4</normal-notes>
+    </time-modification>
+    <stem>down</stem>
+    <beam number="1">begin</beam>
+    <beam number="2">begin</beam>
+    <notations>
+     <tuplet type="start" bracket="no" />
+     <slur type="start" placement="above" number="1" />
+    </notations>
+   </note>
+   <note>
+    <pitch>
+     <step>G</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>80</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <time-modification>
+     <actual-notes>6</actual-notes>
+     <normal-notes>4</normal-notes>
+    </time-modification>
+    <stem>down</stem>
+    <beam number="1">continue</beam>
+    <beam number="2">continue</beam>
+   </note>
+   <note>
+    <pitch>
+     <step>E</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>80</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <time-modification>
+     <actual-notes>6</actual-notes>
+     <normal-notes>4</normal-notes>
+    </time-modification>
+    <stem>down</stem>
+    <beam number="1">continue</beam>
+    <beam number="2">continue</beam>
+   </note>
+   <note>
+    <pitch>
+     <step>C</step>
+     <alter>1</alter>
+     <octave>5</octave>
+    </pitch>
+    <duration>80</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <accidental>sharp</accidental>
+    <time-modification>
+     <actual-notes>6</actual-notes>
+     <normal-notes>4</normal-notes>
+    </time-modification>
+    <stem>down</stem>
+    <beam number="1">continue</beam>
+    <beam number="2">continue</beam>
+   </note>
+   <note>
+    <pitch>
+     <step>B</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>80</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <time-modification>
+     <actual-notes>6</actual-notes>
+     <normal-notes>4</normal-notes>
+    </time-modification>
+    <stem>down</stem>
+    <beam number="1">continue</beam>
+    <beam number="2">continue</beam>
+   </note>
+   <note>
+    <pitch>
+     <step>A</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>80</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <time-modification>
+     <actual-notes>6</actual-notes>
+     <normal-notes>4</normal-notes>
+    </time-modification>
+    <stem>down</stem>
+    <beam number="1">end</beam>
+    <beam number="2">end</beam>
+    <notations>
+     <tuplet type="stop" />
+     <slur type="stop" number="1" />
+    </notations>
+   </note>
+  </measure>
+ </part>
+ <part id="P3">
+  <measure number="52">
+   <attributes>
+    <divisions>480</divisions>
+    <key>
+     <fifths>0</fifths>
+    </key>
+    <time>
+     <beats>3</beats>
+     <beat-type>4</beat-type>
+    </time>
+    <clef>
+     <sign>G</sign>
+     <line>2</line>
+    </clef>
+   </attributes>
+   <note>
+    <pitch>
+     <step>A</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>240</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <time-modification>
+     <actual-notes>2</actual-notes>
+     <normal-notes>1</normal-notes>
+    </time-modification>
+    <stem>down</stem>
+    <notations>
+     <slur type="start" placement="above" number="1" />
+     <articulations>
+      <accent />
+     </articulations>
+     <ornaments>
+      <tremolo type="start">3</tremolo>
+     </ornaments>
+    </notations>
+   </note>
+   <note>
+    <pitch>
+     <step>B</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>240</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <time-modification>
+     <actual-notes>2</actual-notes>
+     <normal-notes>1</normal-notes>
+    </time-modification>
+    <stem>down</stem>
+    <notations>
+     <slur type="stop" number="1" />
+     <ornaments>
+      <tremolo type="stop">3</tremolo>
+     </ornaments>
+    </notations>
+   </note>
+   <note>
+    <pitch>
+     <step>C</step>
+     <alter>1</alter>
+     <octave>5</octave>
+    </pitch>
+    <duration>240</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <accidental>sharp</accidental>
+    <time-modification>
+     <actual-notes>2</actual-notes>
+     <normal-notes>1</normal-notes>
+    </time-modification>
+    <stem>down</stem>
+    <notations>
+     <slur type="start" placement="above" number="1" />
+     <ornaments>
+      <tremolo type="start">3</tremolo>
+     </ornaments>
+    </notations>
+   </note>
+   <note>
+    <pitch>
+     <step>E</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>240</duration>
+    <voice>1</voice>
+    <type>quarter</type>
+    <time-modification>
+     <actual-notes>2</actual-notes>
+     <normal-notes>1</normal-notes>
+    </time-modification>
+    <stem>down</stem>
+    <notations>
+     <slur type="stop" number="1" />
+     <ornaments>
+      <tremolo type="stop">3</tremolo>
+     </ornaments>
+    </notations>
+   </note>
+   <note>
+    <pitch>
+     <step>C</step>
+     <alter>1</alter>
+     <octave>5</octave>
+    </pitch>
+    <duration>69</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <time-modification>
+     <actual-notes>7</actual-notes>
+     <normal-notes>4</normal-notes>
+    </time-modification>
+    <stem>down</stem>
+    <beam number="1">begin</beam>
+    <beam number="2">begin</beam>
+    <notations>
+     <tuplet type="start" bracket="no" />
+     <slur type="start" placement="above" number="1" />
+    </notations>
+   </note>
+   <note>
+    <pitch>
+     <step>E</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>69</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <time-modification>
+     <actual-notes>7</actual-notes>
+     <normal-notes>4</normal-notes>
+    </time-modification>
+    <stem>down</stem>
+    <beam number="1">continue</beam>
+    <beam number="2">continue</beam>
+   </note>
+   <note>
+    <pitch>
+     <step>C</step>
+     <alter>1</alter>
+     <octave>5</octave>
+    </pitch>
+    <duration>69</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <time-modification>
+     <actual-notes>7</actual-notes>
+     <normal-notes>4</normal-notes>
+    </time-modification>
+    <stem>down</stem>
+    <beam number="1">continue</beam>
+    <beam number="2">continue</beam>
+   </note>
+   <note>
+    <pitch>
+     <step>B</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>69</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <time-modification>
+     <actual-notes>7</actual-notes>
+     <normal-notes>4</normal-notes>
+    </time-modification>
+    <stem>down</stem>
+    <beam number="1">continue</beam>
+    <beam number="2">continue</beam>
+   </note>
+   <note>
+    <pitch>
+     <step>A</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>69</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <time-modification>
+     <actual-notes>7</actual-notes>
+     <normal-notes>4</normal-notes>
+    </time-modification>
+    <stem>down</stem>
+    <beam number="1">continue</beam>
+    <beam number="2">continue</beam>
+   </note>
+   <note>
+    <pitch>
+     <step>G</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>69</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <time-modification>
+     <actual-notes>7</actual-notes>
+     <normal-notes>4</normal-notes>
+    </time-modification>
+    <stem>down</stem>
+    <beam number="1">continue</beam>
+    <beam number="2">continue</beam>
+   </note>
+   <note>
+    <pitch>
+     <step>E</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>69</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <time-modification>
+     <actual-notes>7</actual-notes>
+     <normal-notes>4</normal-notes>
+    </time-modification>
+    <stem>down</stem>
+    <beam number="1">end</beam>
+    <beam number="2">end</beam>
+    <notations>
+     <tuplet type="stop" />
+     <slur type="stop" number="1" />
+    </notations>
+   </note>
+  </measure>
+ </part>
+ <part id="P4">
+  <measure number="52">
+   <attributes>
+    <divisions>480</divisions>
+    <key>
+     <fifths>0</fifths>
+    </key>
+    <time>
+     <beats>3</beats>
+     <beat-type>4</beat-type>
+    </time>
+    <clef>
+     <sign>F</sign>
+     <line>4</line>
+    </clef>
+   </attributes>
+   <note>
+    <pitch>
+     <step>E</step>
+     <alter>-1</alter>
+     <octave>2</octave>
+    </pitch>
+    <duration>1440</duration>
+    <tie type="stop" />
+    <tie type="start" />
+    <voice>1</voice>
+    <type>half</type>
+    <dot />
+    <stem>up</stem>
+    <notations>
+     <tied type="stop" />
+     <tied type="start" />
+    </notations>
+   </note>
+  </measure>
+ </part>
+</score-partwise>

@@ -5,12 +5,14 @@ import re
 from dataclasses import asdict, dataclass, field, fields, replace
 
 from engine.from_notes import Doubt
+from engine.text import listed
 from kit import note_rules
 
 WITHOUT_NOTES = re.compile(r"\s*(?:(NOT READ) page=([1-9]\d*):|(NO MUSIC) page=([1-9]\d*)\b)")
 READ_AGAIN = re.compile(r"\s*READ AGAIN page=([1-9]\d*)[^\S\n]*\n")
 NOTES, NO_MUSIC, NOT_READ = "notes", "NO MUSIC", "NOT READ"
 HELPER_STOPPED = "the helper stopped"
+STORED = "score_id: "
 MOST_PAGES = 20
 
 
@@ -37,15 +39,7 @@ def parsed(text: str) -> Answer | None:
 
 
 def page_runs(numbers: list[int]) -> str:
-    runs: list[list[int]] = []
-    for number in numbers:
-        if runs and number == runs[-1][-1] + 1:
-            runs[-1].append(number)
-        else:
-            runs.append([number])
-    named = [name for run in runs for name in ([f"{run[0]} to {run[-1]}"] if len(run) > 2 else map(str, run))]
-    listed = named[0] if len(named) == 1 else f"{', '.join(named[:-1])} and {named[-1]}"
-    return f"page{'s' * (len(numbers) > 1)} {listed}"
+    return f"page{'s' * (len(numbers) > 1)} {listed(numbers)}"
 
 
 @dataclass
@@ -98,12 +92,15 @@ class Record:
     score_id: str | None = None
     shown: dict[int, str] = field(default_factory=dict)
     answer: str | None = None
+    sent_back: list[int] = field(default_factory=list)
 
     @classmethod
     def load(cls, raw: bytes | None) -> Record:
         kept = {name: value for name, value in json.loads(raw or b"{}").items() if name in {known.name for known in fields(cls)}}
-        return cls(**kept | {"pages": {int(number): Page(**page) for number, page in kept.get("pages", {}).items()},
-                             "shown": {int(number): said for number, said in kept.get("shown", {}).items()}})
+        pages = {int(number): Page(**page) for number, page in kept.get("pages", {}).items()}
+        if "sent_back" not in kept and not (kept.get("answer") or STORED).startswith(STORED):
+            kept["sent_back"] = sorted(number for number, page in pages.items() if page.doubted and not page.second_answer)
+        return cls(**kept | {"pages": pages, "shown": {int(number): said for number, said in kept.get("shown", {}).items()}})
 
     def dump(self) -> bytes:
         return json.dumps(asdict(self)).encode()

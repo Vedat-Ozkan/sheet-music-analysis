@@ -19,21 +19,28 @@ import time
 import xml.etree.ElementTree as ET
 import zipfile
 from collections import Counter, defaultdict
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from itertools import combinations
 from pathlib import Path
+from typing import NamedTuple
 
 import pikepdf
 from music21 import instrument
 
-from engine import text, tint, verovio_workers
+from engine import printed_numbers, text, tint, verovio_workers
+from engine.absent_bars import advance, bar_extent, fill_from, in_force, opening_divisions, silent_bar
+from engine.broken_marks import beam_chords_once
 from engine.errors import UserError
-from engine.missing_staves import positions_without_a_staff, printed_staves, read_staves
+from engine.lengths import one_division
+from engine.line_signs import positions_under_a_sign_of_one_line
+from engine.missing_staves import lines_left_out, read_staves, staves_left_out
+from engine.octave_lines import drop_open_octave_lines
 from engine.overlay import S, Box, PageLayout
-from engine.render import Engraving, ScoreError, load_toolkit, read_by_homr, score_index, xml_text
-from engine.score import GUESSED_TIME, NOTE_TYPE_LENGTH, TOLERANCE, ScoreIndex, bar_length, musicxml_meter
+from engine.render import NUMBERED_AS_PRINTED, Engraving, ScoreError, load_toolkit, read_by_homr, score_index, xml_text
+from engine.score import CARRIED_TIME, GUESSED_TIME, NOTE_TYPE_LENGTH, TOLERANCE, ScoreIndex, bar_length, musicxml_meter
 from engine.triplets import infer_triplets
 from engine.tuplet_rests import infer_tuplet_rests
 
@@ -71,8 +78,14 @@ SLURS_LEFT_OUT = "Slurs are not read, because they are often misread from PDFs."
 MAY_BE_MISREAD = ("may be misread: the reader was not sure of the notes or their lengths there. Bars without shading can be wrong too: "
                   "in our tests on old scans, about 1 in 5 of them had a mistake.")
 STAFF_NOT_READ = "{bars} {verb} missing a staff that is printed in your copy, so that music is left out (shaded)."
+LINE_NOT_READ = "A whole line of music printed {place} in your copy was not read, so that music is left out."
+LINES_NOT_READ = "{lines} whole lines of music printed {place} in your copy were not read, so that music is left out."
+SIGN_OF_ONE_LINE = ("{bars} (shaded) may have wrong notes: the clef or the key signature (the sharps or flats at the start of the line) that I read there "
+                    "is not the one I read on the lines before and after.")
 METRE_GUESSED = ("A time signature (the two numbers that say how many beats are in a bar) could not be read, so I worked it out from "
                  "the length of the bars. Please compare it with your score: if it is wrong, the beat numbers in the analysis are wrong too.")
+NO_METRE = ("No time signature (the two numbers that say how many beats are in a bar) was found, and the bars have different lengths, so I "
+            "kept the notes as printed, without one. If your copy has a time signature, tell me: the beat numbers in the analysis depend on it.")
 SHOWN = 4
 DEFAULT_PART_NAMES = {"Voice", "NoName"}
 INSTRUMENT_NAMES = sorted({kind().instrumentName for _, kind in inspect.getmembers(instrument, inspect.isclass)
@@ -81,6 +94,7 @@ SAME_BAR_WIDTH = 0.02
 PICKUP_SPREAD = 1 / 3
 ASSUMED_PICKUP, GUESSED_METRE = "assumed-pickup", "guessed-metre"
 DOUBTFUL, UNREAD_STAFF = "doubtful", "unread-staff"
+UNREAD_LINE_AFTER, UNREAD_LINE_BEFORE = "unread-line-after", "unread-line-before"
 DOUBLE_BARS = {"light-light", "light-heavy", "heavy-light", "heavy-heavy"}
 _SWITCH = "org.audiveris.omr.sheet.ProcessingSwitches."
 _BASE = ["-option", _SWITCH + "indentations=false",
@@ -93,9 +107,10 @@ SETTINGS = [_BASE, _BASE + _SMALL + ["-option", _SWITCH + "implicitTuplets=true"
 THIN_BEAM_SETTINGS = [setting + ["-option", "org.audiveris.omr.sheet.ScaleBuilder.beamMinFraction=0.2"]
                       for setting in SETTINGS]
 _LELAND = ["-option", "org.audiveris.omr.ui.symbol.MusicFont.defaultMusicFamily=Leland"]
-READER = "5.11.0-sma.9-best2-tuplet-rests-eight-leland-ocr-r9-page-size-marks-thin-beams-fingering"
+READER = "5.11.0-sma.9-best2-tuplet-rests-eight-leland-ocr-r9-page-size-marks-thin-beams-fingering-printed-numbers"
 MIN_NOTES = 0.95
 RETRY_ABOVE = 3
+NEARLY_ALL_BARS, HALF_THE_PAGES = 0.9, 0.5
 
 class ReadError(UserError):
     def __init__(self, message: str, passes: list[dict] | None = None, *, lasting: bool = False):
@@ -126,19 +141,30 @@ LOW_RESOLUTION_WARNING = ("This scan is too small to read well, so expect many m
 
 
 def notice(score: bytes, scan: bool, skipped: list[int], spots=None, low_resolution: bool = False,
-           opening: str = CHECK) -> str:
+           opening: str = CHECK, late: list[int] = ()) -> str:
     text = opening + (" " + SCAN_WARNING if scan else "") + (" " + LOW_RESOLUTION_WARNING if low_resolution else "")
-    if skipped:
-        pages = ", ".join(str(page) for page in skipped)
-        text += f" Page{'s' if len(skipped) > 1 else ''} {pages} could not be read, so that music is missing."
+    if unread := [page for page in skipped if page not in late]:
+        pages = ", ".join(str(page) for page in unread)
+        text += f" Page{'s' if len(unread) > 1 else ''} {pages} could not be read, so that music is missing."
+    if late:
+        pages, (those, them) = ", ".join(str(page) for page in late), ("those pages", "them") if len(late) > 1 else ("that page", "it")
+        text += (f" I had no time left for page{'s' if len(late) > 1 else ''} {pages}, so that music is missing; "
+                 f"send {those} as a separate PDF and I will read {them}; it becomes a score of its own, not joined to this one.")
     if unread := bars_without_a_staff(score):
         index = score_index(score)
         text += " " + STAFF_NOT_READ.format(bars=_numbers([index.measure(bar).printed for bar in unread]),
                                             verb="is" if len(unread) == 1 else "are")
+    for place, lines in places_of_unread_lines(score):
+        text += " " + (LINE_NOT_READ if lines == 1 else LINES_NOT_READ).format(place=place, lines=lines)
+    if misread := bars_under_a_sign_of_one_line(score):
+        index = score_index(score)
+        text += " " + SIGN_OF_ONE_LINE.format(bars=_numbers([index.measure(bar).printed for bar in misread]))
     uneven, guessed = spots or problem_spots(score)
     by_homr = read_by_homr(xml_text(score))
     if guessed:
         text += f" {METRE_GUESSED}" if by_homr else " No time signature was read, so bars were checked against the most common bar length."
+    elif by_homr and ET.fromstring(score).find("part/measure/attributes/time") is None:
+        text += f" {NO_METRE}"
     if uneven:
         who = f"The shaded bars ({_numbers(uneven)[5:]})" if len(uneven) > SHOWN else f"{_numbers(uneven)} (shaded)"
         if by_homr:
@@ -176,34 +202,69 @@ def marked_doubtful(score: bytes) -> list[int]:
 
 
 def bars_without_a_staff(score: bytes) -> list[int]:
-    return _marked(score, lambda element: element.tag == "bookmark" and element.get("id", "").startswith(UNREAD_STAFF))
+    return _marked(score, _is_bookmark(UNREAD_STAFF))
+
+
+def places_of_unread_lines(score: bytes) -> list[tuple[str, int]]:
+    index, root = score_index(score), ET.fromstring(score)
+    return [(f"{word} bar {index.measure(bar).printed}", lines) for word, mark in (("before", UNREAD_LINE_BEFORE), ("after", UNREAD_LINE_AFTER))
+            for position, bar_of_parts in enumerate(zip(*(part.iter("measure") for part in root.iter("part"))), start=1)
+            if (lines := sum(map(_is_bookmark(mark), (element for bar in bar_of_parts for element in bar))))
+            for bar in _bars_at(score, {position})]
+
+
+def _is_bookmark(mark: str):
+    return lambda element: element.tag == "bookmark" and element.get("id", "").startswith(mark)
+
+
+def bars_under_a_sign_of_one_line(score: bytes) -> list[int]:
+    signs = {"key"} if read_by_homr(xml_text(score)) else {"key", "clef"}
+    return _bars_at(score, set(positions_under_a_sign_of_one_line(ET.fromstring(score), signs)))
 
 
 def _marked(score: bytes, is_mark) -> list[int]:
-    marked = {position for part in ET.fromstring(score).iter("part") for position, bar in enumerate(part.iter("measure"), start=1)
-              if any(map(is_mark, bar))}
-    if not marked:
+    return _bars_at(score, {position for part in ET.fromstring(score).iter("part")
+                            for position, bar in enumerate(part.iter("measure"), start=1) if any(map(is_mark, bar))})
+
+
+def _bars_at(score: bytes, positions: set[int]) -> list[int]:
+    if not positions:
         return []
-    return [measure.number for measure in score_index(score).measures if any(segment.index in marked for segment in measure.segments)]
+    return [measure.number for measure in score_index(score).measures if any(segment.index in positions for segment in measure.segments)]
 
 
-def shaded_bars(score: bytes, uneven: list[int]) -> list[int]:
-    return sorted(set(uneven) | set(bars_without_a_staff(score)))
+def shaded_bars(score: bytes, uneven: list[int], replaced: set[int] = frozenset()) -> list[int]:
+    return sorted(set(uneven) | set(bars_without_a_staff(score)) | (set(bars_under_a_sign_of_one_line(score)) - replaced))
+
+
+def pages_refused(passes: list[dict], left_out: list[int]) -> int:
+    return len({record["page"] for record in passes if record.get("reader") == "homr" and record["outcome"] == "failed"} - set(left_out))
+
+
+def pages_late(passes: list[dict], left_out: list[int]) -> list[int]:
+    return sorted({record["page"] for record in passes if "page" in record and record["outcome"] == "timeout" and record.get("setting", 0) == 0} & set(left_out))
+
+
+def unusable(shaded: int, bars: int, refused: int, pages: int) -> bool:
+    return shaded >= NEARLY_ALL_BARS * bars or refused >= HALF_THE_PAGES * pages
 
 
 def with_unread_staves_marked(reading: PdfReading, data: bytes) -> PdfReading:
     laid_out = read_staves(reading.musicxml)
-    if not laid_out:
-        return reading
     pages = [number for number in range(1, len(open_pdf(data).pages) + 1) if number not in reading.skipped]
-    printed = _drawn_apart(printed_staves, data, *pages)
-    positions = positions_without_a_staff(printed, laid_out) if printed else []
-    if not positions:
+    if not laid_out or len(laid_out) != len(pages):
+        return reading
+    found = _drawn_apart(staves_left_out, json.dumps(laid_out).encode() + b"\n" + data, *pages)
+    positions = [position for systems, _ in found for bars in systems for position in bars]
+    lines_after = [position for _, lines in found for position in lines]
+    if not positions and not lines_after:
         return reading
     root = ET.fromstring(reading.musicxml)
     bars = root.find("part").findall("measure")
     for position in positions:
         ET.SubElement(bars[position - 1], "bookmark", id=f"{UNREAD_STAFF}-{position}")
+    for position in lines_after:
+        ET.SubElement(bars[max(position - 1, 0)], "bookmark", id=f"{UNREAD_LINE_AFTER if position else UNREAD_LINE_BEFORE}-{position}")
     reading.musicxml = ET.tostring(root, encoding="utf-8", xml_declaration=True)
     return reading
 
@@ -216,14 +277,19 @@ def _problem_spots(score: bytes, *, timing: bool) -> tuple[list[int], bool]:
     inferred = False
     columns = defaultdict(list)
     empty, last_filled = [], 0
+    written = defaultdict(lambda: defaultdict(list))
     root = ET.fromstring(score)
     for part_index, part in enumerate(root.iter("part")):
-        divisions, full = 1, None
-        part_bars, guessed = [], False
+        divisions, full, staves = 1, None, 1
+        part_bars = []
         for position, measure in enumerate(part.iter("measure"), start=1):
+            staves = int(measure.findtext("attributes/staves") or staves)
             if measure.find("attributes/divisions") is not None:
                 divisions = int(measure.find("attributes/divisions").text)
             full = _full_bar(measure) or full
+            same_length = written[position, full]
+            for staff in range(1, staves + 1):
+                same_length[part_index, str(staff)]
             voices, staff_of, gap = {}, {}, {}
             cursor = onset = Fraction(0)
             for element in measure:
@@ -249,6 +315,9 @@ def _problem_spots(score: bytes, *, timing: bool) -> tuple[list[int], bool]:
                 if timed and element.find("grace") is None and element.findtext("duration"):
                     voice = element.findtext("voice", "1")
                     length = Fraction(element.findtext("duration")) / divisions
+                    if element.tag == "note":
+                        whole = element.find("rest[@measure='yes']") is not None
+                        same_length[part_index, element.findtext("staff", "1")].append(Written(cursor, cursor + length, voice, whole))
                     cursor += length
                     if element.tag == "forward" and voices.get(voice, 0) == gap.get(voice, 0):
                         gap[voice] = gap.get(voice, 0) + length
@@ -260,13 +329,16 @@ def _problem_spots(score: bytes, *, timing: bool) -> tuple[list[int], bool]:
                 last_filled = max(last_filled, position)
             else:
                 empty.append((position, number_at.get(position)))
-        common = Counter(length for *_, voices in part_bars if (length := max(voices.values())) > 0).most_common(1)
-        if common and not any(full for _, _, full, _ in part_bars):
+        unmetred = [length for *_, full, voices in part_bars if not full and (length := max(voices.values())) > 0]
+        never_metred = not any(full for _, _, full, _ in part_bars)
+        common, count = Counter(unmetred).most_common(1)[0] if unmetred else (None, 0)
+        if common and never_metred:
             inferred = True
-            guessed = True
-            part_bars = [(position, number, common[0][0], voices) for position, number, _, voices in part_bars]
-        bars.extend((*bar, guessed) for bar in part_bars if bar[2])
-    sure_pickup = bool(measures) and measures[0].is_pickup and not has_fact(root, ASSUMED_PICKUP)
+        elif 2 * count <= len(unmetred):
+            common = None
+        bars.extend((position, number, full or common, voices, not full) for position, number, full, voices in part_bars if full or common)
+    opens_with_a_pickup = bool(measures) and (measures[0].is_pickup or root.find("part/measure").get("implicit") == "yes")
+    sure_pickup = opens_with_a_pickup and not has_fact(root, ASSUMED_PICKUP)
     uneven = []
     for i, (position, number, full, voices, guessed) in enumerate(bars):
         longest = max(voices.values())
@@ -280,7 +352,7 @@ def _problem_spots(score: bytes, *, timing: bool) -> tuple[list[int], bool]:
         neighbours = [bars[j] for j in (i - 1, i + 1) if 0 <= j < len(bars) and bars[j][0] != position]
         halves = any(abs(longest + max(other[3].values()) - full) <= TOLERANCE for other in neighbours)
         first, last = position == 1 and sure_pickup, position == max(bar[0] for bar in bars)
-        pickup = max(bars[0][3].values()) if measures[0].is_pickup and max(bars[0][3].values()) < bars[0][2] else Fraction(0)
+        pickup = max(bars[0][3].values()) if opens_with_a_pickup and max(bars[0][3].values()) < bars[0][2] else Fraction(0)
         completes = last and abs(pickup + longest - full) <= TOLERANCE
         if longest > full + TOLERANCE or overlapping or (short and not (first or completes or halves)):
             if number is not None and number not in uneven:
@@ -288,7 +360,39 @@ def _problem_spots(score: bytes, *, timing: bool) -> tuple[list[int], bool]:
     uneven += [number for position, number in empty if position <= last_filled and number is not None]
     timing_errors.update(number_at[position] for position, notes in columns.items()
                          if position in number_at and _columns_disagree(notes))
+    timing_errors.update(number_at[position] for position in _bars_with_an_unfilled_staff(written) if position in number_at)
     return sorted(set(uneven) | (timing_errors if timing else set())), inferred
+
+
+class Written(NamedTuple):
+    start: Fraction
+    end: Fraction
+    voice: str
+    whole_bar_rest: bool
+
+
+def _bars_with_an_unfilled_staff(written: dict[tuple[int, Fraction | None], dict[tuple[int, str], list[Written]]]) -> set[int]:
+    used = {staff for staves in written.values() for staff, events in staves.items() if events}
+    return {position for (position, _), staves in written.items() for staff in staves if staff in used and _is_unfilled(staff, staves)}
+
+
+def _is_unfilled(staff: tuple[int, str], staves: dict[tuple[int, str], list[Written]]) -> bool:
+    own = staves[staff]
+    if any(event.whole_bar_rest for event in own):
+        return False
+    beside = [events for other, events in staves.items() if other[0] == staff[0] and other != staff]
+    bar_end = max((event.end for events in staves.values() for event in events if not event.whole_bar_rest), default=Fraction(0))
+    if not own:
+        both_hands = any(len({event.voice for event in events if event.end >= bar_end - TOLERANCE}) > 1 for events in beside)
+        return not both_hands and any(staves.values())
+    voices = {event.voice for event in own}
+    crossing = [event for events in beside for event in events if event.voice in voices]
+    reached = Fraction(0)
+    for event in sorted(own + crossing):
+        if event.start > reached + TOLERANCE:
+            return True
+        reached = max(reached, event.end)
+    return reached < bar_end - TOLERANCE
 
 
 def _full_bar(measure: ET.Element) -> Fraction | None:
@@ -312,10 +416,10 @@ BAR_NUMBER_SIZE = 500
 TOP_CLEARANCE = 3 * tint.SPACE
 
 
-def preview(score: bytes, spots=None) -> Engraving:
+def preview(score: bytes, spots=None, preview_pages: int = 1) -> Engraving:
     uneven, guessed = spots or problem_spots(score)
     shaded = shaded_bars(score, uneven)
-    return shade(load_toolkit(score, PREVIEW_OPTIONS, labelled_bars=shaded), (shaded, guessed))
+    return shade(load_toolkit(score, PREVIEW_OPTIONS, labelled_bars=shaded), (shaded, guessed), preview_pages)
 
 
 def _ending_brackets(layout: PageLayout) -> list[Box]:
@@ -381,13 +485,13 @@ def fit_top_margin(toolkit, index: ScoreIndex) -> list[PageLayout]:
     return layouts
 
 
-def shade(toolkit, spots) -> Engraving:
+def shade(toolkit, spots, preview_pages: int = 1) -> Engraving:
     uneven, _ = spots
     index = ScoreIndex(toolkit.getMEI())
     layouts = fit_top_margin(toolkit, index)
     for layout in layouts:
         tint.flag_bars(layout, index, uneven)
-    return tint.finish(layouts)
+    return replace(tint.finish(layouts), shaded_on_preview=tint.bars_on(layouts[:preview_pages], index, uneven))
 
 
 def without_slurs(score: bytes) -> bytes:
@@ -407,22 +511,15 @@ def open_pdf(data: bytes) -> pikepdf.Pdf:
 
 def unread_pages(read: list[int], no_music: list[int], total: int, careful: int) -> str:
     looked = len(read) + len(no_music)
+    without = f" {_without_music(no_music).capitalize()}" if no_music else ""
     if looked == total:
-        if not no_music:
-            return ""
-        return f"{_only(read, total)}: {_without_music(no_music)}."
+        return f"{without}." if no_music else ""
+    rest, one = _pages(list(range(looked + 1, total + 1))), looked + 1 == total
+    left = f"{rest} {'was' if one else 'were'} " + ("not looked at" if len(read) < READ_PAGES else "not read, to keep the wait short")
     reach = "" if total <= careful else f", which reads up to {careful} pages with music"
-    offer = f"send those pages as a separate PDF, or ask for the careful reading if I offered it{reach}."
-    if len(read) < READ_PAGES:
-        return (f"{_only(read, total)}: {_without_music(no_music)}, and {_pages(list(range(looked + 1, total + 1)))} "
-                f"{'was' if looked + 1 == total else 'were'} not looked at; to analyse them, {offer}")
-    if no_music:
-        return f"{_only(read, total)}: {_without_music(no_music)}, and the rest were left out to keep the wait short; to analyse the rest, {offer}"
-    return f"{_only(read, total)}, to keep the wait short; to analyse the rest, {offer}"
-
-
-def _only(read: list[int], total: int) -> str:
-    return f" Only {_pages(read)} of the {total} {'was' if len(read) == 1 else 'were'} read"
+    return (f"{without}, and {left}" if no_music else f" {left.capitalize()}") + (
+        f"; to analyse {'it' if one else 'them'}, send {'that page' if one else 'those pages'} as a separate PDF (it becomes a "
+        f"score of its own), or ask for the careful reading if I offered it{reach}.")
 
 
 def _without_music(no_music: list[int]) -> str:
@@ -451,9 +548,9 @@ def pages_to_read(data: bytes) -> tuple[list[int], list[int]]:
     if len(pdf) == 1:
         return first, []
     looked_at = _drawn_apart(_pages_with_music, data)
-    if looked_at is None:
+    if not looked_at:
         return first, []
-    music, no_music = looked_at
+    [(music, no_music)] = looked_at
     if music:
         return music, no_music
     if len(pdf) > MUSIC_LOOKAHEAD:
@@ -461,7 +558,7 @@ def pages_to_read(data: bytes) -> tuple[list[int], list[int]]:
     return first, []
 
 
-def _pages_with_music(data: bytes) -> tuple[list[int], list[int]]:
+def _pages_with_music(data: bytes) -> Iterator[tuple[list[int], list[int]]]:
     import pypdfium2
 
     pdf = pypdfium2.PdfDocument(data)
@@ -470,22 +567,23 @@ def _pages_with_music(data: bytes) -> tuple[list[int], list[int]]:
         (music if has_staves(pdf[number - 1]) else no_music).append(number)
         if len(music) == READ_PAGES:
             break
-    return music, no_music
+    yield music, no_music
 
 
-def _drawn_apart(work, data: bytes, *numbers: int):
-    command = [sys.executable, "-c", f"from engine import read_pdf; read_pdf.answer(read_pdf.{work.__name__})", *map(str, numbers)]
+def lines_not_read(pages: list[tuple[Path, list[list[float]]]]) -> list[list[int]]:
+    return _drawn_apart(lines_left_out, json.dumps([(str(picture), lines) for picture, lines in pages]).encode())
+
+
+def _drawn_apart(work, data: bytes, *numbers: int) -> list:
+    command = [sys.executable, "-c", f"import json, sys; from {work.__module__} import {work.__name__} as work; "
+               "[print(json.dumps(answer), flush=True) for answer in work(sys.stdin.buffer.read(), *map(int, sys.argv[1:]))]", *map(str, numbers)]
     try:
-        answered = subprocess.run(command, input=data, stdout=subprocess.PIPE, timeout=STAFF_CHECK_SECONDS, check=True,
-                                  cwd=Path(__file__).parent.parent)
-        return json.loads(answered.stdout)
-    except (subprocess.SubprocessError, OSError, ValueError) as error:
+        finished = subprocess.run(command, input=data, stdout=subprocess.PIPE, timeout=STAFF_CHECK_SECONDS, check=True,
+                                  cwd=Path(__file__).parent.parent).stdout
+    except (subprocess.SubprocessError, OSError) as error:
         log.warning("Staves not looked for: %s", type(error).__name__)
-        return None
-
-
-def answer(work) -> None:
-    print(json.dumps(work(sys.stdin.buffer.read(), *map(int, sys.argv[1:]))))
+        finished = getattr(error, "stdout", None) or b""
+    return [json.loads(answer) for answer in finished.splitlines()]
 
 
 def has_staves(page) -> bool:
@@ -498,9 +596,15 @@ def _points_on_staves(page) -> list[tuple[float, float]]:
     return next((points for width in STAFF_CHECK_WIDTHS if (points := _points_on_staves_at(page, width))), [])
 
 
+def pixels_at(page, width: int) -> float:
+    return width ** 2 * page.get_height() / page.get_width()
+
+
 def _points_on_staves_at(page, width: int) -> list[tuple[float, float]]:
     from kit import notetool
 
+    if pixels_at(page, width) > MOST_DRAWN_PIXELS:
+        return []
     drawn = page.render(scale=width / page.get_width(), grayscale=True)
     grey = drawn.to_numpy()
     columns, lines, spacings = notetool.line_fives(notetool.flat(grey, grey.shape[1] // 20) < 0.7)
@@ -777,41 +881,39 @@ def scan_staff_spacing(data: bytes, drawn_spacings: dict[int, float],
                        drawn_pixels_per_point=lambda width: READER_DPI / 72) -> float | None:
     if not drawn_spacings:
         return None
-    measured = _drawn_apart(_widths_and_sharpness, data, *drawn_spacings) or []
+    measured = _drawn_apart(_widths_and_sharpness, data, *drawn_spacings)
     return min((spacing / drawn_pixels_per_point(width) * sharpness
                 for spacing, (width, sharpness) in zip(drawn_spacings.values(), measured) if sharpness), default=None)
 
 
-def _widths_and_sharpness(data: bytes, *numbers: int) -> list[tuple[float, float | None]]:
+def _widths_and_sharpness(data: bytes, *numbers: int) -> Iterator[tuple[float, float | None]]:
     import pypdfium2
 
     pdf, drawn = open_pdf(data), pypdfium2.PdfDocument(data)
-    found = []
     for number in numbers:
         page, sharpness = drawn[number - 1], None
         try:
             sharpness = _pixels_per_point_of_the_music(_points_on_staves(page), pdf.pages[number - 1])
         except (*UNUSUAL_PDF, IndexError, RecursionError, pypdfium2.PdfiumError):
             log.exception("Scan resolution of page %s not read", number)
-        found.append((page.get_width(), sharpness))
-    return found
+        yield page.get_width(), sharpness
 
 
 def too_small_to_read(data: bytes) -> str | None:
     widest = _drawn_apart(_pixels_across_if_all_too_small, data)
-    return PICTURE_TOO_SMALL.format(_pixels(widest)) if widest else None
+    return PICTURE_TOO_SMALL.format(_pixels(*widest)) if any(widest) else None
 
 
-def _pixels_across_if_all_too_small(data: bytes) -> int | None:
+def _pixels_across_if_all_too_small(data: bytes) -> Iterator[int]:
     import pypdfium2
 
     widest = 0
     for number, page in enumerate(pypdfium2.PdfDocument(data), 1):
         [(width, sharpness)] = _widths_and_sharpness(data, number)
         if not sharpness or _staff_spacing_in_pixels(page, width, sharpness) >= SMALLEST_READABLE_INTERLINE:
-            return None
+            return
         widest = max(widest, round(width * sharpness))
-    return widest
+    yield widest
 
 
 def _staff_spacing_in_pixels(page, width: float, sharpness: float) -> float:
@@ -819,7 +921,7 @@ def _staff_spacing_in_pixels(page, width: float, sharpness: float) -> float:
     from kit import notetool
 
     height = page.get_height()
-    if notetool.PAGE_WIDTH ** 2 * height / width > MOST_DRAWN_PIXELS:
+    if pixels_at(page, notetool.PAGE_WIDTH) > MOST_DRAWN_PIXELS:
         return math.inf
     picture = page.render(scale=notetool.PAGE_WIDTH / width, grayscale=True).to_numpy()
     if traced := notetool.staff_spacing(numpy.squeeze(picture), notetool.PAGE_WIDTH // 4):
@@ -842,8 +944,9 @@ def _read_with_every_setting(data: bytes, audiveris: str, raw, pages: int, scan:
         raise ReadError("Reading this PDF took too long" if timed_out else NOTHING_READ, passes, lasting=found_nothing)
     counts = [_pitched_notes(reading[0]) for reading in readings]
     complete = [reading for reading, count in zip(readings, counts) if count >= MIN_NOTES * max(counts)]
-    musicxml, skipped, _ = min(complete, key=lambda reading: (len(reading[1]), len(reading[2])))
-    return PdfReading(repaired(musicxml), pages, scan, skipped, passes)
+    musicxml, skipped, _, systems = min(complete, key=lambda reading: (len(reading[1]), len(reading[2])))
+    printed = printed_numbers.numbers_beside(data, systems, deadline - time.monotonic())
+    return PdfReading(numbered_as_printed(repaired(musicxml), printed), pages, scan, skipped, passes)
 
 
 def repaired(musicxml: bytes) -> bytes:
@@ -957,7 +1060,7 @@ def _read(data: bytes, audiveris: str, setting: int, leland: bool, deadline: flo
         return record, None
     try:
         musicxml = clean(read.mxl)
-        return record, (musicxml, read.skipped, _problem_spots(musicxml, timing=False)[0])
+        return record, (musicxml, read.skipped, _problem_spots(musicxml, timing=False)[0], read.systems)
     except (ScoreError, verovio_workers.VerovioFailed, zipfile.BadZipFile, ET.ParseError) as error:
         record["outcome"] = f"unusable output ({type(error).__name__})"
         return record, None
@@ -987,9 +1090,21 @@ def audiveris_read(data: bytes, audiveris: str, setting: int, leland: bool, dead
         if not scores:
             facts["outcome"] = "no music"
             return RawReading(None, [], facts)
-        skipped = sorted({int(page) for page in re.findall(r"Sheet \S+#(\d+) flagged as invalid", run_.output)})
         facts["movements"] = len(scores)
-        return RawReading(join_movements([score.read_bytes() for score in scores]), skipped, facts)
+        movements = [score.read_bytes() for score in scores]
+        exported = {page for movement in movements for page in printed_numbers.pages_of(_archived_score(movement))}
+        skipped = [page for page in range(1, len(open_pdf(data).pages) + 1) if page not in exported]
+        return RawReading(join_movements(movements), skipped, facts, _systems(movements, facts))
+
+
+def _systems(movements: list[bytes], facts: dict) -> list[printed_numbers.System]:
+    interlines = {page: statistics.median(found) for page, found in facts["interlines"].items()}
+    widths = {page: int(size.split("x")[0]) for page, size in enumerate(facts["images"], 1)}
+    systems, bars_before = [], 0
+    for movement in map(_archived_score, movements):
+        systems += printed_numbers.systems_of(movement, interlines, widths, bars_before)
+        bars_before += len(_longest_part(movement))
+    return systems
 
 
 def _movement_number(score: Path) -> int:
@@ -1022,6 +1137,8 @@ def _append_movement(joined: ET.Element, movement: ET.Element) -> None:
     offset = max(_bar_number(bar) for bar in bars_before) + 1 - min(_bar_number(bar) for bar in bars_beside)
     for bar in movement.iter("measure"):
         _shift_number(bar, offset)
+    for layout in movement.findall("part/measure[1]/print"):
+        layout.set("new-page", "yes")
     unmatched = list(parts)
     silent = list(parts)
     for part in movement.findall("part"):
@@ -1034,7 +1151,7 @@ def _append_movement(joined: ET.Element, movement: ET.Element) -> None:
             silent = [other for other in silent if other is not target]
         target.extend(part.findall("measure"))
     for part in silent:
-        part.extend(_silent_bar(bar, *state) for bar, state in zip(bars_beside, _in_force(bars_beside)))
+        part.extend(silent_bar(bar, *state) for bar, state in zip(bars_beside, in_force(bars_beside)))
 
 
 def _longest_part(score: ET.Element) -> list[ET.Element]:
@@ -1055,38 +1172,10 @@ def _new_part(joined: ET.Element, movement: ET.Element, part: ET.Element, bars_b
     named = next(entry for entry in movement.iter("score-part") if entry.get("id") == part.get("id"))
     ET.SubElement(listed, "part-name").text = named.findtext("part-name")
     added = ET.SubElement(joined, "part", id=part_id)
-    added.extend(_silent_bar(bar, *state) for bar, state in zip(bars_before, _in_force(bars_before)))
+    added.extend(silent_bar(bar, *state) for bar, state in zip(bars_before, in_force(bars_before)))
     added.find("measure/attributes").extend(
         copy.deepcopy(element) for element in part.findall("measure[1]/attributes/*") if element.tag in ("staves", "clef"))
     return added
-
-
-def _in_force(bars: list[ET.Element], divisions: int | None = None) -> list[tuple[int | None, tuple[int, int] | None]]:
-    states, meter = [], None
-    for bar in bars:
-        divisions = int(bar.findtext("attributes/divisions") or divisions or 0) or None
-        meter = musicxml_meter(bar.find("attributes/time")) or meter
-        states.append((divisions, meter))
-    return states
-
-
-def _silent_bar(beside: ET.Element, divisions: int | None, meter: tuple[int, int] | None) -> ET.Element:
-    bar = ET.Element("measure", number=beside.get("number"))
-    attributes = ET.SubElement(bar, "attributes")
-    attributes.extend(copy.deepcopy(element) for element in beside.findall("attributes/*") if element.tag in ("divisions", "key", "time"))
-    rest = ET.SubElement(bar, "note")
-    ET.SubElement(rest, "rest", measure="yes")
-    length = bar_length(*meter) * divisions if divisions and meter else None
-    ET.SubElement(rest, "duration").text = str(length if length is not None and length.denominator == 1 else _bar_length(beside))
-    return bar
-
-
-def _bar_length(bar: ET.Element) -> int:
-    position = longest = 0
-    for element in bar:
-        position += _advance(element)
-        longest = max(longest, position)
-    return longest
 
 
 @dataclass
@@ -1094,6 +1183,7 @@ class RawReading:
     mxl: bytes | None
     skipped: list[int]
     facts: dict
+    systems: list[printed_numbers.System] = field(default_factory=list)
 
 
 @dataclass
@@ -1181,11 +1271,8 @@ def clean(mxl: bytes) -> bytes:
     root = _archived_score(mxl)
     _drop_noteless_parts(root)
     _name_default_parts(root)
-    _fill_absent_bars(root)
-    for note in root.iter("note"):
-        if note.find("chord") is not None:
-            for beam in note.findall("beam"):
-                note.remove(beam)
+    _fill_bars_the_reader_left_out(root)
+    beam_chords_once(list(root.iter("measure")))
     if root.find(".//barline/repeat") is None:
         for measure in root.iter("measure"):
             for barline in measure.findall("barline"):
@@ -1195,21 +1282,12 @@ def clean(mxl: bytes) -> bytes:
                 if endings and len(barline) == 0:
                     measure.remove(barline)
     for part in root.iter("part"):
-        _one_division(part)
-        _drop_restated_keys(part)
-        open_lines, unclosed = {}, []
-        for measure in part.iter("measure"):
-            for direction in _octave_shifts_in_time_order(measure):
-                shift = direction.find("direction-type/octave-shift")
-                number = shift.get("number", "1")
-                if shift.get("type") == "stop":
-                    open_lines.pop(number, None)
-                elif shift.get("type") != "continue":
-                    if number in open_lines:
-                        unclosed.append(open_lines[number])
-                    open_lines[number] = (measure, direction)
-        for measure, direction in unclosed + list(open_lines.values()):
-            measure.remove(direction)
+        one_division(part)
+        _drop_restated_signs(part)
+        bars = part.findall("measure")
+        for bar in bars:
+            _put_octave_shifts_in_time_order(bar)
+        drop_open_octave_lines(bars)
     _share_numbers_of_split_bars(root)
     _drop_fingering(root)
     _drop_right_hand_fingering(root)
@@ -1218,69 +1296,22 @@ def clean(mxl: bytes) -> bytes:
     return ET.tostring(root, encoding="utf-8", xml_declaration=True)
 
 
-def _fill_absent_bars(root: ET.Element) -> None:
+def _fill_bars_the_reader_left_out(root: ET.Element) -> None:
     parts = root.findall("part")
     for part in parts:
         others = [other for other in parts if other is not part]
         if not others:
             return
-        held = set.intersection(*({bar.get("number") for bar in other.findall("measure")} for other in others))
-        beside = [bar for bar in others[0].findall("measure") if bar.get("number") in held]
-        bars = part.findall("measure")
-        own = {bar.get("number"): bar for bar in bars}
-        if (len(own) < len(bars) or not held - own.keys() or not _same_columns(own, others)
-                or [bar.get("number") for bar in bars] != [bar.get("number") for bar in beside if bar.get("number") in own]):
-            continue
-        filled = []
-        unit = _opening_divisions(part)
-        reference = others[0].findall("measure")
-        for bar, (beside_unit, meter) in zip(reference, _in_force(reference, _opening_divisions(others[0]))):
-            if bar.get("number") in own:
-                filled.append(own[bar.get("number")])
-                unit = int(filled[-1].findtext("attributes/divisions") or unit or 0) or None
-            elif bar.get("number") in held:
-                if unit is None or beside_unit is None:
-                    break
-                filled.append(_silent_bar_in_unit(bar, unit, beside_unit, meter, None if filled else part.find("measure/attributes/clef")))
-        else:
-            for bar in bars:
-                part.remove(bar)
-            part.extend(filled)
-
-
-def _silent_bar_in_unit(beside: ET.Element, unit: int, beside_unit: int, meter: tuple[int, int] | None,
-                        clef: ET.Element | None) -> ET.Element:
-    bar = _silent_bar(beside, beside_unit, meter)
-    bar.find("note/duration").text = str(int(bar.findtext("note/duration")) * unit // beside_unit)
-    attributes = bar.find("attributes")
-    for divisions in attributes.findall("divisions"):
-        attributes.remove(divisions)
-    attributes.insert(0, ET.Element("divisions"))
-    attributes[0].text = str(unit)
-    if clef is not None:
-        attributes.append(copy.deepcopy(clef))
-    return bar
+        numbers = {tuple(bar.get("number") for bar in other.findall("measure")) for other in others}
+        own = {bar.get("number"): bar for bar in part.findall("measure")}
+        if len(numbers) == 1 and set(*numbers) - own.keys() and opening_divisions(part) and opening_divisions(others[0]) and _same_columns(own, others):
+            fill_from(part, others[0])
 
 
 def _same_columns(own: dict[str, ET.Element], others: list[ET.Element]) -> bool:
     pairs = [(float(own[bar.get("number")].get("width")), float(bar.get("width"))) for other in others for bar in other.findall("measure")
              if bar.get("number") in own and bar.get("width") and own[bar.get("number")].get("width")]
     return bool(pairs) and all(abs(width - other) <= SAME_BAR_WIDTH * other for width, other in pairs)
-
-
-def _opening_divisions(part: ET.Element) -> int | None:
-    opening = []
-    for bar in part.findall("measure"):
-        if bar.find("attributes/divisions") is not None:
-            break
-        opening.append(bar)
-    if not opening:
-        return int(part.findtext("measure/attributes/divisions"))
-    units = {Fraction(note.findtext("duration")) / NOTE_TYPE_LENGTH[note.findtext("type")]
-             for bar in opening for note in bar.iter("note")
-             if note.findtext("type") in NOTE_TYPE_LENGTH and note.findtext("duration") and note.find("dot") is None
-             and note.find("time-modification") is None and note.find("grace") is None}
-    return int(units.pop()) if len(units) == 1 and next(iter(units)).denominator == 1 else None
 
 
 def _drop_noteless_parts(root: ET.Element) -> None:
@@ -1291,6 +1322,8 @@ def _drop_noteless_parts(root: ET.Element) -> None:
     for part in noteless:
         root.remove(part)
         part_list.remove(part_list.find(f"score-part[@id='{part.get('id')}']"))
+    for numbering in root.find("part").iter("measure-numbering"):
+        numbering.text = "system"
 
 
 def _name_default_parts(root: ET.Element) -> None:
@@ -1353,17 +1386,18 @@ def _right_hand(text: str) -> bool:
     return bool(_RIGHT_HAND.match(text)) and (text == "p" or not _DYNAMIC.match(text))
 
 
-def _share_numbers_of_split_bars(root: ET.Element) -> None:
+def _share_numbers_of_split_bars(root: ET.Element, unnumbered_lines: set[int] = frozenset()) -> None:
     parts = root.findall("part")
     divisions = [int(part.findtext("measure/attributes/divisions") or 1) for part in parts]
-    shift, full, before = 0, None, None
-    for bars in zip(*(part.findall("measure") for part in parts)):
+    shift, full, before, pickup = 0, None, None, None
+    for position, bars in enumerate(zip(*(part.findall("measure") for part in parts))):
         full = _full_bar(bars[0]) or full
-        length = max(Fraction(_bar_length(bar), each) for bar, each in zip(bars, divisions))
+        length = max(Fraction(bar_extent(bar), each) for bar, each in zip(bars, divisions))
         if shift:
             for bar in bars:
                 _shift_number(bar, -shift)
-        if before is not None and _second_half(before, (bars, length, full)):
+        pickup = length if position == 0 else pickup
+        if before is not None and _second_half(before, (bars, length, full), position in unnumbered_lines and length == pickup):
             for bar in bars:
                 bar.set("number", "X" + before[0][0].get("number"))
                 bar.set("implicit", "yes")
@@ -1379,7 +1413,8 @@ def number_packed_pickup(score: bytes) -> bytes | None:
     root = ET.fromstring(score)
     parts = root.findall("part")
     opening = list(zip(*(part.findall("measure") for part in parts)))[:3]
-    if len(opening) < 3 or opening[0][0].get("number") != "1" or opening[0][0].get("implicit") == "yes":
+    if (len(opening) < 3 or opening[0][0].get("number") != "1" or opening[0][0].get("implicit") == "yes"
+            or has_fact(root, NUMBERED_AS_PRINTED)):
         return None
     divisions = [int(part.findtext("measure/attributes/divisions") or 1) for part in parts]
     missing, full = [], None
@@ -1387,10 +1422,11 @@ def number_packed_pickup(score: bytes) -> bytes | None:
         full = _full_bar(bars[0]) or full
         if full is None:
             return None
-        missing.append(full - max(Fraction(_bar_length(bar), each) for bar, each in zip(bars, divisions)))
+        missing.append(full - max(Fraction(bar_extent(bar), each) for bar, each in zip(bars, divisions)))
     short_then_full = TOLERANCE < missing[0] < full and all(abs(length) <= TOLERANCE for length in missing[1:])
-    spread, *next_spreads = map(_notes_spread, opening)
-    if not short_then_full or not SAME_TIME_APART < spread < PICKUP_SPREAD * min(next_spreads):
+    room = _notes_spread if _notes_spread(opening[0]) > SAME_TIME_APART else _room_from_first_note_or_rest
+    taken, *next_taken = map(room, opening)
+    if not short_then_full or not 0 < taken < PICKUP_SPREAD * min(next_taken):
         return None
     for part in parts:
         for bar in part.findall("measure"):
@@ -1399,9 +1435,36 @@ def number_packed_pickup(score: bytes) -> bytes | None:
     return with_fact(ET.tostring(root), ASSUMED_PICKUP)
 
 
+def numbered_as_printed(score: bytes, printed: dict[int, int]) -> bytes:
+    root = ET.fromstring(score)
+    parts = [part.findall("measure") for part in root.findall("part")]
+    if len({len(bars) for bars in parts}) > 1:
+        return score
+    lines = [bar for bar, measure in enumerate(parts[0]) if bar and printed_numbers.starts_a_line(measure)]
+    counted = [bar.get("number") for bar in parts[0]]
+    _share_numbers_of_split_bars(root, set(lines) - set(printed))
+    opening = [bars[0] for bars in parts]
+    full = _full_bar(opening[0])
+    length = max(Fraction(bar_extent(bar), int(bar.findtext("attributes/divisions") or 1)) for bar in opening)
+    silent = {position for position, bars in enumerate(zip(*parts)) if all(bar.find("note/pitch") is None for bar in bars)}
+    shared = [bar.get("number") for bar in parts[0]]
+    names = printed_numbers.as_printed(shared, printed, lines[0] if lines else len(shared), full is not None and length < full, silent)
+    if names is None:
+        return score if shared == counted else ET.tostring(root, encoding="utf-8", xml_declaration=True)
+    for bars in parts:
+        for bar, name in zip(bars, names):
+            bar.set("number", name)
+        if names[0] == "0":
+            bars[0].set("implicit", "yes")
+    return with_fact(ET.tostring(root), NUMBERED_AS_PRINTED)
+
+
 def with_fact(score: bytes, fact: str) -> bytes:
     root = ET.fromstring(score)
     identification = root.find("identification")
+    if identification is None:
+        identification = ET.Element("identification")
+        root.insert(list(root).index(root.find("part-list")), identification)
     details = identification.find("miscellaneous")
     if details is None:
         details = ET.SubElement(identification, "miscellaneous")
@@ -1423,13 +1486,22 @@ def has_fact(root: ET.Element, fact: str) -> bool:
     return root.find(f"identification/miscellaneous/miscellaneous-field[@name='{fact}']") is not None
 
 
+def _places(bars: tuple[ET.Element, ...], kind: str) -> list[float]:
+    return [float(note.get("default-x")) for bar in bars for note in bar.findall("note")
+            if note.find(kind) is not None and note.find("grace") is None and note.get("default-x")]
+
+
 def _notes_spread(bars: tuple[ET.Element, ...]) -> float:
-    places = [float(note.get("default-x")) for bar in bars for note in bar.findall("note")
-              if note.find("pitch") is not None and note.find("grace") is None and note.get("default-x")]
+    places = _places(bars, "pitch")
     return max(places) - min(places) if places else 0
 
 
-def _second_half(before: tuple, after: tuple) -> bool:
+def _room_from_first_note_or_rest(bars: tuple[ET.Element, ...]) -> float:
+    notes = _places(bars, "pitch")
+    return max(float(bar.get("width") or 0) for bar in bars) - min(notes + _places(bars, "rest")) if notes else 0
+
+
+def _second_half(before: tuple, after: tuple, turns_the_line: bool) -> bool:
     bars, length, full = before
     later_bars, later_length, later_full = after
     label, later_label = bars[0].get("number", ""), later_bars[0].get("number", "")
@@ -1439,70 +1511,66 @@ def _second_half(before: tuple, after: tuple) -> bool:
             and length + later_length == full
             and label.isdigit() and label != "0" and later_label.isdigit() and later_label != label
             and later_bars[0].get("implicit") != "yes"
-            and any(barline.find("repeat") is not None or barline.findtext("bar-style") in DOUBLE_BARS for barline in barlines))
+            and (turns_the_line
+                 or any(barline.find("repeat") is not None or barline.findtext("bar-style") in DOUBLE_BARS for barline in barlines)))
 
 
-def _octave_shifts_in_time_order(measure: ET.Element) -> list[ET.Element]:
-    timed, cursor = [], 0
-    for element in list(measure):
+def _put_octave_shifts_in_time_order(measure: ET.Element) -> None:
+    signs, time = [], 0
+    for element in measure:
         if element.tag == "direction" and element.find("direction-type/octave-shift") is not None:
-            timed.append((cursor, len(timed), element))
-            measure.remove(element)
-        else:
-            cursor += _advance(element)
-    timed.sort(key=lambda item: item[:2])
-    cursor, position, ordered = 0, 0, []
-    for offset, _, direction in timed:
-        while position < len(measure) and (cursor < offset or measure[position].tag in ("attributes", "print")):
-            cursor += _advance(measure[position])
-            position += 1
-        measure.insert(position, direction)
-        position += 1
-        ordered.append(direction)
-    return ordered
+            signs.append((time, element))
+        time += advance(element)
+    put_at_their_times(measure, signs)
 
 
-def _advance(element: ET.Element) -> int:
-    if element.tag == "backup":
-        return -int(element.findtext("duration"))
-    if element.tag == "forward":
-        return int(element.findtext("duration"))
-    if element.tag == "note" and element.find("chord") is None and element.find("grace") is None:
-        return int(element.findtext("duration") or 0)
-    return 0
+def put_at_their_times(measure: ET.Element, marks: list[tuple[int, ET.Element]]) -> None:
+    others, places, time = [element for element in measure if all(element is not mark for _, mark in marks)], defaultdict(list), 0
+    for place, element in enumerate(others):
+        if element.tag not in ("attributes", "print") and element.find("chord") is None:
+            places[time].append(place)
+        time += advance(element)
+    places[time].append(len(others))
+    before, latest = defaultdict(list), defaultdict(int)
+    for time, mark in sorted(marks, key=lambda timed: timed[0]):
+        line = mark.tag, mark.findtext("staff", "1"), next((shift.get("number", "1") for shift in mark.iter("octave-shift")), None)
+        here = places[min((moment for moment in places if moment >= time), default=max(places))]
+        latest[line] = next((place for place in here if place >= latest[line]), here[-1])
+        before[latest[line]].append(mark)
+    measure[:] = [element for place in range(len(others) + 1) for element in (*before[place], *others[place:place + 1])]
 
 
-def _drop_restated_keys(part: ET.Element) -> None:
-    whole, per_staff = None, {}
-    for measure in part.iter("measure"):
-        for attributes in measure.findall("attributes"):
-            for key in attributes.findall("key"):
-                state = [(child.tag, child.text) for child in key]
-                staff = key.get("number")
-                if staff is None:
-                    restated = whole == state and all(other == state for other in per_staff.values())
-                    whole, per_staff = state, {number: state for number in per_staff}
-                else:
-                    restated = per_staff.get(staff, whole) == state
-                    per_staff[staff] = state
-                if restated:
-                    attributes.remove(key)
-            if len(attributes) == 0:
-                measure.remove(attributes)
+def _drop_restated_signs(part: ET.Element) -> None:
+    for tag in ("key", "clef", "time"):
+        whole, per_staff = None, {}
+        for measure in part.iter("measure"):
+            for attributes in attributes_in_time_order(measure):
+                for sign in attributes.findall(tag):
+                    state = _meaning(sign)
+                    staff = sign.get("number", "1" if tag == "clef" else None)
+                    if staff is None:
+                        restated = whole == state and all(other == state for other in per_staff.values())
+                        whole, per_staff = state, {number: state for number in per_staff}
+                    else:
+                        restated = per_staff.get(staff, whole) == state
+                        per_staff[staff] = state
+                    if restated and (tag != "time" or sign.get("id", "").startswith(CARRIED_TIME)):
+                        attributes.remove(sign)
+                if len(attributes) == 0:
+                    measure.remove(attributes)
 
 
-def _one_division(part: ET.Element) -> None:
-    changes = part.findall("measure/attributes/divisions")
-    values = {int(element.text) for element in changes}
-    if len(values) < 2:
-        return
-    common = math.lcm(*values)
-    current = int(changes[0].text)
-    for measure in part.iter("measure"):
-        for element in measure:
-            divisions = element.find("divisions") if element.tag == "attributes" else None
-            if divisions is not None:
-                current = int(divisions.text)
-                divisions.text = str(common)
-            for duration in element.findall("duration"):
-                duration.text = str(round(float(duration.text) * common / current))
+def attributes_in_time_order(measure: ET.Element) -> list[ET.Element]:
+    found, time = [], 0
+    for element in measure:
+        if element.tag == "attributes":
+            found.append((time, element))
+        time += advance(element)
+    return [attributes for _, attributes in sorted(found, key=lambda timed: timed[0])]
+
+
+def _meaning(sign: ET.Element, ignored: tuple = ("number", "id")) -> tuple:
+    return (sign.tag, (sign.text or "").strip(), sorted((name, value) for name, value in sign.attrib.items() if name not in ignored),
+            [_meaning(child, ()) for child in sign])
+
+

@@ -32,9 +32,15 @@ def test_a_bass_clef_string_part_is_named_by_its_part_and_offered_tenor_clef():
 
 
 def test_a_run_above_the_treble_staff_is_offered_an_octave_sign_not_a_clef():
+    ballade = ROOT / "tests/data/chopin_ballade_op23_pdmx.mxl"
+    text = ledger_text(ballade, 155, 165)
+    assert "Bars 160–162, right hand: notes sit high above the treble staff; many editions write them an octave lower under an 8va sign here." in text
+
+
+def test_notes_printed_under_an_octave_line_are_judged_where_they_are_written():
     nocturne = ROOT / "tests/data/chopin_nocturne_op9_no2.mxl"
-    text = ledger_text(nocturne, 28, 36)
-    assert "Bars 31–35, right hand: notes sit high above the treble staff; many editions write them an octave lower under an 8va sign here." in text
+    assert "<octave " in load_toolkit(nocturne.read_bytes()).getMEI()
+    assert ledger_text(nocturne, 28, 36) == ""
 
 
 def test_transposing_parts_are_judged_by_their_written_notes():

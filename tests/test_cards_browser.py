@@ -297,6 +297,16 @@ def test_analysis_card_opens_links_through_openai_when_it_is_there(page, server)
     assert opened(page) == []
 
 
+def test_a_clean_copy_s_picture_opens_the_page_without_shading(page, server):
+    card = open_card(page, server, "card.html")
+    result = links(server, caption="Clean copy of the whole score", page_url=f"{base(server)}/plain.png", shaded_bars=[3])
+    deliver(page, result)
+    expect(card.locator("#page")).to_have_attribute("src", result["image_url"])
+    card.locator("#open-page").click()
+    page.wait_for_function("received.some((m) => m.method === 'ui/open-link')")
+    assert opened(page) == [result["page_url"]]
+
+
 def test_analysis_card_hides_downloads_it_has_no_url_for(page, server):
     card = open_card(page, server, "card.html")
     deliver(page, links(server, musicxml_url=None, worksheet_url=None, romantext_url=None))
@@ -482,6 +492,46 @@ def test_analysis_card_opens_the_box_with_a_question_for_a_returning_user(page, 
     expect(card.locator("#suggest-status")).to_have_text("Sent. Thank you; we read every message.")
     deliver(page, links(server), {"ask_for_feedback": True})
     expect(card.locator("#suggest-form")).to_be_hidden()
+
+
+DRAWN = {"drawn": {"drawn_on": "2026-12-19", "analysis": "a1b2c3d4", "proof": "0123456789abcdef"}}
+
+
+def test_analysis_card_in_claude_sends_the_code_the_browser_keeps_from_chat_to_chat(page, server):
+    codes = []
+    for _ in range(2):
+        open_card(page, server, "card.html")
+        deliver(page, links(server), DRAWN)
+        deliver(page, links(server), DRAWN)
+        first_sent(page, "tools/call")
+        call, = sent(page, "tools/call")
+        assert call["params"]["name"] == "recognise_browser"
+        assert call["params"]["arguments"] == {"browser": call["params"]["arguments"]["browser"], **DRAWN["drawn"]}
+        codes.append(call["params"]["arguments"]["browser"])
+    assert re.fullmatch(r"[0-9a-f]{32}", codes[0]) and codes[0] == codes[1]
+    card = open_card(page, server, "upload-card.html")
+    assert card.locator("body").evaluate("() => device()") == codes[0]
+
+
+def test_analysis_card_in_claude_asks_a_returning_user_and_says_when_they_answered(page, server):
+    card = open_card(page, server, "card.html")
+    page.evaluate("replies['tools/call'] = { result: { structuredContent: { ask_for_feedback: true } } }")
+    deliver(page, links(server), DRAWN)
+    card.get_by_label("You've used Sheet Music Analysis before.").fill("Louder bass")
+    card.get_by_role("button", name="Send", exact=True).click()
+    expect(card.locator("#suggest-status")).to_have_text("Sent. Thank you; we read every message.")
+    page.wait_for_function("received.filter((m) => m.method === 'tools/call').length === 3")
+    seen, suggestion, answer = [call["params"] for call in sent(page, "tools/call")]
+    assert suggestion == {"name": "send_suggestion", "arguments": {"text": "Louder bass"}}
+    assert answer == {"name": "recognise_browser", "arguments": {**seen["arguments"], "answered": True}}
+
+
+def test_analysis_card_without_a_browser_memory_shows_the_analysis_and_sends_no_code(page, server):
+    page.add_init_script("Object.defineProperty(window, 'localStorage', { get() { throw new Error('blocked'); } })")
+    card = open_card(page, server, "card.html")
+    deliver(page, links(server), DRAWN)
+    expect(card.get_by_role("button", name="Download PDF")).to_be_visible()
+    assert not sent(page, "tools/call")
 
 
 def test_analysis_card_cancel_closes_the_suggestion_form(page, server):

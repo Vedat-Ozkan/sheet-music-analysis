@@ -253,9 +253,9 @@ def with_pickup(meters: list[Meter], notes: list[Played]) -> tuple[list[Meter], 
         if shift in weights:
             weights[shift] += float(min(n.end - n.start, length))
     best = max(weights, key=weights.get)
-    if best == 0:
-        return meters, False
     clear = all(weights[best] >= CLEAR_PICKUP * other for shift, other in weights.items() if shift != best)
+    if best == 0:
+        return meters, not clear
     on_a_strong_beat = first.count % 2 == 0 and best * 2 == length
     if not clear or on_a_strong_beat:
         return meters, True

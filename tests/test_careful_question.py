@@ -171,7 +171,7 @@ def test_a_careful_reading_gives_no_steps_when_no_draft_is_left(server, monkeypa
     reading = reading_id(read())
     monkeypatch.setitem(app.DAILY_LIMITS, "draft", 0)
     refused = as_person("ann", "careful_reading", score_id=reading)
-    assert refused.is_error and text_of(refused) == app.LIMIT_MESSAGE
+    assert refused.is_error and text_of(refused) == app.with_reset(app.LIMIT_MESSAGE)
     assert not list(server.folder.glob("scores/careful-*")) and not list(server.folder.glob("usage/*.json"))
 
 

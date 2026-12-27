@@ -8,7 +8,7 @@ import pytest
 from engine import check_analysis, correct, draft, ledger
 from engine.performance import marked_index, perform
 from engine.read_pdf import clean
-from engine.render import load_toolkit
+from engine.render import load_toolkit, musicxml_text
 from engine.score import ScoreIndex
 
 DATA = Path(__file__).parent / "data"
@@ -48,10 +48,9 @@ UNISON_BAR = note("C", 5, 4, 1, "start") + "<backup><duration>4</duration></back
 UNISON_NEXT = note("C", 5, 4, 1, "stop") + "<backup><duration>4</duration></backup>" + note("C", 5, 4, 2, "stop")
 
 
-def test_two_voices_tied_on_one_pitch_each_keep_their_tie_when_played():
+def test_two_voices_tied_on_one_pitch_sound_once_through_both_bars():
     notes, _, _ = perform(marked_index(score(UNISON_BAR, UNISON_NEXT)))
-    assert len(notes) == 2
-    assert notes[0].end == notes[1].end
+    assert [(note.start, note.end) for note in notes] == [(0, 4000)]
 
 
 def tie_starts_in_first_bar(data: bytes) -> int:
@@ -80,13 +79,35 @@ def shift(kind: str) -> str:
     return f'<direction><direction-type><octave-shift type="{kind}" size="8" number="1"/></direction-type></direction>'
 
 
-def test_an_octave_line_that_continues_keeps_its_start():
-    data = score(shift("down") + note("C", 4, 4), shift("continue") + note("C", 4, 4), shift("stop") + note("C", 4, 4))
+def cleaned(data: bytes) -> ET.Element:
     archive = io.BytesIO()
     with zipfile.ZipFile(archive, "w") as file:
         file.writestr("score.xml", data)
-    kinds = [mark.get("type") for mark in ET.fromstring(clean(archive.getvalue())).iter("octave-shift")]
-    assert kinds == ["down", "continue", "stop"]
+    return ET.fromstring(clean(archive.getvalue()))
+
+
+def test_an_octave_line_that_continues_keeps_its_start():
+    data = score(shift("down") + note("C", 4, 4), shift("continue") + note("C", 4, 4), shift("stop") + note("C", 4, 4))
+    assert [mark.get("type") for mark in cleaned(data).iter("octave-shift")] == ["down", "continue", "stop"]
+
+
+@pytest.mark.parametrize("name, bar, expected", [
+    ("local/ravel-oiseaux-tristes-scan-verovio-crashed-beam-setting0.mxl", "14", [("down", 12, 1), ("stop", 144, 1)]),
+    ("octave_lines/medtner-op35-4-bars-52-54-scan-reading.musicxml", "54", [("stop", 18, 2)]),
+])
+def test_octave_signs_of_a_reading_stand_as_early_in_the_file_as_their_moment_allows(name, bar, expected):
+    measure = next(measure for measure in cleaned(musicxml_text((DATA / name).read_bytes()).encode()).iter("measure")
+                   if measure.get("number") == bar and measure.find("direction/direction-type/octave-shift") is not None)
+    signs, time, voice = [], 0, 1
+    for element in measure:
+        length = int(element.findtext("duration") or 0)
+        if element.find("direction-type/octave-shift") is not None:
+            signs.append((element.find("direction-type/octave-shift").get("type"), time, voice))
+        elif element.tag == "backup":
+            time, voice = time - length, voice + 1
+        elif element.tag == "forward" or element.tag == "note" and element.find("chord") is None and element.find("grace") is None:
+            time += length
+    assert signs == expected
 
 
 @pytest.fixture

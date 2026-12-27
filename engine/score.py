@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import itertools
 import math
 import re
 import xml.etree.ElementTree as ET
@@ -11,18 +12,20 @@ from engine.errors import UserError
 
 MEI = "{http://www.music-encoding.org/ns/mei}"
 XML_ID = "{http://www.w3.org/XML/1998/namespace}id"
-ACCIDENTALS = {"f": "b", "s": "#", "ff": "bb", "ss": "##", "x": "##", "n": ""}
+ALTERATIONS = {"ff": -2, "f": -1, "nf": -1, "n": 0, "s": 1, "ns": 1, "ss": 2, "x": 2}
 CONTAINERS = {"beam", "tuplet", "bTrem", "fTrem", "graceGrp"}
 LETTERS = "CDEFGAB"
 SEMITONES = (0, 2, 4, 5, 7, 9, 11)
 STEPS = dict(zip(LETTERS, SEMITONES))
 SIGN_ALTERATION = {"#": 1, "♯": 1, "b": -1, "♭": -1, "-": -1}
-PITCH = re.compile(r"[A-G](?:##?|bb?)?[0-9]")
+PITCH = re.compile(r"([A-G])(##?|bb?)?(-1|[0-9])")
 TOLERANCE = Fraction(1, 96)
 CHORD_SYMBOL = re.compile(r"[A-G]|N\.?C\.?$")
 BEAT_DENOMINATOR = 96
+FARTHEST_ON_A_PAGE = 200_000
 POSITION_DENOMINATOR = 960
-GUESSED_TIME = "guessed-time"
+GUESSED_TIME, CARRIED_TIME = "guessed-time", "carried-time"
+METRE_OF_THE_SCORE = "metre-of-the-score:"
 
 
 class PositionError(UserError):
@@ -44,17 +47,8 @@ class Event:
     segment: str = ""
     attack: str = ""
     slashed: bool = False
-
-SLOWEST_TEMPO, FASTEST_TEMPO = 10, 1000
-TEMPO_RANGE = f"from {SLOWEST_TEMPO} to {FASTEST_TEMPO}"
-
-
-def playable_tempo(text: str) -> bool:
-    try:
-        return SLOWEST_TEMPO <= float(text) <= FASTEST_TEMPO
-    except ValueError:
-        return False
-
+    written: str = ""
+    printed: bool = True
 
 @dataclass
 class Mark:
@@ -90,6 +84,7 @@ class Measure:
     segments: list[Segment] = field(default_factory=list)
     marks: list[Mark] = field(default_factory=list)
     chord_symbols: list[tuple[Fraction, str]] = field(default_factory=list)
+    closing: int = 0
 
     def __post_init__(self) -> None:
         if not self.segments:
@@ -112,12 +107,22 @@ class Measure:
         return self.declared_length if self.declared_length is not None else self.content_length
 
     @property
+    def sounding_length(self) -> Fraction:
+        length = self.length
+        starts_past_the_end = any(event.onset >= length for event in self.events)
+        return self.content_length if starts_past_the_end else length
+
+    @property
     def is_short(self) -> bool:
         return self.full_length is not None and 0 < self.content_length < self.full_length - TOLERANCE
 
     @property
     def is_pickup(self) -> bool:
         return self.index == 1 and self.number == 0
+
+    @property
+    def is_upbeat(self) -> bool:
+        return self.is_pickup or (self.index == 1 and self.is_short)
 
     @property
     def pickup_padding(self) -> Fraction:
@@ -128,12 +133,13 @@ class Measure:
 
     def offset_of(self, beat: float) -> Fraction:
         offset = (Fraction(beat).limit_denominator(BEAT_DENOMINATOR) - 1) * self.beat_length
-        if round(beat, 2) == beat:
+        if round(beat, 2) == beat and not any(event.onset == offset for event in self.events):
             nearest = min((event.onset for event in self.events), key=lambda onset: abs(onset - offset), default=offset)
             if abs(nearest - offset) <= self.beat_length / 200:
                 offset = nearest
-        if offset < 0 or (self.length and offset >= self.length):
-            beats = float(self.length / self.beat_length)
+        sounding_length = self.sounding_length
+        if offset < 0 or (sounding_length and offset >= sounding_length):
+            beats = float(sounding_length / self.beat_length)
             raise PositionError(f"Measure {self.name} has no beat {beat}; its beats run from 1 up to {1 + beats:g}")
         return offset
 
@@ -160,9 +166,10 @@ def alteration(signs: str) -> int:
 
 
 def spelled(pitch: str) -> tuple[str, int, int]:
-    if not PITCH.fullmatch(pitch):
+    if not (found := PITCH.fullmatch(pitch)):
         raise ValueError(f"{pitch!r} is not a pitch")
-    return pitch[0], int(pitch[-1]), alteration(pitch[1:-1])
+    letter, signs, octave = found.groups(default="")
+    return letter, int(octave), alteration(signs)
 
 
 def midi(pitch: str) -> int:
@@ -176,13 +183,14 @@ def pitch_class(name: str) -> int:
 
 KEY_LETTER = re.compile(r"(?P<letter>[A-Ga-g])(?P<signs>[#♯]{0,2}|[b♭]{0,2}|-{0,2})")
 KEY_IN_WORDS = re.compile(r"(?P<letter>[A-Ga-g])(?P<signs>[#♯]{0,2}|[b♭]{0,2}|-{1,2}(?=\s))(?:\s*(?P<mode>(?i:major|minor|maj|min))|(?P<m>m))")
+SIGN_IN_WORDS = re.compile(r"(?<=^[A-Ga-g])[ -]?(flat|sharp)\b", re.IGNORECASE)
 GERMAN_KEY = re.compile(r"(?P<letter>[A-Ha-h])(?P<signs>is|es|(?<=[AEae])s|[#♯b♭])?[- ]?(?P<mode>(?i:dur|moll))")
 GERMAN_SIGNS = {"is": "#", "es": "b", "s": "b", "#": "#", "♯": "#", "b": "b", "♭": "b"}
 PLAIN_SIGNS = str.maketrans("♭♯-", "b#b")
 
 
 def read_key(written: str | None) -> str | None:
-    text = (written or "").strip().removesuffix(":").strip()
+    text = SIGN_IN_WORDS.sub(lambda sign: "b" if sign[1].lower() == "flat" else "#", (written or "").strip().removesuffix(":").strip())
     if letters := KEY_LETTER.fullmatch(text):
         return letters["letter"] + letters["signs"].translate(PLAIN_SIGNS)
     if words := KEY_IN_WORDS.fullmatch(text):
@@ -206,10 +214,12 @@ NOTE_TYPE_LENGTH = {"whole": 4, "half": 2, "quarter": 1, "eighth": Fraction(1, 2
                     "16th": Fraction(1, 4), "32nd": Fraction(1, 8), "64th": Fraction(1, 16)}
 
 
+def is_compound(count: int, unit: int) -> bool:
+    return unit >= 8 and count > 3 and count % 3 == 0
+
+
 def beat_length(count: int, unit: int) -> Fraction:
-    if unit == 8 and count > 3 and count % 3 == 0:
-        return Fraction(3, 2)
-    return Fraction(4, unit)
+    return Fraction(12 if is_compound(count, unit) else 4, unit)
 
 
 def bar_length(count: int, unit: int) -> Fraction:
@@ -241,6 +251,13 @@ def musicxml_meter(time: ET.Element | None) -> tuple[int, int] | None:
     return read_meter(zip((beats.text for beats in time.findall("beats")), (unit.text for unit in time.findall("beat-type"))))
 
 
+def musicxml_unit(divisions: str | None) -> Fraction | None:
+    try:
+        return Fraction(divisions) or None
+    except (TypeError, ValueError):
+        return None
+
+
 def _whole(label: str) -> bool:
     return label.lstrip("-").isdigit()
 
@@ -250,7 +267,7 @@ def _printed_number(name: str) -> int | None:
     return int(digits.group(0)) if digits else None
 
 
-def _letters(count: int) -> str:
+def letters(count: int) -> str:
     letters = ""
     while count:
         count, rest = divmod(count - 1, 26)
@@ -297,10 +314,11 @@ def _pitch(note: ET.Element) -> str:
         if child is not None:
             accidental = child.get("accid") or child.get("accid.ges")
     octave = note.get("oct.ges") or note.get("oct")
-    return f"{note.get('pname').upper()}{ACCIDENTALS.get(accidental or '', '')}{octave}"
+    alter = ALTERATIONS.get(accidental, 0)
+    return f"{note.get('pname').upper()}{'#' * alter}{'b' * -alter}{octave}"
 
 
-def _duration(element: ET.Element, ppq: int) -> Fraction:
+def duration_of(element: ET.Element, ppq: int) -> Fraction:
     if element.get("dur.ppq") is not None:
         return Fraction(int(element.get("dur.ppq")), ppq)
     if element.get("dur") is None or not element.get("dur").isdigit():
@@ -310,12 +328,36 @@ def _duration(element: ET.Element, ppq: int) -> Fraction:
     return duration * (2 - Fraction(1, 2**dots))
 
 
+IN_ENDINGS, LINE_END, SECTION_END, MOVEMENT_END = -1, 1, 2, 3
+CLOSING_BARLINES = {"end": MOVEMENT_END, "dbl": SECTION_END, "rptend": SECTION_END, "rptstart": SECTION_END, "rptboth": SECTION_END}
+
+
+def _lower_hands(score_def: ET.Element) -> set[int]:
+    lower: set[int] = set()
+    only_two = len(score_def.findall(f".//{MEI}staffDef")) == 2
+
+    def visit(group: ET.Element, braced: bool) -> None:
+        braced = braced or group.find(f"{MEI}grpSym[@symbol='brace']") is not None
+        staves = group.findall(f"{MEI}staffDef")
+        names = {(staff.findtext(f"{MEI}label") or "").strip() for staff in staves}
+        if len(staves) > 1 and len(names) == 1 and (braced or only_two):
+            lower.update(int(staff.get("n", "1")) for staff in staves[1:])
+        for inner in group.findall(f"{MEI}staffGrp"):
+            visit(inner, braced)
+
+    for group in score_def.findall(f"{MEI}staffGrp"):
+        visit(group, False)
+    return lower
+
+
 class ScoreIndex:
     ornaments_from_above = False
     played: list[Measure] | None = None
 
     def __init__(self, mei: str):
         root = ET.fromstring(mei)
+        self.instruments: dict[int, int] = {}
+        self.lower_hands: set[int] = set()
         self.measures: list[Measure] = []
         self.meter = ""
         self.key_signature = ""
@@ -324,6 +366,7 @@ class ScoreIndex:
         self._ppq: dict[int, int] = {}
         self._transposition: dict[int, int] = {}
         self._written_fifths: dict[int, int] = {}
+        self._key_staff: int | None = None
         self._beat_length = Fraction(1)
         self._bar_length: Fraction | None = None
         self._meter_is_a_sum = False
@@ -333,8 +376,11 @@ class ScoreIndex:
         self._drawn_bars = 0
         self._drawn_position: dict[int, int] = {}
         self._tie_starts: set[str] = set()
+        self.tied_from: dict[str, str] = {}
+        self.moments: dict[str, tuple[str, Fraction]] = {}
         for score_def in root.iter(f"{MEI}scoreDef"):
             self._read_definitions(score_def)
+            self.lower_hands = _lower_hands(score_def)
             break
         for section in root.iter(f"{MEI}score"):
             self._walk(section)
@@ -351,6 +397,9 @@ class ScoreIndex:
         index = cls.__new__(cls)
         index.measures, index.meter, index.key_signature, index.renumbered = measures, meter, key_signature, False
         index.named_by_count = False
+        index.instruments = {}
+        index.tied_from = {}
+        index.lower_hands = set()
         for measure in measures:
             measure.name = measure.name or str(measure.number)
         index._finish()
@@ -381,17 +430,15 @@ class ScoreIndex:
                 self._transposition[staff] = int(staff_def.get("trans.semi"))
                 self._written_fifths[staff] = _fifths_of(int(staff_def.get("trans.semi")), staff_def.get("trans.diat"))
         self._read_meter(element)
-        concert = [staff_def.find(f"{MEI}keySig") for staff_def in element.iter(f"{MEI}staffDef")
-                   if int(staff_def.get("n", "1")) not in self._transposition]
-        key = next((found for found in concert if found is not None), None)
-        signature = key.get("sig") if key is not None else None
-        if signature is None and (shared := element.find(f"{MEI}keySig")) is not None:
-            signature = _shifted(shared.get("sig"), self._written_fifths.get(1, 0))
-        if signature is None:
-            written = next(((int(staff_def.get("n", "1")), found) for staff_def in element.iter(f"{MEI}staffDef")
-                            if (found := staff_def.find(f"{MEI}keySig")) is not None), None)
-            signature = (_shifted(written[1].get("sig"), self._written_fifths.get(written[0], 0)) if written
-                         else element.get("keysig") or element.get("key.sig"))
+        written = {int(staff_def.get("n", "1")): found.get("sig") for staff_def in element.iter(f"{MEI}staffDef")
+                   if (found := staff_def.find(f"{MEI}keySig")) is not None}
+        if self._key_staff is None:
+            drums = {int(staff_def.get("n", "1")) for staff_def in element.iter(f"{MEI}staffDef") if staff_def.find(f"{MEI}clef[@shape='perc']") is not None}
+            pitched = [staff for staff in written if staff not in drums]
+            self._key_staff = next((staff for staff in pitched if staff not in self._transposition), next(iter(pitched or written), 1))
+        shared = element.find(f"{MEI}keySig")
+        signature = written.get(self._key_staff) or (shared.get("sig") if shared is not None else element.get("keysig") or element.get("key.sig"))
+        signature = _shifted(signature, self._written_fifths.get(self._key_staff, 0))
         if signature:
             self._key_signature = signature
             self.key_signature = self.key_signature or signature
@@ -404,6 +451,8 @@ class ScoreIndex:
             signatures = [found for found in [element.find(f".//{MEI}meterSig")] if found is not None] or [element]
         count, unit = element.get("meter.count"), element.get("meter.unit")
         written = [(signature.get("count", count), signature.get("unit", unit)) for signature in signatures]
+        if element.get("type", "").startswith(METRE_OF_THE_SCORE):
+            written = [tuple(element.get("type").removeprefix(METRE_OF_THE_SCORE).split("/"))]
         meter = read_meter(written)
         if meter:
             self._meter_is_a_sum = len(written) > 1 or "+" in written[0][0]
@@ -416,11 +465,24 @@ class ScoreIndex:
         for child in element:
             tag = child.tag.replace(MEI, "")
             if tag == "measure":
+                if self.measures and child.get("left") in ("dbl", "rptstart"):
+                    self._closes(SECTION_END)
                 self._read_measure(child)
+                self.measures[-1].closing = CLOSING_BARLINES.get(child.get("right"), 0)
+            elif tag in ("sb", "pb") and self.measures:
+                self._closes(LINE_END)
             elif tag == "scoreDef":
                 self._read_definitions(child)
-            elif tag in ("section", "ending", "mdiv", "score"):
+            elif tag == "ending":
+                before = max(len(self.measures) - 1, 0)
                 self._walk(child)
+                for measure in self.measures[before:-1]:
+                    measure.closing = IN_ENDINGS
+            elif tag in ("section", "mdiv", "score"):
+                self._walk(child)
+
+    def _closes(self, closing: int) -> None:
+        self.measures[-1].closing = max(self.measures[-1].closing, closing)
 
     def _read_measure(self, element: ET.Element) -> None:
         self._position += 1
@@ -450,7 +512,8 @@ class ScoreIndex:
         for staff in element.findall(f"{MEI}staff"):
             number = int(staff.get("n", "1"))
             for position, layer in enumerate(staff.findall(f"{MEI}layer"), start=1):
-                self._layer = int(layer.get("n")) if layer.get("n", "").isdigit() else position
+                voice = layer.get("label") or layer.get("n", "")
+                self._layer = int(voice) if voice.isdigit() else position
                 self._read_layer(layer, measure, number, Fraction(0))
         if self._meter_is_a_sum and full is not None and abs(measure.content_length - full) <= TOLERANCE:
             incomplete = False
@@ -458,7 +521,9 @@ class ScoreIndex:
         if not measure.events and full is not None:
             measure.declared_length = full
         for tie in element.findall(f"{MEI}tie"):
-            self._tie_starts.add((tie.get("startid") or "").lstrip("#"))
+            begins, ends = ((tie.get(end) or "").lstrip("#") for end in ("startid", "endid"))
+            self._tie_starts.add(begins)
+            self.tied_from[ends] = begins
         for harm in (harm for harm in element.findall(f"{MEI}harm") if harm.get("type") != "analysis-room"):
             symbol = "".join(harm.itertext()).strip().replace("♭", "b").replace("♯", "#")
             at = measure.offset_at_tstamp(measure.segments[0], harm.get("tstamp", "1"))
@@ -503,16 +568,20 @@ class ScoreIndex:
             if tag not in ("note", "chord", "rest", "space"):
                 continue
             grace = child.get("grace") is not None
-            duration = Fraction(0) if grace else _duration(child, ppq)
+            duration = Fraction(0) if grace else duration_of(child, ppq)
             notes = child.findall(f"{MEI}note") if tag == "chord" else [child] if tag == "note" else []
+            if not grace:
+                self.moments.update((note.get(XML_ID), (measure.id, cursor)) for note in notes)
             notes = [note for note in notes if note.get("pname")]
             for note in notes:
-                pitch = transpose(_pitch(note), shift) if shift else _pitch(note)
-                event = Event(note.get(XML_ID), measure.number, staff, cursor, duration, pitch, grace, self._layer)
+                written = _pitch(note)
+                pitch = transpose(written, shift) if shift else written
+                event = Event(note.get(XML_ID), measure.number, staff, cursor, duration, pitch, grace, self._layer, written=written)
                 event.tied = note.get("tie") in ("i", "m")
                 event.segment = measure.id
                 event.attack = child.get(XML_ID, "")
                 event.slashed = child.get("grace") == "unacc"
+                event.printed = "false" not in (child.get("visible"), note.get("visible"), note.get("head.visible"))
                 measure.events.append(event)
             if tag == "rest":
                 rest = Event(child.get(XML_ID), measure.number, staff, cursor, duration, layer=self._layer, segment=measure.id)
@@ -542,6 +611,13 @@ class ScoreIndex:
         for measure, name in zip(self.measures, names):
             measure.name = measure.name or name
 
+    def name_bars_as_in(self, whole: ScoreIndex) -> None:
+        owners = {segment.index: (measure.name, segment is measure.segments[0]) for measure in whole.measures for segment in measure.segments}
+        for measure in self.measures:
+            name, opens = owners[measure.index]
+            measure.name = name if opens else next(further for count in itertools.count(1) if (further := f"{name}{letters(count)}") not in whole._by_name)
+        self._finish()
+
     def _printed_names(self) -> list[str]:
         names, base, extra = [], None, 0
         for measure, following in zip(self.measures, self.measures[1:] + [None]):
@@ -554,7 +630,7 @@ class ScoreIndex:
                 names.append(str(measure.number))
             else:
                 extra += 1
-                names.append(f"{base}{_letters(extra)}")
+                names.append(f"{base}{letters(extra)}")
         return names
 
     @property
@@ -629,6 +705,12 @@ class ScoreIndex:
         chosen = self.select(first, last, include_pickup=include_pickup)
         return f"{self._drawn_position[chosen[0].index]}-{self._drawn_position[chosen[-1].last_index]}"
 
+    def sounding_as(self, pitch: str, measure: int, beat: float) -> Event | None:
+        bar = self.measure(measure)
+        offset = bar.offset_of(beat)
+        alike = [event for event in bar.events if event.pitch and not event.grace and abs(event.onset - offset) <= TOLERANCE and midi(event.pitch) == midi(pitch)]
+        return min(alike, key=lambda event: (not event.printed, event.pitch != pitch), default=None)
+
     def find_note(self, measure: int, beat: float, staff: int | None = None, pitch: str | None = None) -> Event:
         bar = self.measure(measure)
         offset = bar.offset_of(beat)
@@ -640,7 +722,7 @@ class ScoreIndex:
             if (staff is None or event.staff == staff) and (pitch is None or event.pitch == normalise_pitch(pitch))
         ]
         if matches:
-            return matches[0]
+            return next((event for event in matches if event.printed), matches[0])
         if here:
             found = ", ".join(f"{event.pitch} (staff {event.staff})" for event in here)
             raise PositionError(f"No note matches staff={staff} pitch={pitch} at measure {bar.name} beat {beat}; notes there: {found}")

@@ -15,7 +15,7 @@ from engine.score import midi
 from engine.score import BEAT_DENOMINATOR, ScoreIndex, beat_length, read_key
 
 FUNCTIONS = {"1": "T", "3": "T", "6": "T", "2": "PD", "4": "PD", "5": "D", "7": "D"}
-MEASURE_LINE = re.compile(r"^m(\d+)(var\d+)?([a-z])?(?:-(\d+))?\s*(?:=\s*m(\d+)(?:-(\d+))?)?\s*(.*)$")
+MEASURE_LINE = re.compile(r"^m(\d+)(?:\s*(var\d+))?([a-z])?(?:-(\d+))?\s*(?:=\s*m(\d+)(?:-(\d+))?)?\s*(.*)$")
 TIME_SIGNATURE = re.compile(r"^Time Signature:\s*(.+?)\s*$")
 BEAT = re.compile(r"^b(\d+(?:\.\d+)?)$")
 KEY = re.compile(r"^([A-Ga-g][#b-]*):$")
@@ -51,7 +51,7 @@ def sounding(key: str, figure: str) -> Sounding | None:
         chord = roman.RomanNumeral(figure.replace("ø", "/o"), local, sixthMinor=roman.Minor67Default.CAUTIONARY, seventhMinor=roman.Minor67Default.CAUTIONARY)
         return Sounding(local.tonic.pitchClass, local.mode == "minor", chord.root().pitchClass, frozenset(p.pitchClass for p in chord.pitches), chord.bass().pitchClass,
                         None if chord.secondaryRomanNumeral or chord.scaleDegree == 3 or chord.scaleDegree == 7 and (chord.root().pitchClass - local.tonic.pitchClass) % 12 != 11 else FUNCTIONS.get(str(chord.scaleDegree)))
-    except (Music21Exception, ValueError):
+    except (Music21Exception, ValueError, IndexError):
         return None
 
 

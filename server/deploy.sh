@@ -108,7 +108,7 @@ cat > /tmp/$SERVICE-cleanup.json <<'EOF'
  {"name": "recent-servers", "action": {"type": "Keep"}, "mostRecentVersions": {"packageNamePrefixes": ["server"], "keepCount": 5}}]
 EOF
 gcloud artifacts repositories set-cleanup-policies "$SERVICE" --location="$REGION" --policy=/tmp/$SERVICE-cleanup.json --no-dry-run
-BASE=$REGION-docker.pkg.dev/$PROJECT/$SERVICE/base:$( (cat Dockerfile.base pyproject.toml uv.lock; [ -z "$SCAN_READER" ] || cat server/homr-requirements.txt server/homr-weights.sha256) | sha256sum | cut -c1-16)
+BASE=$REGION-docker.pkg.dev/$PROJECT/$SERVICE/base:$( (cat Dockerfile.base pyproject.toml uv.lock; [ -z "$SCAN_READER" ] || cat server/homr-requirements.txt server/homr-weights.sha256 server/homr_decoder_in_place.py) | sha256sum | cut -c1-16)
 if ! gcloud artifacts docker images describe "$BASE" >/dev/null 2>&1; then
   gcloud builds submit --config=cloudbuild.yaml --substitutions=_DOCKERFILE=Dockerfile.base,_IMAGE="$BASE",_SCAN_READER="$SCAN_READER"
 fi

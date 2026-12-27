@@ -1,0 +1,904 @@
+<?xml version='1.0' encoding='utf-8'?>
+<score-partwise version="4.0">
+  <work>
+    <work-number>D.887, No.15</work-number>
+    <work-title>String Quartet in G major, D.887, No.15</work-title>
+    </work>
+  <identification>
+    <creator type="arranger">Transcribed by flutemouse from the IMSLP file(s) at https://imslp.org/wiki/Special:ReverseLookup/04050</creator>
+    <creator type="composer">Franz Schubert</creator>
+    <rights>OpenScore (CC0)</rights>
+    <encoding>
+      <software>MuseScore Studio 4.7.4</software>
+      <encoding-date>2026-09-03</encoding-date>
+      <supports element="accidental" type="yes" />
+      <supports element="beam" type="yes" />
+      <supports element="print" attribute="new-page" type="yes" value="yes" />
+      <supports element="print" attribute="new-system" type="yes" value="yes" />
+      <supports element="stem" type="yes" />
+      </encoding>
+    <source>http://musescore.com/user/37221589/scores/17329942</source>
+    <miscellaneous>
+      <miscellaneous-field name="composerAbbr">F. Schubert</miscellaneous-field>
+      </miscellaneous>
+    </identification>
+  <defaults>
+    <scaling>
+      <millimeters>3.4544</millimeters>
+      <tenths>40</tenths>
+      </scaling>
+    <page-layout>
+      <page-height>3438.29</page-height>
+      <page-width>2432.38</page-width>
+      <page-margins type="even">
+        <left-margin>174.386</left-margin>
+        <right-margin>173.691</right-margin>
+        <top-margin>173.691</top-margin>
+        <bottom-margin>173.691</bottom-margin>
+        </page-margins>
+      <page-margins type="odd">
+        <left-margin>173.691</left-margin>
+        <right-margin>174.386</right-margin>
+        <top-margin>173.691</top-margin>
+        <bottom-margin>173.691</bottom-margin>
+        </page-margins>
+      </page-layout>
+    <appearance>
+      <line-width type="light barline">1.8</line-width>
+      <line-width type="heavy barline">5.5</line-width>
+      <line-width type="beam">5</line-width>
+      <line-width type="bracket">4.4</line-width>
+      <line-width type="dashes">1.5</line-width>
+      <line-width type="enclosure">1</line-width>
+      <line-width type="ending">1.1</line-width>
+      <line-width type="extend">1</line-width>
+      <line-width type="leger">1.6</line-width>
+      <line-width type="pedal">1.1</line-width>
+      <line-width type="octave shift">1.1</line-width>
+      <line-width type="slur middle">2.1</line-width>
+      <line-width type="slur tip">0.7</line-width>
+      <line-width type="staff">1.1</line-width>
+      <line-width type="stem">1.1</line-width>
+      <line-width type="tie middle">2.1</line-width>
+      <line-width type="tie tip">0.7</line-width>
+      <line-width type="tuplet bracket">1</line-width>
+      <line-width type="wedge">1.2</line-width>
+      <note-size type="cue">70</note-size>
+      <note-size type="grace">70</note-size>
+      <note-size type="grace-cue">49</note-size>
+      </appearance>
+    <music-font font-family="Leland" />
+    <word-font font-family="Edwin" font-size="10" />
+    <lyric-font font-family="Edwin" font-size="10" />
+    </defaults>
+  <credit page="1">
+    <credit-type>title</credit-type>
+    <credit-words default-x="1216.19" default-y="3264.6" justify="center" valign="top" font-size="20">String Quartet in G major</credit-words>
+    </credit>
+  <credit page="1">
+    <credit-type>subtitle</credit-type>
+    <credit-words default-x="1216.19" default-y="3148.81" justify="center" valign="top" font-size="14">D.887, No.15</credit-words>
+    </credit>
+  <credit page="1">
+    <credit-type>composer</credit-type>
+    <credit-words default-x="2257.99" default-y="3029.6" justify="right" valign="bottom">Franz Schubert</credit-words>
+    </credit>
+  <credit page="1">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="1216.19" default-y="173.69" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="2">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="1216.19" default-y="173.69" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="3">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="1216.19" default-y="173.69" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="4">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="1216.19" default-y="173.69" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="5">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="1216.19" default-y="173.69" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="6">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="1216.19" default-y="173.69" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="7">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="1216.19" default-y="173.69" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="8">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="1216.19" default-y="173.69" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="9">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="1216.19" default-y="173.69" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="10">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="1216.19" default-y="173.69" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="11">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="1216.19" default-y="173.69" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="12">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="1216.19" default-y="173.69" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="13">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="1216.19" default-y="173.69" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="14">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="1216.19" default-y="173.69" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="15">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="1216.19" default-y="173.69" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="16">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="1216.19" default-y="173.69" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="17">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="1216.19" default-y="173.69" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="18">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="1216.19" default-y="173.69" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="19">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="1216.19" default-y="173.69" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="20">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="1216.19" default-y="173.69" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="21">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="1216.19" default-y="173.69" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="22">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="1216.19" default-y="173.69" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="23">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="1216.19" default-y="173.69" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="24">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="1216.19" default-y="173.69" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="25">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="1216.19" default-y="173.69" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="26">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="1216.19" default-y="173.69" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="27">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="1216.19" default-y="173.69" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="28">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="1216.19" default-y="173.69" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="29">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="1216.19" default-y="173.69" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="30">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="1216.19" default-y="173.69" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="31">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="1216.19" default-y="173.69" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="32">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="1216.19" default-y="173.69" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="33">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="1216.19" default-y="173.69" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="34">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="1216.19" default-y="173.69" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="35">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="1216.19" default-y="173.69" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="36">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="1216.19" default-y="173.69" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <part-list>
+    <part-group type="start" number="1">
+      <group-symbol>bracket</group-symbol>
+      <group-barline>yes</group-barline>
+      </part-group>
+    <score-part id="P1">
+      <part-name>Violin 1</part-name>
+      <score-instrument id="P1-I1">
+        <instrument-name>Violin</instrument-name>
+        <instrument-sound>strings.violin</instrument-sound>
+        </score-instrument>
+      <midi-device id="P1-I1" port="1" />
+      <midi-instrument id="P1-I1">
+        <midi-channel>1</midi-channel>
+        <midi-program>41</midi-program>
+        <volume>78.7402</volume>
+        <pan>-33</pan>
+        </midi-instrument>
+      </score-part>
+    <score-part id="P2">
+      <part-name>Violin 2</part-name>
+      <score-instrument id="P2-I1">
+        <instrument-name>Violin</instrument-name>
+        <instrument-sound>strings.violin</instrument-sound>
+        </score-instrument>
+      <midi-device id="P2-I1" port="1" />
+      <midi-instrument id="P2-I1">
+        <midi-channel>4</midi-channel>
+        <midi-program>41</midi-program>
+        <volume>78.7402</volume>
+        <pan>-10</pan>
+        </midi-instrument>
+      </score-part>
+    <score-part id="P3">
+      <part-name>Viola</part-name>
+      <score-instrument id="P3-I1">
+        <instrument-name>Viola</instrument-name>
+        <instrument-sound>strings.viola</instrument-sound>
+        </score-instrument>
+      <midi-device id="P3-I1" port="1" />
+      <midi-instrument id="P3-I1">
+        <midi-channel>7</midi-channel>
+        <midi-program>42</midi-program>
+        <volume>78.7402</volume>
+        <pan>12</pan>
+        </midi-instrument>
+      </score-part>
+    <score-part id="P4">
+      <part-name>Violoncello</part-name>
+      <score-instrument id="P4-I1">
+        <instrument-name>Violoncello</instrument-name>
+        <instrument-sound>strings.cello</instrument-sound>
+        </score-instrument>
+      <midi-device id="P4-I1" port="1" />
+      <midi-instrument id="P4-I1">
+        <midi-channel>11</midi-channel>
+        <midi-program>43</midi-program>
+        <volume>78.7402</volume>
+        <pan>34</pan>
+        </midi-instrument>
+      </score-part>
+    <part-group type="stop" number="1" />
+    </part-list>
+  <part id="P1">
+    <measure number="39" width="216.14">
+      <attributes><divisions>9240</divisions>
+        <key>
+          <fifths>1</fifths>
+          </key>
+        <time symbol="common">
+          <beats>4</beats>
+          <beat-type>4</beat-type>
+          </time>
+        <clef>
+          <sign>G</sign>
+          <line>2</line>
+          </clef>
+        </attributes><note default-x="13" default-y="-20">
+        <rest />
+        <duration>9240</duration>
+        <voice>1</voice>
+        <type>quarter</type>
+        </note>
+      <direction placement="above">
+        <direction-type>
+          <words default-y="38.01" relative-y="10">arco</words>
+          </direction-type>
+        <sound pizzicato="no" />
+        </direction>
+      <note default-x="65.43" default-y="15">
+        <pitch>
+          <step>B</step>
+          <octave>5</octave>
+          </pitch>
+        <duration>9240</duration>
+        <voice>1</voice>
+        <type>quarter</type>
+        <stem>down</stem>
+        <notations>
+          <slur type="start" orientation="over" placement="above" bezier-x="10.093014" bezier-y="15.275029" number="1" />
+          </notations>
+        </note>
+      <note default-x="117.85" default-y="30">
+        <pitch>
+          <step>E</step>
+          <octave>6</octave>
+          </pitch>
+        <duration>4620</duration>
+        <voice>1</voice>
+        <type>eighth</type>
+        <stem>down</stem>
+        <notations>
+          <slur type="stop" number="1" bezier-x="-16.64495" bezier-y="7.625029" />
+          </notations>
+        </note>
+      <note default-x="152.81" default-y="-20">
+        <rest />
+        <duration>4620</duration>
+        <voice>1</voice>
+        <type>eighth</type>
+        </note>
+      <barline location="right">
+        <bar-style>light-heavy</bar-style>
+        <repeat direction="backward" />
+        </barline>
+      </measure>
+    <measure number="X2" implicit="yes" width="67.23">
+      <direction placement="below">
+        <direction-type>
+          <dynamics default-x="-2.28" default-y="-53.67" relative-y="-25">
+            <pp />
+            </dynamics>
+          </direction-type>
+        <sound dynamics="36.67" />
+        </direction>
+      <note default-x="13" default-y="-40">
+        <pitch>
+          <step>E</step>
+          <octave>4</octave>
+          </pitch>
+        <duration>9240</duration>
+        <voice>1</voice>
+        <type>quarter</type>
+        <stem>up</stem>
+        <notations>
+          <slur type="start" bezier-x="34.696757" bezier-y="-21.032918" number="1" />
+          <articulations>
+            <staccato default-x="4.93" default-y="-50.3" />
+            </articulations>
+          </notations>
+        </note>
+      </measure>
+    <measure number="40" width="224.51">
+      <note default-x="13" default-y="-40">
+        <pitch>
+          <step>E</step>
+          <octave>4</octave>
+          </pitch>
+        <duration>9240</duration>
+        <voice>1</voice>
+        <type>quarter</type>
+        <stem>up</stem>
+        <notations>
+          <articulations>
+            <staccato default-x="4.93" default-y="-50.3" />
+            </articulations>
+          </notations>
+        </note>
+      <note default-x="65.43" default-y="-40">
+        <pitch>
+          <step>E</step>
+          <octave>4</octave>
+          </pitch>
+        <duration>9240</duration>
+        <voice>1</voice>
+        <type>quarter</type>
+        <stem>up</stem>
+        <notations>
+          <articulations>
+            <staccato default-x="4.93" default-y="-50.3" />
+            </articulations>
+          </notations>
+        </note>
+      <note default-x="117.85" default-y="-40">
+        <pitch>
+          <step>E</step>
+          <octave>4</octave>
+          </pitch>
+        <duration>9240</duration>
+        <voice>1</voice>
+        <type>quarter</type>
+        <stem>up</stem>
+        <notations>
+          <slur type="stop" number="1" bezier-x="-34.696757" bezier-y="-21.032918" />
+          <articulations>
+            <staccato default-x="4.93" default-y="-50.3" />
+            </articulations>
+          </notations>
+        </note>
+      <note default-x="170.28" default-y="-40">
+        <pitch>
+          <step>E</step>
+          <alter>-1</alter>
+          <octave>4</octave>
+          </pitch>
+        <duration>9240</duration>
+        <voice>1</voice>
+        <type>quarter</type>
+        <accidental>flat</accidental>
+        <stem>up</stem>
+        <notations>
+          <slur type="start" bezier-x="16.160854" bezier-y="-14.480181" number="1" />
+          <articulations>
+            <accent default-x="-0.72" default-y="-56.09" />
+            </articulations>
+          </notations>
+        </note>
+      </measure>
+    </part>
+  <part id="P2">
+    <measure number="39" width="216.14">
+      <attributes><divisions>9240</divisions>
+        <key>
+          <fifths>1</fifths>
+          </key>
+        <time symbol="common">
+          <beats>4</beats>
+          <beat-type>4</beat-type>
+          </time>
+        <clef>
+          <sign>G</sign>
+          <line>2</line>
+          </clef>
+        </attributes><note default-x="13" default-y="-138.48">
+        <rest />
+        <duration>9240</duration>
+        <voice>1</voice>
+        <type>quarter</type>
+        </note>
+      <direction placement="above">
+        <direction-type>
+          <words default-y="14.88" relative-y="10">arco</words>
+          </direction-type>
+        <sound pizzicato="no" />
+        </direction>
+      <note default-x="65.43" default-y="-113.48">
+        <pitch>
+          <step>G</step>
+          <octave>5</octave>
+          </pitch>
+        <duration>9240</duration>
+        <voice>1</voice>
+        <type>quarter</type>
+        <stem>down</stem>
+        <notations>
+          <slur type="start" orientation="over" placement="above" bezier-x="15.576535" bezier-y="9.023623" number="1" />
+          </notations>
+        </note>
+      <note default-x="117.85" default-y="-123.48">
+        <pitch>
+          <step>E</step>
+          <octave>5</octave>
+          </pitch>
+        <duration>4620</duration>
+        <voice>1</voice>
+        <type>eighth</type>
+        <stem>down</stem>
+        <notations>
+          <slur type="stop" number="1" bezier-x="-11.161429" bezier-y="14.123623" />
+          </notations>
+        </note>
+      <note default-x="152.81" default-y="-138.48">
+        <rest />
+        <duration>4620</duration>
+        <voice>1</voice>
+        <type>eighth</type>
+        </note>
+      <barline location="right">
+        <bar-style>light-heavy</bar-style>
+        <repeat direction="backward" />
+        </barline>
+      </measure>
+    <measure number="X2" implicit="yes" width="67.23">
+      <direction placement="below">
+        <direction-type>
+          <dynamics default-x="-2.28" default-y="-53.67" relative-y="-25">
+            <pp />
+            </dynamics>
+          </direction-type>
+        <sound dynamics="36.67" />
+        </direction>
+      <note default-x="13" default-y="-158.48">
+        <pitch>
+          <step>E</step>
+          <octave>4</octave>
+          </pitch>
+        <duration>9240</duration>
+        <voice>1</voice>
+        <type>quarter</type>
+        <stem>up</stem>
+        <notations>
+          <slur type="start" orientation="under" placement="below" bezier-x="34.696757" bezier-y="-21.032918" number="1" />
+          <articulations>
+            <staccato placement="below" default-x="4.93" default-y="-50.3" />
+            </articulations>
+          </notations>
+        </note>
+      </measure>
+    <measure number="40" width="224.51">
+      <note default-x="13" default-y="-158.48">
+        <pitch>
+          <step>E</step>
+          <octave>4</octave>
+          </pitch>
+        <duration>9240</duration>
+        <voice>1</voice>
+        <type>quarter</type>
+        <stem>up</stem>
+        <notations>
+          <articulations>
+            <staccato placement="below" default-x="4.93" default-y="-50.3" />
+            </articulations>
+          </notations>
+        </note>
+      <note default-x="65.43" default-y="-158.48">
+        <pitch>
+          <step>E</step>
+          <octave>4</octave>
+          </pitch>
+        <duration>9240</duration>
+        <voice>1</voice>
+        <type>quarter</type>
+        <stem>up</stem>
+        <notations>
+          <articulations>
+            <staccato placement="below" default-x="4.93" default-y="-50.3" />
+            </articulations>
+          </notations>
+        </note>
+      <note default-x="117.85" default-y="-158.48">
+        <pitch>
+          <step>E</step>
+          <octave>4</octave>
+          </pitch>
+        <duration>9240</duration>
+        <voice>1</voice>
+        <type>quarter</type>
+        <stem>up</stem>
+        <notations>
+          <slur type="stop" number="1" bezier-x="-34.696757" bezier-y="-21.032918" />
+          <articulations>
+            <staccato placement="below" default-x="4.93" default-y="-50.3" />
+            </articulations>
+          </notations>
+        </note>
+      <note default-x="170.28" default-y="-158.48">
+        <pitch>
+          <step>E</step>
+          <alter>-1</alter>
+          <octave>4</octave>
+          </pitch>
+        <duration>9240</duration>
+        <voice>1</voice>
+        <type>quarter</type>
+        <accidental>flat</accidental>
+        <stem>up</stem>
+        <notations>
+          <slur type="start" orientation="under" placement="below" bezier-x="16.160854" bezier-y="-14.480181" number="1" />
+          <articulations>
+            <accent placement="above" default-x="2.26" default-y="5.55" />
+            </articulations>
+          </notations>
+        </note>
+      </measure>
+    </part>
+  <part id="P3">
+    <measure number="39" width="216.14">
+      <attributes><divisions>9240</divisions>
+        <key>
+          <fifths>1</fifths>
+          </key>
+        <time symbol="common">
+          <beats>4</beats>
+          <beat-type>4</beat-type>
+          </time>
+        <clef>
+          <sign>C</sign>
+          <line>3</line>
+          </clef>
+        </attributes><note default-x="13" default-y="-280.25">
+        <pitch>
+          <step>E</step>
+          <octave>3</octave>
+          </pitch>
+        <duration>27720</duration>
+        <voice>1</voice>
+        <type>half</type>
+        <dot default-x="31" default-y="-280.25" />
+        <stem>up</stem>
+        <notations>
+          <slur type="stop" number="1" bezier-x="-24.511365" bezier-y="-9.480409" />
+          <articulations>
+            <staccato default-x="4.93" default-y="-55.3" />
+            </articulations>
+          </notations>
+        </note>
+      <barline location="right">
+        <bar-style>light-heavy</bar-style>
+        <repeat direction="backward" />
+        </barline>
+      </measure>
+    <measure number="X2" implicit="yes" width="67.23">
+      <direction placement="below">
+        <direction-type>
+          <dynamics default-x="-2.28" default-y="-58.67" relative-y="-25">
+            <pp />
+            </dynamics>
+          </direction-type>
+        <sound dynamics="36.67" />
+        </direction>
+      <note default-x="13" default-y="-280.25">
+        <pitch>
+          <step>E</step>
+          <octave>3</octave>
+          </pitch>
+        <duration>9240</duration>
+        <voice>1</voice>
+        <type>quarter</type>
+        <stem>up</stem>
+        <notations>
+          <slur type="start" orientation="under" placement="below" bezier-x="34.696757" bezier-y="-21.032918" number="1" />
+          <articulations>
+            <staccato placement="below" default-x="4.93" default-y="-55.3" />
+            </articulations>
+          </notations>
+        </note>
+      </measure>
+    <measure number="40" width="224.51">
+      <note default-x="13" default-y="-280.25">
+        <pitch>
+          <step>E</step>
+          <octave>3</octave>
+          </pitch>
+        <duration>9240</duration>
+        <voice>1</voice>
+        <type>quarter</type>
+        <stem>up</stem>
+        <notations>
+          <articulations>
+            <staccato placement="below" default-x="4.93" default-y="-55.3" />
+            </articulations>
+          </notations>
+        </note>
+      <note default-x="65.43" default-y="-280.25">
+        <pitch>
+          <step>E</step>
+          <octave>3</octave>
+          </pitch>
+        <duration>9240</duration>
+        <voice>1</voice>
+        <type>quarter</type>
+        <stem>up</stem>
+        <notations>
+          <articulations>
+            <staccato placement="below" default-x="4.93" default-y="-55.3" />
+            </articulations>
+          </notations>
+        </note>
+      <note default-x="117.85" default-y="-280.25">
+        <pitch>
+          <step>E</step>
+          <octave>3</octave>
+          </pitch>
+        <duration>9240</duration>
+        <voice>1</voice>
+        <type>quarter</type>
+        <stem>up</stem>
+        <notations>
+          <slur type="stop" number="1" bezier-x="-34.696757" bezier-y="-21.032918" />
+          <articulations>
+            <staccato placement="below" default-x="4.93" default-y="-55.3" />
+            </articulations>
+          </notations>
+        </note>
+      <note default-x="170.28" default-y="-280.25">
+        <pitch>
+          <step>E</step>
+          <alter>-1</alter>
+          <octave>3</octave>
+          </pitch>
+        <duration>9240</duration>
+        <voice>1</voice>
+        <type>quarter</type>
+        <accidental>flat</accidental>
+        <stem>up</stem>
+        <notations>
+          <slur type="start" orientation="under" placement="below" bezier-x="16.160854" bezier-y="-14.480181" number="1" />
+          <articulations>
+            <accent placement="above" default-x="2.26" default-y="5.55" />
+            </articulations>
+          </notations>
+        </note>
+      </measure>
+    </part>
+  <part id="P4">
+    <measure number="39" width="216.14">
+      <attributes><divisions>9240</divisions>
+        <key>
+          <fifths>1</fifths>
+          </key>
+        <time symbol="common">
+          <beats>4</beats>
+          <beat-type>4</beat-type>
+          </time>
+        </attributes><note default-x="13" default-y="-352.03">
+        <pitch>
+          <step>E</step>
+          <octave>4</octave>
+          </pitch>
+        <duration>27720</duration>
+        <voice>1</voice>
+        <type>half</type>
+        <dot default-x="31" default-y="-347.03" />
+        <stem>down</stem>
+        </note>
+      <backup>
+        <duration>2310</duration>
+        </backup>
+      <attributes>
+        <clef>
+          <sign>F</sign>
+          <line>4</line>
+          </clef>
+        </attributes>
+      <forward>
+        <duration>2310</duration>
+        </forward>
+      <backup>
+        <duration>27720</duration>
+        </backup>
+      <note default-x="13" default-y="-382.03" print-object="no">
+        <rest />
+        <duration>9240</duration>
+        <voice>2</voice>
+        <type>quarter</type>
+        </note>
+      <note default-x="65.43" default-y="-382.03" print-object="no">
+        <rest />
+        <duration>9240</duration>
+        <voice>2</voice>
+        <type>quarter</type>
+        </note>
+      <note default-x="117.85" default-y="-382.03" print-object="no">
+        <rest />
+        <duration>6930</duration>
+        <voice>2</voice>
+        <type>eighth</type>
+        <dot default-x="129.9" default-y="-377.03" />
+        </note>
+      <note default-x="170.28" default-y="-357.03">
+        <pitch>
+          <step>G</step>
+          <octave>3</octave>
+          </pitch>
+        <duration>2310</duration>
+        <voice>2</voice>
+        <type>16th</type>
+        <stem>none</stem>
+        <notehead>none</notehead>
+        </note>
+      <barline location="right">
+        <bar-style>light-heavy</bar-style>
+        <repeat direction="backward" />
+        </barline>
+      </measure>
+    <measure number="X2" implicit="yes" width="67.23">
+      <attributes>
+        <clef print-object="no" after-barline="yes">
+          <sign>F</sign>
+          <line>4</line>
+          </clef>
+        </attributes>
+      <direction placement="below">
+        <direction-type>
+          <dynamics default-x="-3.4" default-y="-40" relative-y="-25">
+            <pp />
+            </dynamics>
+          </direction-type>
+        <sound dynamics="36.67" />
+        </direction>
+      <note default-x="13" default-y="-367.03">
+        <pitch>
+          <step>E</step>
+          <octave>3</octave>
+          </pitch>
+        <duration>9240</duration>
+        <voice>1</voice>
+        <type>quarter</type>
+        <stem>down</stem>
+        <notations>
+          <slur type="start" bezier-x="34.696757" bezier-y="21.032918" number="1" />
+          <articulations>
+            <staccato default-x="4.93" default-y="-6.56" />
+            </articulations>
+          </notations>
+        </note>
+      </measure>
+    <measure number="40" width="224.51">
+      <note default-x="13" default-y="-367.03">
+        <pitch>
+          <step>E</step>
+          <octave>3</octave>
+          </pitch>
+        <duration>9240</duration>
+        <voice>1</voice>
+        <type>quarter</type>
+        <stem>down</stem>
+        <notations>
+          <articulations>
+            <staccato default-x="4.93" default-y="-6.56" />
+            </articulations>
+          </notations>
+        </note>
+      <note default-x="65.43" default-y="-367.03">
+        <pitch>
+          <step>E</step>
+          <octave>3</octave>
+          </pitch>
+        <duration>9240</duration>
+        <voice>1</voice>
+        <type>quarter</type>
+        <stem>down</stem>
+        <notations>
+          <articulations>
+            <staccato default-x="4.93" default-y="-6.56" />
+            </articulations>
+          </notations>
+        </note>
+      <note default-x="117.85" default-y="-367.03">
+        <pitch>
+          <step>E</step>
+          <octave>3</octave>
+          </pitch>
+        <duration>9240</duration>
+        <voice>1</voice>
+        <type>quarter</type>
+        <stem>down</stem>
+        <notations>
+          <slur type="stop" number="1" bezier-x="-34.696757" bezier-y="21.032918" />
+          <articulations>
+            <staccato default-x="4.93" default-y="-6.56" />
+            </articulations>
+          </notations>
+        </note>
+      <note default-x="170.28" default-y="-367.03">
+        <pitch>
+          <step>E</step>
+          <alter>-1</alter>
+          <octave>3</octave>
+          </pitch>
+        <duration>9240</duration>
+        <voice>1</voice>
+        <type>quarter</type>
+        <accidental>flat</accidental>
+        <stem>down</stem>
+        <notations>
+          <slur type="start" orientation="over" placement="above" bezier-x="17.477313" bezier-y="12.787791" number="1" />
+          <articulations>
+            <accent default-x="-0.72" default-y="5.55" />
+            </articulations>
+          </notations>
+        </note>
+      </measure>
+    </part>
+  </score-partwise>

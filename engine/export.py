@@ -1,12 +1,16 @@
 from __future__ import annotations
 
+import copy
 import xml.etree.ElementTree as ET
 from fractions import Fraction
 
 from music21 import meter as m21meter
 
 from engine.absent_bars import fill_absent_bars
+from engine.clefs import undo_percussion_clefs_over_sharps_and_flats
 from engine.comparison import beat_ratio
+from engine.file_numbers import settle_numbers
+from engine.part_metres import metres_of_their_own
 from engine.performance import performance_midi
 from engine.render import check_range, musicxml_file, musicxml_text, score_index
 from engine.score import BEAT_DENOMINATOR, STEPS, TOLERANCE, read_key
@@ -14,7 +18,7 @@ from engine.score import BEAT_DENOMINATOR, STEPS, TOLERANCE, read_key
 _SUPERSCRIPTS = str.maketrans('⁰¹²³⁴⁵⁶⁷⁸⁹', '0123456789')
 
 
-def export_musicxml(original: bytes, analysis: dict) -> bytes:
+def export_musicxml(original: bytes, analysis: dict, drawn: tuple[int, int] | None = None) -> bytes:
     parser = ET.XMLParser(target=ET.TreeBuilder(insert_comments=True, insert_pis=True))
     root = ET.fromstring(musicxml_text(original), parser=parser)
     namespace = root.tag.partition('}')[0] + '}' if root.tag.startswith('{') else ''
@@ -27,12 +31,16 @@ def export_musicxml(original: bytes, analysis: dict) -> bytes:
         raise ValueError('MusicXML has no parts')
     harmonies = sorted((a for a in analysis['annotations'] if a['type'] == 'harmony'),
                        key=lambda a: (a['at']['measure'], a['at'].get('beat', 1)))
+    settled = settle_numbers(root) | undo_percussion_clefs_over_sharps_and_flats(root)
     if not harmonies:
-        return musicxml_file(original)
+        return ET.tostring(root, encoding='utf-8', xml_declaration=True) if settled else musicxml_file(original)
     fill_absent_bars(root)
     index = score_index(original)
     bass = parts[-1]
     measures = bass.findall(tag('measure'))
+    in_step = copy.deepcopy(root)
+    metres_of_their_own(in_step)
+    measures_in_step = in_step.findall(tag('part'))[-1].findall(tag('measure'))
     segments = {s.index: (m, s) for m in index.measures for s in m.segments}
     if len(measures) != len(segments):
         raise ValueError('Bottom part measure count differs from the score index')
@@ -48,16 +56,16 @@ def export_musicxml(original: bytes, analysis: dict) -> bytes:
         suffix += 1
 
     candidates = {}
-    divisions, staves = 1, 1
-    transposition, octave = {}, {}
+    divisions, divisions_in_step, staves = 1, 1, 1
+    transposition = {}
     measure_info = {}
     for position, measure in enumerate(measures, 1):
         bar, segment = segments[position]
         cursor = previous = Fraction(0)
-        notes, shifts = [], []
+        notes = []
         insertion_divisions = divisions
         insertion_seen = False
-        for element in measure:
+        for element, timed in zip(measure, measures_in_step[position - 1]):
             kind = element.tag
             if not insertion_seen:
                 if kind in (tag("note"), tag("backup"), tag("forward")):
@@ -66,6 +74,7 @@ def export_musicxml(original: bytes, analysis: dict) -> bytes:
                     insertion_divisions = int(element.findtext(tag("divisions"), str(insertion_divisions)))
             if kind == tag('attributes'):
                 divisions = int(element.findtext(tag('divisions'), str(divisions)))
+                divisions_in_step = int(timed.findtext(tag('divisions'), str(divisions_in_step)))
                 staves = int(element.findtext(tag('staves'), str(staves)))
                 for transpose in element.findall(tag('transpose')):
                     shift = Fraction(transpose.findtext(tag('chromatic'), '0')) + 12 * int(transpose.findtext(tag('octave-change'), '0'))
@@ -73,13 +82,8 @@ def export_musicxml(original: bytes, analysis: dict) -> bytes:
                     for staff in targets:
                         transposition[staff] = shift
             elif kind in (tag('backup'), tag('forward')):
-                duration = Fraction(element.findtext(tag('duration'), '0')) / divisions
+                duration = Fraction(timed.findtext(tag('duration'), '0')) / divisions_in_step
                 cursor += -duration if kind == tag('backup') else duration
-            elif kind == tag('direction'):
-                onset = cursor + Fraction(element.findtext(tag('offset'), '0')) / divisions
-                staff = int(element.findtext(tag('staff'), '1'))
-                for shift in element.findall(tag('direction-type') + '/' + tag('octave-shift')):
-                    shifts.append((onset, staff, shift.get('type'), int(shift.get('size', '8'))))
             elif kind == tag('note'):
                 chord = element.find(tag('chord')) is not None
                 onset = previous if chord else cursor
@@ -92,31 +96,26 @@ def export_musicxml(original: bytes, analysis: dict) -> bytes:
                 if not chord:
                     previous = cursor
                     if element.find(tag('grace')) is None:
-                        cursor += Fraction(element.findtext(tag('duration'), '0')) / divisions
-        shifts.sort(key=lambda item: item[0])
+                        cursor += Fraction(timed.findtext(tag('duration'), '0')) / divisions_in_step
         for onset, sounding, staff, note in notes:
             if staff != staves:
                 continue
-            active = octave.copy()
-            for at, target, kind, size in shifts:
-                if at > onset:
-                    break
-                active[target] = 0 if kind == 'stop' else (12 * ((size - 1) // 7) * (1 if kind == 'down' else -1))
-            candidates.setdefault(bar.number, []).append((segment.start + onset, sounding + active.get(staff, 0), note))
-        for _, staff, kind, size in shifts:
-            octave[staff] = 0 if kind == 'stop' else 12 * ((size - 1) // 7) * (1 if kind == 'down' else -1)
+            candidates.setdefault(bar.number, []).append((segment.start + onset, sounding, note))
         measure_info[position] = (measure, insertion_divisions, staves)
 
-    attached, key = {}, None
+    chosen = {measure.number for measure in index.select(*(drawn or (None, None)))}
+    attached, key, shown = {}, None, None
     for annotation in harmonies:
         at = annotation['at']
         bar = index.measure(at['measure'])
         offset = bar.offset_of(at.get('beat', 1))
+        key = annotation.get('key') or key
+        if bar.number not in chosen:
+            continue
         text = annotation['label'].translate(_SUPERSCRIPTS)
-        new_key = annotation.get('key')
-        if new_key and new_key != key:
-            text = f'{new_key}: {text}'
-            key = new_key
+        if key != shown:
+            text = f'{key}: {text}'
+            shown = key
         choices = [item for item in candidates.get(bar.number, []) if abs(item[0] - offset) <= TOLERANCE]
         if choices:
             _, _, note = min(choices, key=lambda item: (item[0], item[1]))
@@ -177,7 +176,7 @@ def export_romantext(original: bytes, analysis: dict, measures: tuple[int, int] 
             if measure.meter and measure.meter != meter:
                 meter = measure.meter
                 lines.append(f'Time Signature: {meter}')
-            lines.append(f'm{number}')
+            lines.append(f'm{measure.name}')
         text = words[0]
         if key != shown:
             shown = key

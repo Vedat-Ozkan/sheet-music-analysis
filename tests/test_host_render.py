@@ -134,7 +134,7 @@ def test_malformed_xml_keeps_render_when_export_fails(tmp_path, monkeypatch, ori
     annotations = AnnotationList.model_validate({'annotations': [
         {'type': 'harmony', 'at': {'measure': 1}, 'label': 'I'},
     ]})
-    engraving = render(score, annotations)
+    engraving = render(score, annotations, key=True)
     monkeypatch.setattr(app, 'store', app.LocalStore(tmp_path))
     app.store.put('scores/MALFORMED', score)
 
@@ -228,7 +228,7 @@ def test_romantext_of_a_pickup_piece_with_a_key_change(tmp_path):
         assert [c.beat for c in chords][:3] == [4.0, 1.0, 2.0]
 
 
-def test_server_card_has_the_key_under_its_last_page_and_the_pdf_on_its_last(chopin, chopin_annotations, tmp_path, monkeypatch):
+def test_server_card_and_pdf_have_the_explanation_on_their_first_page(chopin, chopin_annotations, tmp_path, monkeypatch):
     from pypdf import PdfReader
     from engine.render import Engraving
     monkeypatch.setattr(app, 'store', app.LocalStore(tmp_path))
@@ -244,14 +244,14 @@ def test_server_card_has_the_key_under_its_last_page_and_the_pdf_on_its_last(cho
 
     async def run():
         result = await app.render_analysis(None, 'REAL', chopin_annotations)
-        assert 'guide to the marks at its foot' in result.content[1].text
+        assert 'starts with "Begin here"' in result.content[1].text
         name = result.structured_content['pdf_url'].rsplit('/', 1)[1]
         return (await app.files(Request({'type': 'http', 'path_params': {'name': name}}))).body
 
     pages = [page.extract_text() for page in PdfReader(io.BytesIO(asyncio.run(run()))).pages]
-    assert pictured == [[False, True], [False, True]]
+    assert pictured == [[True, False], [True, False]]
     assert len(pages) > 2
-    assert [number for number, text in enumerate(pages) if 'passing tone' in text] == [len(pages) - 1]
+    assert [number for number, text in enumerate(pages) if 'Begin here' in text] == [0]
 
 
 def test_server_piano_worksheet_has_no_key(tmp_path, monkeypatch):
@@ -270,8 +270,25 @@ def test_server_piano_worksheet_has_no_key(tmp_path, monkeypatch):
         return files
 
     files = asyncio.run(run())
-    assert 'perfect authentic cadence' in files['pdf']
-    assert 'perfect authentic cadence' not in files['worksheet']
+    assert 'Begin here' in files['pdf'] and 'Begin here' not in files['worksheet']
+
+
+@pytest.mark.parametrize('view', ['all', 'clean'])
+def test_server_gives_a_score_written_for_piano_as_it_is(tmp_path, monkeypatch, view):
+    monkeypatch.setattr(app, 'store', app.LocalStore(tmp_path))
+    app.store.put('scores/BALLADE', (ROOT / 'tests/data/chopin_ballade_op23_pdmx.mxl').read_bytes())
+    marks = [] if view == 'clean' else [{"type": "harmony", "at": {"measure": 90, "beat": 1}, "label": "I", "key": "g"}]
+
+    async def run():
+        result = await app.render_analysis(None, 'BALLADE', AnnotationList.model_validate({"annotations": marks}), measure_range='88-91', view=view, piano=True)
+        assert not result.is_error, result.content[0].text
+        name = result.structured_content['pdf_url'].rsplit('/', 1)[1]
+        return result, pdf_text((await app.files(Request({'type': 'http', 'path_params': {'name': name}}))).body)
+
+    result, page = asyncio.run(run())
+    said = result.content[-1].text
+    assert app.ALREADY_FOR_PIANO in said and app.LEFT_OUT_FOR_PIANO not in said and app.MUSIC_FILES_ARE_THE_ORIGINAL not in said
+    assert 'piano reduction' not in said + result.structured_content['caption']
 
 
 def test_server_refuses_a_piano_version_of_a_reading_whose_parts_hold_different_bars(tmp_path, monkeypatch):
@@ -282,16 +299,16 @@ def test_server_refuses_a_piano_version_of_a_reading_whose_parts_hold_different_
     assert result.is_error and result.content[0].text == PARTS_DO_NOT_LINE_UP
 
 
-@pytest.mark.parametrize('view, measure_range', [('form', '1-8'), ('all', '20-24')])
-def test_server_mentions_the_guide_only_when_one_is_drawn(chopin, chopin_annotations, tmp_path, monkeypatch, view, measure_range):
+@pytest.mark.parametrize('kinds, view', [({'harmony', 'phrase'}, 'form'), ({'harmony'}, 'all')])
+def test_server_mentions_the_explanation_of_section_letters_or_chords_alone(chopin, chopin_annotations, tmp_path, monkeypatch, kinds, view):
     monkeypatch.setattr(app, 'store', app.LocalStore(tmp_path))
     app.store.put('scores/REAL', chopin)
-    harmonies = chopin_annotations.model_copy(update={'annotations': [a for a in chopin_annotations.annotations if a.type == 'harmony']})
+    marks = chopin_annotations.model_copy(update={'annotations': [a for a in chopin_annotations.annotations if a.type in kinds]})
 
     async def run():
-        result = await app.render_analysis(None, 'REAL', harmonies, measure_range=measure_range, view=view)
+        result = await app.render_analysis(None, 'REAL', marks, measure_range='1-8', view=view)
         assert not result.is_error
-        assert 'guide to the marks' not in result.content[1].text
+        assert 'Begin here' in result.content[1].text
 
     asyncio.run(run())
 

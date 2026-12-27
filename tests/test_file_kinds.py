@@ -90,7 +90,7 @@ def test_a_musicxml_file_sent_to_the_pdf_tool_is_kept_as_a_score_and_analysed(se
 def test_a_pdf_sent_to_the_score_tool_leads_to_the_pdf_tool(server, monkeypatch, capsys):
     result = attached("draft_analysis", PDF, monkeypatch)
     [line] = rows(capsys, "draft_analysis")
-    assert result.is_error and "read_pdf reads it" in text_of(result)
+    assert result.is_error and "Next, in this turn: read_pdf with the same file reads it" in text_of(result)
     assert (line["file_kind"], line["file_bytes"]) == ("pdf", len(PDF))
 
 

@@ -6,6 +6,7 @@ from engine import check_analysis, notation, text
 from engine.annotations import AnnotationList, Position
 from engine.comparison import from_annotations
 from engine.overlay import INK, NUMERAL_SIZE, Box, NotOnPage
+from engine.score import FARTHEST_ON_A_PAGE
 
 ERROR = '#D50000'
 AGREE_COLOR = '#228833'
@@ -134,14 +135,14 @@ def reserve(results):
 def with_room(mei, lines, bottom_staff):
     for measure_id, count in lines.items():
         end = mei.index('</measure>', mei.index(f'xml:id="{measure_id}"'))
-        room = f'<dir staff="{bottom_staff}" tstamp="1" place="below" type="analysis-room">-{"<lb/>-" * count}</dir>'
+        room = f'<dir staff="{bottom_staff[measure_id]}" tstamp="1" place="below" type="analysis-room">-{"<lb/>-" * count}</dir>'
         mei = mei[:end] + room + mei[end:]
     return mei
 
 
 def _numeral(layout, x, baseline, figure, key, style, color=INK, underline=False, register=True, label=None):
     chunks, total = notation.numeral(figure, key, style, NUMERAL_SIZE)
-    boxes = [layout._text(x + c.dx, baseline + c.dy, c.text, c.size, bold=c.bold, fill=color) for c in chunks]
+    boxes = layout._chord(chunks, x, baseline, fill=color)
     box = Box(x, min(b.y for b in boxes), total, max(b.bottom for b in boxes) - min(b.y for b in boxes))
     if underline:
         shown = [(chunks[i], boxes[i]) for i in _figure_indices(chunks, style)]
@@ -359,7 +360,7 @@ def draw(layout, results, last_page=True):
         else:
             gap = bottom + 300 - _page_room(layout)
         if gap > 0:
-            needs[layout.systems[system_index].measures[0].id] = math.ceil(gap / ROOM_LINE)
+            needs[layout.systems[system_index].measures[0].id] = math.ceil(min(gap, FARTHEST_ON_A_PAGE) / ROOM_LINE)
     return needs
 
 

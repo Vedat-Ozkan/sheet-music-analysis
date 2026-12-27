@@ -53,7 +53,9 @@
    ]
   },
   "render_analysis": {
-   "_meta": [],
+   "_meta": [
+    "drawn"
+   ],
    "content": [
     "image",
     "text"
@@ -71,6 +73,56 @@
     "shaded_bars",
     "worksheet_url"
    ]
+  },
+  "render_analysis without marks": {
+   "_meta": [],
+   "content": [
+    "text"
+   ],
+   "isError": true,
+   "order_words": [],
+   "structuredContent": []
+  },
+  "render_analysis, a clean copy": {
+   "_meta": [
+    "drawn"
+   ],
+   "content": [
+    "image",
+    "text"
+   ],
+   "isError": false,
+   "order_words": [],
+   "structuredContent": [
+    "caption",
+    "image_url",
+    "message",
+    "midi_url",
+    "musicxml_url",
+    "pdf_url",
+    "shaded_bars"
+   ]
+  },
+  "render_analysis, a clean copy with a doubtful bar": {
+   "_meta": [
+    "drawn"
+   ],
+   "content": [
+    "text",
+    "text"
+   ],
+   "isError": false,
+   "order_words": [],
+   "structuredContent": [
+    "caption",
+    "image_url",
+    "message",
+    "midi_url",
+    "musicxml_url",
+    "page_url",
+    "pdf_url",
+    "shaded_bars"
+   ]
   }
  },
  "initialize": {
@@ -87,7 +139,7 @@
     "listChanged": false
    }
   },
-  "instructions": "Harmonic analysis of sheet music, drawn on the score. Usual sequence, in one turn: a score_id (PDFs: read_pdf or read_fetched_pdf first), draft_analysis, render_analysis. A PDF reading is analysed at once, unchecked by the user. No bars named: the whole piece, drawn in one call.\nResult labels: \"Note for the user\": passed on with the analysis. \"Warning for the user\": opens that reply. \"Question for the user\": asked before going on. \"Offer for the user\": made once, at the reply's end; acted on after a yes.\nscore_id and pdf_id are for tool calls only; replies do not show them to the user.\nGetting the score: in ChatGPT the user attaches it (MusicXML or MIDI as draft_analysis's score_file, a PDF to read_pdf). In Claude, choose_score shows a card for choosing the file and fetch_score takes a link; files attached to a Claude chat do not reach this server. In Claude, play shows a small piano player for a passage.\nReading a PDF and analysing each take a minute or more and the user sees nothing meanwhile, so a short sentence before each says what is happening. A reading still in progress is picked up by calling the same tool again with the same file or pdf_id.\nOnce per conversation: the card's downloads, by the card's names; for a score with more than four staves, after the original is drawn, the offer of a piano reduction (piano=true).\nannotations.style is abrsm when the user mentions ABRSM, figured_bass when they ask for figured bass.\nCorrections: correct_bars shows the redrawn bars for the user to confirm against their copy; the new score_id is analysed after their yes, the old one stays in use after a no, and a correction the chat proposed is presented as its suggestion.",
+  "instructions": "Harmonic analysis of sheet music, drawn on the score. Usual sequence, in one turn: a score_id (PDFs: read_pdf or read_fetched_pdf first), draft_analysis, render_analysis. A PDF reading is analysed at once, unchecked by the user. No bars named: \"all\", drawn in one call; a very long piece comes in parts, one after the other.\nResult labels: \"Note for the user\": passed on with the analysis. \"Warning for the user\": opens that reply. \"Question for the user\": asked before going on. \"Offer for the user\": made once, at the reply's end; acted on after a yes.\nscore_id and pdf_id are for tool calls only; replies do not show them to the user.\nGetting the score: in ChatGPT the user attaches it (MusicXML or MIDI as draft_analysis's score_file, a PDF to read_pdf). In Claude, choose_score shows a card for choosing the file and fetch_score takes a link; files attached to a Claude chat do not reach this server. In Claude, play shows a small piano player for a passage.\nReading a PDF and analysing each take a minute or more and the user sees nothing meanwhile, so a short sentence before each says what is happening. A reading still in progress is picked up by calling the same tool again with the same file or pdf_id.\nOnce per conversation: the card's downloads, by the card's names. The result of a drawing says how the reply ends.\nannotations.style is abrsm when the user mentions ABRSM, figured_bass when they ask for figured bass.\nCorrections: correct_bars shows the redrawn bars for the user to confirm against their copy; the new score_id is analysed after their yes, the old one stays in use after a no, and a correction the chat proposed is presented as its suggestion.",
   "protocolVersion": "2025-06-18"
  },
  "instructions_order_words": [
@@ -222,7 +274,7 @@
     "readOnlyHint": false,
     "title": "Draw the analysis on the score"
    },
-   "description": "Draws an analysis on the engraved score and shows the page to the user in a card. Takes the score_id from draft_analysis and an annotation list; returns the page as an image, with PNG, PDF and MusicXML links (the MusicXML opens in MuseScore, Sibelius or Dorico) and the card's other downloads (Blank worksheet, MIDI, Analysis as text). A bar is its printed number or, for a bar the printed copy does not number (such as a second-time ending), the name the draft gives it, such as \"16a\"; measure_range takes the same, e.g. \"16a-20\". One call draws any length, a whole piece included, as one PDF. view is one of all, harmony, voice_leading, form. annotations.style: abrsm (letter inversions, Ib, Vc, as in ABRSM exams) or figured_bass; left out, standard Roman numerals. piano=true draws the same annotation list (written for the original score) on a two-staff piano reduction. A position that does not exist in the score is listed in the error, one line per problem.",
+   "description": "Draws an analysis on the engraved score and shows the page to the user in a card. Takes the score_id from draft_analysis and an annotation list; returns the page as an image, with PNG, PDF and MusicXML links (the MusicXML opens in MuseScore, Sibelius or Dorico) and the card's other downloads (Blank worksheet, MIDI, Analysis as text). A bar is its printed number or, for a bar the printed copy does not number (such as a second-time ending), the name the draft gives it, such as \"16a\"; measure_range takes the same, e.g. \"16a-20\". One call draws any length, a whole piece included, as one PDF. view is one of all, harmony, voice_leading, form, clean. view clean is for a user who wants a copy of the score without analysis: with an empty annotation list and the score_id of any score it draws no marks. annotations.style: abrsm (letter inversions, Ib, Vc, as in ABRSM exams) or figured_bass; left out, standard Roman numerals. piano=true draws the same annotation list (written for the original score) on a two-staff piano reduction. A position that does not exist in the score is listed in the error, one line per problem.",
    "inputSchema": {
     "properties": {
      "annotations": {
@@ -679,7 +731,7 @@
               }
              ],
              "default": null,
-             "description": "Draw the bracket at this staff (1 = top) when the region belongs to one instrument, e.g. a theme in the cello",
+             "description": "Draw the bracket at this staff (1 = top) when the region belongs to one instrument, e.g. a theme in the cello; the bracket of a pianist's left hand is drawn above the music, so a label such as theme names the hand",
              "title": "Staff"
             },
             "start": {
@@ -1006,7 +1058,7 @@
           },
           {
            "additionalProperties": false,
-           "description": "A part-writing mark. Faults are drawn red (every line, ring and bracket, and an arrow labelled with a fault\nword); other arrows are analysis marks in magenta. The label names the fault, once per pair of voices.",
+           "description": "A part-writing mark. Faults are drawn red (every line, ring and bracket, and an arrow labelled with a fault\nword); the label names the fault, once per pair of voices. Any other arrow is an analysis mark, a magenta bow with\nwords made from its two notes, such as \"F♯ rises to G\"; it needs no label.",
            "properties": {
             "callout": {
              "anyOf": [
@@ -1409,6 +1461,59 @@
   {
    "_meta": {
     "ui": {
+     "resourceUri": "ui://sheet-music-analysis/card-v3.html",
+     "visibility": [
+      "app"
+     ]
+    }
+   },
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": false,
+    "readOnlyHint": false,
+    "title": "Recognise a returning browser"
+   },
+   "description": "Tells the analysis card whether this browser came back on a later day and may be asked for feedback.",
+   "inputSchema": {
+    "properties": {
+     "analysis": {
+      "title": "Analysis",
+      "type": "string"
+     },
+     "answered": {
+      "default": false,
+      "title": "Answered",
+      "type": "boolean"
+     },
+     "browser": {
+      "title": "Browser",
+      "type": "string"
+     },
+     "drawn_on": {
+      "title": "Drawn On",
+      "type": "string"
+     },
+     "proof": {
+      "title": "Proof",
+      "type": "string"
+     }
+    },
+    "required": [
+     "browser",
+     "drawn_on",
+     "analysis",
+     "proof"
+    ],
+    "title": "recognise_browserArguments",
+    "type": "object"
+   },
+   "name": "recognise_browser",
+   "title": "Recognise a returning browser"
+  },
+  {
+   "_meta": {
+    "ui": {
      "resourceUri": "ui://sheet-music-analysis/pdf-card-v4.html"
     }
    },
@@ -1449,7 +1554,7 @@
     "readOnlyHint": true,
     "title": "Play the score"
    },
-   "description": "Shows the user a small piano player in the chat, with play, pause and a seek bar, for when the user wants to hear the passage or score. Takes the score_id that choose_score, fetch_score, read_fetched_pdf or correct_bars gave and the bars to play as measure_range, e.g. \"1-8\" or \"16a-20\" (\"all\" plays the whole score). It plays the score's tempo, dynamics, pedal marks and ornaments. tempo, in quarter notes per minute, is for a tempo word whose speed is unclear; the result then asks for it. play_id and notes are for older versions of the Sheet Music Analysis plugin (1.8.0 and earlier); current versions pass score_id.",
+   "description": "Shows the user a small piano player in the chat, with play, pause and a seek bar, for when the user wants to hear the passage or score. Takes the score_id that choose_score, fetch_score, read_fetched_pdf or correct_bars gave and the bars to play as measure_range, e.g. \"1-8\" or \"16a-20\" (\"all\" plays the whole score, or the part that the score_id stands for when a very long score comes in parts; \"whole\" then plays all of it). It plays the score's tempo, dynamics, pedal marks and ornaments. tempo, in quarter notes per minute, is for a tempo word whose speed is unclear; the result then asks for it. play_id and notes are for older versions of the Sheet Music Analysis plugin (1.8.0 and earlier); current versions pass score_id.",
    "inputSchema": {
     "properties": {
      "measure_range": {
@@ -1525,7 +1630,7 @@
     "readOnlyHint": false,
     "title": "Choose a score file"
    },
-   "description": "Shows a small card in which the user chooses their score file, a MusicXML file (.mxl or .musicxml), a MIDI file (.mid) or a PDF of printed music, which goes straight to this server. Returns the id the file will be kept under. For when the user wants their score analysed and the conversation has no score_id or link for it yet; while a card shown earlier is still waiting for the file, that card still works. Files attached to the chat cannot reach this server, so this card is how an attached score gets here. A link to the score goes to fetch_score.",
+   "description": "Shows a small card in which the user chooses their score file, a MusicXML file (.mxl or .musicxml), a MIDI file (.mid) or a PDF of printed music, which goes straight to this server. Returns the id the file will be kept under. For when the user wants their score analysed or played and the conversation has no score_id or link for it yet; while a card shown earlier is still waiting for the file, that card still works. Files attached to the chat cannot reach this server, so this card is how an attached score gets here. A link to the score goes to fetch_score.",
    "inputSchema": {
     "properties": {},
     "title": "choose_scoreArguments",
@@ -1632,7 +1737,7 @@
     "readOnlyHint": false,
     "title": "Correct misread bars"
    },
-   "description": "Corrects misread bars of a read_fetched_pdf reading: a bar the user describes, one read_fetched_pdf flagged, or one you can see is misread when you are confident what it should be. Takes the score_id and replacement_bars in N1 format, which replace every voice of each listed bar, every staff included. Example:\nN1 div=24 ts=4/4 ks=0\nm3 len=96\n1.1: 24 C4 D4 48 E4\ndiv is units per quarter note; m3 is printed bar 3 (m16a is the bar the draft names 16a); len is its length in those units. Each staff.voice line uses numbers to set the duration for following tokens, + for chords, r for rests, g for grace notes (u for slashed ones) and ~ for ties to the next note; pitches are sounding pitches (e.g. F#4, Bb3), except in a careful reading, which shows every part as printed and takes the printed pitches. Each voice fills the whole existing bar, rests included. ts= on a bar line sets the time signature from that bar on, up to the next one the score prints, if its bars are as long as before (3/4 and 6/8, 4/4 and 2/2). The ts= and ks= of the first line and the ks= of a bar line do not change the score. part (a part id or name) is for a score with multiple parts; staff numbers count within that part. Returns a new score_id, PNGs of only the changed bars and a note per bar; runs no model. The original score_id stays unchanged.",
+   "description": "Corrects misread bars of a read_fetched_pdf reading: a bar the user describes, one read_fetched_pdf flagged, or one you can see is misread when you are confident what it should be. Takes the score_id and replacement_bars in N1 format, which replace every voice of each listed bar, every staff included. Example:\nN1 div=24 ts=4/4 ks=0\nm3 len=96\n1.1: 24 C4 D4 48 E4\ndiv is units per quarter note; m3 is printed bar 3 (m16a is the bar the draft names 16a); len is its length in those units. Each staff.voice line uses numbers to set the duration for following tokens, + for chords, r for rests, g for grace notes (u for slashed ones) and ~ for ties to the next note; pitches are sounding pitches (e.g. F#4, Bb3), except that a transposing part, such as a clarinet in Bb, keeps its printed pitches in a careful reading. The small 8 of a clef and 8va lines are counted in: a note printed as C4 under a clef with an 8 below it is C3 here, and one printed as C5 under an 8va line is C6. Each voice fills the whole existing bar, rests included. ts= on a bar line sets the time signature from that bar on, up to the next one the score prints, if its bars are as long as before (3/4 and 6/8, 4/4 and 2/2). The ts= and ks= of the first line and the ks= of a bar line do not change the score. part (a part id or name) is for a score with multiple parts; staff numbers count within that part. Returns a new score_id, PNGs of only the changed bars and a note per bar; runs no model. The original score_id stays unchanged.",
    "inputSchema": {
     "properties": {
      "part": {

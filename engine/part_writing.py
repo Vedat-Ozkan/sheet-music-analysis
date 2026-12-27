@@ -404,9 +404,8 @@ def as_text(index: ScoreIndex, chords=None, first: int | None = None, last: int 
         return midi(at[pos][voice][0].pitch) if at[pos].get(voice) else None
 
     lines = [
-        "PART-WRITING CHECK (strict classroom rules, not verdicts on the composer; this is a chorale-style score). Your "
-        "first reply must include one sentence offering this check; "
-        "draw it only if the user wants it. One callout per numbered spot, at the "
+        "PART-WRITING CHECK (strict classroom rules, not verdicts on the composer; this is a chorale-style score). "
+        "Draw it only if the user wants it; the result of the drawing says when to offer it. One callout per numbered spot, at the "
         "first note given, explaining every finding listed there. Under each spot, draw each 'draw' line as one "
         "voice_leading annotation: kind line, arrow, ring or bracket, with its from_note, to_note (not for a ring), direction (when given) and "
         "label exactly as given. Never add labels of your own or join labels with commas.",

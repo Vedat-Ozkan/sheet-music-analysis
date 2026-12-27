@@ -3,23 +3,29 @@ import hashlib
 import json
 import os
 import subprocess
+import sys
 import threading
 import time
 import urllib.request
 from contextlib import contextmanager
+from functools import partial
 from pathlib import Path
 
 import anyio
 import pytest
 from mcp.client.client import Client
+from starlette.requests import Request
 
 from engine import read_pdf as pdf_reader
-from engine import render, verovio_workers
+from engine import jobs, render, verovio_workers
 from server import app
+from server.measuring import Measuring
+from tests import open_doors
+from tests.test_damaged_files import TYPED, UNREADABLE_NUMBERS, note, score_of
 from tests.test_server_process import running_server
 
 DATA = Path(__file__).parent / "data"
-CRASH = (DATA / "verovio-crashes" / "mozart-k545-1-homr-reading-clef-change.musicxml").read_bytes()
+CRASH = (DATA / "verovio-crashes/chaminade-l-absente-bar-46.musicxml").read_bytes()
 BALLADE = (DATA / "chopin_ballade_op23_pdmx.mxl").read_bytes()
 CHORALE = (DATA / "part_writing_bwv64.4.musicxml").read_bytes()
 NOCTURNE = (DATA / "chopin_nocturne_op9_no2.mxl").read_bytes()
@@ -29,15 +35,6 @@ AUDIVERIS = os.environ.get("AUDIVERIS", "/opt/audiveris/bin/Audiveris")
 ATTACHED = {"pdf_file": {"download_url": "https://example.com/score.pdf", "file_id": "file-1"}}
 ONE_MARK = {"annotations": [{"type": "harmony", "at": {"measure": 1, "beat": 1}, "label": "I", "key": "C"}]}
 READ_PDF = pdf_reader.read_pdf
-
-
-@pytest.fixture
-def pool(monkeypatch):
-    pool = verovio_workers.Pool()
-    monkeypatch.setattr(verovio_workers, "pool", pool)
-    monkeypatch.setattr(render, "new_toolkit", verovio_workers.toolkit)
-    yield pool
-    pool.stop()
 
 
 @pytest.fixture
@@ -153,6 +150,24 @@ def test_a_crash_in_one_reading_leaves_a_drawing_on_the_other_worker_running(poo
     assert not again.is_error
 
 
+def test_a_draft_asked_for_during_a_long_drawing_does_not_wait_for_it(pool, store):
+    finished = []
+
+    async def both():
+        async with Client(app.mcp) as drawing, Client(app.mcp) as drafting:
+            async def ask(client, name, arguments, wait):
+                await anyio.sleep(wait)
+                result = await client.call_tool(name, arguments)
+                finished.append((name, result.is_error))
+
+            async with anyio.create_task_group() as group:
+                group.start_soon(ask, drawing, "render_analysis", {"score_id": "BALLADE", "annotations": ONE_MARK}, 0)
+                group.start_soon(ask, drafting, "draft_analysis", {"score_id": "CHORALE"}, 1)
+
+    anyio.run(both)
+    assert finished == [("draft_analysis", False), ("render_analysis", False)]
+
+
 @pytest.mark.skipif(not os.path.exists(AUDIVERIS), reason="Audiveris is not installed; set AUDIVERIS")
 def test_a_pdf_is_read_with_audiveris_and_drawn_through_the_workers(pool, store, monkeypatch):
     monkeypatch.setattr(app.pdf_reader, "read_pdf", lambda data: READ_PDF(data, AUDIVERIS))
@@ -207,35 +222,46 @@ def test_a_score_that_crashes_the_drawing_as_it_is_loaded_is_not_called_our_faul
     assert "file" not in said and "PDF" not in said
 
 
+class KilledAsItLoads:
+    def __init__(self, worker):
+        self.process, self.replies = worker.process, worker.replies
+        self.poll, self.close = worker.replies.poll, worker.replies.close
+
+    def recv(self):
+        if (answer := self.replies.recv()) == ("engraver", "loadData"):
+            self.process.kill()
+        return answer
+
+
 @pytest.mark.parametrize("stopped", ["killed from outside", "over the time limit"])
 def test_a_load_that_we_stopped_or_that_was_killed_from_outside_stays_our_fault(pool, store, monkeypatch, stopped):
-    answer = verovio_workers._Worker.call
-
-    def stopping(worker, handle, method, args=()):
-        if method == "loadData" and stopped == "killed from outside":
-            worker.process.kill()
-        monkeypatch.setattr(verovio_workers, "CALL_SECONDS", 0.001 if method == "loadData" and stopped == "over the time limit" else 120)
-        return answer(worker, handle, method, args)
-
-    monkeypatch.setattr(verovio_workers._Worker, "call", stopping)
-    render.score_index.cache_clear()
+    if stopped == "over the time limit":
+        monkeypatch.setattr(verovio_workers, "CALL_SECONDS", 0.05)
+    else:
+        for worker in pool.workers:
+            worker.replies = KilledAsItLoads(worker)
     assert text_of(call("draft_analysis", {"score_id": "BALLADE"})).startswith("Something went wrong on our side")
 
 
-def test_a_call_over_the_time_limit_is_stopped_and_the_next_request_gets_a_fresh_worker(pool, monkeypatch):
+@contextmanager
+def drawing_request():
+    token = verovio_workers.current.set(verovio_workers.Request(app.DRAWING_WAIT))
+    try:
+        yield
+    finally:
+        verovio_workers.current.get().release()
+        verovio_workers.current.reset(token)
+
+
+@pytest.mark.parametrize("limit, seconds", [("CALL_SECONDS", 0.05), ("JOB_SECONDS", 2)])
+def test_a_drawing_over_a_time_limit_is_stopped_and_the_same_request_goes_on_with_a_fresh_worker(pool, monkeypatch, limit, seconds):
     before = pids(pool)
-    monkeypatch.setattr(verovio_workers, "CALL_SECONDS", 0.05)
-    token = verovio_workers.current.set(verovio_workers.Request(app.DRAWING_WAIT))
-    with pytest.raises(verovio_workers.VerovioFailed) as stopped:
-        render.load_toolkit(BALLADE)
-    verovio_workers.current.get().release()
-    verovio_workers.current.reset(token)
-    assert "took over" in stopped.value.reason
-    monkeypatch.setattr(verovio_workers, "CALL_SECONDS", 120)
-    token = verovio_workers.current.set(verovio_workers.Request(app.DRAWING_WAIT))
-    assert render.engrave(CHORALE).page_count
-    verovio_workers.current.get().release()
-    verovio_workers.current.reset(token)
+    with drawing_request():
+        with monkeypatch.context() as limited, pytest.raises(verovio_workers.VerovioFailed) as stopped:
+            limited.setattr(verovio_workers, limit, seconds)
+            verovio_workers.run(jobs.worksheet, BALLADE, None, False)
+        assert f"took over {seconds} s" in stopped.value.reason
+        assert verovio_workers.run(jobs.worksheet, CHORALE, None, False).startswith(b"%PDF")
     assert len(set(before) & set(pids(pool))) == 1
     assert len(pool.free) == 2
 
@@ -274,16 +300,6 @@ def test_three_drawings_sent_together_to_the_server_are_all_drawn(server_process
     assert all(not result.is_error and "shown in a card" in text_of(result) for result in finished.values())
 
 
-@contextmanager
-def drawing_request():
-    token = verovio_workers.current.set(verovio_workers.Request(app.DRAWING_WAIT))
-    try:
-        yield
-    finally:
-        verovio_workers.current.get().release()
-        verovio_workers.current.reset(token)
-
-
 def test_requests_that_find_every_worker_taken_are_drawn_in_the_order_they_came(pool, store):
     taken = [pool.take(1), pool.take(1)]
     finished = []
@@ -314,7 +330,7 @@ def test_a_request_whose_turn_does_not_come_gets_the_busy_answer(pool, store, mo
     refused = call("render_analysis", {"score_id": "CHORALE", "annotations": ONE_MARK})
     for worker in taken:
         pool.give_back(worker)
-    assert refused.is_error and text_of(refused) == app.BUSY_MESSAGE
+    assert refused.is_error and text_of(refused) == app.BUSY_FILE_KEPT
     assert [line for line in logged(capsys) if line.get("tool") == "render_analysis"][-1]["outcome"] == "busy"
     assert not call("render_analysis", {"score_id": "CHORALE", "annotations": ONE_MARK}).is_error
     assert len(pool.free) == 2 and not pool.queue
@@ -336,12 +352,11 @@ def test_a_third_request_while_two_ballades_draw_gets_the_busy_answer(pool, stor
             group.start_soon(draw, "third", "CHORALE")
 
     anyio.run(three)
-    assert finished["third"].is_error and text_of(finished["third"]) == app.BUSY_MESSAGE
+    assert finished["third"].is_error and text_of(finished["third"]) == app.BUSY_FILE_KEPT
     assert not finished["first"].is_error and not finished["second"].is_error
     assert len(pool.free) == 2 and not pool.queue
 
 def test_a_worksheet_opened_while_every_worker_stays_taken_gets_the_busy_answer(pool, store, monkeypatch, capsys):
-    from starlette.requests import Request
 
     store.put("scores/NOCTURNE", NOCTURNE)
     drawn = call("render_analysis", {"score_id": "NOCTURNE", "annotations": NOCTURNE_MARKS, "measure_range": "1-8"})
@@ -361,15 +376,238 @@ def test_a_worksheet_opened_while_every_worker_stays_taken_gets_the_busy_answer(
     made = opened()
     assert made.status_code == 200 and made.body.startswith(b"%PDF")
 
-@pytest.mark.parametrize("go_wrong", [lambda: render.engrave(CRASH), lambda: render.new_toolkit().renderToSVG("first")],
-                         ids=["crash", "method error"])
-def test_a_crash_and_a_drawing_method_error_are_one_failure_and_the_next_request_is_drawn(pool, go_wrong):
-    with drawing_request(), pytest.raises(verovio_workers.VerovioFailed) as failed:
-        go_wrong()
-    assert type(failed.value) is verovio_workers.VerovioFailed and failed.value.reason
+
+def test_careful_readings_that_wait_for_the_page_to_be_measured_leave_the_drawing_workers_to_others(pool, store, monkeypatch):
+    monkeypatch.setattr(app, "DRAWING_WAIT", 1)
+    monkeypatch.setattr(app, "measuring", Measuring())
+    page = (DATA / "careful/picture/chopin-28-4.n1").read_text()
+    store.put(app.printed_key("CHOPIN"), PDF)
+    store.put(app.reading_key("READING"), json.dumps({"pages": 1, "pdf_digest": "CHOPIN"}).encode())
+    finished = {}
+
+    async def ask(name, tool, **arguments):
+        async with Client(app.mcp) as client:
+            finished[name] = await client.call_tool(tool, arguments)
+
+    async def go():
+        places = len(app.measuring.workers)
+        await app.measuring.turn.take(first=True, places=places)
+        async with anyio.create_task_group() as group:
+            for name in ("first", "second"):
+                group.start_soon(partial(ask, name, "use_careful_reading", score_id="READING", pages=[page]))
+            with anyio.fail_after(60):
+                while len(app.measuring.turn.first) < 2:
+                    await anyio.sleep(0.05)
+            await ask("play", "play", score_id="CHORALE", measure_range="1-2")
+            app.measuring.turn.give(places)
+
+    anyio.run(go)
+    assert not finished["play"].is_error, text_of(finished["play"])
+    assert all("The careful reading is stored" in text_of(finished[name]) for name in ("first", "second"))
+    assert len(pool.free) == 2 and not pool.queue
+
+
+def test_a_download_is_not_held_up_by_another_that_is_still_being_made_and_the_same_one_is_made_once(pool, store, monkeypatch):
+    monkeypatch.setattr(app, "DRAWING_WAIT", 1)
+    worksheet, _ = app.publish_made_when_opened(BALLADE, None, False, "")
+    _, midi = app.publish_made_when_opened(CHORALE, None, False, "")
+    finished, made = [], []
+    made_when_opened = app.made_when_opened
+
+    async def noted(name):
+        made.append(name)
+        return await made_when_opened(name)
+
+    monkeypatch.setattr(app, "made_when_opened", noted)
+
+    async def opened(url):
+        name = url.rsplit("/", 1)[1]
+        answer = await app.files(Request({"type": "http", "method": "GET", "path_params": {"name": name}, "headers": []}))
+        finished.append((name.rsplit(".", 1)[1], answer.status_code))
+
+    async def go():
+        async with anyio.create_task_group() as group:
+            for url in (worksheet, worksheet):
+                group.start_soon(opened, url)
+            await anyio.sleep(0.5)
+            group.start_soon(opened, midi)
+
+    anyio.run(go)
+    assert finished == [("mid", 200), ("pdf", 200), ("pdf", 200)]
+    assert len(made) == 2 and not app.files_being_made
+
+
+def test_a_crash_is_a_failure_and_the_same_request_goes_on_with_a_fresh_worker(pool):
     with drawing_request():
-        assert render.engrave(CHORALE).page_count
+        with pytest.raises(verovio_workers.VerovioFailed) as failed:
+            verovio_workers.run(jobs.score_index, CRASH)
+        assert failed.value.crashed_in == "loadData"
+        assert verovio_workers.run(jobs.score_index, CHORALE).measures
     assert len(pool.free) == 2
+
+
+def test_a_question_from_a_worker_is_asked_as_the_server_itself_asks_it(pool, store, monkeypatch):
+    asking = {"score_id": "CHORALE", "student_analysis": "m99 C: I"}
+    from_a_worker = text_of(call("draft_analysis", asking))
+    monkeypatch.setattr(verovio_workers, "pool", None)
+    monkeypatch.setattr(render, "new_index", render.local_index)
+    assert "Which bar did you mean for I?" in from_a_worker and from_a_worker == text_of(call("draft_analysis", asking))
+
+
+def test_a_section_that_fails_in_a_worker_is_in_the_log_even_when_the_call_ends_in_a_question(pool, store, monkeypatch, capsys):
+    monkeypatch.setattr(app.jobs, "draft", open_doors.draft_without_part_writing)
+    assert "Which bar did you mean" in text_of(call("draft_analysis", {"score_id": "CHORALE", "student_analysis": "m99 C: I"}))
+    line = [line for line in logged(capsys) if line.get("tool") == "draft_analysis"][-1]
+    assert (line["outcome"], line["section_error"]) == ("degraded", "part_writing: TypeError")
+    assert "TypeError" in line["stack_trace"] and {"parse", "build"} <= line["timings_ms"].keys()
+
+
+DAMAGED = {
+    "a length that is never worked out": ("draft_analysis", UNREADABLE_NUMBERS["a note's length"], "draft took over 20 s"),
+    "a bar the engraver never finishes": ("draft_analysis", score_of(note() * 20_000), "loadData took over 3 s"),
+    "an entry that is never read": ("draft_from_notes", TYPED + "." * 100_000 + "X", "checks_of_notes took over 20 s"),
+}
+
+
+@pytest.mark.parametrize("damage", DAMAGED)
+def test_a_damaged_file_that_no_check_stops_ends_at_the_time_limit_and_the_next_call_is_right(pool, store, monkeypatch, capsys, damage):
+    tool, given, reason = DAMAGED[damage]
+    store.put("scores/DAMAGED", given if tool == "draft_analysis" else b"")
+    healthy = text_of(call("draft_analysis", {"score_id": "CHORALE"}))
+    with monkeypatch.context() as opened:
+        opened.setattr(app.jobs, "draft", open_doors.draft)
+        opened.setattr(app.jobs, "checks_of_notes", open_doors.checks_of_notes)
+        opened.setattr(verovio_workers, "JOB_SECONDS", 20)
+        opened.setattr(verovio_workers, "CALL_SECONDS", 3)
+        started = time.monotonic()
+        said = call(tool, {"score_id": "DAMAGED"} if tool == "draft_analysis" else {"notes": given})
+        assert time.monotonic() - started < 23
+    line = [line for line in logged(capsys) if line.get("tool") == tool][-1]
+    assert line["verovio"] == reason
+    assert text_of(said) == app.OUR_ERROR_MESSAGE.format(reference=line["reference"])
+    assert text_of(call("draft_analysis", {"score_id": "CHORALE"})) == healthy
+    assert len(pool.free) == 2
+
+
+def test_a_drawing_whose_call_is_cancelled_is_stopped_at_once_and_its_worker_replaced(pool, store, caplog):
+    async def cancelled():
+        async with Client(app.mcp) as client:
+            with anyio.move_on_after(4):
+                await client.call_tool("render_analysis", {"score_id": "BALLADE", "annotations": ONE_MARK})
+        ended = time.monotonic()
+        while len(pool.free) < 2:
+            await anyio.sleep(0.05)
+        return time.monotonic() - ended
+
+    before = pids(pool)
+    assert anyio.run(cancelled) < 3
+    [said] = [record.message for record in caplog.records if record.name == "engine.verovio_workers"]
+    assert "stopped: given up in " in said
+    assert len(set(before) & set(pids(pool))) == 1
+    assert not call("render_analysis", {"score_id": "CHORALE", "annotations": ONE_MARK}).is_error
+
+
+def test_a_worker_started_from_a_passing_thread_outlives_that_thread(pool):
+    pool.free[-1].process.kill()
+    pool.free[-1].process.wait()
+    replacing = threading.Thread(target=lambda: pool.give_back(pool.take(1)))
+    replacing.start()
+    replacing.join()
+    with drawing_request():
+        worker = verovio_workers.current.get().claim()
+        assert verovio_workers.run(jobs.score_index, CHORALE).measures
+        assert verovio_workers.current.get().claim() is worker
+
+
+BUSY_SERVER = """
+import threading, time
+from engine import verovio_workers
+from tests import open_doors
+from tests.test_damaged_files import UNREADABLE_NUMBERS
+pool = verovio_workers.start()
+request = verovio_workers.Request(1)
+threading.Thread(target=request.run, args=(open_doors.draft, (UNREADABLE_NUMBERS["a note's length"], "X", None)), daemon=True).start()
+time.sleep(3)
+print(*(worker.process.pid for worker in pool.workers), flush=True)
+time.sleep(60)
+"""
+
+
+def test_no_worker_outlives_a_server_that_is_killed_in_the_middle_of_a_job():
+    server = subprocess.Popen([sys.executable, "-c", BUSY_SERVER], stdout=subprocess.PIPE, text=True)
+    workers = [Path(f"/proc/{pid}/stat") for pid in server.stdout.readline().split()]
+    assert len(workers) == 2 and all(worker.exists() for worker in workers)
+    server.kill()
+    server.wait()
+    time.sleep(1)
+    assert not [worker for worker in workers if worker.exists() and worker.read_text().rsplit(")", 1)[1].split()[0] != "Z"]
+
+
+def test_a_job_over_the_memory_limit_is_stopped_and_the_next_one_is_done(pool):
+    with drawing_request():
+        with pytest.raises(verovio_workers.VerovioFailed, match="fill_memory took over .* bytes of memory"):
+            verovio_workers.run(open_doors.fill_memory)
+        assert verovio_workers.run(jobs.worksheet, CHORALE, None, False).startswith(b"%PDF")
+    assert len(pool.free) == 2
+
+
+def test_a_worker_gives_back_the_memory_of_a_large_drawing_and_keeps_the_score(pool, store, capsys):
+    assert not call("render_analysis", {"score_id": "CHORALE", "annotations": ONE_MARK}).is_error
+    before, after_a_small_score = pids(pool), pool.free[-1].memory()
+    assert not call("render_analysis", {"score_id": "BALLADE", "annotations": ONE_MARK}).is_error
+    assert pids(pool) == before
+    assert pool.free[-1].memory() < after_a_small_score + 120_000_000
+    assert not call("play", {"score_id": "BALLADE", "measure_range": "1-2"}).is_error
+    [_, drawn, played] = [line["timings_ms"] for line in logged(capsys) if line.get("tool") in ("render_analysis", "play")]
+    assert played["total"] < drawn["total"] / 5
+
+
+def test_a_worker_that_still_holds_much_memory_after_its_call_is_replaced_and_the_other_one_is_next(pool, store, monkeypatch, capsys, caplog):
+    assert not call("render_analysis", {"score_id": "CHORALE", "annotations": ONE_MARK}).is_error
+    before = pids(pool)
+    monkeypatch.setattr(verovio_workers, "KEPT_MEMORY", pool.free[-1].memory() + 20_000_000)
+    for code in ("CHORALE", "BALLADE"):
+        assert not call("render_analysis", {"score_id": code, "annotations": ONE_MARK}).is_error
+    [kept] = set(before) & set(pids(pool))
+    assert pool.free[-1].process.pid == kept
+    [_, small, large] = [line for line in logged(capsys) if line.get("tool") == "render_analysis"]
+    assert "worker_replaced_at_mb" not in small
+    assert large["worker_replaced_at_mb"] and large["outcome"] == "ok"
+    assert not [record for record in caplog.records if record.name == "engine.verovio_workers"]
+
+
+def test_a_reading_says_in_its_line_that_its_worker_was_replaced(pool, store, monkeypatch, capsys):
+    monkeypatch.setattr(app.pdf_reader, "read_pdf", lambda data: pdf_reader.PdfReading(CHORALE, 1, True))
+    monkeypatch.setattr(verovio_workers, "KEPT_MEMORY", 1)
+    assert not call("read_pdf", ATTACHED).is_error
+    [read] = [line for line in logged(capsys) if line.get("event") == "read_pdf_work"]
+    assert read["worker_replaced_at_mb"] and read["outcome"] == "ok"
+
+
+def no_process(*args, **settings):
+    raise BlockingIOError("Resource temporarily unavailable")
+
+
+@pytest.mark.parametrize("ends", ["after a call", "while it is free"])
+def test_a_worker_that_cannot_be_started_keeps_its_place_and_is_started_later(pool, monkeypatch, ends):
+    before = pids(pool)
+    with monkeypatch.context() as crowded:
+        crowded.setattr(verovio_workers.subprocess, "Popen", no_process)
+        if ends == "after a call":
+            worker = pool.take(1)
+            worker.kill()
+            pool.give_back(worker)
+            assert pool.free[-1] is not worker
+        else:
+            pool.free[-1].kill()
+            with pytest.raises(BlockingIOError):
+                pool.take(1)
+        assert len(pool.free) == 2 and not pool.queue
+    taken = [pool.take(1), pool.take(1)]
+    assert len(set(pids(pool)) - set(before)) == 1
+    assert all(worker.process.poll() is None for worker in taken)
+    for worker in taken:
+        pool.give_back(worker)
 
 
 def test_a_request_ended_while_its_claim_waits_for_a_worker_gives_that_worker_back(pool):

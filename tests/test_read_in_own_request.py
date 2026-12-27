@@ -97,10 +97,11 @@ def reader(monkeypatch, tmp_path, open_requests=(), reading=None):
     return reads
 
 
-def read_the_pdf(person=None):
+def read_the_pdf(person=None, file_id="file-1"):
     async def call():
         async with Client(app.mcp) as client:
-            return await client.call_tool("read_pdf", ATTACHED, meta={"openai/subject": person} if person else None)
+            attached = {"pdf_file": {**ATTACHED["pdf_file"], "file_id": file_id}}
+            return await client.call_tool("read_pdf", attached, meta={"openai/subject": person} if person else None)
 
     return anyio.run(call)
 
@@ -223,6 +224,29 @@ def test_a_read_lost_after_it_was_taken_is_our_error_until_its_marker_runs_out(m
     assert app.store.get(f"failed/{work['digest']}.pdf") == PDF
     assert without_reference(sent_again) == without_reference(lost)
     assert reads == [[]] and "score_id:" in text_of(after_the_marker)
+
+
+@pytest.mark.parametrize("failure_kept", [True, False], ids=["failure kept", "storage fails too"])
+def test_a_persons_other_pdf_is_read_at_once_after_a_read_was_lost(monkeypatch, tmp_path, failure_kept):
+    with serving(answering(Response(status_code=502))) as (address, _):
+        reads = reader(monkeypatch, tmp_path, reading=READING)
+        monkeypatch.setattr(app, "OWN_ADDRESS", address)
+        with monkeypatch.context() as broken:
+            if not failure_kept:
+                async def recorded(*arguments):
+                    raise OSError("storage")
+
+                broken.setattr(app, "recorded", recorded)
+            read_the_pdf("person-1")
+
+    async def another(url):
+        return PDF + b"\n%another file\n"
+
+    monkeypatch.setattr(app, "download", another)
+    monkeypatch.setattr(app, "OWN_ADDRESS", "")
+    monkeypatch.setattr(app, "STARTER_WAIT", 60)
+    assert "score_id:" in text_of(read_the_pdf("person-1", "file-2"))
+    assert reads == [[]]
 
 
 def test_the_reading_request_serves_only_the_holder_of_the_read_marker(monkeypatch, tmp_path):

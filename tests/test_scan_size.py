@@ -10,7 +10,7 @@ from PIL import Image
 from engine import read_homr
 from engine import read_pdf as pdf_reader
 from engine.read_pdf import AudiverisRun, RawReading, ReadError, ScanTooSmall, audiveris_facts, pages_to_read, read_pdf, scan_staff_spacing
-from tests.test_read_homr import AUDIVERIS, HOMR, with_audiveris, with_homr
+from tests.test_read_homr import AUDIVERIS, HOMR, checks_run_out_of_time, homr_with_a_fault, with_audiveris, with_homr
 
 DATA = Path(__file__).parent / "data"
 READING = (DATA / "chopin_prelude_op28_no4_audiveris.mxl").read_bytes()
@@ -118,6 +118,14 @@ def test_a_page_that_takes_too_long_to_draw_is_not_measured_and_the_first_pages_
     assert time.monotonic() - started < 10
 
 
+def test_a_page_that_takes_too_long_to_draw_does_not_lose_the_answer_for_the_page_before(monkeypatch):
+    pdf = pikepdf.open(io.BytesIO(pdf_of(whole(200), whole(100))))
+    pdf.pages[1].contents_add(pdf.pages[1].obj.Contents.read_bytes() * 40_000)
+    pdf.save(out := io.BytesIO())
+    monkeypatch.setattr(pdf_reader, "STAFF_CHECK_SECONDS", 5)
+    assert scan_staff_spacing(out.getvalue(), {1: 20, 2: 20}) == pytest.approx(20 * 200 / 300, rel=0.02)
+
+
 def test_our_reader_names_the_page_of_each_spacing():
     output = "INFO [score#1] ScaleStep | Scale{ interline(21,23,23)}\nINFO [score#3] ScaleStep | Scale{ small_interline(9,9,9) interline(18,20,23)}\n"
     assert audiveris_facts(AudiverisRun("done", 0, output, {}))["interlines"] == {1: [23], 3: [20]}
@@ -145,6 +153,12 @@ def test_homr_reads_a_normal_scan_however_its_pictures_are_placed(data):
 def test_a_truly_small_scan_is_refused_after_homr(data):
     with pytest.raises(ScanTooSmall, match="only about [23] pixels apart"):
         read_homr.read_pdf(data, HOMR, "/audiveris/is/not/here")
+
+
+def test_a_truly_small_scan_is_refused_when_its_next_page_fails(tmp_path, monkeypatch):
+    checks_run_out_of_time(monkeypatch, 2, [0.0])
+    with pytest.raises(ScanTooSmall, match="only about 2 pixels apart"):
+        read_homr.read_pdf(pdf_of(whole(40), whole(40)), homr_with_a_fault(tmp_path, 'record["outcome"] = "crashed"'))
 
 
 @with_audiveris

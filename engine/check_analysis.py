@@ -9,11 +9,13 @@ from music21 import key as m21key
 from music21 import roman
 
 from engine.errors import UserError
+from engine.file_numbers import settle_numbers
+from engine.part_metres import metres_of_their_own
 from engine.comparison import Label, from_annotations, matches, sounding
 from engine.score import midi
 from engine.score import Measure, PositionError, ScoreIndex, beat_length, fifths_of_signature, musicxml_meter, read_key
 
-KEY_NAME = r"[A-Ga-g][#b♯♭-]*(?:\s+(?:major|minor|maj|min))?"
+KEY_NAME = r"[A-Ga-g](?:[ -]?(?:flat|sharp)\b|[#b♯♭-]*)(?:\s+(?:major|minor|maj|min))?"
 ROMAN = re.compile(r"[#b-]*(?:VII|III|VI|IV|II|V|I|vii|iii|vi|iv|ii|v|i)(?:o|ø|\+)?M?(?:753|53|65|64|43|42|13|11|9|7|6|2)?")
 TOKEN = re.compile(
     rf"(?P<bar>\b(?:bar|measure|m\.?)\s*(\d+(?:[a-z]\b)?)(?:\.(\d+(?:\.\d+)?))?)"
@@ -27,8 +29,12 @@ SCRIPT_DIGITS = str.maketrans('⁰¹²³⁴⁵⁶⁷⁸⁹₀₁₂₃₄₅₆�
 
 class ClarificationNeeded(UserError):
     def __init__(self, message: str, question: str):
+        self.message = message
         self.question = question
         super().__init__(f'{message}. {question}')
+
+    def __reduce__(self):
+        return type(self), (self.message, self.question)
 
 
 def _key(text: str) -> str:
@@ -36,6 +42,18 @@ def _key(text: str) -> str:
     if name is None:
         raise UserError(f"Cannot read key {text!r}")
     return name
+
+
+def letters_as_figures(label: str) -> str:
+    match = re.fullmatch(r"([#b-]*[ivIV]+[oø+]?)(7?)([abcd])(/.*)?", label)
+    if not match:
+        return label
+    head, seventh, letter, target = match.groups()
+    figures = ('7', '65', '43', '42') if seventh else ('', '6', '64')
+    inversion = 'abcd'.index(letter)
+    if inversion >= len(figures):
+        raise ClarificationNeeded(f"Invalid triad inversion in {label!r}", 'Which inversion do you mean (a, b or c for a triad)?')
+    return head + figures[inversion] + (target or '')
 
 
 def _figure(text: str, key: str) -> str:
@@ -51,14 +69,7 @@ def _figure(text: str, key: str) -> str:
         numeral = re.match(r'[#b-]*([ivIV]+)', part)
         if numeral and not (numeral[1].isupper() or numeral[1].islower()):
             raise ClarificationNeeded(f'Mixed-case numeral {text!r}', f'Should {numeral[1]!r} be uppercase or lowercase?')
-    match = re.fullmatch(r"([#b-]*[ivIV]+[oø+]?)(7?)([abcd])(/.*)?", figure)
-    if match:
-        head, seventh, letter, target = match.groups()
-        figures = ('7', '65', '43', '42') if seventh else ('', '6', '64')
-        inversion = 'abcd'.index(letter)
-        if inversion >= len(figures):
-            raise ClarificationNeeded(f"Invalid triad inversion in {text!r}", 'Which inversion do you mean (a, b or c for a triad)?')
-        figure = head + figures[inversion] + (target or '')
+    figure = letters_as_figures(figure)
     parts = figure.split('/')
     valid = all(ROMAN.fullmatch(part) for part in parts)
     if not valid and figure not in ('N', 'N6', 'Cad64', 'It6', 'Ger6', 'Ger65', 'Fr6', 'Fr43'):
@@ -86,7 +97,7 @@ def _placed(index: ScoreIndex, label: Label) -> Label:
     try:
         return replace(label, beat=measure.beat_of(measure.offset_of(label.beat)))
     except PositionError as error:
-        beats = round(float(measure.length / measure.beat_length), 2)
+        beats = round(float(measure.sounding_length / measure.beat_length), 2)
         meter = f' ({measure.meter} time)' if measure.meter else ''
         raise ClarificationNeeded(str(error), f'Bar {measure.name} has {beats:g} beat{"" if beats == 1 else "s"}{meter}, so there is no beat {label.beat:g}. Which beat did you mean for {label.figure}?') from error
 
@@ -248,12 +259,14 @@ def from_musicxml(data: str | bytes, default_key: str = 'C', index: ScoreIndex |
         element.tag = element.tag.rsplit('}', 1)[-1]
     if root.tag != 'score-partwise':
         raise ValueError('Expected an uncompressed score-partwise MusicXML document')
+    settle_numbers(root)
     parts = root.findall('part')
     labels = []
     timing = index
     if timing is None and any(not m.get('number', '').lstrip('-').isdigit() for p in parts for m in p.findall('measure')):
         from engine.render import score_index
         timing = score_index(data)
+    metres_of_their_own(root)
     segments = {s.index: (m, s) for m in timing.measures for s in m.segments} if timing else {}
 
     def read_label(text, number, beat, key):

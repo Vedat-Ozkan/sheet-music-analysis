@@ -75,6 +75,39 @@ def test_someone_we_cannot_recognise_is_not_asked(on_day):
     assert not any(asked(on_day(day, person=None)) for day in ("2026-12-01", "2026-12-02"))
 
 
+def seen_in_claude(on_day, day, browser="ab" * 16, drawn_on=None, **facts):
+    drawn = {"drawn_on": drawn_on or day, "analysis": "a1b2c3d4"}
+    result = on_day(day, "recognise_browser", person=None, browser=browser, proof=app.proof_of_drawing(**drawn), **drawn, **facts)
+    assert not result.is_error
+    return result.structured_content["ask_for_feedback"]
+
+
+def test_a_browser_that_comes_back_in_claude_is_asked_once_in_thirty_days_and_not_after_an_answer(on_day, capsys):
+    days = ["2026-12-01", "2026-12-01", "2026-12-02", "2026-12-02", "2026-12-31", "2027-01-01"]
+    assert [seen_in_claude(on_day, day) for day in days] == [False, False, True, False, False, True]
+    assert not seen_in_claude(on_day, "2027-01-01", browser="cd" * 16)
+    assert len({line["user"] for line in calls_logged(capsys)}) == 2
+    assert not seen_in_claude(on_day, "2027-01-01", drawn_on="2026-12-31", answered=True)
+    assert not seen_in_claude(on_day, "2027-03-01")
+
+
+def test_an_old_analysis_opened_again_in_claude_is_no_new_visit(on_day, capsys):
+    seen_in_claude(on_day, "2026-12-01")
+    capsys.readouterr()
+    assert not seen_in_claude(on_day, "2026-12-02", drawn_on="2026-12-01")
+    assert "user" not in calls_logged(capsys)[0]
+    assert seen_in_claude(on_day, "2026-12-02")
+
+
+def test_only_a_browser_code_with_an_analysis_we_drew_is_recognised(on_day, capsys):
+    drawn = {"drawn_on": "2026-12-01", "analysis": "a1b2c3d4"}
+    proof = app.proof_of_drawing(**drawn)
+    for wrong in ({"browser": "me@example.com"}, {"analysis": "00000000"}, {"proof": "0" * 16}):
+        call = {"browser": "ab" * 16, "proof": proof, **drawn, **wrong}
+        assert on_day("2026-12-01", "recognise_browser", person=None, **call).is_error
+    assert not any("user" in line for line in calls_logged(capsys))
+
+
 def test_a_question_about_a_partly_read_score_waits(on_day, monkeypatch):
     on_day("2026-12-01")
 
@@ -103,21 +136,42 @@ def test_only_chatgpt_lists_the_feedback_tool():
         async with Client(app.mcp) as client:
             return {tool.name: tool for tool in (await client.list_tools()).tools}
     tool = asyncio.run(go())["send_feedback"]
+    assert "recognise_browser" in app.CLAUDE_TOOLS & app.CLAUDE_ONLY_TOOLS
     assert "ui" not in (tool.meta or {}) and "send_feedback" not in app.CLAUDE_TOOLS
     assert f"at most {app.SUGGESTION_LENGTH} characters" in tool.description
 
 
-def test_the_usage_report_does_not_count_a_feedback_record_as_a_month(tmp_path):
+def test_a_returning_user_is_asked_after_a_clean_copy_too(on_day):
+    clean = {"score_id": "ABC", "measure_range": "1-1", "annotations": {"annotations": []}, "view": "clean"}
+    assert [asked(on_day(day, **clean)) for day in ("2026-12-01", "2026-12-02")] == [False, True]
+
+
+def usage_report(tmp_path, entries: str, objects: str) -> str:
     gcloud = tmp_path / "gcloud"
-    gcloud.write_text("""#!/bin/sh
+    gcloud.write_text(f"""#!/bin/sh
 case "$1" in
-  logging) echo '[]' ;;
-  storage) echo users/abc/2026-11; echo users/abc/2026-12; echo users/abc/feedback ;;
+  logging) echo '{entries}' ;;
+  storage) {objects} ;;
 esac
 """)
     gcloud.chmod(0o755)
     run = subprocess.run([sys.executable, str(ROOT / "tools/usage_report.py")], capture_output=True, text=True,
                          env={**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"})
     assert run.returncode == 0, run.stderr
-    assert [line for line in run.stdout.splitlines() if "active" in line] == [
-        "2026-11  active 1  new 1  returning 0", "2026-12  active 1  new 0  returning 1"]
+    return run.stdout
+
+
+def test_the_usage_report_counts_a_clean_copy_on_its_own(tmp_path):
+    drawn = {"event": "render_analysis", "platform": "chatgpt", "outcome": "ok", "measure_range": "all"}
+    entries = [{"timestamp": "2026-12-21T10:00:00Z", "jsonPayload": {**drawn, **line}}
+               for line in ({"view": "all"}, {"view": "clean"}, {"view": "clean", "piano": True})]
+    [line] = [line for line in usage_report(tmp_path, json.dumps(entries), "true").splitlines() if line.startswith("2026-12-21")]
+    assert "renders 1  piano 0  clean copies 2  " in line
+    assert "views [all 1]  ranges [all x1]" in line
+
+
+def test_the_usage_report_does_not_count_a_feedback_record_as_a_month(tmp_path):
+    objects = "echo users/abc/2026-11; echo users/abc/2026-12; echo users/abc/feedback; echo users/claude-abc/2026-12"
+    report = usage_report(tmp_path, "[]", objects)
+    assert [line for line in report.splitlines() if "active" in line] == [
+        "2026-11  active 1  new 1  returning 0", "2026-12  active 1  new 0  returning 1", "2026-12  active 1  new 1  returning 0"]

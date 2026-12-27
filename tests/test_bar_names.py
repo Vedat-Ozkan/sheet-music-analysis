@@ -118,7 +118,7 @@ def test_play_takes_and_gives_back_bar_names(ending):
 
 def test_a_misread_3a_is_corrected_by_its_name(ending):
     shown = text_of(call("correct_bars", {"score_id": ending, "replacement_bars": "N1 div=1 ts=4/4 ks=0\nm3a len=1\n1.1: 1 C4"}))
-    assert "current notes for measures 3a-3a" in shown
+    assert "current notes for measures 3a, in" in shown
     current = correct.bars_from_musicxml(SECOND_ENDING, ScoreIndex(load_toolkit(SECOND_ENDING).getMEI()).bar("3a").number)
     assert current.splitlines()[1:] == ["m3a len=4", "1.1: 4 F5"]
     result = call("correct_bars", {"score_id": ending, "replacement_bars": current.replace("F5", "G5")})

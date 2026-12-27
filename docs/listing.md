@@ -84,7 +84,7 @@ Ask Claude for an analysis and choose the score in the card. Send the message in
 
 OpenAI now takes a plugin ZIP rather than a form: the text below lives in `openai-plugin/plugin.json` (see the README), and is uploaded at platform.openai.com/plugins.
 
-Package version 1.8.0.
+Package version 1.9.0.
 
 - **Name:** Sheet Music Analysis.
 - **Description:**
@@ -119,4 +119,4 @@ Package version 1.8.0.
 3. "Transpose this score to D major and send me the new file." → no tool call; the app only analyses.
 
 - **Demo video:** a screen recording of cases 1–5 and one of the negative cases in ChatGPT, uploaded as an unlisted video.
-- **Release notes** (1.8.0): as `publication.release_notes` in `openai-plugin/plugin.json`.
+- **Release notes** (1.9.0): as `publication.release_notes` in `openai-plugin/plugin.json`.

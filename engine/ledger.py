@@ -3,7 +3,7 @@ from __future__ import annotations
 import xml.etree.ElementTree as ET
 from itertools import groupby
 
-from engine.score import LETTERS, MEI, XML_ID, ScoreIndex, _pitch, spelled
+from engine.score import LETTERS, MEI, XML_ID, ScoreIndex, spelled
 
 LEDGER_LINES = 3
 MIN_BARS = 2
@@ -65,7 +65,7 @@ def _steps(pitch: str) -> int:
 def passages(mei: str, index: ScoreIndex, first: int | None = None, last: int | None = None) -> list[tuple[int, int, int, str, str]]:
     root = ET.fromstring(mei)
     clefs = _clefs(root)
-    written = {note.get(XML_ID): _pitch(note) for note in root.iter(f"{MEI}note") if note.get("pname")}
+    written = {note.get(XML_ID): f"{note.get('pname').upper()}{note.get('oct')}" for note in root.iter(f"{MEI}note") if note.get("pname")}
     found = []
     staves = sorted({event.staff for measure in index.measures for event in measure.events})
     for staff in staves:

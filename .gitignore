@@ -21,3 +21,4 @@ site/piano/
 .uuid
 
 tests/data/users/
+tests/data/local

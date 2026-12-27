@@ -1,4 +1,5 @@
 import io
+import json
 import os
 import re
 import subprocess
@@ -102,7 +103,7 @@ def test_a_file_whose_turn_does_not_come_is_answered_plainly_and_the_other_queue
         anyio.run(while_held, turns)
     monkeypatch.setattr(app, "arrived", lambda sent: while_turn_is_out())
     refused = chosen(server, data)
-    assert refused.status_code == 503 and refused.json()["error"] == app.BUSY_STATUS
+    assert refused.status_code == 503 and refused.json()["error"] == app.BUSY_CARD
 
 
 async def while_turn_is_out():
@@ -200,6 +201,15 @@ def test_our_reader_never_takes_over_a_photo_homr_could_not_read(server, monkeyp
     assert charged(server, "pdf_page") == 1
 
 
+def test_a_picture_whose_lines_cannot_be_grouped_gets_no_advice_about_light(server, monkeypatch):
+    def fails(data, homr, passes):
+        raise read_homr.HomrFailed("page 1: GroupingNotKnown: nothing shows for certain which staves belong together")
+
+    monkeypatch.setattr(read_homr, "_read_scan", fails)
+    said = text_of(attached("read_pdf", PHOTO, monkeypatch))
+    assert pictures.UNGROUPED + app.UNGROUPED_NEXT_STEP in said and "light" not in said
+
+
 HOMR_THAT_IS_KILLED = """#!/bin/sh
 echo started >> {starts}
 case "$2" in *homr_read.py) kill -9 $$;; esac
@@ -208,6 +218,20 @@ HOMR_WITH_A_BUG = """#!/bin/sh
 echo started >> {starts}
 case "$2" in *homr_read.py) echo '{{"image": "'$4'", "outcome": "crashed", "problem": "ValueError: a bug"}}';; esac
 """
+
+
+HOMR_THAT_FINDS_LINES_WITHOUT_MUSIC = """#!/bin/sh
+case "$2" in *homr_read.py) echo '<score-partwise><part-list/></score-partwise>' > "${4%.png}.musicxml"
+echo '{"image": "'$4'", "outcome": "done", "lines": [[10, 20, 30, 40, 50]]}';; esac
+"""
+
+
+def test_a_photo_with_lines_but_no_music_on_them_could_not_be_read(server, monkeypatch, tmp_path):
+    program = tmp_path / "homr"
+    program.write_text(HOMR_THAT_FINDS_LINES_WITHOUT_MUSIC)
+    program.chmod(0o755)
+    monkeypatch.setattr(read_homr, "HOMR", str(program))
+    assert pictures.UNREAD + app.PICTURE_NEXT_STEP in text_of(attached("read_pdf", PHOTO, monkeypatch))
 
 
 @pytest.mark.parametrize("homr", [HOMR_THAT_IS_KILLED, HOMR_WITH_A_BUG, None])
@@ -225,7 +249,8 @@ def test_a_failure_of_ours_on_a_photo_is_our_error_and_the_photo_is_read_again_w
     program.write_text(HOMR_THAT_IS_KILLED.format(starts=starts))
     program.chmod(0o755)
     again = attached("read_pdf", PHOTO, monkeypatch)
-    assert pictures.UNREAD not in text_of(again) and len(starts.read_text().splitlines()) == before + 2
+    assert pictures.UNREAD not in text_of(again) and len(starts.read_text().splitlines()) == before + 1 + read_homr.PROCESSES_FOR_A_SCAN
+    assert "[-9, -9]" in json.dumps(rows(capsys, "read_pdf"))
 
 
 @pytest.fixture

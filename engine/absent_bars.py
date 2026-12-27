@@ -83,6 +83,8 @@ def _silent_bar_in_unit(beside: ET.Element, unit: int, beside_unit: int, meter: 
 
 def silent_bar(beside: ET.Element, divisions: int | None, meter: tuple[int, int] | None) -> ET.Element:
     bar = ET.Element("measure", number=beside.get("number"))
+    for layout in beside.findall("print"):
+        ET.SubElement(bar, "print", {turn: "yes" for turn in ("new-system", "new-page") if layout.get(turn) == "yes"})
     attributes = ET.SubElement(bar, "attributes")
     attributes.extend(copy.deepcopy(element) for element in beside.findall("attributes/*") if element.tag in ("divisions", "key", "time"))
     rest = ET.SubElement(bar, "note")
