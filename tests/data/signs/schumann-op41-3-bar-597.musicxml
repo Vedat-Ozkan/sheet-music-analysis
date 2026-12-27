@@ -1,0 +1,630 @@
+<?xml version='1.0' encoding='utf-8'?>
+<score-partwise version="3.1">
+ <work>
+  <work-number>Op.41 No.3</work-number>
+  <work-title>String Quartet No.3, Op.41 No.3</work-title>
+ </work>
+ <identification>
+  <creator type="arranger">Transcribed from the IMSLP file(s) at https://imslp.org/wiki/Special:ReverseLookup/289667 by Gijs Bikker</creator>
+  <creator type="composer">Robert Schumann</creator>
+  <rights>OpenScore (CC0)</rights>
+  <encoding>
+   <software>MuseScore 3.6.2</software>
+   <encoding-date>2026-08-09</encoding-date>
+   <supports element="accidental" type="yes" />
+   <supports element="beam" type="yes" />
+   <supports element="print" attribute="new-page" type="yes" value="yes" />
+   <supports element="print" attribute="new-system" type="yes" value="yes" />
+   <supports element="stem" type="yes" />
+  </encoding>
+  <source>http://musescore.com/user/37221589/scores/9529900</source>
+ </identification>
+ <part-list>
+  <part-group type="start" number="1">
+   <group-symbol>bracket</group-symbol>
+  </part-group>
+  <score-part id="P1">
+   <part-name>Violin 1</part-name>
+   <score-instrument id="P1-I1">
+    <instrument-name>Violin</instrument-name>
+   </score-instrument>
+   <midi-device id="P1-I1" port="1" />
+   <midi-instrument id="P1-I1">
+    <midi-channel>1</midi-channel>
+    <midi-program>41</midi-program>
+    <volume>78.7402</volume>
+    <pan>-33</pan>
+   </midi-instrument>
+  </score-part>
+  <score-part id="P2">
+   <part-name>Violin 2</part-name>
+   <score-instrument id="P2-I1">
+    <instrument-name>Violin</instrument-name>
+   </score-instrument>
+   <midi-device id="P2-I1" port="1" />
+   <midi-instrument id="P2-I1">
+    <midi-channel>4</midi-channel>
+    <midi-program>41</midi-program>
+    <volume>78.7402</volume>
+    <pan>-10</pan>
+   </midi-instrument>
+  </score-part>
+  <score-part id="P3">
+   <part-name>Viola</part-name>
+   <score-instrument id="P3-I1">
+    <instrument-name>Viola</instrument-name>
+   </score-instrument>
+   <midi-device id="P3-I1" port="1" />
+   <midi-instrument id="P3-I1">
+    <midi-channel>7</midi-channel>
+    <midi-program>42</midi-program>
+    <volume>78.7402</volume>
+    <pan>12</pan>
+   </midi-instrument>
+  </score-part>
+  <score-part id="P4">
+   <part-name>Violoncello</part-name>
+   <score-instrument id="P4-I1">
+    <instrument-name>Violoncello</instrument-name>
+   </score-instrument>
+   <midi-device id="P4-I1" port="1" />
+   <midi-instrument id="P4-I1">
+    <midi-channel>11</midi-channel>
+    <midi-program>43</midi-program>
+    <volume>78.7402</volume>
+    <pan>34</pan>
+   </midi-instrument>
+  </score-part>
+  <part-group type="stop" number="1" />
+ </part-list>
+ <part id="P1">
+  <measure number="1" width="235.08">
+   <attributes>
+    <divisions>12</divisions>
+    <key>
+     <fifths>3</fifths>
+    </key>
+    <time symbol="cut">
+     <beats>2</beats>
+     <beat-type>2</beat-type>
+    </time>
+    <clef>
+     <sign>G</sign>
+     <line>2</line>
+    </clef>
+   </attributes>
+   <note default-x="13.00" default-y="-20.00">
+    <pitch>
+     <step>B</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>9</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <dot />
+    <stem>down</stem>
+    <beam number="1">begin</beam>
+   </note>
+   <note default-x="51.45" default-y="-25.00">
+    <pitch>
+     <step>A</step>
+     <alter>1</alter>
+     <octave>4</octave>
+    </pitch>
+    <duration>3</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <accidental>sharp</accidental>
+    <stem>down</stem>
+    <beam number="1">continue</beam>
+    <beam number="2">forward hook</beam>
+   </note>
+   <note default-x="68.83" default-y="-20.00">
+    <pitch>
+     <step>B</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>9</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <dot />
+    <stem>down</stem>
+    <beam number="1">continue</beam>
+   </note>
+   <note default-x="102.73" default-y="-15.00">
+    <pitch>
+     <step>C</step>
+     <alter>1</alter>
+     <octave>5</octave>
+    </pitch>
+    <duration>3</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <stem>down</stem>
+    <beam number="1">end</beam>
+    <beam number="2">backward hook</beam>
+   </note>
+   <note default-x="120.11" default-y="-10.00">
+    <pitch>
+     <step>D</step>
+     <octave>5</octave>
+    </pitch>
+    <duration>9</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <dot />
+    <stem>up</stem>
+    <beam number="1">begin</beam>
+   </note>
+   <note default-x="154.01" default-y="-35.00">
+    <pitch>
+     <step>F</step>
+     <alter>1</alter>
+     <octave>4</octave>
+    </pitch>
+    <duration>3</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <stem>up</stem>
+    <beam number="1">continue</beam>
+    <beam number="2">forward hook</beam>
+   </note>
+   <note default-x="171.38" default-y="-30.00">
+    <pitch>
+     <step>G</step>
+     <alter>1</alter>
+     <octave>4</octave>
+    </pitch>
+    <duration>9</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <dot />
+    <stem>up</stem>
+    <beam number="1">continue</beam>
+   </note>
+   <note default-x="205.28" default-y="-20.00">
+    <pitch>
+     <step>B</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>3</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <stem>up</stem>
+    <beam number="1">end</beam>
+    <beam number="2">backward hook</beam>
+   </note>
+  </measure>
+ </part>
+ <part id="P2">
+  <measure number="1" width="235.08">
+   <attributes>
+    <divisions>12</divisions>
+    <key>
+     <fifths>3</fifths>
+    </key>
+    <time symbol="cut">
+     <beats>2</beats>
+     <beat-type>2</beat-type>
+    </time>
+    <clef>
+     <sign>G</sign>
+     <line>2</line>
+    </clef>
+   </attributes>
+   <note default-x="13.00" default-y="-131.55">
+    <pitch>
+     <step>F</step>
+     <alter>1</alter>
+     <octave>4</octave>
+    </pitch>
+    <duration>9</duration>
+    <tie type="stop" />
+    <voice>1</voice>
+    <type>eighth</type>
+    <dot />
+    <stem>up</stem>
+    <beam number="1">begin</beam>
+    <notations>
+     <tied type="stop" />
+    </notations>
+   </note>
+   <note default-x="13.00" default-y="-121.55">
+    <chord />
+    <pitch>
+     <step>A</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>9</duration>
+    <tie type="stop" />
+    <voice>1</voice>
+    <type>eighth</type>
+    <dot />
+    <stem>up</stem>
+    <notations>
+     <tied type="stop" />
+    </notations>
+   </note>
+   <note default-x="51.45" default-y="-131.55">
+    <pitch>
+     <step>F</step>
+     <alter>1</alter>
+     <octave>4</octave>
+    </pitch>
+    <duration>3</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <stem>up</stem>
+    <beam number="1">continue</beam>
+    <beam number="2">forward hook</beam>
+   </note>
+   <note default-x="51.45" default-y="-121.55">
+    <chord />
+    <pitch>
+     <step>A</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>3</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <stem>up</stem>
+   </note>
+   <note default-x="68.83" default-y="-131.55">
+    <pitch>
+     <step>F</step>
+     <alter>1</alter>
+     <octave>4</octave>
+    </pitch>
+    <duration>9</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <dot />
+    <stem>up</stem>
+    <beam number="1">continue</beam>
+   </note>
+   <note default-x="68.83" default-y="-121.55">
+    <chord />
+    <pitch>
+     <step>A</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>9</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <dot />
+    <stem>up</stem>
+   </note>
+   <note default-x="102.73" default-y="-131.55">
+    <pitch>
+     <step>F</step>
+     <alter>1</alter>
+     <octave>4</octave>
+    </pitch>
+    <duration>3</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <stem>up</stem>
+    <beam number="1">end</beam>
+    <beam number="2">backward hook</beam>
+   </note>
+   <note default-x="102.73" default-y="-121.55">
+    <chord />
+    <pitch>
+     <step>A</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>3</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <stem>up</stem>
+   </note>
+   <note default-x="120.11" default-y="-131.55">
+    <pitch>
+     <step>F</step>
+     <alter>1</alter>
+     <octave>4</octave>
+    </pitch>
+    <duration>9</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <dot />
+    <stem>up</stem>
+    <beam number="1">begin</beam>
+   </note>
+   <note default-x="120.11" default-y="-121.55">
+    <chord />
+    <pitch>
+     <step>A</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>9</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <dot />
+    <stem>up</stem>
+   </note>
+   <note default-x="154.01" default-y="-131.55">
+    <pitch>
+     <step>F</step>
+     <alter>1</alter>
+     <octave>4</octave>
+    </pitch>
+    <duration>3</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <stem>up</stem>
+    <beam number="1">continue</beam>
+    <beam number="2">forward hook</beam>
+   </note>
+   <note default-x="154.01" default-y="-121.55">
+    <chord />
+    <pitch>
+     <step>A</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>3</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <stem>up</stem>
+   </note>
+   <note default-x="171.38" default-y="-126.55">
+    <pitch>
+     <step>G</step>
+     <alter>1</alter>
+     <octave>4</octave>
+    </pitch>
+    <duration>9</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <dot />
+    <stem>up</stem>
+    <beam number="1">continue</beam>
+   </note>
+   <note default-x="205.28" default-y="-126.55">
+    <pitch>
+     <step>G</step>
+     <alter>1</alter>
+     <octave>4</octave>
+    </pitch>
+    <duration>3</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <stem>up</stem>
+    <beam number="1">end</beam>
+    <beam number="2">backward hook</beam>
+   </note>
+  </measure>
+ </part>
+ <part id="P3">
+  <measure number="1" width="235.08">
+   <attributes>
+    <divisions>12</divisions>
+    <key>
+     <fifths>3</fifths>
+    </key>
+    <time symbol="cut">
+     <beats>2</beats>
+     <beat-type>2</beat-type>
+    </time>
+    <clef>
+     <sign>C</sign>
+     <line>3</line>
+    </clef>
+   </attributes>
+   <note default-x="13.00" default-y="-220.59">
+    <pitch>
+     <step>B</step>
+     <octave>3</octave>
+    </pitch>
+    <duration>9</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <dot />
+    <stem>up</stem>
+    <beam number="1">begin</beam>
+   </note>
+   <note default-x="51.45" default-y="-220.59">
+    <pitch>
+     <step>B</step>
+     <octave>3</octave>
+    </pitch>
+    <duration>3</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <stem>up</stem>
+    <beam number="1">continue</beam>
+    <beam number="2">forward hook</beam>
+   </note>
+   <note default-x="68.83" default-y="-220.59">
+    <pitch>
+     <step>B</step>
+     <octave>3</octave>
+    </pitch>
+    <duration>9</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <dot />
+    <stem>up</stem>
+    <beam number="1">continue</beam>
+   </note>
+   <note default-x="102.73" default-y="-220.59">
+    <pitch>
+     <step>B</step>
+     <octave>3</octave>
+    </pitch>
+    <duration>3</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <stem>up</stem>
+    <beam number="1">end</beam>
+    <beam number="2">backward hook</beam>
+   </note>
+   <note default-x="120.11" default-y="-220.59">
+    <pitch>
+     <step>B</step>
+     <octave>3</octave>
+    </pitch>
+    <duration>9</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <dot />
+    <stem>down</stem>
+    <beam number="1">begin</beam>
+   </note>
+   <note default-x="154.01" default-y="-220.59">
+    <pitch>
+     <step>B</step>
+     <octave>3</octave>
+    </pitch>
+    <duration>3</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <stem>down</stem>
+    <beam number="1">continue</beam>
+    <beam number="2">forward hook</beam>
+   </note>
+   <note default-x="171.38" default-y="-210.59">
+    <pitch>
+     <step>D</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>9</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <dot />
+    <stem>down</stem>
+    <beam number="1">continue</beam>
+   </note>
+   <note default-x="205.28" default-y="-210.59">
+    <pitch>
+     <step>D</step>
+     <octave>4</octave>
+    </pitch>
+    <duration>3</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <stem>down</stem>
+    <beam number="1">end</beam>
+    <beam number="2">backward hook</beam>
+   </note>
+  </measure>
+ </part>
+ <part id="P4">
+  <measure number="1" width="235.08">
+   <attributes>
+    <divisions>12</divisions>
+    <key>
+     <fifths>3</fifths>
+    </key>
+    <time symbol="cut">
+     <beats>2</beats>
+     <beat-type>2</beat-type>
+    </time>
+    <clef>
+     <sign>F</sign>
+     <line>4</line>
+    </clef>
+   </attributes>
+   <note default-x="13.00" default-y="-321.53">
+    <pitch>
+     <step>D</step>
+     <octave>3</octave>
+    </pitch>
+    <duration>9</duration>
+    <tie type="stop" />
+    <voice>1</voice>
+    <type>eighth</type>
+    <dot />
+    <stem>down</stem>
+    <beam number="1">begin</beam>
+    <notations>
+     <tied type="stop" />
+    </notations>
+   </note>
+   <note default-x="51.45" default-y="-321.53">
+    <pitch>
+     <step>D</step>
+     <octave>3</octave>
+    </pitch>
+    <duration>3</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <stem>down</stem>
+    <beam number="1">continue</beam>
+    <beam number="2">forward hook</beam>
+   </note>
+   <note default-x="68.83" default-y="-321.53">
+    <pitch>
+     <step>D</step>
+     <octave>3</octave>
+    </pitch>
+    <duration>9</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <dot />
+    <stem>down</stem>
+    <beam number="1">continue</beam>
+   </note>
+   <note default-x="102.73" default-y="-321.53">
+    <pitch>
+     <step>D</step>
+     <octave>3</octave>
+    </pitch>
+    <duration>3</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <stem>down</stem>
+    <beam number="1">end</beam>
+    <beam number="2">backward hook</beam>
+   </note>
+   <note default-x="120.11" default-y="-321.53">
+    <pitch>
+     <step>D</step>
+     <octave>3</octave>
+    </pitch>
+    <duration>9</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <dot />
+    <stem>up</stem>
+    <beam number="1">begin</beam>
+   </note>
+   <note default-x="154.01" default-y="-321.53">
+    <pitch>
+     <step>D</step>
+     <octave>3</octave>
+    </pitch>
+    <duration>3</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <stem>up</stem>
+    <beam number="1">continue</beam>
+    <beam number="2">forward hook</beam>
+   </note>
+   <note default-x="171.38" default-y="-316.53">
+    <pitch>
+     <step>E</step>
+     <octave>3</octave>
+    </pitch>
+    <duration>9</duration>
+    <voice>1</voice>
+    <type>eighth</type>
+    <dot />
+    <stem>up</stem>
+    <beam number="1">continue</beam>
+   </note>
+   <note default-x="205.28" default-y="-351.53">
+    <pitch>
+     <step>E</step>
+     <octave>2</octave>
+    </pitch>
+    <duration>3</duration>
+    <voice>1</voice>
+    <type>16th</type>
+    <stem>up</stem>
+    <beam number="1">end</beam>
+    <beam number="2">backward hook</beam>
+   </note>
+  </measure>
+ </part>
+</score-partwise>

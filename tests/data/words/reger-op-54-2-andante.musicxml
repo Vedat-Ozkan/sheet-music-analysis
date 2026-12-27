@@ -1,0 +1,1467 @@
+<score-partwise version="4.0">
+  <work>
+    <work-number>Op.54 No.2</work-number>
+    <work-title>String Quartet No.2, Op.54 No.2</work-title>
+    </work>
+  <identification>
+    <creator type="arranger">Transcribed from the IMSLP file(s) at https://imslp.org/wiki/Special:ReverseLookup/53715 by ashmoggs(mvts 1 &amp; 2)  and NinjaMonkKaze (mvt 3)</creator>
+    <creator type="composer">Max Reger</creator>
+    <rights>OpenScore (CC0)</rights>
+    <encoding>
+      <software>MuseScore Studio 4.7.4</software>
+      <encoding-date>2026-09-05</encoding-date>
+      <supports element="accidental" type="yes" />
+      <supports element="beam" type="yes" />
+      <supports element="print" attribute="new-page" type="yes" value="yes" />
+      <supports element="print" attribute="new-system" type="yes" value="yes" />
+      <supports element="stem" type="yes" />
+      </encoding>
+    <source>http://musescore.com/user/37221589/scores/9811948</source>
+    <miscellaneous>
+      <miscellaneous-field name="composerAbbr">M. Reger</miscellaneous-field>
+      <miscellaneous-field name="creationDate">2023-01-31</miscellaneous-field>
+      <miscellaneous-field name="platform">Linux</miscellaneous-field>
+      </miscellaneous>
+    </identification>
+  <defaults>
+    <scaling>
+      <millimeters>4.24</millimeters>
+      <tenths>40</tenths>
+      </scaling>
+    <page-layout>
+      <page-height>2801.24</page-height>
+      <page-width>1981.7</page-width>
+      <page-margins type="even">
+        <left-margin>142.075</left-margin>
+        <right-margin>141.509</right-margin>
+        <top-margin>141.509</top-margin>
+        <bottom-margin>141.509</bottom-margin>
+        </page-margins>
+      <page-margins type="odd">
+        <left-margin>141.509</left-margin>
+        <right-margin>142.075</right-margin>
+        <top-margin>141.509</top-margin>
+        <bottom-margin>141.509</bottom-margin>
+        </page-margins>
+      </page-layout>
+    <appearance>
+      <line-width type="light barline">1.8</line-width>
+      <line-width type="heavy barline">5.5</line-width>
+      <line-width type="beam">5</line-width>
+      <line-width type="bracket">4.4</line-width>
+      <line-width type="dashes">1.5</line-width>
+      <line-width type="enclosure">1</line-width>
+      <line-width type="ending">1.1</line-width>
+      <line-width type="extend">1</line-width>
+      <line-width type="leger">1.6</line-width>
+      <line-width type="pedal">1.1</line-width>
+      <line-width type="octave shift">1.1</line-width>
+      <line-width type="slur middle">2.1</line-width>
+      <line-width type="slur tip">0.7</line-width>
+      <line-width type="staff">1.1</line-width>
+      <line-width type="stem">1.1</line-width>
+      <line-width type="tie middle">2.1</line-width>
+      <line-width type="tie tip">0.7</line-width>
+      <line-width type="tuplet bracket">1</line-width>
+      <line-width type="wedge">1.2</line-width>
+      <note-size type="cue">70</note-size>
+      <note-size type="grace">70</note-size>
+      <note-size type="grace-cue">49</note-size>
+      </appearance>
+    <music-font font-family="Leland" />
+    <word-font font-family="Edwin" font-size="10" />
+    <lyric-font font-family="Edwin" font-size="10" />
+    </defaults>
+  <credit page="1">
+    <credit-type>title</credit-type>
+    <credit-words default-x="990.85" default-y="2659.73" justify="center" valign="top" font-size="20">String Quartet No.2</credit-words>
+    </credit>
+  <credit page="1">
+    <credit-type>subtitle</credit-type>
+    <credit-words default-x="990.85" default-y="2565.39" justify="center" valign="top" font-size="14">Op.54 No.2</credit-words>
+    </credit>
+  <credit page="1">
+    <credit-type>composer</credit-type>
+    <credit-words default-x="1839.62" default-y="2499.73" justify="right" valign="bottom">Max Reger</credit-words>
+    </credit>
+  <credit page="1">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="990.85" default-y="141.51" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="2">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="990.85" default-y="141.51" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="3">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="990.85" default-y="141.51" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="4">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="990.85" default-y="141.51" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="5">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="990.85" default-y="141.51" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="6">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="990.85" default-y="141.51" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="7">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="990.85" default-y="141.51" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="8">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="990.85" default-y="141.51" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="9">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="990.85" default-y="141.51" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="10">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="990.85" default-y="141.51" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="11">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="990.85" default-y="141.51" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="12">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="990.85" default-y="141.51" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="13">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="990.85" default-y="141.51" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="14">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="990.85" default-y="141.51" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="15">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="990.85" default-y="141.51" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="16">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="990.85" default-y="141.51" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="17">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="990.85" default-y="141.51" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="18">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="990.85" default-y="141.51" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="19">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="990.85" default-y="141.51" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="20">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="990.85" default-y="141.51" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="21">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="990.85" default-y="141.51" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="22">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="990.85" default-y="141.51" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="23">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="990.85" default-y="141.51" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="24">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="990.85" default-y="141.51" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="25">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="990.85" default-y="141.51" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="26">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="990.85" default-y="141.51" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="27">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="990.85" default-y="141.51" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="28">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="990.85" default-y="141.51" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="29">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="990.85" default-y="141.51" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="30">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="990.85" default-y="141.51" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="31">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="990.85" default-y="141.51" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="32">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="990.85" default-y="141.51" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="33">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="990.85" default-y="141.51" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="34">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="990.85" default-y="141.51" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="35">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="990.85" default-y="141.51" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="36">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="990.85" default-y="141.51" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="37">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="990.85" default-y="141.51" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="38">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="990.85" default-y="141.51" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="39">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="990.85" default-y="141.51" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="40">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="990.85" default-y="141.51" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="41">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="990.85" default-y="141.51" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="42">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="990.85" default-y="141.51" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="43">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="990.85" default-y="141.51" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="44">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="990.85" default-y="141.51" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="45">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="990.85" default-y="141.51" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="46">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="990.85" default-y="141.51" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="47">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="990.85" default-y="141.51" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <credit page="48">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="990.85" default-y="141.51" justify="center" valign="bottom" font-size="9">OpenScore (CC0)</credit-words>
+    </credit>
+  <part-list>
+    <part-group type="start" number="1">
+      <group-symbol>bracket</group-symbol>
+      <group-barline>yes</group-barline>
+      </part-group>
+    <score-part id="P1">
+      <part-name>Violin 1</part-name>
+      <score-instrument id="P1-I1">
+        <instrument-name>Violin</instrument-name>
+        <instrument-sound>strings.violin</instrument-sound>
+        </score-instrument>
+      <midi-device id="P1-I1" port="1" />
+      <midi-instrument id="P1-I1">
+        <midi-channel>1</midi-channel>
+        <midi-program>41</midi-program>
+        <volume>78.7402</volume>
+        <pan>-33</pan>
+        </midi-instrument>
+      </score-part>
+    <score-part id="P2">
+      <part-name>Violin 2</part-name>
+      <score-instrument id="P2-I1">
+        <instrument-name>Violin</instrument-name>
+        <instrument-sound>strings.violin</instrument-sound>
+        </score-instrument>
+      <midi-device id="P2-I1" port="1" />
+      <midi-instrument id="P2-I1">
+        <midi-channel>4</midi-channel>
+        <midi-program>41</midi-program>
+        <volume>78.7402</volume>
+        <pan>-10</pan>
+        </midi-instrument>
+      </score-part>
+    <score-part id="P3">
+      <part-name>Viola</part-name>
+      <score-instrument id="P3-I1">
+        <instrument-name>Viola</instrument-name>
+        <instrument-sound>strings.viola</instrument-sound>
+        </score-instrument>
+      <midi-device id="P3-I1" port="1" />
+      <midi-instrument id="P3-I1">
+        <midi-channel>7</midi-channel>
+        <midi-program>42</midi-program>
+        <volume>78.7402</volume>
+        <pan>12</pan>
+        </midi-instrument>
+      </score-part>
+    <score-part id="P4">
+      <part-name>Violoncello</part-name>
+      <score-instrument id="P4-I1">
+        <instrument-name>Violoncello</instrument-name>
+        <instrument-sound>strings.cello</instrument-sound>
+        </score-instrument>
+      <midi-device id="P4-I1" port="1" />
+      <midi-instrument id="P4-I1">
+        <midi-channel>11</midi-channel>
+        <midi-program>43</midi-program>
+        <volume>78.7402</volume>
+        <pan>34</pan>
+        </midi-instrument>
+      </score-part>
+    <part-group type="stop" number="1" />
+    </part-list>
+  <part id="P1">
+    <measure number="334" width="186.31">
+      <attributes><divisions>96</divisions>
+        <key>
+          <fifths>3</fifths>
+          </key>
+        <time>
+          <beats>2</beats>
+          <beat-type>4</beat-type>
+          </time>
+        <clef>
+          <sign>G</sign>
+          <line>2</line>
+          </clef>
+        </attributes><sound tempo="76" />
+      <note default-x="21.56" default-y="-30" id="handed-over-1719">
+        <pitch>
+          <step>G</step>
+          <octave>4</octave>
+          </pitch>
+        <duration>96</duration>
+        <voice>1</voice>
+        <type>quarter</type>
+        <accidental>natural</accidental>
+        <stem>up</stem>
+        </note>
+      <direction placement="below">
+        <direction-type>
+          <wedge type="stop" spread="13" number="1" />
+          </direction-type>
+        </direction>
+      <direction placement="below">
+        <direction-type>
+          <dynamics default-x="-3.4" default-y="-43.7" relative-y="-25">
+            <pp />
+            </dynamics>
+          </direction-type>
+        <sound dynamics="36.67" />
+        </direction>
+      <note default-x="103.04" default-y="-20" id="handed-over-1720">
+        <pitch>
+          <step>B</step>
+          <alter>-1</alter>
+          <octave>4</octave>
+          </pitch>
+        <duration>96</duration>
+        <voice>1</voice>
+        <type>quarter</type>
+        <accidental>flat</accidental>
+        <stem>down</stem>
+        <notations>
+          <slur type="stop" number="1" bezier-x="-50.525394" bezier-y="32.072674" />
+          </notations>
+        </note>
+      </measure>
+    <measure number="335" width="96.28">
+      <sound tempo="70" />
+      <note default-x="40.74" default-y="-10" id="handed-over-1721">
+        <rest measure="yes" />
+        <duration>192</duration>
+        <voice>1</voice>
+        </note>
+      </measure>
+    <measure number="336" width="183.51">
+      <direction placement="above" system="only-top">
+        <direction-type>
+          <metronome parentheses="yes" relative-y="20">
+            <beat-unit>quarter</beat-unit>
+            <per-minute>60</per-minute>
+            </metronome>
+          </direction-type>
+        <sound tempo="60" />
+        </direction>
+      <direction placement="below">
+        <direction-type>
+          <dynamics default-x="-3.4" default-y="-43.7" relative-y="-25">
+            <pp />
+            </dynamics>
+          </direction-type>
+        <sound dynamics="36.67" />
+        </direction>
+      <direction placement="below">
+        <direction-type>
+          <wedge type="diminuendo" default-y="-64.1" number="1" />
+          </direction-type>
+        </direction>
+      <note default-x="18.76" default-y="-20" id="handed-over-1722">
+        <pitch>
+          <step>B</step>
+          <octave>4</octave>
+          </pitch>
+        <duration>96</duration>
+        <voice>1</voice>
+        <type>quarter</type>
+        <accidental cautionary="yes" parentheses="no">natural</accidental>
+        <stem>down</stem>
+        <notations>
+          <slur type="start" bezier-x="20.400908" bezier-y="14.294417" number="1" />
+          </notations>
+        </note>
+      <note default-x="100.24" default-y="-20" id="handed-over-1723">
+        <pitch>
+          <step>B</step>
+          <alter>1</alter>
+          <octave>4</octave>
+          </pitch>
+        <duration>96</duration>
+        <voice>1</voice>
+        <type>quarter</type>
+        <accidental>sharp</accidental>
+        <stem>down</stem>
+        <notations>
+          <slur type="stop" number="1" bezier-x="-20.400908" bezier-y="14.294417" />
+          </notations>
+        </note>
+      </measure>
+    <measure number="337" width="186.31">
+      <sound tempo="50" />
+      <note default-x="21.56" default-y="-15" id="handed-over-1724">
+        <pitch>
+          <step>C</step>
+          <alter>1</alter>
+          <octave>5</octave>
+          </pitch>
+        <duration>192</duration>
+        <voice>1</voice>
+        <type>half</type>
+        <stem>down</stem>
+        <notations>
+          <slur type="start" bezier-x="34.419239" bezier-y="23.099916" number="1" />
+          </notations>
+        </note>
+      <direction placement="below">
+        <direction-type>
+          <wedge type="stop" spread="13" number="1" />
+          </direction-type>
+        </direction>
+      </measure>
+    <measure number="338" width="108.78">
+      <sound tempo="30" />
+      <direction placement="below">
+        <direction-type>
+          <dynamics default-x="4.2" default-y="-43.7" relative-y="-25">
+            <ppp />
+            </dynamics>
+          </direction-type>
+        <sound dynamics="17.78" />
+        </direction>
+      <note default-x="13" default-y="-5" id="handed-over-1725">
+        <pitch>
+          <step>E</step>
+          <octave>5</octave>
+          </pitch>
+        <duration>192</duration>
+        <voice>1</voice>
+        <type>half</type>
+        <stem>down</stem>
+        <notations>
+          <slur type="stop" number="1" bezier-x="-36.792988" bezier-y="19.093617" />
+          <fermata type="upright" default-y="8.58" relative-y="5" />
+          </notations>
+        </note>
+      <barline location="right">
+        <bar-style>light-heavy</bar-style>
+        </barline>
+      </measure>
+    <measure number="0" implicit="yes" width="157.46">
+      <print page-number="20">
+        <system-layout>
+          <system-margins>
+            <left-margin>119.99</left-margin>
+            <right-margin>0</right-margin>
+            </system-margins>
+          <top-system-distance>251.98</top-system-distance>
+          </system-layout>
+        </print>
+      <attributes>
+        <divisions>96</divisions>
+        <key>
+          <fifths>-1</fifths>
+          </key>
+        <time>
+          <beats>3</beats>
+          <beat-type>8</beat-type>
+          </time>
+        </attributes>
+      <direction placement="above">
+        <direction-type>
+          <words default-x="-119.43" default-y="144.47" valign="top" font-size="16">II.</words>
+          </direction-type>
+        </direction>
+      <direction placement="above" system="only-top">
+        <direction-type>
+          <words default-x="-35.72" default-y="8.01" relative-y="20" font-weight="bold" font-size="12">Andante semplice con variazione (</words>
+          </direction-type>
+        <direction-type>
+          <metronome parentheses="no" default-x="-35.72" default-y="8.01" relative-y="20">
+            <beat-unit>eighth</beat-unit>
+            <per-minute>84</per-minute>
+            </metronome>
+          </direction-type>
+        <direction-type>
+          <words default-x="-35.72" default-y="8.01" relative-y="20" font-weight="bold" font-size="12">-86)</words>
+          </direction-type>
+        <sound tempo="42" />
+        </direction>
+      <direction placement="below">
+        <direction-type>
+          <dynamics default-x="-3.4" default-y="-51.01" relative-y="-25">
+            <p />
+            </dynamics>
+          </direction-type>
+        <sound dynamics="54.44" />
+        </direction>
+      <direction placement="below">
+        <direction-type>
+          <words default-x="16.34" default-y="-64.74" relative-y="-25" font-style="italic">espress.</words>
+          </direction-type>
+        </direction>
+      <direction placement="below">
+        <direction-type>
+          <wedge type="crescendo" default-y="-85.15" spread="13" number="1" />
+          </direction-type>
+        </direction>
+      <note default-x="99.61" default-y="-45" id="handed-over-1726">
+        <pitch>
+          <step>D</step>
+          <octave>4</octave>
+          </pitch>
+        <duration>48</duration>
+        <voice>1</voice>
+        <type>eighth</type>
+        <stem>up</stem>
+        <notations>
+          <slur type="start" bezier-x="32.212611" bezier-y="-23.556735" number="1" />
+          </notations>
+        </note>
+      </measure>
+    <measure number="1" width="135.47">
+      <note default-x="21.56" default-y="-50" id="handed-over-1727">
+        <pitch>
+          <step>C</step>
+          <alter>1</alter>
+          <octave>4</octave>
+          </pitch>
+        <duration>96</duration>
+        <voice>1</voice>
+        <type>quarter</type>
+        <accidental>sharp</accidental>
+        <stem>up</stem>
+        </note>
+      <note default-x="77.62" default-y="-45" id="handed-over-1728">
+        <pitch>
+          <step>D</step>
+          <octave>4</octave>
+          </pitch>
+        <duration>48</duration>
+        <voice>1</voice>
+        <type>eighth</type>
+        <stem>up</stem>
+        </note>
+      <backup>
+        <duration>144</duration>
+        </backup>
+      <note default-x="21.56" default-y="-30" print-object="no" id="handed-over-1729">
+        <rest />
+        <duration>48</duration>
+        <voice>2</voice>
+        <type>eighth</type>
+        </note>
+      <direction placement="below">
+        <direction-type>
+          <wedge type="stop" number="1" />
+          </direction-type>
+        </direction>
+      <direction placement="below">
+        <direction-type>
+          <wedge type="diminuendo" default-y="-85.15" number="1" />
+          </direction-type>
+        </direction>
+      <note default-x="49.59" default-y="-30" print-object="no" id="handed-over-1730">
+        <rest />
+        <duration>48</duration>
+        <voice>2</voice>
+        <type>eighth</type>
+        </note>
+      <note default-x="77.62" default-y="-30" print-object="no" id="handed-over-1731">
+        <rest />
+        <duration>48</duration>
+        <voice>2</voice>
+        <type>eighth</type>
+        </note>
+      </measure>
+    </part>
+  <part id="P2">
+    <measure number="334" width="186.31">
+      <attributes><divisions>96</divisions>
+        <key>
+          <fifths>3</fifths>
+          </key>
+        <time>
+          <beats>2</beats>
+          <beat-type>4</beat-type>
+          </time>
+        <clef>
+          <sign>G</sign>
+          <line>2</line>
+          </clef>
+        </attributes><note default-x="21.56" default-y="-173.31" id="handed-over-5801">
+        <pitch>
+          <step>C</step>
+          <alter>1</alter>
+          <octave>4</octave>
+          </pitch>
+        <duration>96</duration>
+        <voice>1</voice>
+        <type>quarter</type>
+        <accidental cautionary="yes" parentheses="no">sharp</accidental>
+        <stem>up</stem>
+        </note>
+      <direction placement="below">
+        <direction-type>
+          <wedge type="stop" spread="13" number="1" />
+          </direction-type>
+        </direction>
+      <direction placement="below">
+        <direction-type>
+          <dynamics default-x="-3.4" default-y="-71.55" relative-y="-25">
+            <pp />
+            </dynamics>
+          </direction-type>
+        <sound dynamics="36.67" />
+        </direction>
+      <note default-x="103.04" default-y="-173.31" id="handed-over-5802">
+        <pitch>
+          <step>C</step>
+          <octave>4</octave>
+          </pitch>
+        <duration>96</duration>
+        <voice>1</voice>
+        <type>quarter</type>
+        <accidental>natural</accidental>
+        <stem>up</stem>
+        <notations>
+          <slur type="stop" number="1" bezier-x="-37.81405" bezier-y="-27.036625" />
+          </notations>
+        </note>
+      </measure>
+    <measure number="335" width="96.28">
+      <note default-x="40.74" default-y="-133.31" id="handed-over-5803">
+        <rest measure="yes" />
+        <duration>192</duration>
+        <voice>1</voice>
+        </note>
+      </measure>
+    <measure number="336" width="183.51">
+      <direction placement="below">
+        <direction-type>
+          <dynamics default-x="-3.4" default-y="-63.79" relative-y="-25">
+            <pp />
+            </dynamics>
+          </direction-type>
+        <sound dynamics="36.67" />
+        </direction>
+      <direction placement="below">
+        <direction-type>
+          <wedge type="diminuendo" default-y="-84.19" number="1" />
+          </direction-type>
+        </direction>
+      <note default-x="18.76" default-y="-163.31" id="handed-over-5804">
+        <pitch>
+          <step>E</step>
+          <alter>-1</alter>
+          <octave>4</octave>
+          </pitch>
+        <duration>96</duration>
+        <voice>1</voice>
+        <type>quarter</type>
+        <accidental>flat</accidental>
+        <stem>up</stem>
+        <notations>
+          <slur type="start" bezier-x="19.524508" bezier-y="-15.532958" number="1" />
+          </notations>
+        </note>
+      <note default-x="100.24" default-y="-168.31" id="handed-over-5805">
+        <pitch>
+          <step>D</step>
+          <octave>4</octave>
+          </pitch>
+        <duration>96</duration>
+        <voice>1</voice>
+        <type>quarter</type>
+        <stem>up</stem>
+        <notations>
+          <slur type="stop" number="1" bezier-x="-21.277307" bezier-y="-13.029021" />
+          </notations>
+        </note>
+      </measure>
+    <measure number="337" width="186.31">
+      <note default-x="21.56" default-y="-173.31" id="handed-over-5806">
+        <pitch>
+          <step>C</step>
+          <alter>1</alter>
+          <octave>4</octave>
+          </pitch>
+        <duration>192</duration>
+        <tie type="start" />
+        <voice>1</voice>
+        <type>half</type>
+        <accidental cautionary="yes" parentheses="no">sharp</accidental>
+        <stem>up</stem>
+        <notations>
+          <tied type="start" />
+          </notations>
+        </note>
+      <direction placement="below">
+        <direction-type>
+          <wedge type="stop" spread="13" number="1" />
+          </direction-type>
+        </direction>
+      </measure>
+    <measure number="338" width="108.78">
+      <direction placement="below">
+        <direction-type>
+          <dynamics default-x="4.2" default-y="-63.79" relative-y="-25">
+            <ppp />
+            </dynamics>
+          </direction-type>
+        <sound dynamics="17.78" />
+        </direction>
+      <note default-x="13" default-y="-173.31" id="handed-over-5807">
+        <pitch>
+          <step>C</step>
+          <alter>1</alter>
+          <octave>4</octave>
+          </pitch>
+        <duration>192</duration>
+        <tie type="stop" />
+        <voice>1</voice>
+        <type>half</type>
+        <stem>up</stem>
+        <notations>
+          <tied type="stop" />
+          <fermata type="upright" relative-y="5" />
+          </notations>
+        </note>
+      <barline location="right">
+        <bar-style>light-heavy</bar-style>
+        </barline>
+      </measure>
+    <measure number="0" implicit="yes" width="157.46">
+      <print page-number="20">
+        <staff-layout number="1">
+          <staff-distance>71.97</staff-distance>
+          </staff-layout>
+        </print>
+      <attributes>
+        <divisions>96</divisions>
+        <key>
+          <fifths>-1</fifths>
+          </key>
+        <time>
+          <beats>3</beats>
+          <beat-type>8</beat-type>
+          </time>
+        </attributes>
+      <direction placement="below">
+        <direction-type>
+          <dynamics default-x="-3.4" default-y="-83.41" relative-y="-25">
+            <p />
+            </dynamics>
+          </direction-type>
+        <sound dynamics="54.44" />
+        </direction>
+      <direction placement="below">
+        <direction-type>
+          <wedge type="crescendo" default-y="-103.81" spread="13" number="1" />
+          </direction-type>
+        </direction>
+      <note default-x="99.61" default-y="-166.97" id="handed-over-5808">
+        <pitch>
+          <step>B</step>
+          <alter>-1</alter>
+          <octave>3</octave>
+          </pitch>
+        <duration>48</duration>
+        <tie type="start" />
+        <voice>1</voice>
+        <type>eighth</type>
+        <stem>up</stem>
+        <notations>
+          <tied type="start" />
+          <slur type="start" bezier-x="30.446932" bezier-y="-23.495337" number="1" />
+          </notations>
+        </note>
+      </measure>
+    <measure number="1" width="135.47">
+      <note default-x="21.56" default-y="-166.97" id="handed-over-5809">
+        <pitch>
+          <step>B</step>
+          <alter>-1</alter>
+          <octave>3</octave>
+          </pitch>
+        <duration>96</duration>
+        <tie type="stop" />
+        <voice>1</voice>
+        <type>quarter</type>
+        <stem>up</stem>
+        <notations>
+          <tied type="stop" />
+          </notations>
+        </note>
+      <note default-x="77.62" default-y="-171.97" id="handed-over-5810">
+        <pitch>
+          <step>A</step>
+          <octave>3</octave>
+          </pitch>
+        <duration>48</duration>
+        <tie type="start" />
+        <voice>1</voice>
+        <type>eighth</type>
+        <stem>up</stem>
+        <notations>
+          <tied type="start" />
+          </notations>
+        </note>
+      <backup>
+        <duration>144</duration>
+        </backup>
+      <note default-x="21.56" default-y="-141.97" print-object="no" id="handed-over-5811">
+        <rest />
+        <duration>48</duration>
+        <voice>2</voice>
+        <type>eighth</type>
+        </note>
+      <direction placement="below">
+        <direction-type>
+          <wedge type="stop" number="1" />
+          </direction-type>
+        </direction>
+      <direction placement="below">
+        <direction-type>
+          <wedge type="diminuendo" default-y="-103.81" number="1" />
+          </direction-type>
+        </direction>
+      <note default-x="49.59" default-y="-141.97" print-object="no" id="handed-over-5812">
+        <rest />
+        <duration>48</duration>
+        <voice>2</voice>
+        <type>eighth</type>
+        </note>
+      <note default-x="77.62" default-y="-141.97" print-object="no" id="handed-over-5813">
+        <rest />
+        <duration>48</duration>
+        <voice>2</voice>
+        <type>eighth</type>
+        </note>
+      </measure>
+    </part>
+  <part id="P3">
+    <measure number="334" width="186.31">
+      <attributes><divisions>96</divisions>
+        <key>
+          <fifths>3</fifths>
+          </key>
+        <time>
+          <beats>2</beats>
+          <beat-type>4</beat-type>
+          </time>
+        <clef>
+          <sign>C</sign>
+          <line>3</line>
+          </clef>
+        </attributes><note default-x="21.56" default-y="-297.62" id="handed-over-9893">
+        <pitch>
+          <step>E</step>
+          <octave>3</octave>
+          </pitch>
+        <duration>96</duration>
+        <voice>1</voice>
+        <type>quarter</type>
+        <stem>up</stem>
+        </note>
+      <direction placement="below">
+        <direction-type>
+          <wedge type="stop" spread="13" number="1" />
+          </direction-type>
+        </direction>
+      <direction placement="below">
+        <direction-type>
+          <dynamics default-x="-3.4" default-y="-65.98" relative-y="-25">
+            <pp />
+            </dynamics>
+          </direction-type>
+        <sound dynamics="36.67" />
+        </direction>
+      <note default-x="103.04" default-y="-297.62" id="handed-over-9894">
+        <pitch>
+          <step>E</step>
+          <alter>-1</alter>
+          <octave>3</octave>
+          </pitch>
+        <duration>96</duration>
+        <voice>1</voice>
+        <type>quarter</type>
+        <accidental>flat</accidental>
+        <stem>up</stem>
+        <notations>
+          <slur type="stop" number="1" bezier-x="-40.715163" bezier-y="-25.161386" />
+          </notations>
+        </note>
+      </measure>
+    <measure number="335" width="96.28">
+      <note default-x="40.74" default-y="-262.62" id="handed-over-9895">
+        <rest measure="yes" />
+        <duration>192</duration>
+        <voice>1</voice>
+        </note>
+      </measure>
+    <measure number="336" width="183.51">
+      <direction placement="below">
+        <direction-type>
+          <dynamics default-x="-3.4" default-y="-48.7" relative-y="-25">
+            <pp />
+            </dynamics>
+          </direction-type>
+        <sound dynamics="36.67" />
+        </direction>
+      <direction placement="below">
+        <direction-type>
+          <wedge type="diminuendo" default-y="-69.1" number="1" />
+          </direction-type>
+        </direction>
+      <note default-x="18.76" default-y="-287.62" id="handed-over-9896">
+        <pitch>
+          <step>G</step>
+          <alter>1</alter>
+          <octave>3</octave>
+          </pitch>
+        <duration>192</duration>
+        <voice>1</voice>
+        <type>half</type>
+        <accidental cautionary="yes" parentheses="no">sharp</accidental>
+        <stem>up</stem>
+        <notations>
+          <articulations>
+            <tenuto default-x="0.18" default-y="-44.3" />
+            </articulations>
+          </notations>
+        </note>
+      </measure>
+    <measure number="337" width="186.31">
+      <note default-x="21.56" default-y="-252.62" id="handed-over-9897">
+        <rest />
+        <duration>96</duration>
+        <voice>1</voice>
+        <type>quarter</type>
+        </note>
+      <note default-x="103.04" default-y="-247.62" id="handed-over-9898">
+        <pitch>
+          <step>A</step>
+          <octave>4</octave>
+          </pitch>
+        <duration>96</duration>
+        <tie type="start" />
+        <voice>1</voice>
+        <type>quarter</type>
+        <stem>up</stem>
+        <notations>
+          <tied type="start" />
+          </notations>
+        </note>
+      <direction placement="below">
+        <direction-type>
+          <wedge type="stop" spread="13" number="1" />
+          </direction-type>
+        </direction>
+      <backup>
+        <duration>192</duration>
+        </backup>
+      <note default-x="21.56" default-y="-282.62" id="handed-over-9899">
+        <pitch>
+          <step>A</step>
+          <octave>3</octave>
+          </pitch>
+        <duration>192</duration>
+        <tie type="start" />
+        <voice>2</voice>
+        <type>half</type>
+        <stem>down</stem>
+        <notations>
+          <tied type="start" />
+          </notations>
+        </note>
+      </measure>
+    <measure number="338" width="108.78">
+      <direction placement="below">
+        <direction-type>
+          <dynamics default-x="4.2" default-y="-48.7" relative-y="-25">
+            <ppp />
+            </dynamics>
+          </direction-type>
+        <sound dynamics="17.78" />
+        </direction>
+      <note default-x="13" default-y="-282.62" id="handed-over-9900">
+        <pitch>
+          <step>A</step>
+          <octave>3</octave>
+          </pitch>
+        <duration>192</duration>
+        <tie type="stop" />
+        <voice>1</voice>
+        <type>half</type>
+        <stem>down</stem>
+        <notations>
+          <tied type="stop" />
+          <fermata type="upright" default-y="9.28" relative-y="5" />
+          </notations>
+        </note>
+      <note default-x="13" default-y="-247.62" id="handed-over-9901">
+        <chord />
+        <pitch>
+          <step>A</step>
+          <octave>4</octave>
+          </pitch>
+        <duration>192</duration>
+        <tie type="stop" />
+        <voice>1</voice>
+        <type>half</type>
+        <stem>down</stem>
+        <notations>
+          <tied type="stop" />
+          </notations>
+        </note>
+      <barline location="right">
+        <bar-style>light-heavy</bar-style>
+        </barline>
+      </measure>
+    <measure number="0" implicit="yes" width="157.46">
+      <print page-number="20">
+        <staff-layout number="1">
+          <staff-distance>96.19</staff-distance>
+          </staff-layout>
+        </print>
+      <attributes>
+        <divisions>96</divisions>
+        <key>
+          <fifths>-1</fifths>
+          </key>
+        <time>
+          <beats>3</beats>
+          <beat-type>8</beat-type>
+          </time>
+        </attributes>
+      <direction placement="below">
+        <direction-type>
+          <dynamics default-x="-3.4" default-y="-63.51" relative-y="-25">
+            <p />
+            </dynamics>
+          </direction-type>
+        <sound dynamics="54.44" />
+        </direction>
+      <direction placement="below">
+        <direction-type>
+          <wedge type="crescendo" default-y="-83.91" spread="13" number="1" />
+          </direction-type>
+        </direction>
+      <note default-x="99.61" default-y="-288.17" id="handed-over-9902">
+        <pitch>
+          <step>F</step>
+          <octave>3</octave>
+          </pitch>
+        <duration>48</duration>
+        <voice>1</voice>
+        <type>eighth</type>
+        <stem>up</stem>
+        <notations>
+          <slur type="start" bezier-x="30.468899" bezier-y="-23.46565" number="1" />
+          </notations>
+        </note>
+      </measure>
+    <measure number="1" width="135.47">
+      <note default-x="21.56" default-y="-283.17" id="handed-over-9903">
+        <pitch>
+          <step>G</step>
+          <alter>-1</alter>
+          <octave>3</octave>
+          </pitch>
+        <duration>96</duration>
+        <voice>1</voice>
+        <type>quarter</type>
+        <accidental>flat</accidental>
+        <stem>up</stem>
+        </note>
+      <note default-x="77.62" default-y="-288.17" id="handed-over-9904">
+        <pitch>
+          <step>F</step>
+          <octave>3</octave>
+          </pitch>
+        <duration>48</duration>
+        <tie type="start" />
+        <voice>1</voice>
+        <type>eighth</type>
+        <stem>up</stem>
+        <notations>
+          <tied type="start" />
+          </notations>
+        </note>
+      <backup>
+        <duration>144</duration>
+        </backup>
+      <note default-x="21.56" default-y="-278.17" print-object="no" id="handed-over-9905">
+        <rest />
+        <duration>48</duration>
+        <voice>2</voice>
+        <type>eighth</type>
+        </note>
+      <direction placement="below">
+        <direction-type>
+          <wedge type="stop" number="1" />
+          </direction-type>
+        </direction>
+      <direction placement="below">
+        <direction-type>
+          <wedge type="diminuendo" default-y="-83.91" number="1" />
+          </direction-type>
+        </direction>
+      <note default-x="49.59" default-y="-278.17" print-object="no" id="handed-over-9906">
+        <rest />
+        <duration>48</duration>
+        <voice>2</voice>
+        <type>eighth</type>
+        </note>
+      <note default-x="77.62" default-y="-278.17" print-object="no" id="handed-over-9907">
+        <rest />
+        <duration>48</duration>
+        <voice>2</voice>
+        <type>eighth</type>
+        </note>
+      </measure>
+    </part>
+  <part id="P4">
+    <measure number="334" width="186.31">
+      <attributes><divisions>96</divisions>
+        <key>
+          <fifths>3</fifths>
+          </key>
+        <time>
+          <beats>2</beats>
+          <beat-type>4</beat-type>
+          </time>
+        <clef>
+          <sign>F</sign>
+          <line>4</line>
+          </clef>
+        </attributes><note default-x="21.56" default-y="-410.93" id="handed-over-13763">
+        <pitch>
+          <step>A</step>
+          <octave>2</octave>
+          </pitch>
+        <duration>96</duration>
+        <tie type="stop" />
+        <voice>1</voice>
+        <type>quarter</type>
+        <stem>up</stem>
+        <notations>
+          <tied type="stop" />
+          <slur type="start" bezier-x="16.72968" bezier-y="-17.789666" number="1" />
+          </notations>
+        </note>
+      <direction placement="below">
+        <direction-type>
+          <wedge type="stop" spread="13" number="1" />
+          </direction-type>
+        </direction>
+      <direction placement="below">
+        <direction-type>
+          <dynamics default-x="-3.4" default-y="-57.48" relative-y="-25">
+            <pp />
+            </dynamics>
+          </direction-type>
+        <sound dynamics="36.67" />
+        </direction>
+      <note default-x="103.04" default-y="-420.93" id="handed-over-13764">
+        <pitch>
+          <step>F</step>
+          <alter>1</alter>
+          <octave>2</octave>
+          </pitch>
+        <duration>96</duration>
+        <voice>1</voice>
+        <type>quarter</type>
+        <accidental cautionary="yes" parentheses="no">sharp</accidental>
+        <stem>up</stem>
+        <notations>
+          <slur type="stop" number="1" bezier-x="-19.751759" bezier-y="-12.877417" />
+          </notations>
+        </note>
+      </measure>
+    <measure number="335" width="96.28">
+      <note default-x="40.74" default-y="-385.93" id="handed-over-13765">
+        <rest measure="yes" />
+        <duration>192</duration>
+        <voice>1</voice>
+        </note>
+      </measure>
+    <measure number="336" width="183.51">
+      <direction placement="below">
+        <direction-type>
+          <dynamics default-x="-3.4" default-y="-43.06" relative-y="-25">
+            <pp />
+            </dynamics>
+          </direction-type>
+        <sound dynamics="36.67" />
+        </direction>
+      <direction placement="below">
+        <direction-type>
+          <wedge type="diminuendo" default-y="-63.46" number="1" />
+          </direction-type>
+        </direction>
+      <note default-x="18.76" default-y="-385.93" id="handed-over-13766">
+        <pitch>
+          <step>F</step>
+          <octave>3</octave>
+          </pitch>
+        <duration>192</duration>
+        <voice>1</voice>
+        <type>half</type>
+        <accidental>natural</accidental>
+        <stem>down</stem>
+        <notations>
+          <articulations>
+            <tenuto default-x="0.18" default-y="4.08" />
+            </articulations>
+          </notations>
+        </note>
+      </measure>
+    <measure number="337" width="186.31">
+      <note default-x="21.56" default-y="-410.93" id="handed-over-13767">
+        <pitch>
+          <step>A</step>
+          <octave>2</octave>
+          </pitch>
+        <duration>192</duration>
+        <tie type="start" />
+        <voice>1</voice>
+        <type>half</type>
+        <stem>up</stem>
+        <notations>
+          <tied type="start" />
+          </notations>
+        </note>
+      <note default-x="21.56" default-y="-390.93" id="handed-over-13768">
+        <chord />
+        <pitch>
+          <step>E</step>
+          <octave>3</octave>
+          </pitch>
+        <duration>192</duration>
+        <tie type="start" />
+        <voice>1</voice>
+        <type>half</type>
+        <stem>up</stem>
+        <notations>
+          <tied type="start" />
+          </notations>
+        </note>
+      <direction placement="below">
+        <direction-type>
+          <wedge type="stop" spread="13" number="1" />
+          </direction-type>
+        </direction>
+      </measure>
+    <measure number="338" width="108.78">
+      <direction placement="below">
+        <direction-type>
+          <dynamics default-x="-3.4" default-y="-43.06" relative-y="-25">
+            <ppp />
+            </dynamics>
+          </direction-type>
+        <sound dynamics="17.78" />
+        </direction>
+      <note default-x="13" default-y="-410.93" id="handed-over-13769">
+        <pitch>
+          <step>A</step>
+          <octave>2</octave>
+          </pitch>
+        <duration>192</duration>
+        <tie type="stop" />
+        <voice>1</voice>
+        <type>half</type>
+        <stem>up</stem>
+        <notations>
+          <tied type="stop" />
+          <fermata type="upright" default-y="11.5" relative-y="5" />
+          </notations>
+        </note>
+      <note default-x="13" default-y="-390.93" id="handed-over-13770">
+        <chord />
+        <pitch>
+          <step>E</step>
+          <octave>3</octave>
+          </pitch>
+        <duration>192</duration>
+        <tie type="stop" />
+        <voice>1</voice>
+        <type>half</type>
+        <stem>up</stem>
+        <notations>
+          <tied type="stop" />
+          </notations>
+        </note>
+      <barline location="right">
+        <bar-style>light-heavy</bar-style>
+        </barline>
+      </measure>
+    <measure number="0" implicit="yes" width="157.46">
+      <print page-number="20">
+        <staff-layout number="1">
+          <staff-distance>90.9</staff-distance>
+          </staff-layout>
+        </print>
+      <attributes>
+        <divisions>96</divisions>
+        <key>
+          <fifths>-1</fifths>
+          </key>
+        <time>
+          <beats>3</beats>
+          <beat-type>8</beat-type>
+          </time>
+        <clef>
+          <sign>F</sign>
+          <line>4</line>
+          </clef>
+        </attributes>
+      <direction placement="below">
+        <direction-type>
+          <dynamics default-x="-3.4" default-y="-67.76" relative-y="-25">
+            <p />
+            </dynamics>
+          </direction-type>
+        <sound dynamics="54.44" />
+        </direction>
+      <direction placement="below">
+        <direction-type>
+          <wedge type="crescendo" default-y="-88.16" spread="13" number="1" />
+          </direction-type>
+        </direction>
+      <note default-x="99.61" default-y="-409.07" id="handed-over-13771">
+        <pitch>
+          <step>B</step>
+          <alter>-1</alter>
+          <octave>2</octave>
+          </pitch>
+        <duration>48</duration>
+        <tie type="start" />
+        <voice>1</voice>
+        <type>eighth</type>
+        <stem>up</stem>
+        <notations>
+          <tied type="start" />
+          <slur type="start" bezier-x="28.776449" bezier-y="-25.727987" number="1" />
+          </notations>
+        </note>
+      </measure>
+    <measure number="1" width="135.47">
+      <note default-x="21.56" default-y="-409.07" id="handed-over-13772">
+        <pitch>
+          <step>B</step>
+          <alter>-1</alter>
+          <octave>2</octave>
+          </pitch>
+        <duration>96</duration>
+        <tie type="stop" />
+        <voice>1</voice>
+        <type>quarter</type>
+        <stem>up</stem>
+        <notations>
+          <tied type="stop" />
+          </notations>
+        </note>
+      <note default-x="77.62" default-y="-424.07" id="handed-over-13773">
+        <pitch>
+          <step>F</step>
+          <octave>2</octave>
+          </pitch>
+        <duration>48</duration>
+        <voice>1</voice>
+        <type>eighth</type>
+        <stem>up</stem>
+        </note>
+      <backup>
+        <duration>144</duration>
+        </backup>
+      <note default-x="21.56" default-y="-409.07" print-object="no" id="handed-over-13774">
+        <rest />
+        <duration>48</duration>
+        <voice>2</voice>
+        <type>eighth</type>
+        </note>
+      <direction placement="below">
+        <direction-type>
+          <wedge type="stop" number="1" />
+          </direction-type>
+        </direction>
+      <direction placement="below">
+        <direction-type>
+          <wedge type="diminuendo" default-y="-88.16" number="1" />
+          </direction-type>
+        </direction>
+      <note default-x="49.59" default-y="-409.07" print-object="no" id="handed-over-13775">
+        <rest />
+        <duration>48</duration>
+        <voice>2</voice>
+        <type>eighth</type>
+        </note>
+      <note default-x="77.62" default-y="-409.07" print-object="no" id="handed-over-13776">
+        <rest />
+        <duration>48</duration>
+        <voice>2</voice>
+        <type>eighth</type>
+        </note>
+      </measure>
+    </part>
+  </score-partwise>

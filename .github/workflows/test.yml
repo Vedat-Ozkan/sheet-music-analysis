@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
 
 env:
-  GROUP_READ: tests/test_read_pdf.py
-  GROUP_CORRECTIONS: tests/test_correction_regressions.py tests/test_piano_reduction.py tests/test_verovio_workers.py
-  GROUP_MIXED: tests/test_read_user_pdfs.py tests/test_host_render.py tests/test_awkward.py tests/test_chatgpt_flow.py tests/test_part_writing_audit.py tests/test_pdf_same_file.py tests/test_server_process.py
+  GROUP_READ: tests/test_read_pdf.py tests/test_check_analysis.py tests/test_careful_reading.py tests/test_layout_rounds.py
+  GROUP_CORRECTIONS: tests/test_correction_regressions.py tests/test_piano_reduction.py tests/test_verovio_workers.py tests/test_marks.py tests/test_signs.py tests/test_file_numbers.py tests/test_untrusted_midi.py tests/test_overlay_marks.py tests/test_correct_first_try.py tests/test_correct.py
+  GROUP_MIXED: tests/test_read_user_pdfs.py tests/test_host_render.py tests/test_awkward.py tests/test_chatgpt_flow.py tests/test_part_writing_audit.py tests/test_pdf_same_file.py tests/test_server_process.py tests/test_output_checks.py tests/test_rests.py tests/test_read_homr.py tests/test_page_gate.py
   TEXT_TESTS: tests/test_site_facts.py tests/test_annotate.py
 
 jobs:
@@ -62,7 +62,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.heavy == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:

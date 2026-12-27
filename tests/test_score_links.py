@@ -120,6 +120,21 @@ def test_a_pdf_chosen_in_the_card_is_read_and_its_pages_counted_like_an_attached
     assert after_reading.is_error and f"its quick reading is score_id {id_of(read, 'score_id')}" in text_of(after_reading)
 
 
+def test_a_musicxml_file_chosen_in_the_card_and_sent_to_the_pdf_tool_is_named_as_ready(server):
+    server.put("scores/CARD.waiting", b"")
+
+    async def send():
+        transport = httpx.ASGITransport(app=app.mcp.streamable_http_app(stateless_http=True))
+        async with httpx.AsyncClient(transport=transport, base_url="http://card") as browser:
+            return await browser.post("/upload?id=CARD", content=FILES["/public/nocturne.mxl"],
+                                      headers={"Origin": "https://abc.claudemcpcontent.com"})
+
+    assert anyio.run(send).json() == {"kind": "musicxml"}
+    misrouted = call("read_fetched_pdf", {"pdf_id": "CARD"})
+    assert misrouted.is_error and "score_id CARD is ready for draft_analysis" in text_of(misrouted)
+    assert "The score has measures 0 to 37" in text_of(call("draft_analysis", {"score_id": "CARD"}))
+
+
 def test_a_card_whose_file_is_not_chosen_yet_is_a_plain_answer_not_an_error(server, capsys):
     server.put("scores/CARD.waiting", b"")
     for tool, arguments in (("read_fetched_pdf", {"pdf_id": "CARD"}), ("draft_analysis", {"score_id": "CARD"})):
@@ -141,11 +156,11 @@ def test_a_file_past_the_daily_score_limit_is_refused_and_not_kept(server, site,
                                       headers={"Origin": "https://abc.claudemcpcontent.com", "x-device": "a" * 32})
 
     refused = anyio.run(send)
-    assert refused.status_code == 429 and refused.json() == {"error": app.UPLOAD_LIMIT_MESSAGE}
+    assert refused.status_code == 429 and refused.json() == {"error": app.with_reset(app.UPLOAD_LIMIT_MESSAGE)}
     assert server.get("scores/CARD.pdf") is None
     assert json.loads(server.get(f"limits/{app.today()}.json")) == {f"device:{'a' * 32}": 0}
     linked = call("fetch_score", {"url": f"{site}/public/moved"})
-    assert linked.is_error and app.LIMIT_MESSAGE in text_of(linked)
+    assert linked.is_error and app.new_score_refused("shared") == text_of(linked)
 
 
 def test_one_device_gets_its_own_daily_limit_of_new_scores_and_a_file_sent_again_is_free(server, monkeypatch):
@@ -162,8 +177,8 @@ def test_one_device_gets_its_own_daily_limit_of_new_scores_and_a_file_sent_again
                                (("CARD1", "a" * 32, "/public/prelude.pdf"), ("CARD2", "a" * 32, "/public/prelude.pdf"),
                                 ("CARD3", "a" * 32, "/public/nocturne.mxl"), ("CARD4", "b" * 32, "/public/prelude.pdf")))
     assert first.status_code == 200 and same.status_code == 200 and other.status_code == 200
-    assert new.status_code == 429 and new.json() == {"error": app.UPLOAD_PERSON_MESSAGE}
-    assert "already sent can still be analysed" in app.UPLOAD_PERSON_MESSAGE
+    assert new.status_code == 429 and new.json() == {"error": app.with_reset(app.UPLOAD_PERSON_MESSAGE)}
+    assert "already sent can still be analysed" in app.with_reset(app.UPLOAD_PERSON_MESSAGE)
     assert server.get("scores/CARD3") is None and charged(server, "score") == 2
 
 
@@ -225,7 +240,7 @@ def test_a_missing_file_reports_the_status(server, site):
 
 def test_a_redirect_to_imslp_is_refused_without_contacting_it(server, site):
     result = call("fetch_score", {"url": f"{site}/public/to-imslp"})
-    assert result.is_error and "downloads the PDF there" in text_of(result)
+    assert result.is_error and "downloads the PDF in their own browser" in text_of(result)
 
 
 @pytest.mark.parametrize("url", [
@@ -311,5 +326,65 @@ def test_a_link_counts_towards_the_callers_own_daily_limit_of_new_scores(server,
     monkeypatch.setattr(app, "caller", lambda: "0123456789abcdef")
     first = call("fetch_score", {"url": f"{site}/public/prelude.pdf"})
     second = call("fetch_score", {"url": f"{site}/public/nocturne.mxl"})
-    assert not first.is_error and second.is_error and app.PERSON_LIMIT_MESSAGE in text_of(second)
+    assert not first.is_error and second.is_error and app.with_reset(app.PERSON_LIMIT_MESSAGE) in text_of(second)
+    assert charged(server, "score") == 1
+
+
+@pytest.mark.parametrize("kind", [pdf_reader.ReadError, pdf_reader.ScanTooSmall])
+def test_a_pdf_chosen_in_claude_from_which_nothing_is_read_gives_the_score_back_once(server, site, monkeypatch, kind):
+    device = {"x-device": "a" * 32}
+    server.put("scores/CARD1.waiting", b"")
+
+    async def choose():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app.mcp.streamable_http_app()), base_url="http://test") as client:
+            return await client.post("/upload?id=CARD1", content=(DATA / "chopin-28-4-mutopia.pdf").read_bytes(),
+                                     headers={"Origin": "https://abc.claudemcpcontent.com", **device})
+
+    def unreadable(data):
+        raise kind("No music was found on the page")
+
+    assert anyio.run(choose).status_code == 200 and charged(server, "score") == 1
+    monkeypatch.setattr(app.pdf_reader, "read_pdf", unreadable)
+    for _ in range(2):
+        assert "No music was found" in text_of(call("read_fetched_pdf", {"pdf_id": "CARD1"}))
+        assert charged(server, "score") == 0
+    assert json.loads(server.get(f"limits/{app.today()}.json")) == {f"device:{'a' * 32}": 0, f"unread:device:{'a' * 32}": 1}
+
+
+def test_two_calls_that_fail_on_the_same_pdf_together_give_its_score_back_once(server, site, monkeypatch):
+    pdf_id = id_of(call("fetch_score", {"url": f"{site}/public/prelude.pdf"}), "pdf_id")
+    call("fetch_score", {"url": f"{site}/public/nocturne.mxl"})
+    assert charged(server, "score") == 2
+    paid, both_have_looked = app.paid_key(pdf_id), threading.Barrier(2)
+
+    def look_together(look):
+        def looked(key):
+            found = look(key)
+            if key == paid:
+                try:
+                    both_have_looked.wait(5)
+                except threading.BrokenBarrierError:
+                    pass
+            return found
+        return looked
+
+    def unreadable(data):
+        raise pdf_reader.ReadError("No music was found on the page")
+
+    monkeypatch.setattr(app.pdf_reader, "read_pdf", unreadable)
+    for name in ("get", "get_versioned"):
+        monkeypatch.setattr(server, name, look_together(getattr(server, name)))
+    answers = []
+
+    async def both():
+        async def one():
+            async with Client(app.mcp) as client:
+                answers.append(text_of(await client.call_tool("read_fetched_pdf", {"pdf_id": pdf_id})))
+
+        async with anyio.create_task_group() as calls:
+            calls.start_soon(one)
+            calls.start_soon(one)
+
+    anyio.run(both)
+    assert len(answers) == 2 and all("No music was found" in answer for answer in answers)
     assert charged(server, "score") == 1

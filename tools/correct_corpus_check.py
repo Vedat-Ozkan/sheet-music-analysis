@@ -130,7 +130,7 @@ def check_part(path: Path, part: str, verify: bool, cleaned: bool = False) -> di
     for measure in index.measures:
         record["bars"] += 1
         try:
-            text = correct._bars_from_index(selected, index, measure.number)
+            text = correct._bars_from_index([selected], index, measure.number)
             handed = notes.decode(text).bar(measure.name)
         except Exception as error:
             record["unchanged"][f"HANDOUT {type(error).__name__}: {blank(str(error))[:120]}"] += 1

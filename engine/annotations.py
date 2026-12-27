@@ -5,11 +5,11 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from engine.errors import UserError
+from engine.errors import UnknownView
 from engine.score import read_key
 
 View = Literal["harmony", "voice_leading", "form"]
-VIEWS = ("all", "harmony", "voice_leading", "form")
+VIEWS = ("all", "harmony", "voice_leading", "form", "clean")
 Role = Literal["student", "composer"]
 Style = Literal["current", "abrsm", "figured_bass"]
 
@@ -76,7 +76,7 @@ class Region(Annotation):
     start: Position
     end: RangeEnd
     label: str = Field(description='e.g. "whole-tone", "E Dorian", "pentatonic", "parallel 9th chords", "pedal on G"')
-    staff: int | None = Field(None, description="Draw the bracket at this staff (1 = top) when the region belongs to one instrument, e.g. a theme in the cello")
+    staff: int | None = Field(None, description="Draw the bracket at this staff (1 = top) when the region belongs to one instrument, e.g. a theme in the cello; the bracket of a pianist's left hand is drawn above the music, so a label such as theme names the hand")
 
 
 class Alternative(Annotation):
@@ -103,7 +103,8 @@ FAULT_ARROW_LABELS = frozenset({"R"})
 
 class VoiceLeading(Annotation):
     """A part-writing mark. Faults are drawn red (every line, ring and bracket, and an arrow labelled with a fault
-    word); other arrows are analysis marks in magenta. The label names the fault, once per pair of voices."""
+    word); the label names the fault, once per pair of voices. Any other arrow is an analysis mark, a magenta bow with
+    words made from its two notes, such as "F♯ rises to G"; it needs no label."""
 
     type: Literal["voice_leading"]
     kind: Literal["arrow", "line", "ring", "bracket"] = Field(
@@ -174,5 +175,5 @@ class AnnotationList(BaseModel):
 def view_named(view: str) -> str:
     name = view.strip().lower().replace("-", "_").replace(" ", "_")
     if name not in VIEWS:
-        raise UserError(f"view must be one of {', '.join(VIEWS)}")
+        raise UnknownView(f"view must be one of {', '.join(VIEWS)}")
     return name

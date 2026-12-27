@@ -14,7 +14,7 @@ from pathlib import Path
 
 import anyio
 
-from engine import picture_check
+from engine.processes import dies_with
 
 PROCESSES = 2
 PAGES_REMEMBERED = 8
@@ -102,7 +102,7 @@ class Worker:
         ours, theirs = socket.socketpair()
         self.process = subprocess.Popen(
             [sys.executable, "-m", "engine.page_pictures", str(theirs.fileno())], pass_fds=(theirs.fileno(),), cwd=ROOT,
-            stdout=subprocess.DEVNULL, preexec_fn=functools.partial(picture_check._dies_with, os.getpid()))
+            stdout=subprocess.DEVNULL, preexec_fn=functools.partial(dies_with, os.getpid()))
         theirs.close()
         self.connection = Connection(ours.detach())
 

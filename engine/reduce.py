@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import math
+import re
 from fractions import Fraction
+from itertools import accumulate
 
-from engine.score import Event, Measure, ScoreIndex, midi
+from engine.score import IN_ENDINGS, TOLERANCE, Event, Measure, ScoreIndex, midi
 
 SIGNATURES = {"f": "flat", "s": "sharp"}
 
@@ -17,7 +20,7 @@ def describe_key_signature(signature: str) -> str:
 def _beat_rows(measure: Measure) -> list[str]:
     notes = [event for event in measure.events if event.pitch and not event.grace]
     rows = []
-    for number in range(measure.beat_count):
+    for number in range(math.ceil(measure.sounding_length / measure.beat_length - TOLERANCE)):
         start, end = number * measure.beat_length, (number + 1) * measure.beat_length
         starting = [event for event in notes if start <= event.onset < end]
         held = [event for event in notes if event.onset < start < event.onset + event.duration]
@@ -67,6 +70,7 @@ def as_text(index: ScoreIndex, first: int | None = None, last: int | None = None
            " so if the user gives printed bar numbers." if index.named_by_count else ""),
         "Each row: beat | lowest note | pitch classes sounding, low to high | notes per staff as pitch@beat-where-it-starts.",
         *([CHORD_SYMBOLS] if any(measure.chord_symbols for measure in measures) else []),
+        *([LOST_NUMBER] if any(SIGN_ALONE.search(symbol) for measure in measures for _, symbol in measure.chord_symbols) else []),
         "",
     ]
     meter, key = shown.meter, shown.key_signature
@@ -82,10 +86,48 @@ def as_text(index: ScoreIndex, first: int | None = None, last: int | None = None
     return "\n".join(lines)
 
 
+LONGEST_WHOLE_TABLE = 45_000
+LONGEST_PART = 30_000
+
+
+def first_part(measures: list[Measure]) -> list[Measure]:
+    ends = list(accumulate(sum(len(row) + 1 for row in _beat_rows(measure)) for measure in measures))
+    if ends[-1] <= LONGEST_WHOLE_TABLE:
+        return measures
+    size = ends[-1] / math.ceil(ends[-1] / LONGEST_PART)
+
+    def fitness(bar: int) -> tuple[bool, int, float]:
+        distance = abs(ends[bar - 1] - size)
+        near = distance <= size / 4
+        return near, measures[bar - 1].closing if near else 0, -distance
+
+    outside_endings = (bar for bar in range(1, len(measures)) if measures[bar - 1].closing != IN_ENDINGS)
+    return measures[:max(outside_endings, key=fitness, default=len(measures))]
+
+
+def parts(measures: list[Measure]) -> list[list[Measure]]:
+    found = []
+    while measures:
+        found.append(first_part(measures))
+        measures = measures[len(found[-1]):]
+    return found
+
+
+def span(measures: list[Measure]) -> tuple[str, str]:
+    opening = measures[1] if measures[0].is_pickup and measures[1].number == 1 else measures[0]
+    return opening.name, measures[-1].name
+
+
 CHORD_SYMBOLS = (
     "The user's copy prints chord symbols above the staff; a row ends with them as 'chord symbol NAME@beat'. Relate "
     "your own labels to them (for example A7 in E major is IV7), and tell the user where your reading of the notes "
     "differs from a printed symbol."
+)
+
+SIGN_ALONE = re.compile(r"[#b]\)")
+LOST_NUMBER = (
+    "A chord symbol that ends in a sharp or flat with no number after it, such as Fm(#) or C#(5b), is damaged in the user's "
+    "file: the sign may belong to the chord's name (F#m) or to one of its notes. Read the chord from the notes and tell the user."
 )
 
 

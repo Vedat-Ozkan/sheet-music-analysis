@@ -8,8 +8,11 @@ import pytest
 from engine import correct, notes
 from engine.check_analysis import from_musicxml
 from engine.export import export_musicxml
+from engine.read_homr import joined_pages
 from engine.render import load_toolkit, musicxml_file
 from engine.score import ScoreIndex
+from tests.data_files import data_files
+from tests.test_read_homr import a_page, ties_of
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -110,17 +113,16 @@ def test_tie_cannot_cross_rest_or_different_attack():
         assert ET.fromstring(result).find('.//tie') is None
 
 
-def test_normalization_does_not_change_untouched_imported_timing():
+def test_a_bar_is_corrected_in_a_score_that_changes_its_time_unit():
     original = score(note() + '<attributes><divisions>2</divisions></attributes>' + note('D', 4))
     root = ET.fromstring(original)
     ET.SubElement(root.find('part'), 'measure', number='2').extend(ET.fromstring('<body>' + note('E', 8, 'whole') + '</body>'))
-    original = ET.tostring(root)
-    assert index(original).measure(1).events[-1].duration == 4
-    with pytest.raises(correct.NotCorrectable, match="would change the timing of bar 1, which was not corrected"):
-        correct.replace_bars(original, 'N1 div=2 ts=4/4 ks=0\nm2 len=8\n1.1: 8 F4')
+    corrected = index(correct.replace_bars(ET.tostring(root), 'N1 div=2 ts=4/4 ks=0\nm2 len=8\n1.1: 8 F4'))
+    assert [(event.pitch, event.onset, event.duration) for measure in corrected.measures for event in measure.events] == [
+        ('C4', 0, 2), ('D4', 2, 2), ('F4', 0, 4)]
 
 
-FILES = sorted((ROOT / 'spike/omr/truth').glob('*.mxl')) + sorted((ROOT / 'tests/data').glob('*.mxl'))
+FILES = sorted((ROOT / 'spike/omr/truth').glob('*.mxl')) + data_files('*.mxl')
 STRIDE = {'chopin_ballade_op23_pdmx.mxl': 10}
 
 
@@ -145,6 +147,7 @@ def test_real_bars_round_trip(path):
     print(f'ROUNDTRIP {path.name}: accepted={accepted}, rejected={sum(rejected.values())}, reasons={dict(rejected)}')
     expected = {
         'bach-269.mxl': (22, 0, ''),
+        'bach-chorale-8.mxl': (20, 0, ''),
         'chopin-prelude-4.mxl': (26, 0, ''),
         'mozart-k545-1.mxl': (73, 0, ''),
         'chopin_nocturne_op9_no2.mxl': (38, 0, ''),
@@ -239,6 +242,16 @@ def tied(pitch, octave, duration, kind, tie):
             f'<type>{kind}</type><notations><tied type="{tie}"/></notations></note>')
 
 
+def test_a_corrected_clef_is_written_when_another_one_is_in_force_whatever_the_order_in_the_file():
+    def clef(sign, line):
+        return f'<attributes><clef><sign>{sign}</sign><line>{line}</line></clef></attributes>'
+
+    half_way_to_bass = (note('C', 2) + clef('F', 4) + note('D', 2) + '<backup><duration>4</duration></backup>'
+                        + clef('G', 2) + note('E', 4, 'whole').replace('<type>', '<voice>2</voice><type>'))
+    result = correct.replace_bars(bars(half_way_to_bass, note('C', 4, 'whole')), 'N1 div=1 ts=4/4 ks=0\nm2 len=4\n1.1: clef=G 4 D4')
+    assert ET.fromstring(result).findtext('part/measure[2]/attributes/clef/sign') == 'G'
+
+
 def test_ties_across_a_corrected_bar_stay_while_the_notes_still_match():
     original = bars(note('C', 1, 'quarter') + note('D', 1, 'quarter') + note('E', 1, 'quarter') + tied('G', 4, 1, 'quarter', 'start'),
                     tied('G', 4, 1, 'quarter', 'stop') + note('A', 1, 'quarter') + note('B', 2, 'half'),
@@ -271,3 +284,24 @@ def test_a_pitch_fix_keeps_odd_lengths_the_reading_already_had():
     assert "43 r 36 A3" in bar
     corrected = correct.replace_bars(reading, bar.replace("43 r 36 A3", "43 r 36 B3"))
     assert "B3" in correct.bars_from_musicxml(corrected, 55)
+
+
+@pytest.mark.parametrize('page, bar, printed, corrected, tie', [
+    ('medtner-op35-3-p4', 5, '1.1: 4 Ab5', '1.1: 4 F5', ('G5', (5, 1.5, '1'), (5, 2, '2'))),
+    ('medtner-op35-3-p4', 6, '1.1: 4 Ab4', '1.1: 4 F4', ('G4', (6, 1.5, '1'), (6, 2, '2'))),
+    ('medtner-op35-3-p4', 7, '1.1: 4 Bb4', '1.1: 4 G4', ('A4', (7, 1.5, '1'), (7, 2, '2'))),
+    ('medtner-op26-4-p3', 12, '1.1: 6 E4', '1.1: 6 F4', ('A5', (12, .25, '4'), (12, .5, '3'))),
+    ('medtner-op35-3-p4', 5, '4 G5 12 r', '4 G5 12 r\n1.4: 16 r 4 G5 12 r', ('G5', (5, 1.5, '1'), (5, 2, '2'))),
+    ('medtner-op35-3-p4', 5, '1.1: 4 Ab5', '1.1: 4 Eb5', ('E-15', (4, 3.5, '1'), (5, 0, '2')))])
+def test_a_correction_leaves_both_ends_of_a_tie_where_they_were(page, bar, printed, corrected, tie):
+    original = joined_pages([a_page(page)])
+    lines = correct.bars_from_musicxml(original, bar)
+    assert printed in lines
+    ties = ties_of(correct.replace_bars(original, lines.replace(printed, corrected)))
+    assert ties == ties_of(original) and tie in ties
+
+
+def test_a_tie_whose_end_was_corrected_away_ends_in_the_voice_that_now_holds_the_note():
+    original = joined_pages([a_page('medtner-op35-3-p4')])
+    lines = correct.bars_from_musicxml(original, 5).replace('4 G5 12 r', '4 F5 12 r\n1.4: 16 r 4 G5 12 r')
+    assert ('G5', (5, 1.5, '1'), (5, 2, '1004')) in ties_of(correct.replace_bars(original, lines))

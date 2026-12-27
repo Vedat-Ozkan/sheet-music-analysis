@@ -55,7 +55,7 @@ def test_tab_staves_with_no_notes_are_left_out():
     assert all(any(note.find("rest") is None for note in part.iter("note")) for part in parts)
 
 
-def test_a_mostly_doubtful_reading_opens_the_reply_with_a_warning(monkeypatch, tmp_path):
+def test_the_page_drawn_from_a_mostly_doubtful_reading_opens_with_a_warning(monkeypatch, tmp_path):
     if not os.path.exists(AUDIVERIS):
         pytest.skip("Audiveris is not installed; set AUDIVERIS")
     scan = PARRY.read_bytes()
@@ -70,13 +70,16 @@ def test_a_mostly_doubtful_reading_opens_the_reply_with_a_warning(monkeypatch, t
 
     async def call():
         async with Client(app.mcp) as client:
-            return await client.call_tool("read_pdf", ATTACHED)
+            read = await client.call_tool("read_pdf", ATTACHED)
+            score_id = read.content[-1].text.split()[1]
+            chord = {"type": "harmony", "at": {"measure": 1, "beat": 1}, "label": "I", "key": "C"}
+            return read, score_id, await client.call_tool("render_analysis", {"score_id": score_id, "annotations": {"annotations": [chord]}})
 
-    result = anyio.run(call)
-    text = " ".join(part.text for part in result.content if part.type == "text")
-    shaded = len(result.structured_content["shaded_bars"])
-    assert f'Warning for the user: "Much of this reading is doubtful: {shaded} of its 16 bars' in text
-    assert text.index("Much of this reading is doubtful") < text.index("Note for the user about the reading")
+    result, score_id, drawn = anyio.run(call)
+    shaded = len(anyio.run(app.shaded_bars, score_id))
+    assert 0 < len(result.structured_content["shaded_bars"]) < shaded
+    assert "Much of this reading is doubtful" not in result.content[-1].text
+    assert drawn.content[-1].text.startswith(f'Warning for the user: "Much of this reading is doubtful: {shaded} of its 16 bars')
 
 
 def test_bars_missing_a_staff_stay_shaded_after_the_reading(monkeypatch, tmp_path):

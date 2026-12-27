@@ -42,7 +42,8 @@ def test_both_readers_agree_outside_the_intended_differences():
     ("E", "E"), ("e", "e"), ("E:", "E"), ("bb", "bb"), ("B-", "Bb"), ("G\u266f", "G#"), ("E minor", "e"), ("e minor", "e"), ("E Minor", "e"),
     ("E min", "e"), ("e major", "E"), ("Eb major", "Eb"), ("E\u266d major", "Eb"), ("E- major", "Eb"), ("Em", "e"), ("C#m", "c#"), ("Bbm", "bb"),
     ("e-moll", "e"), ("es-moll", "eb"), ("As-dur", "Ab"), ("b-moll", "bb"), ("B-dur", "Bb"), ("H-moll", "b"), ("fis-moll", "f#"), ("Cis-Dur", "C#"),
-    ("E-flat minor", None), ("E-major", None), ("CM", None), ("H", None), ("Cb#", None), ("D / modal", None), ("C major or A minor", None), ("", None),
+    ("E-flat minor", "eb"), ("E flat major", "Eb"), ("F sharp minor", "f#"), ("A-flat major", "Ab"), ("c Sharp minor:", "c#"), ("B flat", "Bb"),
+    ("E flattened", None), ("E-major", None), ("CM", None), ("H", None), ("Cb#", None), ("D / modal", None), ("C major or A minor", None), ("", None),
 ])
 def test_a_key_is_read_as_it_is_written(written, key):
     assert read_key(written) == key

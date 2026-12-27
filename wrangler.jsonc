@@ -2,6 +2,9 @@
 {
   "name": "sheet-music-analysis",
   "compatibility_date": "2026-10-01",
+  "build": {
+    "command": "[ $(ls site/piano 2>/dev/null | grep -c mp3) = 180 ] || { echo 'The piano sounds are missing: run tools/piano_samples.py or copy site/piano here'; exit 1; }"
+  },
   "assets": {
     "directory": "site"
   },

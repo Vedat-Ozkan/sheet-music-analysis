@@ -5,12 +5,13 @@ from pathlib import Path
 import xml.etree.ElementTree as ET
 
 import pytest
+from music21 import converter, midi
 
-from engine import correct, from_notes, notes
+from engine import correct, from_notes, midi_score, notes
 from engine.performance import marked_index
 from engine.read_homr import joined_pages
 from engine.read_pdf import GUESSED_METRE, clean, has_fact, mark_doubtful, problem_spots, with_fact, without_slurs
-from engine.render import HOMR_READING, engrave, load_toolkit
+from engine.render import HOMR_READING, NUMBERED_AS_PRINTED, engrave, load_toolkit, musicxml_text, score_index
 from engine.score import GUESSED_TIME, ScoreIndex
 from kit import note_rules
 from tests.test_careful_reading import PAGES
@@ -87,7 +88,7 @@ def test_pickup_part_attributes_and_boundary_marks():
     assert [ET.tostring(note) for bar in own for note in bar.iter("note")] == [ET.tostring(note) for note in a.findall("part")[1].iter("note")]
     assert ET.tostring(a.find("part/measure/attributes")) == ET.tostring(b.find("part/measure/attributes"))
     assert b.find(".//tie") is None
-    assert b.find(".//slur") is None
+    assert [slur.get("type") for slur in b.iter("slur")] == ["start", "stop"]
     assert summary(index(result).measure(0))[0][4] == "D4"
 
 
@@ -114,7 +115,7 @@ def test_internal_ties_trailing_rests_and_terminal_ties():
     ("N1 div=0 ts=4/4 ks=0\nm1 len=4\n1.1: 4 C4", "positive"),
     ("N1 div=1 ts=4/4 ks=0\nm1 len=4\n1.1: C4", "no duration"),
     ("N1 div=1 ts=4/4 ks=0\nm1 len=4\n1.1: 0 C4", "positive"),
-    ("N1 div=1 ts=4/4 ks=0\nm1 len=4\n2.1: 4 C4", "all 1 staves"),
+    ("N1 div=1 ts=4/4 ks=0\nm1 len=4\n2.1: 4 C4", "staff 2 does not exist"),
     ("N1 div=1000 ts=4/4 ks=0\nm1 len=4000\n1.1: 1 C4 3999 D4", "cannot be written as one note"),
     ("N1 div=6 ts=4/4 ks=0\nm1 len=24\n1.1: 5 C4 19 D4", "cannot be written as one note"),
 ])
@@ -156,6 +157,40 @@ def test_a_trill_whose_note_is_corrected_away_does_not_move_to_a_note_of_that_pi
     handed_out = correct.bars_from_musicxml(score, 21)
     moved = handed_out.replace("Eb5 12 Eb5 F5 Eb5 D5", "Eb5 12 Eb5 F5 D5 D5").replace("D3 G3+Eb4", "D3 G3+Eb5")
     assert nocturne_trills(correct.replace_bars(score, moved)) == []
+
+
+def _signed(score, bar, sign):
+    now, found, unit = Fraction(0), [], 1
+    for measure in ET.fromstring(score).find("part").findall("measure"):
+        unit = int(measure.findtext("attributes/divisions", str(unit)))
+        for element in measure if measure.get("number") == str(bar) else ():
+            length = Fraction(element.findtext("duration", "0")) / unit * (-1 if element.tag == "backup" else 1)
+            if element.find(f"notations//{sign}") is not None:
+                found.append((element.findtext("staff", "1"), now))
+            now += length if element.find("chord") is None else 0
+    return found
+
+
+@pytest.mark.parametrize("bar, sign, was, now", [
+    (5, "accent", "C#2", "D2"),
+    (5, "accent", "G#5", "A5"),
+    (5, "accent", "C#4+E4", "D4+E4"),
+    (12, "staccato", "Db3", "Eb3"),
+    (12, "staccato", "Ab3+Db4+F4", "Bb3+Db4+F4")])
+def test_a_correction_keeps_the_accents_and_dots_of_the_chords_that_still_begin_there(bar, sign, was, now):
+    score = from_notes.hand_in([PAGES[0]]).score
+    asked = correct.bars_from_musicxml(score, bar)
+    corrected = correct.replace_bars(score, asked.replace(was, now, 1))
+    assert was in asked and _signed(corrected, bar, sign) == _signed(score, bar, sign) != []
+
+
+def test_a_correction_keeps_the_fermatas_of_the_chords_that_still_begin_there():
+    score = (DATA.parent / "part_writing_bwv303.musicxml").read_bytes()
+    part = ET.fromstring(score).find("part").get("id")
+    bar = next(m.get("number") for m in ET.fromstring(score).find("part").findall("measure") if m.find("note/notations/fermata") is not None)
+    asked = correct.bars_from_musicxml(score, int(bar), part=part)
+    corrected = correct.replace_bars(score, re.sub("[A-G]([#b]?)[45]", r"F\g<1>5", asked, count=1), part=part)
+    assert corrected != score and _signed(corrected, bar, "fermata") == _signed(score, bar, "fermata") != []
 
 
 def test_a_marks_line_without_ornaments_keeps_the_bars_printed_ornaments():
@@ -261,12 +296,42 @@ def test_a_time_signature_corrected_in_mid_piece_holds_until_the_next_one_in_eve
     assert sounding(after) == sounding(score)
 
 
-def test_a_time_signature_repeated_where_a_page_begins_does_not_end_a_corrected_one():
-    root = ET.fromstring(READ.read_bytes())
-    bar = root.findall("part/measure")[12]
-    bar.insert(0, ET.fromstring("<attributes><time><beats>2</beats><beat-type>2</beat-type></time></attributes>"))
-    score = ET.tostring(root)
-    assert meters(correct.replace_bars(score, with_time_signatures(score, {"3": "4/4"}))) == [("0", "2/2"), ("3", "4/4")]
+def beams(score: bytes) -> list[list[tuple]]:
+    return [[(beam.get("number"), beam.text) for beam in note.findall("beam")] for note in ET.fromstring(score).iter("note")]
+
+
+def test_notes_of_a_careful_reading_are_beamed_anew_for_a_corrected_time_signature():
+    page = (DATA.parent / "careful/dvorak-silhouette-1-page3.n1").read_text()
+    right, misread = (from_notes.score_from_pages([re.sub(r"^N1 (page=\d+ )?", "N1 page=1 ", text)]) for text in (page, page.replace("ts=6/8", "ts=3/4")))
+    first = index(misread).measures[0].name
+    assert beams(misread) != beams(right) and beams(retimed(misread, {first: "6/8"})) == beams(right)
+
+
+def test_notes_of_a_midi_file_are_beamed_anew_for_a_corrected_time_signature():
+    played = midi.translate.streamToMidiFile(converter.parse(HOMR_PAGE)).writestr()
+    score = midi_score.rebuild(played)
+    assert index(score).meter == "6/8"
+    there = retimed(score, {index(score).measures[0].name: "3/4"})
+    assert beams(there) != beams(score) and beams(retimed(there, {index(score).measures[0].name: "6/8"})) == beams(score)
+
+
+@pytest.mark.parametrize("path", [HOMR_PAGE, DATA.with_name("chopin_nocturne_op9_no2.mxl")], ids=["print", "own-file"])
+def test_beams_of_a_print_or_the_users_own_file_stay_after_a_corrected_time_signature(path):
+    score = path.read_bytes() if path.suffix == ".mxl" else joined_page(path)
+    first = index(score).measures[0]
+    other = {"6/8": "3/4", "12/8": "6/4"}[first.meter]
+    after = retimed(score, {first.name: other})
+    assert index(after).meter == other and any(beams(after))
+    before = ET.fromstring(musicxml_text(score))
+    assert beams(after) == beams(ET.tostring(before))
+
+
+def test_a_corrected_time_signature_ends_where_the_print_states_the_old_one_again():
+    score = DATA.with_name("triplet_hensel.musicxml").read_bytes()
+    signs = [[bar.get("number") for bar in part.findall("measure") if bar.find("attributes/time") is not None] for part in ET.fromstring(score).findall("part")]
+    assert signs == [["1", "26"]] * 2 and meters(score) == [("1", "6/8")]
+    after = correct.replace_bars(score, with_time_signatures(score, {"20": "3/4"}, "P1"), part="P1")
+    assert meters(after) == [("1", "6/8"), ("20", "3/4"), ("26", "6/8")]
 
 
 @pytest.mark.parametrize("written, said", [
@@ -279,6 +344,62 @@ def test_what_a_correction_leaves_out_is_named(written, said):
     assert correct.not_applied(score, text) == [] and text.replace(*written) != text
     [left_out] = correct.not_applied(score, text.replace(*written, 1))
     assert said in left_out
+
+
+def test_an_accent_that_is_written_with_a_new_clef_is_not_named_as_left_out():
+    score = (DATA.parent / "chopin_nocturne_op9_no2.mxl").read_bytes()
+    text = correct.bars_from_musicxml(score, 1)
+    first = re.search(r"1\.1: \d+ (\S+)", text)
+    changed = text.replace(first[0], first[0].replace(first[1], f"clef=C {first[1]}>"))
+    accents = [len(ET.fromstring(musicxml_text(one)).findall(".//accent")) for one in (score, correct.replace_bars(score, changed))]
+    assert accents[1] == accents[0] + 1 and correct.not_applied(score, changed) == []
+
+
+@pytest.mark.parametrize("sent", ["m20, m21 ts=3/4", "m20 ts=3/4 m26 ts=6/8"])
+def test_a_time_signature_named_with_several_bars_on_one_line_is_written(sent):
+    score = DATA.with_name("triplet_hensel.musicxml").read_bytes()
+    part, text = correct.as_meant(score, sent, "P1")
+    assert meters(correct.replace_bars(score, text, part=part)) == [("1", "6/8"), ("20", "3/4"), ("26", "6/8")]
+
+
+@pytest.mark.parametrize("path, bars", [
+    ("clefs/debussy-reflets-bar-32.musicxml", ["32"]), ("import_faults/debussy-reflets-bar-71.musicxml", ["71"]),
+    ("chopin_nocturne_op9_no2.mxl", ["1", "2", "3", "4"]), ("ornament_accidentals.musicxml", ["1", "2"]),
+])
+def test_nothing_is_named_as_left_out_of_bars_sent_back_as_they_were(path, bars):
+    score = (DATA.parent / path).read_bytes()
+    _, _, handed_out = correct.bars_to_edit(score, bars)
+    assert "x: " in handed_out and correct.not_applied(score, handed_out) == []
+
+
+def pitches_on(index, name, staves):
+    return sorted((event.onset, event.pitch) for event in index.bar(name).events if event.staff in staves and event.pitch and not event.grace)
+
+
+@pytest.mark.parametrize("part, staves", [("P1", [1]), ("P2", [2]), ("P3", [3, 4])])
+def test_a_bar_of_one_part_is_the_bar_the_whole_score_calls_so(part, staves):
+    score = (DATA.parent / "song_names/arne-love-relapsd-openscore.mxl").read_bytes()
+    for name in ("13", "14", "15", "40", "65"):
+        _, _, handed_out = correct.bars_to_edit(score, [name], part)
+        assert pitches_on(notes.decode(handed_out), name, [1, 2]) == pitches_on(score_index(score), name, staves), name
+
+
+@pytest.mark.parametrize("name, right", [("14", "6 C5 D5 E5"), ("15", "6 C5 D5 E5")])
+def test_a_correction_lands_in_the_bar_it_names(name, right):
+    score = (DATA.parent / "song_names/arne-love-relapsd-openscore.mxl").read_bytes()
+    corrected = score_index(correct.replace_bars(score, f"N1 div=6 ts=3/4 ks=2f\nm{name} len=18\n1.1: {right}", part="P2"))
+    changed = [bar.name for bar in score_index(score).measures if pitches_on(corrected, bar.name, [1, 2, 3, 4]) != pitches_on(score_index(score), bar.name, [1, 2, 3, 4])]
+    assert changed == [name]
+    assert pitches_on(corrected, name, [2]) == [(0, "C5"), (1, "D5"), (2, "E5")]
+
+
+def test_a_part_with_a_metre_of_its_own_can_be_corrected():
+    score = (DATA.parent / "part_metres/faisst-dulde-bars-26-30-openscore.musicxml").read_bytes()
+    _, _, handed_out = correct.bars_to_edit(score, ["27", "28"], "P1")
+    corrected = correct.replace_bars(score, handed_out.replace("Bb4", "C5", 1), part="P1")
+    pitches = [[event.pitch for event in score_index(file).bar("28").events if event.staff == 1 and event.pitch] for file in (score, corrected)]
+    assert "ts=9/8" in handed_out
+    assert pitches[1] == ["C5", *pitches[0][1:]]
 
 
 def test_a_new_time_signature_reaches_a_part_that_lacks_the_last_bar():
@@ -363,8 +484,33 @@ def test_a_guessed_time_signature_is_told_by_the_bars_it_holds_not_by_its_name()
                                        small_bar("3", 2, more=QUARTER_REST).replace("<note>", f"<attributes>{time('3/4', GUESSED_TIME)}</attributes><note>", 1),
                                        time="3/4")
     assert not told_guessed(retimed(with_fact(printed_then_guessed, GUESSED_METRE), {"3": "6/8"}))
-    pickup = with_guessed_time(small_score(small_bar("0", 1, "implicit='yes'"), small_bar("1", 4), small_bar("2", 4)))
-    assert told_guessed(retimed(pickup, {"1": "2/2"})) and not told_guessed(retimed(pickup, {"0": "2/2"}))
+
+
+@pytest.mark.parametrize("bar", ["0", "1"])
+def test_a_guessed_time_signature_corrected_on_the_upbeat_or_the_bar_after_it_holds_for_both(bar):
+    root = ET.fromstring(HOMR_PAGE.read_bytes())
+    for sign in root.iterfind("part/measure/attributes/time"):
+        sign.find("beats").text, sign.find("beat-type").text = "3", "4"
+    score = with_guessed_time(ET.tostring(root))
+    assert meters(score) == [("0", "3/4")] and index(score).measures[0].is_pickup
+    after = retimed(score, {bar: "6/8"})
+    assert meters(after) == [("0", "6/8")] and not told_guessed(after) and sounding(after) == sounding(score)
+    review = correct.review_correction(score, after)
+    assert review.changed_bars == [0] and review.ranges == [(0, 1)]
+    later = retimed(score, {"2": "6/8"})
+    assert meters(later) == [("0", "3/4"), ("2", "6/8")] and told_guessed(later)
+
+
+@pytest.mark.parametrize("bar", ["1", "2"])
+def test_a_time_signature_corrected_after_an_upbeat_the_print_counts_as_bar_1_holds_for_both(bar):
+    root = ET.fromstring(HOMR_PAGE.read_bytes())
+    for sign in root.iterfind("part/measure/attributes/time"):
+        sign.find("beats").text, sign.find("beat-type").text = "3", "4"
+    for number, measure in enumerate(root.find("part"), 1):
+        measure.set("number", str(number))
+    score = with_fact(with_guessed_time(ET.tostring(root)), NUMBERED_AS_PRINTED)
+    assert index(score).measures[0].number == 1
+    assert meters(retimed(score, {bar: "6/8"})) == [("1", "6/8")]
 
 
 @pytest.mark.parametrize("score, text", [
@@ -403,7 +549,7 @@ def test_a_time_signature_is_not_added_to_a_score_that_has_none():
 def test_short_endings_that_complete_the_pickup_are_not_named():
     score = small_score(small_bar("0", 1, "implicit='yes'"), *[small_bar(str(n), 2, more=QUARTER_REST) for n in (1, 2)],
                         small_bar("3", 2, more=REPEAT), small_bar("4", 2), small_bar("5", 2, more=QUARTER_REST), time="3/4")
-    assert correct.review_correction(score, retimed(score, {"1": "6/8"})).notes[1] == "Bar 1: the time signature is now 6/8, up to bar 5."
+    assert correct.review_correction(score, retimed(score, {"1": "6/8"})).notes[0] == "Bar 0: the time signature is now 6/8, up to bar 5."
 
 
 @pytest.mark.parametrize("upper, lower", [("1.1001", "2.2001"), ("1.1001", "2.1001"), ("1.2001", "2.1001")])

@@ -369,8 +369,8 @@ def build(raw: dict, index: ScoreIndex, model: str = "analysisgnn") -> Draft:
         lowest = min((e for e in sounding if e.onset == positions[0][1] and e.measure == measure.number), key=lambda e: midi(e.pitch), default=None)
         names: list[str] = []
         for event in sorted(sounding, key=lambda e: midi(e.pitch)):
-            if event.pitch[:-1] not in names:
-                names.append(event.pitch[:-1])
+            if (name := event.pitch.rstrip("-0123456789")) not in names:
+                names.append(name)
         if degree == "Cad":
             label = "Cad64"
         else:

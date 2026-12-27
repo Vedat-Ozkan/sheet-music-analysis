@@ -8,7 +8,8 @@ steps:
       - -c
       - |
         if [ "${_SCAN_READER}" = homr ] && [ "${_DOCKERFILE}" = Dockerfile ]; then
-          docker run --rm --network=none --memory=4g -v /workspace/tests/data:/pages:ro "${_IMAGE}" python -m server.check_homr /pages/chopin-op67-small-page-scan.pdf
+          docker run --rm --network=none --memory=4g -v /workspace/tests/data:/pages:ro "${_IMAGE}" python -m server.check_homr /pages/chopin-op67-small-page-scan.pdf &&
+          docker run --rm --network=none --memory=4g -v /workspace/tests/data:/pages:ro "${_IMAGE}" /opt/homr/bin/python -I server/check_homr_decoder.py /pages/chopin-op67-one-staff.png
         fi
 images: ["${_IMAGE}"]
 substitutions:

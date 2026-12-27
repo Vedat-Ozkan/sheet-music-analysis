@@ -38,8 +38,15 @@ def read_active_months(bucket: str) -> dict[str, list[str]]:
 
 def print_monthly_users(bucket: str) -> None:
     months = read_active_months(bucket)
+    browsers = {code: active for code, active in months.items() if code.startswith("claude-")}
+    print_months(f"ChatGPT users since permanent codes began on {PERMANENT_CODES_SINCE}",
+                 {code: active for code, active in months.items() if code not in browsers})
+    print_months("Browsers used with Claude", browsers)
+
+
+def print_months(title: str, months: dict[str, list[str]]) -> None:
     first_month = {code: min(active) for code, active in months.items()}
-    print(f"ChatGPT users since permanent codes began on {PERMANENT_CODES_SINCE}: {len(months)}")
+    print(f"{title}: {len(months)}")
     for month in sorted({m for active in months.values() for m in active}):
         active = [code for code, seen in months.items() if month in seen]
         new = sum(first_month[code] == month for code in active)
@@ -82,6 +89,8 @@ def main() -> None:
             elif "pages" in data:
                 counts["pdf reads"] += 1
                 counts["pdf pages"] += data["pages"]
+        elif event == "render_analysis" and data.get("view") == "clean":
+            counts["clean copies"] += 1
         elif event == "render_analysis":
             counts["piano renders" if data.get("piano") else "renders"] += 1
             if "view" in data:
@@ -99,7 +108,7 @@ def main() -> None:
         spans = ", ".join(f"{k} x{v}" for k, v in ranges[key].items())
         print(
             f"{key[0]}  {key[1]:8}  users {len(users[key]) if users[key] else '?'}  drafts {counts['drafts']}  renders {counts['renders']}  "
-            f"piano {counts['piano renders']}  pdf reads {counts['pdf reads']} ({counts['pdf pages']} pages, "
+            f"piano {counts['piano renders']}  clean copies {counts['clean copies']}  pdf reads {counts['pdf reads']} ({counts['pdf pages']} pages, "
             f"{counts['pdf cached']} cached, {counts['pdf busy']} busy, {counts['pdf still reading']} still reading)  limits {counts['limits']}  errors {counts['errors']}"
             f"  views [{views}]  ranges [{spans}]"
         )

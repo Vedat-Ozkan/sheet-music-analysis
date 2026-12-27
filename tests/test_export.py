@@ -1,19 +1,23 @@
 from copy import deepcopy
 from fractions import Fraction
 import json
+import re
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
 import pytest
 from music21 import converter
 
-from engine import correct
+from engine import correct, from_notes
+from engine.annotate import by_number, render
+from engine.annotations import AnnotationList
 from engine.check_analysis import from_musicxml
 from engine.comparison import from_annotations
 from engine.export import export_musicxml, export_romantext
 from engine.performance import marked_index, performance_text
-from engine.render import load_toolkit, musicxml_file
+from engine.render import load_toolkit, musicxml_file, score_index
 from engine.score import ScoreIndex, beat_length
+from tests.data_files import data_files
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -245,10 +249,25 @@ def test_a_hairpin_across_a_compact_rest_ends_where_it_does_with_every_bar_drawn
     assert performance_text(marked_index(score)) == 'P1 v66 0.200.60 800.200.60 200.200.60'
 
 
-@pytest.mark.parametrize('path', sorted(p for p in (ROOT / 'tests/data').iterdir() if p.suffix in ('.mxl', '.musicxml')), ids=lambda p: p.name)
+@pytest.mark.parametrize('path', [p for p in data_files('*') if p.suffix in ('.mxl', '.musicxml')], ids=lambda p: p.name)
 def test_every_xml_measure_has_one_indexed_segment(path):
     data = path.read_bytes()
     counts = {len(part.findall('measure')) for part in ET.fromstring(musicxml_file(data)).findall('part')}
     if len(counts) > 1:
         pytest.skip('parts of different lengths')
     assert counts == {sum(len(m.segments) for m in ScoreIndex(load_toolkit(data).getMEI()).measures)}
+
+
+def test_the_text_download_gives_each_bar_the_number_the_page_shows():
+    notes = (ROOT / 'tests/data/careful/dvorak-silhouette-1-page1.n1').read_text()
+    for bar, printed in ((0, 105), (3, 108), (6, 110)):
+        notes = re.sub(rf'm{bar} len=\d+', rf'\g<0> no={printed}', notes)
+    score = from_notes.hand_in([notes]).score
+    bars = ['105', '109a', '110']
+    asked = AnnotationList(annotations=[{'type': 'harmony', 'at': {'measure': bar}, 'label': 'I', 'key': 'E'} for bar in bars])
+    drawn = render(score, by_number(asked, score_index(score)))
+    assert set(bars) <= {bar.name for layout in drawn.layouts for bar in layout.index.measures}
+    text = export_romantext(score, by_number(asked, score_index(score)).model_dump()).decode()
+    chords = converter.parse(text, format='romanText').recurse().getElementsByClass('RomanNumeral')
+    told = {chord.getContextByClass('Measure').measureNumberWithSuffix() for chord in chords}
+    assert re.findall(r'^m(\S+)', text, re.M) == bars and set(bars) <= told

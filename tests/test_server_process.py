@@ -19,15 +19,16 @@ from pathlib import Path
 import pytest
 from mcp.client.client import Client
 
-from engine import correct, page_pictures
+from engine import chord_count, correct, page_pictures
 from engine import read_pdf as pdf_reader
-from engine.render import TOO_MANY_STAFF_LINES
+from engine.render import TOO_MANY_STAFF_LINES, score_index
 from kit import notetool
 from server import app
 from tests.test_chord_symbols import PRINTED
 
 
 NOCTURNE = Path(__file__).parent / "data" / "chopin_nocturne_op9_no2.mxl"
+STOPS_THE_DRAWING = Path(__file__).parent / "data/verovio-crashes/chaminade-l-absente-bar-46.musicxml"
 
 
 @pytest.fixture(scope="module")
@@ -127,7 +128,7 @@ def test_claude_is_offered_the_upload_card_score_links_and_cards_on_its_own_doma
     listed = {tool["name"]: tool for tool in json.loads(as_client(server, "Claude-User", "tools/list", {}))["result"]["tools"]}
     card = json.loads(as_client(server, "Claude-User", "resources/read", {"uri": "ui://sheet-music-analysis/card-v2.html"}))
     assert set(listed) == {"choose_score", "fetch_score", "read_fetched_pdf", "draft_analysis", "correct_bars", "render_analysis",
-                           "play", "draft_from_notes", "send_suggestion"}
+                           "play", "draft_from_notes", "send_suggestion", "recognise_browser"}
     assert "score_file" not in listed["draft_analysis"]["inputSchema"]["properties"]
     assert set(listed["play"]["inputSchema"]["properties"]) == {"score_id", "measure_range", "tempo", "play_id", "notes"}
     assert "fetch_score" in listed["draft_analysis"]["description"] and "read_fetched_pdf" in listed["correct_bars"]["description"]
@@ -265,8 +266,9 @@ def test_links_to_private_addresses_are_refused(server, url):
 def test_a_whole_piece_drawn_for_claude_fits_its_result_limit(server, store):
     (store / "scores").mkdir(exist_ok=True)
     (store / "scores" / "NOCTURNE").write_bytes(NOCTURNE.read_bytes())
-    marks = [{"type": "harmony", "at": {"measure": bar, "beat": beat}, "label": "V65/IV", "key": "Eb"}
-             for bar in range(1, 34) for beat in (1, 3)]
+    index = score_index(NOCTURNE.read_bytes())
+    marks = [{"type": "harmony", "at": {"measure": label.measure, "beat": label.beat}, "label": label.figure, "key": label.key}
+             for label in chord_count.count(index, {measure.number for measure in index.measures}).labels]
     arguments = {"name": "render_analysis", "arguments": {"score_id": "NOCTURNE", "annotations": {"annotations": marks}}}
     claude, chatgpt = (as_client(server, agent, "tools/call", arguments) for agent in ("Claude-User", "openai-mcp/1.0.0"))
     assert len(claude) < 150_000
@@ -300,7 +302,7 @@ def damaged(written: str) -> bytes:
 
 def test_a_file_that_stops_the_drawing_step_is_called_the_files_fault_and_a_good_score_beside_it_is_answered(server, store):
     (store / "scores").mkdir(exist_ok=True)
-    (store / "scores" / "DAMAGED").write_bytes(damaged("<beat-type>4</beat-type> -> <beat-type>0</beat-type>"))
+    (store / "scores" / "DAMAGED").write_bytes(STOPS_THE_DRAWING.read_bytes())
     (store / "scores" / "NOCTURNE").write_bytes(NOCTURNE.read_bytes())
     marks = {"annotations": [{"type": "harmony", "at": {"measure": 1, "beat": 1}, "label": "I", "key": "C"}]}
     with ThreadPoolExecutor() as together:
@@ -338,8 +340,8 @@ def card_id(server):
     return as_claude(server, "tools/call", {"name": "choose_score", "arguments": {}})["structuredContent"]["upload_id"]
 
 
-def upload(server, data, code, origin="https://abc.claudemcpcontent.com"):
-    request = urllib.request.Request(f"{server}/upload?id={code}", data=data, method="POST", headers={"Origin": origin})
+def upload(server, data, code, origin="https://abc.claudemcpcontent.com", **headers):
+    request = urllib.request.Request(f"{server}/upload?id={code}", data=data, method="POST", headers={"Origin": origin, **headers})
     try:
         with urllib.request.urlopen(request, timeout=30) as response:
             return response.status, response.headers, json.loads(response.read())
@@ -664,12 +666,12 @@ def test_an_ordinary_chatgpt_turn_is_told_how_to_start_the_careful_reading_and_t
             call = {"name": "careful_reading", "arguments": {"score_id": "QUICK1N"}, "_meta": meta}
             answers[name] = json.loads(as_client(url, agent, "tools/call", call))["result"]["content"][0]["text"]
     for name in ("agent", "unknown", "claude"):
-        assert ("look_at_page" if name == "claude" else "kit/reader.md") in answers[name] and "To start it" not in answers[name], name
+        assert ("look_at_page" if name == "claude" else "kit/reader.md") in answers[name] and "If you can choose" not in answers[name], name
     ordinary = answers["ordinary"]
     assert "kit/" not in ordinary and "curl" not in ordinary and "is starting" not in ordinary
-    assert ('Note for the user: "The careful reading does not work with the Instant setting. To start it, choose Medium or '
-            'higher in the model menu next to the message box, then ask Sheet Music Analysis here for the careful reading. '
-            'With Instant, only the quick reading works."') in ordinary
+    assert ('Note for the user: "The careful reading does not work with the present setting. If you can choose Medium in a menu next to '
+            'the message box, choose it and ask Sheet Music Analysis here for the careful reading. If you cannot choose it, the quick '
+            'reading is what I can give you here."') in ordinary
     assert "thinking" not in ordinary
     assert "QUICK1N" not in ordinary
     assert ordinary.endswith("Meanwhile the quick reading stays as it is, and its analysis goes ahead now if it is not drawn yet.")
@@ -680,7 +682,7 @@ def test_an_ordinary_chatgpt_turn_is_told_how_to_start_the_careful_reading_and_t
     with running_server(tmp_path, CAREFUL_READING="chatgpt", CHATGPT_APP_NAME="sheet-music-staging") as (url, _):
         call = {"name": "careful_reading", "arguments": {"score_id": "QUICK1N"}, "_meta": SOMEONE_ELSE[1]}
         on_staging = json.loads(as_client(url, ORDINARY_TURN[0], "tools/call", call))["result"]["content"][0]["text"]
-    assert "then ask sheet-music-staging here for the careful reading" in on_staging
+    assert "ask sheet-music-staging here for the careful reading" in on_staging
 
 
 def called(server, caller, name, **arguments):
@@ -688,22 +690,18 @@ def called(server, caller, name, **arguments):
     return json.loads(as_client(server, agent, "tools/call", {"name": name, "arguments": arguments, "_meta": meta}))["result"]
 
 
-def test_a_second_ordinary_turn_is_told_the_careful_reading_cannot_run_in_this_chat_and_the_agent_still_gets_the_steps(tmp_path):
+def test_an_ordinary_turn_is_told_the_same_every_time_and_the_agent_still_gets_the_steps(tmp_path):
     store_a_read_scan(tmp_path)
     with running_server(tmp_path, CAREFUL_READING="chatgpt,claude") as (url, _):
         first, second, someone_else, with_the_agent = (
             called(url, caller, "careful_reading", score_id="QUICK1N")["content"][0]["text"]
             for caller in (ORDINARY_TURN, ORDINARY_TURN, SOMEONE_ELSE, AGENT_TURN))
-    for told_how in (first, someone_else):
-        assert "To start it, choose Medium or higher in the model menu" in told_how
-    assert "To start it" not in second and "kit/" not in second and "is starting" not in second
-    assert ('Note for the user: "The careful reading needs Medium or higher in the model menu next to the message box. If you '
-            'cannot choose that, because your ChatGPT plan does not have it or your usage has run out, the quick reading is '
-            'what I can give you here."') in second
-    assert second.endswith("Meanwhile the quick reading stays as it is, and its analysis goes ahead now if it is not drawn yet.")
+    assert first == second == someone_else and "If you cannot choose it, the quick reading is what I can give you here." in first
+    assert "kit/" not in first and "is starting" not in first
+    assert first.endswith("Meanwhile the quick reading stays as it is, and its analysis goes ahead now if it is not drawn yet.")
     assert "kit/reader.md" in with_the_agent
     assert [line["answer"] for line in logged_lines(tmp_path, "careful_reading")] == [
-        "needs_the_agent", "not_in_this_chat", "needs_the_agent", "steps"]
+        "needs_the_agent", "needs_the_agent", "needs_the_agent", "steps"]
 
 
 PDFS = {"scan": NOCTURNE.parent / "chopin-op67-small-page-scan.pdf", "typeset": NOCTURNE.parent / "chopin-28-4-mutopia.pdf"}
@@ -712,12 +710,14 @@ ROUTES = {"agent": AGENT_TURN, "ordinary": ORDINARY_TURN, "unknown": UNKNOWN_CHA
 
 
 HOW_TO_START_AFTER_THE_ANALYSIS = (
-    '\nNote for the user: "This analysis rests on the quick reading of your score, which makes more mistakes, and not all '
-    'of them are shaded. The careful reading is more accurate: the chat reads each page itself. A careful reading of this '
-    f'piece\'s 1 page takes about 5 to 10 minutes, far longer than the quick one, and uses a lot of your plan: 2 pages can use '
-    f'{app.ALLOWANCE_FOR_TWO_PAGES}. {app.WHERE_USAGE_SHOWS} {app.RUNS_A_TOOL} To start it, choose Medium or higher in the '
-    'model menu next to the message box, then ask Sheet Music Analysis here for the careful reading. With Instant, only the '
-    'quick reading works."')
+    "\nThe reply ends with one extra: the note below. Whatever else is due of the card's downloads, the part-writing check, the piano "
+    "version (each once per conversation) and a closer look comes in a later reply.\n"
+    'Note for the user: "This analysis rests on a quick reading of your score, which can have mistakes that are not shaded. If you can '
+    'choose Medium in a menu next to the message box, choose it and ask Sheet Music Analysis here for the careful reading: it is more '
+    'accurate, but takes longer and uses a lot of your plan."')
+
+
+HOW_TO_START_AFTER_A_CLEAN_COPY = HOW_TO_START_AFTER_THE_ANALYSIS.replace("This analysis rests", "This copy rests")
 
 
 def store_pdfs_per_route(tmp_path, kind):
@@ -767,6 +767,14 @@ def test_the_note_after_the_analysis_is_once_per_person_only_for_a_pdf_reading_a
         called(url, ORDINARY_TURN, "read_fetched_pdf", pdf_id="UNKNOWNNO")
         off = called(url, ORDINARY_TURN, "render_analysis", score_id="QUICKUNKNOWNN", annotations=CHOPIN_MARK)
     assert "careful" not in off["content"][-1]["text"].lower()
+
+
+def test_the_note_after_a_clean_copy_speaks_of_the_copy(tmp_path):
+    store_pdfs_per_route(tmp_path, "typeset")
+    with running_server(tmp_path, CAREFUL_READING="chatgpt") as (url, _):
+        called(url, ORDINARY_TURN, "read_fetched_pdf", pdf_id="ORDINARYNO")
+        drawn = called(url, ORDINARY_TURN, "render_analysis", score_id="QUICKORDINARYN", annotations={"annotations": []}, view="clean")
+    assert drawn["content"][-1]["text"].endswith(HOW_TO_START_AFTER_A_CLEAN_COPY)
 
 
 def test_a_read_started_by_an_ordinary_turn_is_the_callers_quick_reading_and_the_next_agent_turn_is_not_asked(tmp_path):
@@ -823,7 +831,7 @@ def test_every_route_that_can_read_carefully_asks_before_any_reading_and_a_yes_o
             assert ("Question for the user, before any reading" in first) == asked, name
             read = called(url, caller, "read_fetched_pdf", pdf_id=pdf_id)["content"][-1]["text"] if asked else first
             assert read.endswith(f"\nscore_id QUICK{name.upper()}N is ready for draft_analysis."), name
-            assert "To start it" not in read, name
+            assert "If you can choose" not in read, name
             first_drawn, second_drawn = (called(url, caller, "render_analysis", score_id=f"QUICK{name.upper()}N",
                                                 annotations=CHOPIN_MARK)["content"][-1]["text"] for _ in range(2))
             assert first_drawn.endswith(HOW_TO_START_AFTER_THE_ANALYSIS) == (name == "ordinary"), name
@@ -904,6 +912,153 @@ def test_a_claude_caller_reads_a_page_carefully_with_tool_calls_only_and_chatgpt
     assert "a ChatGPT turn at Medium effort or higher" in described[CHATGPT] and "ChatGPT" not in described[CLAUDE]
     assert "ready for draft_analysis" in described[CHATGPT] and "new chat" not in described[CHATGPT]
     assert "python3 kit/notetool.py layout IMAGE overview.png" in kit_reader
+
+
+def own_id(steps):
+    return re.search(r"own score_id \((\w+)\)", steps)[1]
+
+
+def asked_two_hours_ago(tmp_path, asked):
+    record = tmp_path / "scores" / f"{asked}.reading"
+    record.write_text(json.dumps({**json.loads(record.read_text()), "asked": time.time() - 2 * app.ASKED_FOR_SECONDS}))
+
+
+def said_by(server, caller, name, **arguments):
+    return called(server, caller, name, **arguments)["content"][-1]["text"]
+
+
+def test_a_claude_reading_that_stopped_before_its_first_hand_in_goes_on_from_the_checked_notes_for_the_same_user_only(tmp_path):
+    pdf = (NOCTURNE.parent / "mozart-k545-1-scan.pdf").read_bytes()
+    notes = "N1 page=1 div=4 ts=4/4 ks=0\nm1 len=16\n1.1: 8 C5 4 E5 4 G5"
+    with running_server(tmp_path, CAREFUL_READING="chatgpt,claude") as (url, _):
+        def asked_in_a_new_chat(device):
+            pdf_id = card_id(url)
+            assert upload(url, pdf, pdf_id, **({"x-device": device * 32} if device else {}))[0] == 200
+            question = said_by(url, CLAUDE_CALL, "read_fetched_pdf", pdf_id=pdf_id)
+            return question, re.search(r"careful_reading with the reading id (\w+)\.", question)[1]
+
+        question, asked = asked_in_a_new_chat("a")
+        first = said_by(url, CLAUDE_CALL, "careful_reading", score_id=asked)
+        reading = own_id(first)
+
+        def instructions(page, of=reading):
+            return said_by(url, CLAUDE_CALL, "look_at_page", score_id=of, page=page, step="instructions")
+
+        before = instructions(1)
+        said_by(url, CLAUDE_CALL, "look_at_page", score_id=reading, page=1, step="check", notes=notes)
+        same_chat = said_by(url, CLAUDE_CALL, "careful_reading", score_id=asked)
+        question_again, asked_again = asked_in_a_new_chat("a")
+        new_chat = said_by(url, CLAUDE_CALL, "careful_reading", score_id=asked_again)
+        going_on = [instructions(page) for page in (1, 2)]
+        others = [asked_in_a_new_chat(device) for device in ("b", None)]
+        others = [(text, said_by(url, CLAUDE_CALL, "careful_reading", score_id=other)) for text, other in others]
+        for _ in range(2):
+            handed_in = said_by(url, CLAUDE_CALL, "use_careful_reading", score_id=reading, pages=[notes])
+        finished = said_by(url, CLAUDE_CALL, "careful_reading", score_id=asked_again)
+    assert "started before" not in question + first and notes not in before
+    assert "what it has of page 1 is kept" in question_again
+    for steps in (same_chat, new_chat):
+        assert own_id(steps) == reading and "had checked for page 1 are kept" in steps
+    assert going_on == [before + app.GO_ON_FROM.format(page=1, notes=notes), before]
+    for text, steps in others:
+        assert "started before" not in text + steps and own_id(steps) != reading
+    assert "The careful reading is stored" in handed_in
+    assert own_id(finished) != reading and "started before" not in finished
+
+
+def test_a_finished_careful_reading_is_given_again_when_the_same_browser_sends_the_file_once_more_and_to_nobody_else(tmp_path):
+    pdf, another_pdf = ((NOCTURNE.parent / name).read_bytes() for name in ("mozart-k545-1-scan.pdf", "chopin-28-4-mutopia.pdf"))
+    notes = "N1 page=1 div=4 ts=4/4 ks=0\nm1 len=16\n1.1: 8 C5 4 E5 4 G5"
+    with running_server(tmp_path, CAREFUL_READING="chatgpt,claude") as (url, _):
+        def sent(device, file=pdf):
+            pdf_id = card_id(url)
+            assert upload(url, file, pdf_id, **({"x-device": device * 32} if device else {}))[0] == 200
+            return pdf_id
+
+        def asked(pdf_id):
+            return said_by(url, CLAUDE_CALL, "read_fetched_pdf", pdf_id=pdf_id)
+
+        def read_carefully(question):
+            steps = said_by(url, CLAUDE_CALL, "careful_reading", score_id=re.search(r"careful_reading with the reading id (\w+)\.", question)[1])
+            for _ in range(2):
+                handed_in = said_by(url, CLAUDE_CALL, "use_careful_reading", score_id=own_id(steps), pages=[notes])
+            return re.search(r"score_id: (\w+)\nThe careful reading is stored", handed_in)[1]
+
+        asked(sent("a"))
+        finished = read_carefully(asked(sent("a")))
+        later = sent("a")
+        given = [asked(later), asked(later)]
+        named_as_a_score = said_by(url, CLAUDE_CALL, "draft_analysis", score_id=later)
+        anew = [asked(sent("a")), asked(later)]
+        finished_anew = read_carefully(anew[0])
+        given_anew = asked(sent("a"))
+        others = [asked(sent("b")), asked(sent(None)), asked(sent("a", another_pdf))]
+    assert all(app.READ_CAREFULLY.format(score_id=finished) + app.READ_CAREFULLY_BEFORE in answer for answer in [*given, anew[1]])
+    assert "Shall I read it carefully, or quickly?" in anew[0] and finished not in anew[0]
+    assert finished_anew != finished and app.READ_CAREFULLY.format(score_id=finished_anew) in given_anew
+    assert app.PDF_ID_HAS_A_READING.format(kind="careful", score_id=finished) in named_as_a_score
+    assert all("Shall I read it carefully, or quickly?" in answer and finished not in answer for answer in others)
+
+
+def test_a_careful_reading_with_pages_nobody_read_is_not_given_again_so_that_they_can_be_read(tmp_path):
+    pdf = (NOCTURNE.parent / "chopin-op67-joseffy-two-mazurkas-scan.pdf").read_bytes()
+    pages = ["N1 page=1 div=4 ts=4/4 ks=0\nm1 len=16\n1.1: 8 C5 4 E5 4 G5", "NOT READ page=2: too blurred to make out the notes"]
+    with running_server(tmp_path, CAREFUL_READING="chatgpt,claude") as (url, _):
+        def asked():
+            pdf_id = card_id(url)
+            assert upload(url, pdf, pdf_id, **{"x-device": "a" * 32})[0] == 200
+            return said_by(url, CLAUDE_CALL, "read_fetched_pdf", pdf_id=pdf_id)
+
+        steps = said_by(url, CLAUDE_CALL, "careful_reading", score_id=re.search(r"careful_reading with the reading id (\w+)\.", asked())[1])
+        for _ in range(2):
+            handed_in = said_by(url, CLAUDE_CALL, "use_careful_reading", score_id=own_id(steps), pages=pages)
+        again = asked()
+    assert "The careful reading is stored" in handed_in
+    assert "Shall I read it carefully, or quickly?" in again
+
+
+def test_the_quick_reading_promised_after_a_refused_hand_in_is_given_without_another_question(tmp_path):
+    pdf = (NOCTURNE.parent / "mozart-k545-1-scan.pdf").read_bytes()
+    scores = tmp_path / "scores"
+    scores.mkdir()
+    (scores / "MOZART1.pdf").write_bytes(pdf)
+    (scores / "QUICK1N").write_bytes((NOCTURNE.parent / "chopin_prelude_op28_no4_reading.musicxml").read_bytes())
+    (tmp_path / app.card_of(hashlib.sha256(pdf).hexdigest())).write_text(json.dumps(
+        {"score_id": "QUICK1N", "pages": 4, "of_pages": 4, "scan": True, "measures": "1 to 25", "bars": 25, "notice": "", "image_url": "",
+         "pdf_url": "", "page_images": []}))
+    notes = "N1 page=1 div=4 ts=4/4 ks=0\nm1 len=16\n1.1: 8 C5 4 E5 4 G5"
+    with running_server(tmp_path, CAREFUL_READING="chatgpt,claude") as (url, _):
+        question = said_by(url, CLAUDE_CALL, "read_fetched_pdf", pdf_id="MOZART1")
+        asked = re.search(r"careful_reading with the reading id (\w+)\.", question)[1]
+        asked_two_hours_ago(tmp_path, asked)
+        reading = own_id(said_by(url, CLAUDE_CALL, "careful_reading", score_id=asked))
+        said_by(url, CLAUDE_CALL, "look_at_page", score_id=reading, page=1, step="check", notes=notes)
+        (scores / f"{asked}.reading-yes").write_text(str(time.time() - 2 * app.ASKED_FOR_SECONDS))
+        refused = said_by(url, CLAUDE_CALL, "use_careful_reading", score_id=reading, pages=[notes.replace("8 C5", "4 C5")])
+        quick = said_by(url, CLAUDE_CALL, "read_fetched_pdf", pdf_id="MOZART1")
+    assert "the quick reading follows: read_fetched_pdf again" in refused
+    assert "score_id QUICK1N is ready for draft_analysis." in quick and "Shall I read it" not in quick
+
+
+def test_chatgpt_asked_for_the_same_file_on_a_later_day_offers_to_go_on_with_the_careful_reading(tmp_path):
+    (tmp_path / "scores").mkdir()
+    (tmp_path / "scores" / "LONG1.pdf").write_bytes((NOCTURNE.parent / "chopin-op10-1-mutopia.pdf").read_bytes())
+    somebody_else = (AGENT_TURN[0], {**AGENT_TURN[1], "openai/subject": "user-2"})
+    with running_server(tmp_path, CAREFUL_READING="chatgpt,claude") as (url, _):
+        question = said_by(url, AGENT_TURN, "read_fetched_pdf", pdf_id="LONG1")
+        asked = re.search(r"careful_reading with the reading id (\w+)\.", question)[1]
+        first = said_by(url, AGENT_TURN, "careful_reading", score_id=asked)
+        nothing_handed_in = said_by(url, AGENT_TURN, "careful_reading", score_id=asked)
+        said_by(url, AGENT_TURN, "use_careful_reading", score_id=own_id(first), pages=["NO MUSIC page=1", "NO MUSIC page=2"])
+        asked_two_hours_ago(tmp_path, asked)
+        (tmp_path / "scores" / f"{asked}.reading-yes").write_text(str(time.time() - 2 * app.ASKED_FOR_SECONDS))
+        later = said_by(url, AGENT_TURN, "read_fetched_pdf", pdf_id="LONG1")
+        steps = said_by(url, AGENT_TURN, "careful_reading", score_id=asked)
+        other = said_by(url, somebody_else, "read_fetched_pdf", pdf_id="LONG1")
+    assert "started before" not in question + first + other
+    assert own_id(nothing_handed_in) == own_id(first) and "Where the sandbox still holds a page file" in nothing_handed_in
+    assert "what it has of pages 1 and 2 is kept" in later and "Shall I read it carefully, or quickly?" in later
+    assert own_id(steps) == own_id(first) and "pages 1 and 2 are read and kept" in steps and "Only page" in steps
 
 
 def test_each_check_shows_the_next_close_up_not_yet_looked_at_until_every_staff_has_been_seen(tmp_path):

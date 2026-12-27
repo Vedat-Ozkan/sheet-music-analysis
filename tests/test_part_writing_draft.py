@@ -26,7 +26,7 @@ def section_of(text):
 
 
 def test_draft_analysis_lists_planted_motion_errors(local_store):
-    text = app.make_draft((DATA / "part_writing_motion.musicxml").read_bytes(), "pw1", None)
+    text = app.draft_text(app.jobs.draft((DATA / "part_writing_motion.musicxml").read_bytes(), "pw1", None))
     section = section_of(text)
     assert "parallel fifths soprano+tenor m1 b1 to m2 b1" in section
     assert "voice crossing soprano+alto m13 b1" in section
@@ -38,16 +38,16 @@ def test_draft_analysis_lists_planted_motion_errors(local_store):
 
 
 def test_draft_analysis_lists_planted_tendency_errors(local_store):
-    text = app.make_draft((DATA / "part_writing_tendency.musicxml").read_bytes(), "pw2", None)
+    text = app.draft_text(app.jobs.draft((DATA / "part_writing_tendency.musicxml").read_bytes(), "pw2", None))
     assert "unresolved seventh" in section_of(text)
 
 
 def test_piano_piece_gets_no_section(local_store, chopin):
-    assert "PART-WRITING CHECK (" not in app.make_draft(chopin, "pw3", (1, 8))
+    assert "PART-WRITING CHECK (" not in app.draft_text(app.jobs.draft(chopin, "pw3", (1, 8)))
 
 
 def test_section_keeps_only_findings_inside_the_requested_bars(local_store):
-    section = section_of(app.make_draft((DATA / "part_writing_motion.musicxml").read_bytes(), "pw4", (10, 14)))
+    section = section_of(app.draft_text(app.jobs.draft((DATA / "part_writing_motion.musicxml").read_bytes(), "pw4", (10, 14))))
     assert "voice crossing soprano+alto m13 b1" in section
     assert "m1 b1 to m2 b1" not in section
 
@@ -69,7 +69,7 @@ def calls(make, name, module):
 
 def test_a_symphony_is_turned_away_before_the_part_writing_table_is_built(local_store):
     symphony = (DATA / "piano" / "mozart-41.mxl").read_bytes()
-    assert calls(lambda: app.make_draft(symphony, "SYM", ("1", "8")), "_table", "part_writing.py") == 0
+    assert calls(lambda: app.draft_text(app.jobs.draft(symphony, "SYM", ("1", "8"))), "_table", "part_writing.py") == 0
 
 
 def tiled(path, times):
@@ -95,10 +95,10 @@ def test_a_long_chorale_does_the_key_work_of_the_asked_bars_only(local_store):
     short, long = tiled(chorale, 1), tiled(chorale, 16)
 
     def key_estimates(score):
-        return calls(lambda: app.make_draft(score, "LONG", ("1", "8")), "analyze", "stream/base.py")
+        return calls(lambda: app.draft_text(app.jobs.draft(score, "LONG", ("1", "8"))), "analyze", "stream/base.py")
 
     assert key_estimates(long) == key_estimates(short)
-    assert section_of(app.make_draft(long, "LONG", ("1", "8"))) == section_of(app.make_draft(short, "SHORT", ("1", "8")))
+    assert section_of(app.draft_text(app.jobs.draft(long, "LONG", ("1", "8")))) == section_of(app.draft_text(app.jobs.draft(short, "SHORT", ("1", "8"))))
 
 
 def finding_lines(index, findings):

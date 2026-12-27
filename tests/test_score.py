@@ -3,13 +3,16 @@ from fractions import Fraction
 import io
 import re
 import zipfile
+from pathlib import Path
 
 import pytest
 
 from engine import notes
 from engine.render import ScoreError, load_toolkit
-from engine.score import PositionError, ScoreIndex
+from engine.score import PositionError, ScoreIndex, beat_length
 from tools.robustness import CORPUS
+
+DATA = Path(__file__).parent / "data"
 
 
 @pytest.fixture(scope="module")
@@ -27,6 +30,20 @@ def test_pickup_is_measure_zero(index):
     assert index.measures[0].number == 0
     assert index.measure(1).index == 2
     assert index.measure(1).beat_length == Fraction(3, 2)
+
+
+@pytest.mark.parametrize("count, unit, length", [
+    (6, 8, Fraction(3, 2)), (6, 16, Fraction(3, 4)), (9, 16, Fraction(3, 4)), (12, 16, Fraction(3, 4)), (3, 8, Fraction(1, 2)), (3, 16, Fraction(1, 4)),
+    (6, 4, Fraction(1)), (5, 16, Fraction(1, 4)),
+])
+def test_bars_of_several_threes_in_eighths_or_sixteenths_are_counted_in_dotted_beats(count, unit, length):
+    assert beat_length(count, unit) == length
+
+
+def test_a_real_page_in_12_16_is_counted_in_dotted_eighths():
+    page = ScoreIndex(load_toolkit((DATA / "homr/medtner-op26-2-p1.musicxml").read_bytes()).getMEI())
+    assert page.meter == "12/16" and {bar.beat_length for bar in page.measures} == {Fraction(3, 4)}
+    assert page.bar("1").beat_of(Fraction(3, 4)) == 2
 
 
 def test_measure_range_includes_the_pickup(index):

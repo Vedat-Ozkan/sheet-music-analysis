@@ -1,0 +1,197 @@
+# name	kind	file (repo: this tree, main: the main checkout, music21: its corpus, else a full path)	bars=N first bars only, short, pdf, analysis=FILE passage=A-B, crashes=alone (the engraver alone) or crashes=always
+ravel-jeux-deau	piano	/home/kema/sheet-music-gate/build-2026-12-15/homr-work/truth/ravel_Ravel_-_Jeux_dEau.musicxml	pdf
+ravel-oiseaux-tristes	piano	/home/kema/sheet-music-gate/build-2026-12-15/homr-work/truth/ravel_Ravel_-_Miroirs_II._Oiseaux_tristes.musicxml
+medtner-op26-2	piano	/home/kema/sheet-music-gate/build-2026-12-15/homr-work/truth/medtner_op26n02.musicxml	short
+pleyel-op2-1	quartet	/home/kema/sheet-music-gate/build-2026-12-15/homr-work/truth/pleyel_b307op2n1a.musicxml	short
+bartok-op6-13	piano	/home/kema/sheet-music-gate/build-2026-12-15/homr-work/truth/bartok_op06n13.musicxml	short
+bartok-op6-3	piano	/home/kema/sheet-music-gate/build-2026-12-15/homr-work/truth/bartok_op06n03.musicxml
+debussy-pour-le-piano	piano	main:out/robustness/scores/debussy-pour-le-piano.musicxml	bars=40 short
+debussy-voiles	piano	main:out/eval/scores/debussy-voiles.musicxml	short pdf
+ravel-ondine	piano	main:out/robustness/scores/ravel-ondine.musicxml
+actor-prelude	orchestra	main:out/engraving/scores/actor-prelude.musicxml	short pdf
+dvorak-silhouettes-op8-9	piano	main:out/eval/scores/heldout-dvorak_silhouettes-op08n09.musicxml	short
+brahms-118-2	piano	main:out/engraving/scores/brahms-118-2.musicxml	pdf
+debussy-clair-de-lune	piano	main:out/engraving/scores/debussy-clair.mxl	short
+chopin-ballade-op23	piano	repo:tests/data/chopin_ballade_op23_pdmx.mxl
+chopin-nocturne-op9-2	piano	repo:tests/data/chopin_nocturne_op9_no2.mxl	short pdf
+mozart-k545-1	piano	main:out/engraving/scores/mozart-545.mxl	short
+mozart-symphony-41	orchestra	main:out/engraving/scores/mozart-41.musicxml	bars=60
+dvorak-symphony-9-2	orchestra	main:out/engraving/scores/dvorak-9-2.musicxml	bars=60 pdf
+haydn-104-reduction	piano	main:out/engraving/scores/haydn-104.mxl
+mozart-k458-1	quartet	main:out/engraving/scores/mozart-k458.mxl	pdf
+beethoven-op59-1	quartet	main:out/engraving/scores/beethoven-59-1.mxl
+bach-bwv269	choir	main:out/engraving/scores/bach-269.mxl	short
+schubert-lindenbaum	song	main:out/engraving/scores/schubert-lindenbaum.musicxml	short pdf
+debussy-reflets	piano	main:out/robustness/scores/debussy-reflets.musicxml
+prokofiev-toccata	piano	main:out/robustness/scores/prokofiev-toccata.musicxml
+rachmaninoff-prelude	piano	main:out/robustness/scores/rachmaninoff-prelude.musicxml
+ravel-alborada	piano	main:out/robustness/scores/ravel-alborada.musicxml
+ravel-barque	piano	main:out/robustness/scores/ravel-barque.musicxml
+ravel-pavane	piano	main:out/robustness/scores/ravel-pavane.musicxml
+satie-gymnopedie	piano	main:out/robustness/scores/satie-gymnopedie.mxl
+scriabin-etude	piano	main:out/robustness/scores/scriabin-etude.musicxml
+scriabin-sonata-5	piano	main:out/robustness/scores/scriabin-sonata-5.musicxml
+beethoven-piano-sonatas-1-1	piano	main:out/eval/scores/audio-beethoven-piano-sonatas-1-1.musicxml
+schumann-kinderszenen-1	piano	main:out/eval/scores/schumann-kinderszenen-1.xml
+bartok-op06n02	piano	/home/kema/sheet-music-gate/build-2026-12-15/homr-work/truth/bartok_op06n02.musicxml
+bartok-op06n07	piano	/home/kema/sheet-music-gate/build-2026-12-15/homr-work/truth/bartok_op06n07.musicxml
+liszt-160-01-chapelle-de-guillaume-tell	piano	/home/kema/sheet-music-gate/build-2026-12-15/homr-work/truth/liszt_160.01_Chapelle_de_Guillaume_Tell.musicxml
+liszt-160-07-eglogue	piano	/home/kema/sheet-music-gate/build-2026-12-15/homr-work/truth/liszt_160.07_Eglogue.musicxml
+liszt-161-06-sonetto-123-del-petrarca	piano	/home/kema/sheet-music-gate/build-2026-12-15/homr-work/truth/liszt_161.06_Sonetto_123_del_Petrarca.musicxml
+medtner-op34n04	piano	/home/kema/sheet-music-gate/build-2026-12-15/homr-work/truth/medtner_op34n04.musicxml
+medtner-op42n02	piano	/home/kema/sheet-music-gate/build-2026-12-15/homr-work/truth/medtner_op42n02.musicxml
+poulenc-03-alerte	piano	/home/kema/sheet-music-gate/build-2026-12-15/homr-work/truth/poulenc_03_alerte.musicxml
+rachmaninoff-op42-04	piano	/home/kema/sheet-music-gate/build-2026-12-15/homr-work/truth/rachmaninoff_op42_04.musicxml
+rachmaninoff-op42-10	piano	/home/kema/sheet-music-gate/build-2026-12-15/homr-work/truth/rachmaninoff_op42_10.musicxml
+rachmaninoff-op42-15	piano	/home/kema/sheet-music-gate/build-2026-12-15/homr-work/truth/rachmaninoff_op42_15.musicxml
+ravel-ravel-miroirs-i-noctuelles	piano	/home/kema/sheet-music-gate/build-2026-12-15/homr-work/truth/ravel_Ravel_-_Miroirs_I._Noctuelles.musicxml
+schulhoff-suite-dansante-en-jazz-3-waltz	piano	/home/kema/sheet-music-gate/build-2026-12-15/homr-work/truth/schulhoff_suite_dansante_en_jazz_3_waltz.musicxml
+tchaikovsky-op37a03	piano	/home/kema/sheet-music-gate/build-2026-12-15/homr-work/truth/tchaikovsky_op37a03.musicxml
+tchaikovsky-op37a09	piano	/home/kema/sheet-music-gate/build-2026-12-15/homr-work/truth/tchaikovsky_op37a09.musicxml
+x-dvorak-silhouettes-op08n01	piano	/home/kema/sheet-music-gate/build-2026-12-15/homr-work/truth/x_dvorak_silhouettes_op08n01.musicxml
+bach-prelude-bwv-858	piano	main:out/eval/scores/audio-bach-prelude-bwv-858.musicxml
+grieg-lyric-pieces-op12n03	piano	main:out/eval/scores/heldout-grieg_lyric_pieces-op12n03.musicxml
+grieg-lyric-pieces-op54n06	piano	main:out/eval/scores/heldout-grieg_lyric_pieces-op54n06.musicxml
+grieg-lyric-pieces-op71n04	piano	main:out/eval/scores/heldout-grieg_lyric_pieces-op71n04.musicxml
+medtner-tales-op26n02	piano	main:out/eval/scores/heldout-medtner_tales-op26n02.musicxml
+schumann-kinderszenen-n03	piano	main:out/eval/scores/heldout-schumann_kinderszenen-n03.musicxml
+mendelssohn-op19-1	piano	main:out/eval/scores/mendelssohn-op19-1.xml
+beethoven-piano-sonatas-22-1	piano	main:out/eval/scores/audio-beethoven-piano_sonatas-22-1.musicxml
+bach-prelude-bwv-846	song	main:out/eval/scores/audio-bach-prelude-bwv-846.musicxml
+beethoven-piano-sonatas-3-1	song	main:out/eval/scores/audio-beethoven-piano-sonatas-3-1.musicxml
+mozart-piano-sonatas-12-3	song	main:out/eval/scores/audio-mozart-piano-sonatas-12-3.musicxml
+schumann-robert-dichterliebe-op-48-02-aus-me	song	main:out/eval/scores/heldout-schumann-_robert-dichterliebe-_op-48-02_aus_meinen_tränen_sprießen.mxl
+debussy-l075-01-suite-prelude	song	/home/kema/sheet-music-gate/build-2026-12-15/homr-work/truth/debussy_l075-01_suite_prelude.musicxml
+mendelssohn-02op13b	song	/home/kema/sheet-music-gate/build-2026-12-15/homr-work/truth/mendelssohn_02op13b.musicxml
+rachmaninoff-op42-14	song	/home/kema/sheet-music-gate/build-2026-12-15/homr-work/truth/rachmaninoff_op42_14.musicxml
+schubert-die-stadt	song	repo:tests/data/pdf_warnings/schubert_die_stadt.mxl	pdf
+schubert-am-meer	song	main:out/eval/survey/scores/OpenScore-LiederCorpus__Schubert,_Franz__Schwanengesang,_D.957__12_Am_Meer.mxl	short
+ave-maria-truth	song	repo:tests/data/tuplet_rests/ave_maria_truth.mxl
+twinkle-melody-with-words	song	repo:tests/data/lyrics/twinkle-melody-with-words.musicxml	short
+amazing-grace-lead-sheet	song	repo:tests/data/chord_symbols/amazing-grace-lead-sheet.musicxml	short
+verdi-ladonnaemobile	song	music21:verdi/laDonnaEMobile.mxl
+liliuokalani-aloha-oe	song	music21:liliuokalani/aloha_oe.mxl
+beach-prayer-of-a-tired-child	song	music21:beach/prayer_of_a_tired_child.musicxml	pdf
+johnson-j-r-lift-every-voice	song	music21:johnson_j_r/lift_every_voice.mxl
+leadsheet-berlinalexandersragtime	song	music21:leadSheet/berlinAlexandersRagtime.mxl
+leadsheet-fosterbrownhair	song	music21:leadSheet/fosterBrownHair.mxl
+mendelssohn-01op12a	quartet	/home/kema/sheet-music-gate/build-2026-12-15/homr-work/truth/mendelssohn_01op12a.musicxml
+mendelssohn-02op13d	quartet	/home/kema/sheet-music-gate/build-2026-12-15/homr-work/truth/mendelssohn_02op13d.musicxml
+mendelssohn-04op44-2d	quartet	/home/kema/sheet-music-gate/build-2026-12-15/homr-work/truth/mendelssohn_04op44,2d.musicxml
+mendelssohn-06op80c	quartet	/home/kema/sheet-music-gate/build-2026-12-15/homr-work/truth/mendelssohn_06op80c.musicxml	pdf
+beethoven-opus132	quartet	music21:beethoven/opus132.mxl	bars=828
+beethoven-opus18no4	quartet	music21:beethoven/opus18no4.mxl
+opus59no2-movement2	quartet	music21:beethoven/opus59no2/movement2.mxl	pdf
+k155-movement1	quartet	music21:mozart/k155/movement1.mxl
+k458-movement2	quartet	music21:mozart/k458/movement2.mxl
+opus1no1-movement1	quartet	music21:haydn/opus1no1/movement1.mxl
+schumann-robert-dichterliebe-no2	quartet	music21:schumann_robert/dichterliebe_no2.xml
+opus17-movement3	quartet	music21:schumann_clara/opus17/movement3.xml
+bach-bwv10-7	choir	music21:bach/bwv10.7.mxl	short
+bach-bwv2-6	choir	music21:bach/bwv2.6.mxl	short
+bach-bwv280	choir	music21:bach/bwv280.mxl
+bach-bwv349	choir	music21:bach/bwv349.mxl
+bach-bwv413	choir	music21:bach/bwv413.mxl
+monteverdi-madrigal-3-1	choir	music21:monteverdi/madrigal.3.1.mxl
+monteverdi-madrigal-3-5	choir	music21:monteverdi/madrigal.3.5.mxl
+monteverdi-madrigal-4-2	choir	music21:monteverdi/madrigal.4.2.mxl
+trecento-fava-dicant-nunc-iudei	old	music21:trecento/Fava_Dicant_nunc_iudei.xml
+trecento-pmfc-12-8-gloria-london-29987	old	music21:trecento/PMFC_12_8-Gloria London 29987.xml
+luca-gloria	old	music21:luca/gloria.xml
+ciconia-quod-jactatur	old	music21:ciconia/quod_jactatur.xml
+lusitano-allor-che-ignuda	old	music21:lusitano/allor_che_ignuda.mxl
+opus3no1-1grave	old	music21:corelli/opus3no1/1grave.xml
+cpebach-h186	piano	music21:cpebach/h186.mxl
+weber-concertino-clarinet	odd	music21:weber/concertino_clarinet.mxl
+joplin-maple-leaf-rag	piano	music21:joplin/maple_leaf_rag.mxl
+webern-webern-dormi-jesu-op-16-no-2	piano	music21:webern/webern_dormi_jesu_op_16_no_2.mxl
+rinaldo-lascia-chio-pianga	odd	music21:handel/rinaldo/Lascia_chio_pianga.mxl
+opus19-movement2	piano	music21:schoenberg/opus19/movement2.mxl
+opus19-movement6	piano	music21:schoenberg/opus19/movement6.mxl
+demos-comprehensivechordsymbolstestfile	odd	music21:demos/ComprehensiveChordSymbolsTestFile.mxl
+demos-incorrect-time-signature-pv	odd	music21:demos/incorrect_time_signature_pv.mxl
+demos-nested-tuplet-finale-test	odd	music21:demos/nested_tuplet_finale_test.xml
+theoryexercises-triadexercise	odd	music21:theoryExercises/TriadExercise.mxl
+theoryexercises-checker-demo	odd	music21:theoryExercises/checker_demo.mxl
+bach-bwv190-7-inst	orchestra	music21:bach/bwv190.7-inst.mxl
+bach-bwv248-42-4	orchestra	music21:bach/bwv248.42-4.mxl
+bach-bwv248-64-6	orchestra	music21:bach/bwv248.64-6.mxl
+bach-bwv41-6	orchestra	music21:bach/bwv41.6.mxl
+bach-bwv112-5-sc	orchestra	music21:bach/bwv112.5-sc.mxl
+bach-bwv120-8-a	orchestra	music21:bach/bwv120.8-a.mxl
+bach-bwv130-6	orchestra	music21:bach/bwv130.6.mxl
+choral-songs-02-invalid-page-1	scan	repo:tests/data/movements/choral-songs-02-invalid-page-1.mxl
+choral-songs-02-invalid-page-3	scan	repo:tests/data/movements/choral-songs-02-invalid-page-3.mxl
+bench-heldout-h-bizet-absence-ly	scan	main:spike/omr/bench-heldout/cache/runs/results-final--h-bizet-absence--ly.musicxml
+bench-heldout-h-schubert-erlkonig-ms	scan	main:spike/omr/bench-heldout/cache/runs/results-final--h-schubert-erlkonig--ms.musicxml
+bench-heldout3-h3-lang-auf-der-reise-ms	scan	main:spike/omr/bench-heldout3/cache/runs/results-final--h3-lang-auf-der-reise--ms.musicxml
+bench-beethoven-op52-2-feuerfarb-ly	scan	main:spike/omr/bench/cache/runs/results-final--beethoven-op52-2-feuerfarb--ly.musicxml
+bench-clara-schumann-polonaise-3-ms	scan	main:spike/omr/bench/cache/runs/results-final--clara-schumann-polonaise-3--ms.musicxml
+bench-haydn-canzonet-she-never-told-ms	scan	main:spike/omr/bench/cache/runs/results-final--haydn-canzonet-she-never-told--ms.musicxml
+bench-kinkel-op8-5-trennung-vr	scan	main:spike/omr/bench/cache/runs/results-final--kinkel-op8-5-trennung--vr.musicxml
+bench-mozart-quartet-k155-ms	scan	main:spike/omr/bench/cache/runs/results-final--mozart-quartet-k155--ms.musicxml
+chopin-op67-joseffy-p1	scan	repo:tests/data/homr/chopin-op67-joseffy-p1.musicxml	short
+corelli-op3-7-reading	scan	repo:tests/data/homr/corelli-op3-7-reading.musicxml
+dvorak-op8-1-p1	scan	repo:tests/data/homr/dvorak-op8-1-p1.musicxml
+medtner-op26-2-p1	scan	repo:tests/data/homr/medtner-op26-2-p1.musicxml
+mendelssohn-op44-3-ii-p1	scan	repo:tests/data/homr/mendelssohn-op44-3-ii-p1.musicxml
+mozart-k545-1-simulated-scan-reading	scan	repo:tests/data/mozart-k545-1-simulated-scan-reading.musicxml
+mozart-quartet-k155-reading	scan	repo:tests/data/mozart-quartet-k155-reading.musicxml	short
+grieg-op38-7-scan-reading-verovio-crashed-ch	scan	main:tests/data/local/grieg-op38-7-scan-reading-verovio-crashed-chord.musicxml	crashes=alone
+triplet-hensel	scan	repo:tests/data/triplet_hensel.musicxml	short
+triplet-brahms-fruhlingstrost	scan	repo:tests/data/triplet_brahms_fruhlingstrost.musicxml
+kinkel-op8-5-trennung-reading	scan	repo:tests/data/awkward/kinkel-op8-5-trennung-reading.musicxml
+haydn-she-never-told-audiveris	scan	repo:tests/data/pdf_warnings/haydn_she_never_told_audiveris.musicxml	pdf
+liszt-chapelle-bars-20-23-scan-reading	scan	main:tests/data/local/octave_lines/liszt-chapelle-bars-20-23-scan-reading.musicxml	short
+mozart-k545-1-homr-reading-clef-change	scan	repo:tests/data/verovio-crashes/mozart-k545-1-homr-reading-clef-change.musicxml	crashes=alone
+mozart-k545-1-reading-clef-change	scan	repo:tests/data/homr/mozart-k545-1-reading-clef-change.musicxml	crashes=alone
+ravel-oiseaux-tristes-scan-verovio-crashed-b	scan	main:tests/data/local/ravel-oiseaux-tristes-scan-verovio-crashed-beam-setting0.mxl
+additive-and-mixed-meters	odd	repo:tests/data/awkward/additive-and-mixed-meters.musicxml	short
+clarinet-in-b-flat-double-flat	odd	repo:tests/data/clarinet-in-b-flat-double-flat.musicxml
+export-placement	odd	repo:tests/data/export_placement.musicxml
+ornament-accidentals	odd	repo:tests/data/ornament_accidentals.musicxml
+independent-voice	odd	repo:tests/data/tuplet_rests/independent_voice.musicxml
+interleaved-voices	odd	repo:tests/data/tuplet_rests/interleaved_voices.musicxml
+fractional-durations	odd	repo:tests/data/pdf_warnings/fractional_durations.musicxml
+export-mozart-k458	odd	repo:tests/data/export-mozart-k458.musicxml	short
+debussy-voiles-bar-17	odd	main:tests/data/local/debussy-voiles-bar-17.musicxml	short
+debussy-des-pas	odd	main:out/eval/scores/debussy-des-pas.xml
+bach-bwv97-9	odd	music21:bach/bwv97.9.mxl
+monteverdi-madrigal-3-19	odd	music21:monteverdi/madrigal.3.19.mxl
+monteverdi-madrigal-4-9	odd	music21:monteverdi/madrigal.4.9.mxl
+trecento-pmfc-06-8-in-verde-prato	odd	music21:trecento/PMFC_06_8-In Verde Prato.xml
+trecento-pmfc-23-15b-kyrie-humano-generi-b	odd	music21:trecento/PMFC_23_15b-Kyrie Humano Generi b.xml
+lindenbaum-sibelius-8	song	music21:schubert/Lindenbaum.xml	short
+kyrie-summe-clementissime	old	music21:trecento/PMFC_23_22-Kyrie Summe Clementissime.xml	short
+kyrie-ave-desiderii	old	music21:trecento/PMFC_23_24-Kyrie Ave Desiderii.xml
+lugentium-siccentur	old	music21:trecento/PMFC_01-Lugentium siccentur.xml
+agnel-son-biancho	old	music21:trecento/PMFC_06_Giovanni-01-Angnel_son_biancho.xml	short
+gloria-clementiae-pax	old	music21:trecento/PMFC_12_9-Gloria Clementiae Pax.xml
+gloria-laus-honor	old	music21:trecento/PMFC_13_07-Gloria Laus Honor.xml
+layout-test	odd	music21:demos/layoutTest.xml	short
+drum-sample	odd	music21:demos/drum_sample.xml	short
+clara-schumann-polonaise-4	piano	music21:schumann_clara/polonaise_op1n4.mxl	short
+beethoven-op18no3	quartet	music21:beethoven/opus18no3.mxl	bars=330
+beethoven-op18no1-2	quartet	music21:beethoven/opus18no1/movement2.mxl
+beethoven-op18no1-4	quartet	music21:beethoven/opus18no1/movement4.mxl
+beethoven-op133	quartet	music21:beethoven/opus133.mxl	bars=200
+beethoven-op59no1-3	quartet	music21:beethoven/opus59no1/movement3.mxl
+haydn-op1no1-4	quartet	music21:haydn/opus1no1/movement4.mxl	short
+haydn-op74no1-1	quartet	music21:haydn/opus74no1/movement1.mxl
+schumann-op41no1-4	quartet	music21:schumann_robert/opus41no1/movement4.mxl
+madrigal-3-10	choir	music21:monteverdi/madrigal.3.10.mxl
+bach-269-with-analysis	choir	main:out/engraving/scores/bach-269.mxl	analysis=examples/engraving/bach-269.json passage=0-8
+mozart-545-with-analysis	piano	main:out/engraving/scores/mozart-545.mxl	analysis=examples/engraving/mozart-545.json passage=1-8 pdf
+schubert-lindenbaum-with-analysis	song	main:out/engraving/scores/schubert-lindenbaum.musicxml	analysis=examples/engraving/schubert-lindenbaum.json passage=9-16 pdf
+brahms-118-2-with-analysis	piano	main:out/engraving/scores/brahms-118-2.musicxml	analysis=examples/engraving/brahms-118-2.json passage=0-8 short
+debussy-clair-with-analysis	piano	main:out/engraving/scores/debussy-clair.mxl	analysis=examples/engraving/debussy-clair.json passage=1-8
+mozart-k458-with-analysis	quartet	main:out/engraving/scores/mozart-k458.mxl	analysis=examples/engraving/mozart-k458.json passage=0-8 pdf short
+beethoven-59-1-with-analysis	quartet	main:out/engraving/scores/beethoven-59-1.mxl	analysis=examples/engraving/beethoven-59-1.json passage=1-8
+mozart-41-with-analysis	orchestra	main:out/engraving/scores/mozart-41.musicxml	analysis=examples/engraving/mozart-41.json passage=1-8
+dvorak-9-2-with-analysis	orchestra	main:out/engraving/scores/dvorak-9-2.musicxml	analysis=examples/engraving/dvorak-9-2.json passage=5-12 pdf
+bach-prelude-bwv-866	piano	main:out/eval/scores/audio-bach-prelude-bwv-866.musicxml
+medtner-op35-4	piano	/home/kema/sheet-music-gate/build-2026-12-15/homr-work/truth/medtner_op35n04.musicxml
+rachmaninoff-op42-13b	piano	/home/kema/sheet-music-gate/build-2026-12-15/homr-work/truth/rachmaninoff_op42_13b.musicxml
+berg-op3-2-bars-176-179	quartet	repo:tests/data/slurs/berg-op3-2-bars-176-179.musicxml	short
+berg-op3-2-bars-219-221	quartet	repo:tests/data/slurs/berg-op3-2-bars-219-221.musicxml	short
+bridge-tis-but-a-week-bars-17-18	song	repo:tests/data/slurs/bridge-tis-but-a-week-bars-17-18.musicxml	short

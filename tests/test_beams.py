@@ -8,14 +8,15 @@ from pathlib import Path
 import pytest
 
 from engine import from_notes, midi_score, piano
-from engine.beams import FLAGS, beam_score
+from engine.beams import FLAGS, beam_anew, beam_score
+from tests.data_files import data_files
 
 DATA = Path(__file__).parent / "data"
 SIGNS = {"begin": "(", "continue": "-", "end": ")", "forward hook": ">", "backward hook": "<", None: "."}
-NOTE_LISTS = sorted(path.name for path in (DATA / "careful").glob("*.n1"))
+NOTE_LISTS = sorted(str(path.relative_to(DATA)) for path in data_files("careful/*.n1"))
 MIDI_FILES = sorted(path.name for path in DATA.glob("*mutopia.mid"))
 PIANO_SCORES = sorted(path.name for path in (DATA / "piano").glob("*.mxl"))
-SCORES = sorted(str(path.relative_to(DATA)) for path in DATA.rglob("*") if path.suffix in (".musicxml", ".mxl")
+SCORES = sorted(str(path.relative_to(DATA)) for path in data_files("**/*") if path.suffix in (".musicxml", ".mxl")
                 and not path.is_relative_to(DATA / "users") and path.name != "musescore-roman-latin1.musicxml")
 AGREEMENT_WITH_PRINTED_EDITIONS = {
     "piano/mozart-41.mxl": 0.97,
@@ -46,10 +47,7 @@ def beamable(root):
 
 def beamed_by_us(edition):
     ours = copy.deepcopy(edition)
-    for note in ours.iter("note"):
-        for beam in note.findall("beam"):
-            note.remove(beam)
-    beam_score(ours)
+    beam_anew(ours)
     return ours
 
 
@@ -118,7 +116,7 @@ def test_a_pickup_is_beamed_from_the_beat_it_falls_on():
 
 @pytest.mark.parametrize("name", NOTE_LISTS)
 def test_no_careful_reading_breaks_an_inner_beam(name):
-    page = (DATA / "careful" / name).read_text()
+    page = (DATA / name).read_text()
     root = ET.fromstring(from_notes.score_from_pages([re.sub(r"^N1 (page=\d+ )?", "N1 page=1 ", page)]))
     assert beamable(root) and broken_inner_beams(root) == []
 

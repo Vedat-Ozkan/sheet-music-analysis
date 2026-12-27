@@ -5,13 +5,15 @@ import re
 import struct
 import xml.etree.ElementTree as ET
 from bisect import bisect_right
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fractions import Fraction
+from itertools import pairwise, takewhile
 
 from engine.errors import UserError
-from engine.render import load_toolkit
-from engine.score import (LETTERS, MEI, SEMITONES, TEMPO_RANGE, XML_ID, Event, Mark, Measure, ScoreIndex, midi, playable_tempo,
-                          spelled)
+from engine.playing_order import bars_as_played, movement_by_movement
+from engine.render import UNDRAWN, load_toolkit, musicxml_text
+from engine.score import ALTERATIONS, LETTERS, MEI, SEMITONES, XML_ID, Event, Mark, Measure, ScoreIndex, midi, spelled
+from kit.note_rules import TEMPO_RANGE, playable_tempo
 
 LEVELS = {"ppp": 30, "pp": 42, "p": 55, "mp": 66, "mf": 78, "f": 92, "ff": 105, "fff": 118}
 ACCENTS = {"sf": 20, "sfz": 20, "sffz": 24, "fz": 18, "rf": 14, "rfz": 16, "z": 16}
@@ -25,7 +27,6 @@ TEMPO_WORDS = {"grave": 40, "largo": 50, "larghetto": 60, "lento": 60, "adagio":
 SWELL = 15
 ORNAMENT_NOTE_MS = 70
 SLASHED_GRACE_MS = 30
-ALTER = {"s": 1, "f": -1, "n": 0, "x": 2, "ss": 2, "ff": -2}
 SHARP_ORDER, FLAT_ORDER = "FCGDAEB", "BEADGCF"
 TEXT_VERSION, TEXT_UNIT_MS = "P1", 10
 UPPER_NOTE_COMPOSERS = {"bach", "handel", "händel", "vivaldi", "scarlatti", "telemann", "couperin", "rameau", "purcell", "corelli", "haydn", "mozart", "clementi"}
@@ -39,14 +40,27 @@ class Note:
     end: float
     pitch: int
     velocity: int = DEFAULT_LEVEL
+    instrument: int = 0
 
 
 def performance_midi(score: bytes, measures: tuple[int, int] | None = None) -> bytes:
     index = marked_index(score)
-    if index.played:
+    chosen = _with_its_repeats(index, measures) if index.played and measures else None
+    if index.played and (chosen or not measures):
         index = copy.copy(index)
         index.measures = index.played
-    return _write(*perform(index, measures))
+    return _write(*perform(index, measures, chosen=chosen))
+
+
+def _with_its_repeats(index: ScoreIndex, measures: tuple[int, int]) -> list[Measure] | None:
+    asked = [segment.id for bar in index.select(*measures) for segment in bar.segments]
+    held = [{segment.id for segment in bar.segments} for bar in index.played]
+    first = next((place for place, names in enumerate(held) if asked[0] in names), len(held))
+    together = list(takewhile(set(asked).issuperset, held[first:]))
+    length = max((place for place, names in enumerate(together, start=1) if asked[-1] in names), default=0)
+    if set().union(*together[:length]) != set(asked):
+        return None
+    return index.played[first:first + length]
 
 
 def performance_text(index: ScoreIndex, measures: tuple[int, int] | None = None, tempo: float | None = None) -> str:
@@ -64,7 +78,9 @@ def performance_text(index: ScoreIndex, measures: tuple[int, int] | None = None,
 
 
 def marked_index(score: bytes) -> ScoreIndex:
-    mei = load_toolkit(score, keep_pedals=True).getMEI()
+    in_the_file = musicxml_text(score)
+    in_movements, played_again = movement_by_movement(in_the_file)
+    mei = load_toolkit(score if in_movements is in_the_file else in_movements.encode(), UNDRAWN, keep_pedals=True).getMEI()
     root = ET.fromstring(mei)
     index = ScoreIndex(mei)
     starts = _bar_starts(index)
@@ -102,9 +118,9 @@ def marked_index(score: bytes) -> ScoreIndex:
                 target, target_offset = place(bar_ids[min(bar_ids.index(bar_id) + int(ahead), len(bar_ids) - 1)], beat)
                 length = max(starts[id(target)] + target_offset - starts[id(measure)] - offset, Fraction(0))
                 measure.marks.append(Mark("hairpin", offset, "<" if element.get("form") == "cres" else ">", length))
-            elif tag == "pedal" and tstamp and element.get("dir") in ("down", "up"):
+            elif tag == "pedal" and tstamp and element.get("dir") in ("down", "up", "bounce"):
                 measure, offset = place(bar_id, tstamp)
-                measure.marks.append(Mark("pedal", offset, element.get("dir")))
+                measure.marks.append(Mark("pedal", offset, "up" if element.get("dir") == "up" else "down"))
             elif tag == "tempo" and tstamp and playable_tempo(element.get("midi.bpm", "")):
                 measure, offset = place(bar_id, tstamp)
                 measure.marks.append(Mark("tempo", offset, element.get("midi.bpm")))
@@ -120,24 +136,17 @@ def marked_index(score: bytes) -> ScoreIndex:
             measure.marks.append(mark)
     for measure in index.measures:
         measure.marks.sort(key=lambda mark: mark.offset)
+    _release_the_last_pedal(index)
     index.ornaments_from_above = _starts_ornaments_above(root)
-    index.played = _playing_order(index, root)
+    index.instruments = _instruments(root, in_the_file)
+    index.played = bars_as_played(index, root, played_again)
     return index
 
 
-def _playing_order(index: ScoreIndex, root: ET.Element) -> list[Measure] | None:
-    expansion = root.find(f".//{MEI}expansion")
-    if expansion is None:
-        return None
-    parts = {element.get(XML_ID): element for element in root.iter() if element.tag in (f"{MEI}section", f"{MEI}ending")}
-    by_id = {measure.id: measure for measure in index.measures}
-    played: list[Measure] = []
-    for reference in expansion.get("plist", "").split():
-        part = parts.get(reference.lstrip("#"))
-        for bar in [] if part is None else part.iter(f"{MEI}measure"):
-            if (measure := by_id.get(bar.get(XML_ID))) is not None:
-                played.append(copy.copy(measure) if any(seen is measure for seen in played) else measure)
-    return played or None
+def _instruments(root: ET.Element, score: str) -> dict[int, int]:
+    parts = set(re.findall(r"""<score-part\b[^>]*\bid=["']([^"']+)""", score))
+    staves = [[int(staff.get("n")) for staff in group.iter(f"{MEI}staffDef")] for group in root.iter(f"{MEI}staffGrp") if group.get(XML_ID) in parts]
+    return {staff: together[0] for together in staves for staff in together}
 
 
 def unclear_tempos(index: ScoreIndex, measures: tuple[int, int] | None = None) -> list[tuple[str, str]]:
@@ -153,7 +162,8 @@ def unclear_tempos(index: ScoreIndex, measures: tuple[int, int] | None = None) -
     return [(measure.name, mark.value) for measure, mark in tempos if mark.value in TEMPO_WORDS]
 
 
-def perform(index: ScoreIndex, measures: tuple[int, int] | None = None, tempo: float | None = None) -> tuple[list[Note], list[tuple[float, int]], float]:
+def perform(index: ScoreIndex, measures: tuple[int, int] | None = None, tempo: float | None = None,
+            chosen: list[Measure] | None = None) -> tuple[list[Note], list[tuple[float, int]], float]:
     if tempo and not playable_tempo(str(tempo)):
         raise UserError(f"A tempo of {tempo:g} cannot be played; give it in quarter notes per minute, {TEMPO_RANGE}.")
     starts = _bar_starts(index)
@@ -191,9 +201,9 @@ def perform(index: ScoreIndex, measures: tuple[int, int] | None = None, tempo: f
         for mark in measure.marks:
             if mark.kind == "ornament":
                 event = next((event for event in measure.events if not event.grace and event.onset == mark.offset
-                              and event.pitch == mark.pitch and event.id in heads), None)
+                              and event.pitch == mark.pitch and (id(measure), event.id) in heads), None)
                 if event:
-                    ornaments[id(heads[event.id])] = (mark, measure, event)
+                    ornaments[id(heads[id(measure), event.id])] = (mark, measure, event)
     performed = []
     for note, _ in notes:
         if id(note) not in ornaments:
@@ -205,22 +215,53 @@ def perform(index: ScoreIndex, measures: tuple[int, int] | None = None, tempo: f
         lower = note.pitch - 1 if mark.value in ("tu", "tl") and not mark.lower else _neighbour(event, measure, -1, mark.lower, key)
         performed.extend(_ornamented(note, mark.value, upper, lower, index.ornaments_from_above))
 
+    performed = _struck_once(performed)
     window = (0.0, max((note.end for note in performed), default=0.0))
     if measures:
-        chosen = index.select(*measures)
+        chosen = chosen or index.select(*measures)
         ids = {id(measure) for measure in chosen}
-        kept = [note.start for note, measure in notes if id(measure) in ids]
-        window = (min(kept, default=clock.ms(float(starts[id(chosen[0])]))), clock.ms(float(starts[id(chosen[-1])] + chosen[-1].length)))
-        performed = [note for note in performed if window[0] - 1 <= note.start < window[1]]
+        opening = clock.ms(float(starts[id(chosen[0])]))
+        begins = [note.start for note, measure in notes if id(measure) in ids]
+        held = [replace(note, start=opening) for note in performed if note.start < min([opening, *begins]) - 1 and note.end > opening + 1]
+        window = (min(begins + [note.start for note in held], default=opening), clock.ms(float(starts[id(chosen[-1])] + chosen[-1].sounding_length)))
+        performed = held + [note for note in performed if window[0] - 1 <= note.start < window[1]]
+    jumps = [after for before, after in pairwise(index.measures) if after.segments[0].index != before.segments[-1].index + 1]
+    releases = [(clock.ms(float(starts[id(measure)])), 0) for measure in jumps] + [(window[1], 0)]
     pedal_events, down = [], False
-    for time, value in sorted(pedals):
-        if time < window[0]:
+    for time, value in _released_before_each_press(sorted(pedals + releases)):
+        if time <= window[0]:
             down = bool(value)
-        elif time <= window[1]:
+        elif (time, value) <= (window[1], 0):
             pedal_events.append((time, value))
     if down:
         pedal_events.insert(0, (window[0], 127))
     return performed, pedal_events, window[0]
+
+
+def _release_the_last_pedal(index: ScoreIndex) -> None:
+    pressed = [(measure, mark) for measure in index.measures for mark in measure.marks if mark.kind == "pedal"][-1:]
+    for measure, mark in pressed:
+        if mark.value == "down":
+            measure.marks.append(Mark("pedal", measure.sounding_length, "up"))
+
+
+def _released_before_each_press(pedals: list[tuple[float, int]]) -> list[tuple[float, int]]:
+    held, played = 0, []
+    for time, value in pedals:
+        if held:
+            played.append((time, 0))
+        if value:
+            played.append((time, value))
+        held = value
+    return played
+
+
+def _struck_once(notes: list[Note]) -> list[Note]:
+    struck: dict[tuple[int, float, int], Note] = {}
+    for note in notes:
+        first = struck.setdefault((note.instrument, note.start, note.pitch), note)
+        first.end, first.velocity = max(first.end, note.end), max(first.velocity, note.velocity)
+    return list(struck.values())
 
 
 def _held(end: float, pedals: list[tuple[float, int]]) -> float:
@@ -234,7 +275,7 @@ def _bar_starts(index: ScoreIndex) -> dict[int, Fraction]:
     starts, position = {}, Fraction(0)
     for measure in index.measures:
         starts[id(measure)] = position
-        position += measure.length
+        position += measure.sounding_length
     return starts
 
 
@@ -255,44 +296,64 @@ class _Clock:
         return t0 + (q - q0) * 60_000 / bpm
 
 
-def _notes(index: ScoreIndex, starts: dict[int, Fraction], clock: _Clock) -> tuple[list[tuple[Note, Measure]], dict[str, Note]]:
-    notes, heads, open_ties, graces, mains = [], {}, {}, {}, {}
-    for measure in index.measures:
+def _notes(index: ScoreIndex, starts: dict[int, Fraction], clock: _Clock) -> tuple[list[tuple[Note, Measure]], dict[tuple[int, str], Note]]:
+    notes, heads, open_ties, graces, mains, latest = [], {}, {}, {}, {}, {}
+    tied_to = {begins: ends for ends, begins in index.tied_from.items()}
+    for place, measure in enumerate(index.measures):
+        here = {event.id for event in measure.events}
         for event in measure.events:
             if not event.pitch:
                 continue
+            tied_from, bar_before = latest.get(index.tied_from.get(event.id), (None, 0))
+            if tied_from and (place - bar_before > 1 or tied_from.pitch != midi(event.pitch)):
+                tied_from = None
             if event.grace:
                 graces.setdefault((id(measure), event.staff, event.onset, event.slashed), []).append(event)
+                if tied_from:
+                    heads[id(measure), event.id] = tied_from
+                    latest[event.id] = tied_from, place
                 continue
             begin, finish = starts[id(measure)] + event.onset, starts[id(measure)] + event.onset + event.duration
             pitch, tie = midi(event.pitch), (event.staff, midi(event.pitch))
-            held = next((entry for entry in open_ties.get(tie, []) if entry[1] == begin), None)
+            instrument = index.instruments.get(event.staff, event.staff)
+            held = next((entry for entry in open_ties.get(tie, []) if entry[1] == begin and (entry[2] == event.id or entry[2] not in here)), None)
             if held:
                 open_ties[tie].remove(held)
-                note = held[0]
-                note.end = clock.ms(float(finish))
+                tied_from = held[0]
+            if tied_from:
+                note = tied_from
+                note.end = max(note.end, clock.ms(float(finish)))
             else:
-                note = Note(clock.ms(float(begin)), clock.ms(float(finish)), pitch)
+                note = Note(clock.ms(float(begin)), clock.ms(float(finish)), pitch, instrument=instrument)
                 notes.append((note, measure))
                 mains.setdefault((id(measure), event.staff, event.onset), []).append(note)
-            heads[event.id] = note
+            heads[id(measure), event.id] = note
+            latest[event.id] = note, place
             if event.tied:
-                open_ties.setdefault(tie, []).append((note, finish))
+                open_ties.setdefault(tie, []).append((note, finish, tied_to.get(event.id)))
+    beside = {id(measure): (id(measure), id(after)) for measure, after in zip(index.measures, [*index.measures[1:], None])}
     for (measure_id, staff, onset, slashed), group in graces.items():
+        instrument = index.instruments.get(staff, staff)
         measure = next(measure for measure in index.measures if id(measure) == measure_id)
         arrival = clock.ms(float(starts[measure_id] + onset))
-        if slashed:
-            for position, event in enumerate(group):
-                start = arrival - (len(group) - position) * SLASHED_GRACE_MS
-                notes.append((Note(start, start + SLASHED_GRACE_MS, midi(event.pitch)), measure))
-            continue
         main = mains.get((measure_id, staff, onset), [])
-        span = (main[0].end - main[0].start) / 2 if main else SLASHED_GRACE_MS * len(group)
+        span = SLASHED_GRACE_MS * len(group) if slashed or not main else min(note.end - note.start for note in main) / 2
+        begins, length = arrival - span if slashed else arrival, span / len(group)
+        joined = []
         for position, event in enumerate(group):
-            start = arrival + position * span / len(group)
-            notes.append((Note(start, start + span / len(group), midi(event.pitch)), measure))
-        for note in main:
-            note.start += span
+            start = begins + position * length
+            if tied_from := heads.get((measure_id, event.id)):
+                tied_from.end = max(tied_from.end, start + length)
+                continue
+            held = next((heads[bar, tied_to.get(event.id)] for bar in beside[measure_id] if (bar, tied_to.get(event.id)) in heads), None)
+            if held and held.start == arrival and held not in joined:
+                joined.append(held)
+                held.start = start
+            else:
+                notes.append((Note(start, start + length, midi(event.pitch), instrument=instrument), measure))
+        for note in main if not slashed else []:
+            if note not in joined:
+                note.start += span
     notes.sort(key=lambda item: item[0].start)
     return notes, heads
 
@@ -346,7 +407,7 @@ def _key_alterations(signature: str) -> dict[str, int]:
 
 
 def _known(accidental: str) -> str:
-    return accidental if accidental in ALTER else ""
+    return accidental if accidental in ALTERATIONS else ""
 
 
 def _starts_ornaments_above(root: ET.Element) -> bool:
@@ -358,8 +419,8 @@ def _neighbour(event: Event, measure: Measure, direction: int, printed: str, key
     letter, octave, _ = spelled(event.pitch)
     position = LETTERS.index(letter) + direction
     letter, octave = LETTERS[position % 7], octave + position // 7
-    if printed in ALTER:
-        alteration = ALTER[printed]
+    if printed in ALTERATIONS:
+        alteration = ALTERATIONS[printed]
     else:
         earlier = [(other.onset, spelled(other.pitch)[2]) for other in measure.events
                    if other.pitch and other.staff == event.staff and other.onset < event.onset
@@ -384,7 +445,7 @@ def _ornamented(note: Note, code: str, upper: int, lower: int, upper_start: bool
     for position, pitch in enumerate(pitches):
         start = note.start + position * step
         end = note.end if position == len(pitches) - 1 else start + step
-        played.append(Note(start, end, pitch, note.velocity))
+        played.append(Note(start, end, pitch, note.velocity, note.instrument))
     return played
 
 

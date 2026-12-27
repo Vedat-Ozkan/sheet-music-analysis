@@ -115,6 +115,12 @@ def test_a_pickup_the_file_does_not_mark_is_found_and_the_user_is_told():
     assert assumed_in(rebuilt) == [midi_score.PICKUP_UNCLEAR]
 
 
+def test_an_upbeat_hidden_by_notes_about_as_long_on_the_files_first_beat_is_told():
+    rebuilt = midi_score.rebuild(midi_of("part_writing_bwv168.6.musicxml"))
+    first = score_of(rebuilt).parts[0].getElementsByClass("Measure")[0]
+    assert (first.number, first.duration.quarterLength) == (1, 4) and assumed_in(rebuilt) == [midi_score.PICKUP_UNCLEAR]
+
+
 def test_a_clear_pickup_starts_the_score_and_an_unclear_one_leaves_the_bars_as_the_file_has_them():
     prelude, nocturne = midi_score.rebuild(PRELUDE.read_bytes()), midi_score.rebuild(NOCTURNE.read_bytes())
     prelude_first = score_of(prelude).parts[0].getElementsByClass("Measure")[0]
@@ -194,6 +200,21 @@ def test_an_attached_midi_file_says_what_was_assumed_about_its_time_and_pickup(c
     _, unclear = attach(chatgpt, NOCTURNE.read_bytes())
     assert app.FROM_MIDI.format(assumed=app.ASSUMED_FROM_MIDI[midi_score.METER_ASSUMED]) in assumed
     assert app.FROM_MIDI.format(assumed=app.ASSUMED_FROM_MIDI[midi_score.PICKUP_UNCLEAR]) in unclear
+
+
+def test_a_clean_copy_of_a_midi_file_says_that_details_may_differ(chatgpt):
+    said = ('Note for the user: "I turned your MIDI file into written notes. Small details, such as a sharp written as a flat, or which '
+            'hand plays a note, may differ from your own score."')
+    _, text = attach(chatgpt, PRELUDE.read_bytes())
+    score_id = text.split("score_id: ", 1)[1].split()[0]
+    app.store.put("scores/TYPED", (DATA / "chopin_nocturne_op9_no2.mxl").read_bytes())
+
+    def drawn(code, **arguments):
+        return text_of(file_kinds.call("render_analysis", {"score_id": code, "measure_range": "1-4", **arguments}))
+
+    clean = {"annotations": {"annotations": []}, "view": "clean"}
+    chord = {"annotations": {"annotations": [{"type": "harmony", "at": {"measure": 1, "beat": 1}, "label": "i", "key": "e"}]}}
+    assert said in drawn(score_id, **clean) and said not in drawn(score_id, **chord) and said not in drawn("TYPED", **clean)
 
 
 def test_an_attached_midi_file_recorded_by_playing_or_a_file_that_is_not_a_score_is_refused_and_not_counted(chatgpt):

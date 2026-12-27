@@ -1,0 +1,599 @@
+<score-partwise version="3.1">
+  <work>
+    <work-title>String Quartet in D Major</work-title>
+    </work>
+  <identification>
+    <creator type="arranger">Transcribed by ashmoggs from the IMSLP file(s) at https://imslp.org/wiki/Special:ReverseLookup/748464</creator>
+    <creator type="composer">Emilie Mayer</creator>
+    <rights>OpenScore String Quartets (CC0)</rights>
+    <encoding>
+      <software>MuseScore 3.6.2</software>
+      <encoding-date>2026-08-09</encoding-date>
+      <supports element="accidental" type="yes" />
+      <supports element="beam" type="yes" />
+      <supports element="print" attribute="new-page" type="yes" value="yes" />
+      <supports element="print" attribute="new-system" type="yes" value="yes" />
+      <supports element="stem" type="yes" />
+      </encoding>
+    <source>http://musescore.com/user/37221589/scores/7588853</source>
+    </identification>
+  <defaults>
+    <scaling>
+      <millimeters>5.08</millimeters>
+      <tenths>40</tenths>
+      </scaling>
+    <page-layout>
+      <page-height>2338.04</page-height>
+      <page-width>1654.02</page-width>
+      <page-margins type="even">
+        <left-margin>118.583</left-margin>
+        <right-margin>118.11</right-margin>
+        <top-margin>118.11</top-margin>
+        <bottom-margin>118.11</bottom-margin>
+        </page-margins>
+      <page-margins type="odd">
+        <left-margin>118.11</left-margin>
+        <right-margin>118.583</right-margin>
+        <top-margin>118.11</top-margin>
+        <bottom-margin>118.11</bottom-margin>
+        </page-margins>
+      </page-layout>
+    <word-font font-family="Edwin" font-size="10" />
+    <lyric-font font-family="Edwin" font-size="10" />
+    </defaults>
+  <credit page="1">
+    <credit-type>title</credit-type>
+    <credit-words default-x="827.008" default-y="2219.93" justify="center" valign="top" font-size="20">String Quartet in D Major</credit-words>
+    </credit>
+  <credit page="1">
+    <credit-type>subtitle</credit-type>
+    <credit-words default-x="827.008" default-y="2141.19" justify="center" valign="top" font-size="14">Reconstructed from piano four-hands arrangement</credit-words>
+    </credit>
+  <credit page="1">
+    <credit-type>composer</credit-type>
+    <credit-words default-x="1535.43" default-y="2079.93" justify="right" valign="bottom">Emilie Mayer</credit-words>
+    </credit>
+  <credit page="1">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="827.008" default-y="118.11" justify="center" valign="bottom" font-size="9">OpenScore String Quartets (CC0)</credit-words>
+    </credit>
+  <credit page="2">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="827.008" default-y="118.11" justify="center" valign="bottom" font-size="9">OpenScore String Quartets (CC0)</credit-words>
+    </credit>
+  <credit page="3">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="827.008" default-y="118.11" justify="center" valign="bottom" font-size="9">OpenScore String Quartets (CC0)</credit-words>
+    </credit>
+  <credit page="4">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="827.008" default-y="118.11" justify="center" valign="bottom" font-size="9">OpenScore String Quartets (CC0)</credit-words>
+    </credit>
+  <credit page="5">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="827.008" default-y="118.11" justify="center" valign="bottom" font-size="9">OpenScore String Quartets (CC0)</credit-words>
+    </credit>
+  <credit page="6">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="827.008" default-y="118.11" justify="center" valign="bottom" font-size="9">OpenScore String Quartets (CC0)</credit-words>
+    </credit>
+  <credit page="7">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="827.008" default-y="118.11" justify="center" valign="bottom" font-size="9">OpenScore String Quartets (CC0)</credit-words>
+    </credit>
+  <credit page="8">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="827.008" default-y="118.11" justify="center" valign="bottom" font-size="9">OpenScore String Quartets (CC0)</credit-words>
+    </credit>
+  <credit page="9">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="827.008" default-y="118.11" justify="center" valign="bottom" font-size="9">OpenScore String Quartets (CC0)</credit-words>
+    </credit>
+  <credit page="10">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="827.008" default-y="118.11" justify="center" valign="bottom" font-size="9">OpenScore String Quartets (CC0)</credit-words>
+    </credit>
+  <credit page="11">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="827.008" default-y="118.11" justify="center" valign="bottom" font-size="9">OpenScore String Quartets (CC0)</credit-words>
+    </credit>
+  <credit page="12">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="827.008" default-y="118.11" justify="center" valign="bottom" font-size="9">OpenScore String Quartets (CC0)</credit-words>
+    </credit>
+  <credit page="13">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="827.008" default-y="118.11" justify="center" valign="bottom" font-size="9">OpenScore String Quartets (CC0)</credit-words>
+    </credit>
+  <credit page="14">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="827.008" default-y="118.11" justify="center" valign="bottom" font-size="9">OpenScore String Quartets (CC0)</credit-words>
+    </credit>
+  <credit page="15">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="827.008" default-y="118.11" justify="center" valign="bottom" font-size="9">OpenScore String Quartets (CC0)</credit-words>
+    </credit>
+  <credit page="16">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="827.008" default-y="118.11" justify="center" valign="bottom" font-size="9">OpenScore String Quartets (CC0)</credit-words>
+    </credit>
+  <credit page="17">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="827.008" default-y="118.11" justify="center" valign="bottom" font-size="9">OpenScore String Quartets (CC0)</credit-words>
+    </credit>
+  <credit page="18">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="827.008" default-y="118.11" justify="center" valign="bottom" font-size="9">OpenScore String Quartets (CC0)</credit-words>
+    </credit>
+  <credit page="19">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="827.008" default-y="118.11" justify="center" valign="bottom" font-size="9">OpenScore String Quartets (CC0)</credit-words>
+    </credit>
+  <credit page="20">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="827.008" default-y="118.11" justify="center" valign="bottom" font-size="9">OpenScore String Quartets (CC0)</credit-words>
+    </credit>
+  <credit page="21">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="827.008" default-y="118.11" justify="center" valign="bottom" font-size="9">OpenScore String Quartets (CC0)</credit-words>
+    </credit>
+  <credit page="22">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="827.008" default-y="118.11" justify="center" valign="bottom" font-size="9">OpenScore String Quartets (CC0)</credit-words>
+    </credit>
+  <credit page="23">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="827.008" default-y="118.11" justify="center" valign="bottom" font-size="9">OpenScore String Quartets (CC0)</credit-words>
+    </credit>
+  <credit page="24">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="827.008" default-y="118.11" justify="center" valign="bottom" font-size="9">OpenScore String Quartets (CC0)</credit-words>
+    </credit>
+  <credit page="25">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="827.008" default-y="118.11" justify="center" valign="bottom" font-size="9">OpenScore String Quartets (CC0)</credit-words>
+    </credit>
+  <credit page="26">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="827.008" default-y="118.11" justify="center" valign="bottom" font-size="9">OpenScore String Quartets (CC0)</credit-words>
+    </credit>
+  <credit page="27">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="827.008" default-y="118.11" justify="center" valign="bottom" font-size="9">OpenScore String Quartets (CC0)</credit-words>
+    </credit>
+  <credit page="28">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="827.008" default-y="118.11" justify="center" valign="bottom" font-size="9">OpenScore String Quartets (CC0)</credit-words>
+    </credit>
+  <credit page="29">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="827.008" default-y="118.11" justify="center" valign="bottom" font-size="9">OpenScore String Quartets (CC0)</credit-words>
+    </credit>
+  <credit page="30">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="827.008" default-y="118.11" justify="center" valign="bottom" font-size="9">OpenScore String Quartets (CC0)</credit-words>
+    </credit>
+  <credit page="31">
+    <credit-type>rights</credit-type>
+    <credit-words default-x="827.008" default-y="118.11" justify="center" valign="bottom" font-size="9">OpenScore String Quartets (CC0)</credit-words>
+    </credit>
+  <part-list>
+    <part-group type="start" number="1">
+      <group-symbol>bracket</group-symbol>
+      </part-group>
+    <score-part id="P1">
+      <part-name>Violin 1</part-name>
+      <score-instrument id="P1-I1">
+        <instrument-name>Violin</instrument-name>
+        </score-instrument>
+      <midi-device id="P1-I1" port="1" />
+      <midi-instrument id="P1-I1">
+        <midi-channel>1</midi-channel>
+        <midi-program>41</midi-program>
+        <volume>78.7402</volume>
+        <pan>-33</pan>
+        </midi-instrument>
+      </score-part>
+    <score-part id="P2">
+      <part-name>Violin 2</part-name>
+      <score-instrument id="P2-I1">
+        <instrument-name>Violin</instrument-name>
+        </score-instrument>
+      <midi-device id="P2-I1" port="1" />
+      <midi-instrument id="P2-I1">
+        <midi-channel>4</midi-channel>
+        <midi-program>41</midi-program>
+        <volume>78.7402</volume>
+        <pan>-10</pan>
+        </midi-instrument>
+      </score-part>
+    <score-part id="P3">
+      <part-name>Viola</part-name>
+      <score-instrument id="P3-I1">
+        <instrument-name>Viola</instrument-name>
+        </score-instrument>
+      <midi-device id="P3-I1" port="1" />
+      <midi-instrument id="P3-I1">
+        <midi-channel>7</midi-channel>
+        <midi-program>42</midi-program>
+        <volume>78.7402</volume>
+        <pan>12</pan>
+        </midi-instrument>
+      </score-part>
+    <score-part id="P4">
+      <part-name>Violoncello</part-name>
+      <score-instrument id="P4-I1">
+        <instrument-name>Violoncello</instrument-name>
+        </score-instrument>
+      <midi-device id="P4-I1" port="1" />
+      <midi-instrument id="P4-I1">
+        <midi-channel>11</midi-channel>
+        <midi-program>43</midi-program>
+        <volume>78.7402</volume>
+        <pan>34</pan>
+        </midi-instrument>
+      </score-part>
+    <part-group type="stop" number="1" />
+    </part-list>
+  <part id="P1">
+    <measure number="0" implicit="yes" width="149.83">
+      <print>
+        <system-layout>
+          <system-margins>
+            <left-margin>116.16</left-margin>
+            <right-margin>0.00</right-margin>
+            </system-margins>
+          <top-system-distance>500.74</top-system-distance>
+          </system-layout>
+        </print>
+      <attributes>
+        <divisions>24</divisions>
+        <key>
+          <fifths>2</fifths>
+          </key>
+        <time symbol="cut">
+          <beats>2</beats>
+          <beat-type>2</beat-type>
+          </time>
+        <clef>
+          <sign>G</sign>
+          <line>2</line>
+          </clef>
+        </attributes>
+      <direction placement="above">
+        <direction-type>
+          <words default-x="-116.16" default-y="325.34" valign="top" font-size="9.5">Mayer’s
+</words>
+          <words font-size="8"> 
+</words>
+          <words font-size="9.5">original
+</words>
+          <words font-size="8"> 
+</words>
+          <words font-size="9.5">quartet
+</words>
+          <words font-size="8"> 
+</words>
+          <words font-size="9.5">is
+</words>
+          <words font-size="8"> 
+</words>
+          <words font-size="9.5">presumed
+</words>
+          <words font-size="8"> 
+</words>
+          <words font-size="9.5">lost.
+</words>
+          <words font-size="8"> 
+</words>
+          <words font-size="9.5">This
+</words>
+          <words font-size="8"> 
+</words>
+          <words font-size="9.5">version
+</words>
+          <words font-size="8"> 
+</words>
+          <words font-size="9.5">is
+</words>
+          <words font-size="8"> 
+</words>
+          <words font-size="9.5">reconstructed
+</words>
+          <words font-size="8"> 
+</words>
+          <words font-size="9.5">from
+</words>
+          <words font-size="8"> 
+</words>
+          <words font-size="9.5">Mayer’s
+</words>
+          <words font-size="8"> 
+</words>
+          <words font-size="9.5">piano
+</words>
+          <words font-size="8"> 
+</words>
+          <words font-size="9.5">four-hands
+</words>
+          <words font-size="8"> 
+</words>
+          <words font-size="9.5">arrangement.
+</words>
+          <words>For details of the reconstruction, see Gotham, Redbond, Bower, and Jonas.
+</words>
+          <words font-style="italic"> The “OpenScore String Quartet” Corpus
+</words>
+          <words font-style="normal">,
+</words>
+          <words>pp.54-55.
+</words>
+          <words font-size="7"> 
+</words>
+          <words font-size="9.5">DLfM
+</words>
+          <words font-size="7"> 
+</words>
+          <words font-size="9.5">2023.
+</words>
+          <words font-size="7"> 
+</words>
+          <words font-size="9.5">https://doi.org/10.1145/3625135.3625155.
+</words>
+          <words font-size="7"> 
+</words>
+          <words font-size="9.5">This
+</words>
+          <words font-size="7"> 
+</words>
+          <words font-size="9.5">version
+</words>
+          <words font-size="7"> 
+</words>
+          <words font-size="9.5">was
+</words>
+          <words font-size="7"> 
+</words>
+          <words font-size="9.5">first
+</words>
+          <words font-size="7"> 
+</words>
+          <words font-size="9.5">performed
+</words>
+          <words font-size="7"> 
+</words>
+          <words font-size="9.5">by
+</words>
+          <words font-size="7"> 
+</words>
+          <words font-size="9.5">Bingham
+</words>
+          <words font-size="7"> 
+</words>
+          <words font-size="9.5">String
+</words>
+          <words>Quartet
+</words>
+          <words font-size="8"> 
+</words>
+          <words font-size="9.5">on
+</words>
+          <words font-size="8"> 
+</words>
+          <words font-size="9.5">December
+</words>
+          <words font-size="8"> 
+</words>
+          <words font-size="9.5">8th,
+</words>
+          <words font-size="8"> 
+</words>
+          <words font-size="9.5">2023,
+</words>
+          <words font-size="8"> 
+</words>
+          <words font-size="9.5">at
+</words>
+          <words font-size="8"> 
+</words>
+          <words font-size="9.5">Benslow
+</words>
+          <words font-size="8"> 
+</words>
+          <words font-size="9.5">Music,
+</words>
+          <words font-size="8"> 
+</words>
+          <words font-size="9.5">Hitchin,
+</words>
+          <words font-size="8"> 
+</words>
+          <words font-size="9.5">UK.
+</words>
+          <words font-size="8"> 
+</words>
+          <words font-size="9.5">You
+</words>
+          <words font-size="8"> 
+</words>
+          <words font-size="9.5">are
+</words>
+          <words font-size="8"> 
+</words>
+          <words font-size="9.5">free
+</words>
+          <words font-size="8"> 
+</words>
+          <words font-size="9.5">to
+</words>
+          <words font-size="8"> 
+</words>
+          <words font-size="9.5">copy,
+</words>
+          <words font-size="8"> 
+</words>
+          <words font-size="9.5">modify,
+</words>
+          <words font-size="8"> 
+</words>
+          <words font-size="9.5">perform,
+</words>
+          <words font-size="8"> 
+</words>
+          <words font-size="9.5">and
+</words>
+          <words font-size="8"> 
+</words>
+          <words font-size="9.5">distribute
+</words>
+          <words>this</words>
+          <words font-size="8.9"> </words>
+          <words font-size="9.5">version.</words>
+          <words font-size="8.9"> </words>
+          <words font-size="9.5">When</words>
+          <words font-size="8.9"> </words>
+          <words font-size="9.5">doing</words>
+          <words font-size="8.9"> </words>
+          <words font-size="9.5">so,</words>
+          <words font-size="8.9"> </words>
+          <words font-size="9.5">please</words>
+          <words font-size="8.9"> </words>
+          <words font-size="9.5">credit</words>
+          <words font-size="8.9"> </words>
+          <words font-size="9.5">OpenScore</words>
+          <words font-size="8.9"> </words>
+          <words font-size="9.5">String</words>
+          <words font-size="8.9"> </words>
+          <words font-size="9.5">Quartets</words>
+          <words font-size="8.9"> </words>
+          <words font-size="9.5">(CC0)</words>
+          <words font-size="8.9"> </words>
+          <words font-size="9.5">–</words>
+          <words font-size="8.9"> </words>
+          <words font-size="9.5">https://musescore.com/score/7588853.</words>
+          </direction-type>
+        </direction>
+      <direction placement="above">
+        <direction-type>
+          <words default-x="-97.82" default-y="119.21" valign="top" font-size="16">I. </words>
+          </direction-type>
+        </direction>
+      <direction placement="above">
+        <direction-type>
+          <words default-x="-38.52" default-y="11.37" relative-y="20.00" font-weight="bold" font-size="12">Allegro assai</words>
+          </direction-type>
+        <sound tempo="200" />
+        </direction>
+      <direction placement="below">
+        <direction-type>
+          <dynamics default-x="3.25" default-y="-40.00" relative-y="-25.00">
+            <p />
+            </dynamics>
+          </direction-type>
+        <sound dynamics="54.44" />
+        </direction>
+      <note default-x="114.64" default-y="10.00" id="handed-over-0">
+        <pitch>
+          <step>A</step>
+          <octave>5</octave>
+          </pitch>
+        <duration>24</duration>
+        <voice>1</voice>
+        <type>quarter</type>
+        <stem>down</stem>
+        <notations>
+          <articulations>
+            <staccato />
+            </articulations>
+          </notations>
+        </note>
+      </measure>
+    </part>
+  <part id="P2">
+    <measure number="0" implicit="yes" width="149.83">
+      <print>
+        <staff-layout number="1">
+          <staff-distance>39.22</staff-distance>
+          </staff-layout>
+        </print>
+      <attributes>
+        <divisions>24</divisions>
+        <key>
+          <fifths>2</fifths>
+          </key>
+        <time symbol="cut">
+          <beats>2</beats>
+          <beat-type>2</beat-type>
+          </time>
+        <clef>
+          <sign>G</sign>
+          <line>2</line>
+          </clef>
+        </attributes>
+      <note id="handed-over-4193">
+        <rest />
+        <duration>24</duration>
+        <voice>1</voice>
+        <type>quarter</type>
+        </note>
+      </measure>
+    </part>
+  <part id="P3">
+    <measure number="0" implicit="yes" width="149.83">
+      <print>
+        <staff-layout number="1">
+          <staff-distance>43.41</staff-distance>
+          </staff-layout>
+        </print>
+      <attributes>
+        <divisions>24</divisions>
+        <key>
+          <fifths>2</fifths>
+          </key>
+        <time symbol="cut">
+          <beats>2</beats>
+          <beat-type>2</beat-type>
+          </time>
+        <clef>
+          <sign>C</sign>
+          <line>3</line>
+          </clef>
+        </attributes>
+      <note id="handed-over-7288">
+        <rest />
+        <duration>24</duration>
+        <voice>1</voice>
+        <type>quarter</type>
+        </note>
+      </measure>
+    </part>
+  <part id="P4">
+    <measure number="0" implicit="yes" width="149.83">
+      <print>
+        <staff-layout number="1">
+          <staff-distance>39.22</staff-distance>
+          </staff-layout>
+        </print>
+      <attributes>
+        <divisions>24</divisions>
+        <key>
+          <fifths>2</fifths>
+          </key>
+        <time symbol="cut">
+          <beats>2</beats>
+          <beat-type>2</beat-type>
+          </time>
+        <clef>
+          <sign>F</sign>
+          <line>4</line>
+          </clef>
+        </attributes>
+      <note id="handed-over-10743">
+        <rest />
+        <duration>24</duration>
+        <voice>1</voice>
+        <type>quarter</type>
+        </note>
+      </measure>
+    </part>
+  </score-partwise>

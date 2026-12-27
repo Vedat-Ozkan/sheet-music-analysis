@@ -18034,6 +18034,6 @@
       <barline location="right">
         <repeat direction="backward" />
       </barline>
-    </measure>
+    <attributes><measure-style><multiple-rest>1</multiple-rest></measure-style></attributes></measure>
   </part>
 </score-partwise>

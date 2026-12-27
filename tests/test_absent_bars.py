@@ -78,11 +78,11 @@ def test_notes_can_be_written_into_a_bar_the_file_left_out_and_nothing_else_chan
     def heard(score: bytes) -> list[tuple]:
         return [(measure.name, event.staff, event.layer, event.onset, event.duration, event.pitch) for measure in score_index(score).measures for event in measure.events]
 
-    before = (DATA / CELLO_ENDS_A_BAR_EARLY).read_bytes()
-    after = correct.replace_bars(before, "N1 div=4 ts=6/8 ks=3f\nm50 len=12\n1.1: 6 C3 6 G2", part="P4")
-    assert [note for note in heard(after) if note not in heard(before)] == [("50", 4, 1, 0, 1.5, "C3"), ("50", 4, 1, 1.5, 1.5, "G2")]
+    before = (DATA / VOICE_STARTS_A_BAR_LATE).read_bytes()
+    after = correct.replace_bars(before, "N1 div=1 ts=3/4 ks=3f\nm1 len=3\n1.1: 1 C5 1 D5 1 Eb5", part="P1")
+    assert [note for note in heard(after) if note not in heard(before)] == [("1", 1, 1, 0, 1, "C5"), ("1", 1, 1, 1, 1, "D5"), ("1", 1, 1, 2, 1, "Eb5")]
     assert [note for note in heard(before) if note not in heard(after)] == []
-    assert correct.review_correction(before, after, part="P4").changed_bars == [50]
+    assert correct.review_correction(before, after, part="P1").changed_bars == [1]
 
 
 def test_corrections_find_the_bar_that_three_parts_of_a_reading_lack():

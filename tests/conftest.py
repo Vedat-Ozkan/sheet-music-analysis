@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pytest
 
+from engine import render, verovio_workers
 from engine.annotations import AnnotationList
 
 ROOT = Path(__file__).parent.parent
@@ -15,6 +16,16 @@ def chopin() -> bytes:
 @pytest.fixture(scope="session")
 def chopin_annotations() -> AnnotationList:
     return AnnotationList.model_validate_json((ROOT / "examples/chopin_op9_no2_m1-8.json").read_text())
+
+
+@pytest.fixture
+def pool(monkeypatch):
+    pool = verovio_workers.Pool()
+    monkeypatch.setattr(verovio_workers, "pool", pool)
+    monkeypatch.setattr(render, "new_index", verovio_workers.index_in_a_worker)
+    render.index_and_copy.cache_clear()
+    yield pool
+    pool.stop()
 
 
 import os  # noqa: E402
@@ -35,7 +46,8 @@ def main_checkout() -> Path:
 
 
 MAIN = main_checkout()
-BORROWED = ["out/engraving", "spike/omr/truth", "tests/data/users"]
+BORROWED = ["out/engraving", "spike/omr/truth", "tests/data/local"]
+KEPT_OUT = [*BORROWED, "tests/data/users"]
 
 
 def _borrow() -> None:
@@ -64,8 +76,8 @@ def pytest_runtest_makereport(item, call):
     outcome = yield
     report = outcome.get_result()
     if call.excinfo and call.excinfo.errisinstance(FileNotFoundError):
-        name = str(getattr(call.excinfo.value, "filename", "") or "")
-        if any(f"/{rel}" in name for rel in BORROWED):
+        name = os.path.normpath(str(getattr(call.excinfo.value, "filename", "") or ""))
+        if any(f"/{rel}" in name for rel in KEPT_OUT):
             report.outcome = "skipped"
             report.longrepr = (str(item.path), item.location[1], f"Skipped: ignored fixture missing everywhere: {name}")
 

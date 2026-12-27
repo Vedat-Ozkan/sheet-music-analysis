@@ -1,10 +1,8 @@
 from __future__ import annotations
 
-import ctypes
 import hashlib
 import multiprocessing
 import os
-import signal
 import tempfile
 import threading
 import time
@@ -14,6 +12,9 @@ from functools import cache
 from pathlib import Path
 
 from engine import from_notes
+from engine.pictures import MOST_PIXELS
+from engine.processes import dies_with
+from engine.read_pdf import pixels_at
 from kit import note_rules
 
 HEADS_NOT_WRITTEN = "every sure note head on the page is in the list"
@@ -107,7 +108,9 @@ def page_image(pdf: bytes, number: int, path: str) -> None:
     import pypdfium2
 
     page = pypdfium2.PdfDocument(pdf)[number - 1]
-    page.render(scale=notetool.PAGE_WIDTH / page.get_width()).to_pil().convert("RGB").save(path)
+    if pixels_at(page, notetool.PAGE_WIDTH) > MOST_PIXELS:
+        raise NotMeasurable("the page is too tall to draw")
+    page.render(scale=notetool.PAGE_WIDTH / page.get_width()).to_pil().convert("RGB").save(path, compress_level=1)
 
 
 def measure_page(pdf: bytes, number: int) -> list[dict]:
@@ -132,17 +135,10 @@ def measure_page(pdf: bytes, number: int) -> list[dict]:
 
 
 MEASURING = threading.Lock()
-PR_SET_PDEATHSIG = 1
 
 
 class NotMeasurable(Exception):
     pass
-
-
-def _dies_with(parent: int) -> None:
-    ctypes.CDLL(None, use_errno=True).prctl(PR_SET_PDEATHSIG, signal.SIGKILL)
-    if os.getppid() != parent:
-        os._exit(1)
 
 
 def measure_pages(pdf: bytes, numbers: list[int], deadline: float) -> dict[int, list[dict] | str]:
@@ -154,7 +150,7 @@ def apart(work, calls: list[tuple], deadline: float) -> list:
     if not MEASURING.acquire(timeout=deadline):
         return ["deadline"] * len(calls)
     try:
-        with multiprocessing.get_context("spawn").Pool(min(WORKERS, len(calls)), _dies_with, (os.getpid(),)) as pool:
+        with multiprocessing.get_context("spawn").Pool(min(WORKERS, len(calls)), dies_with, (os.getpid(),)) as pool:
             waiting = [pool.apply_async(work, call) for call in calls]
             found = []
             for result in waiting:

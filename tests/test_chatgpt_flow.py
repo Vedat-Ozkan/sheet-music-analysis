@@ -1,8 +1,12 @@
+import asyncio
 import base64
+import gzip
 import hashlib
 import io
 import json
 import re
+import sys
+import threading
 import zipfile
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
@@ -10,9 +14,10 @@ from pathlib import Path
 
 import anyio
 import pikepdf
+import pypdfium2
 import pytest
 from mcp.client.client import Client
-from PIL import Image
+from PIL import Image, ImageOps
 
 from engine import tint
 from engine.annotate import render
@@ -67,6 +72,12 @@ def score_id_of(result):
     return text_of(result).split("score_id: ", 1)[1].split()[0]
 
 
+def test_the_stored_card_keeps_the_bar_count_the_release_before_needs_for_its_doubt_warning(server):
+    call("read_pdf", ATTACHED)
+    card = json.loads(server.get(app.card_of(hashlib.sha256(PDF).hexdigest())))
+    assert (card["bars"], len(card["shaded_bars"])) == (25, 1)
+
+
 def test_a_pdf_reading_states_its_bars_so_the_model_can_ask_for_real_ranges(server, capsys):
     result = call("read_pdf", ATTACHED)
     assert "The score has measures 0 to 24" in text_of(result)
@@ -107,27 +118,274 @@ def test_a_reading_stored_without_a_music_file_comes_back_as_it_was_stored(serve
     call("read_pdf", ATTACHED)
     key = without_the_music_file(server)
     stored = server.get(key)
-    monkeypatch.setattr(app, "reading_musicxml", lambda score: pytest.fail("a stored reading made a file"))
+    monkeypatch.setattr(app.jobs, "export_musicxml", lambda *_: pytest.fail("a stored reading made a file"))
     result = call("read_pdf", ATTACHED)
     assert not result.is_error and "musicxml_url" not in result.structured_content and server.get(key) == stored
 
 
 def test_a_music_file_that_cannot_be_made_never_costs_the_reading(server, monkeypatch, capsys):
-    def broken(score):
+    def broken(*_):
         raise ValueError("no")
 
-    monkeypatch.setattr(app, "reading_musicxml", broken)
+    monkeypatch.setattr(app.jobs, "export_musicxml", broken)
     new = call("read_pdf", ATTACHED)
     assert not new.is_error and "musicxml_url" not in new.structured_content and new.structured_content["image_url"]
     assert [line["export_error"] for line in logged(capsys, "read_pdf") if "export_error" in line] == ["ValueError"]
 
 
-def test_drawing_with_no_marks_is_refused_and_points_to_the_analysis(server):
+CLEAN = {"annotations": {"annotations": []}, "view": "clean"}
+ONE_CHORD = {"annotations": [{"type": "harmony", "at": {"measure": 1, "beat": 1}, "label": "i", "key": "e"}]}
+
+
+def test_drawing_with_no_marks_draws_nothing_and_asks_whether_a_copy_or_the_analysis_is_wanted(server, capsys):
     score_id = score_id_of(call("read_pdf", ATTACHED))
     result = call("render_analysis", {"score_id": score_id, "annotations": {"annotations": []}, "measure_range": "1-4"})
-    assert result.is_error and result.content[0].type == "text"
-    assert text_of(result).startswith("Nothing is drawn: the annotation list is empty, and a drawn analysis needs at least one mark.")
-    assert f"the notes for an analysis come from draft_analysis with score_id {score_id}." in text_of(result)
+    assert result.is_error and [part.type for part in result.content] == ["text"]
+    text = text_of(result)
+    assert text.startswith("Nothing is drawn: the annotation list is empty.")
+    assert f'render_analysis with score_id {score_id}, view "clean" and an empty annotation list' in text
+    assert f"draft_analysis with score_id {score_id}" in text
+    assert "no question is needed" in text and 'Question for the user: "Would you like a clean copy' in text
+    assert logged(capsys, "render_analysis")[-1]["error"] == "NothingToDraw" and charged(server, "render") == 0
+
+
+def test_marks_sent_with_the_clean_copy_are_not_dropped_silently(server, capsys):
+    score_id = score_id_of(call("read_pdf", ATTACHED))
+    result = call("render_analysis", {"score_id": score_id, "annotations": ONE_CHORD, "view": "clean"})
+    assert result.is_error and [part.type for part in result.content] == ["text"]
+    assert text_of(result).startswith("Nothing is drawn: a clean copy has no marks, and the annotation list has 1.")
+    assert logged(capsys, "render_analysis")[-1]["error"] == "MarksOnACleanCopy" and charged(server, "render") == 0
+
+
+def test_a_clean_copy_is_drawn_without_marks_and_without_a_word_of_analysis(server, monkeypatch, capsys):
+    score_id = score_id_of(call("read_pdf", ATTACHED))
+    drawings = []
+    monkeypatch.setattr(app.jobs, "render", lambda *args, **kwargs: drawings.append(render(*args, **kwargs)) or drawings[-1])
+    result = call("render_analysis", {"score_id": score_id, **CLEAN, "measure_range": "17-20"})
+    assert not result.is_error and [part.type for part in result.content] == ["image", "text"]
+    links = result.structured_content
+    assert sorted(links) == ["caption", "image_url", "midi_url", "musicxml_url", "page_url", "pdf_url", "shaded_bars"]
+    assert (links["caption"], links["shaded_bars"]) == ("Clean copy of bars 17\u201320", [18])
+    text = text_of(result)
+    assert "Clean copy, measures 17-20, shown in a card." in text and app.CLEAN_COPY in text
+    assert 'Note for the user: "The shaded bars (18) may have been misread, so check them against your own copy;' in text
+    for words in ("their analysis", "callout", "Bars without a chord mark", "Blank worksheet", "Analysis as text", "harmony labels", "view clean"):
+        assert words not in text
+    [drawing] = drawings
+    assert tint.FLAG_BAR in drawing.svgs[0] and 'class="page-key"' in drawing.svgs[-1]
+    line = logged(capsys, "render_analysis")[-1]
+    assert (line["outcome"], line["view"], line["annotations"], line["harmony"]) == ("ok", "clean", 0, 0)
+    assert "chords_missing" not in line or line["chords_missing"] is None
+    assert charged(server, "render") == 1
+    kept = server.get(f"files/{links['musicxml_url'].rsplit('/', 1)[1]}")
+    assert bars_and_notes(kept) == bars_and_notes(server.get(f"scores/{score_id}")) and b"<harmony" not in kept
+
+
+def kept_file(server, url):
+    return server.get(f"files/{url.rsplit('/', 1)[1]}")
+
+
+def is_shaded(picture):
+    return any(count > 200 and red > 240 and red - blue > 25
+               for count, (red, _, blue) in picture.convert("RGB").getcolors(picture.width * picture.height))
+
+
+def downloads(server, score_id, view="clean", annotations=CLEAN["annotations"], bars="all"):
+    drawn = call("render_analysis", {"score_id": score_id, "annotations": annotations, "view": view, "measure_range": bars})
+    links = drawn.structured_content
+    pdf = pypdfium2.PdfDocument(kept_file(server, links["pdf_url"]))
+    words = " ".join(" ".join(page.get_textpage().get_text_range() for page in pdf).split())
+    pictures = {name: Image.open(io.BytesIO(kept_file(server, links[name]))) for name in ("image_url", "page_url") if name in links}
+    return drawn, words, {"pdf": any(is_shaded(page.render(scale=1).to_pil()) for page in pdf)} | {
+        name: is_shaded(picture) for name, picture in pictures.items()}
+
+
+def test_the_downloads_of_a_clean_copy_name_the_doubtful_bar_at_the_foot_and_only_the_card_shades_it(server):
+    score_id = score_id_of(call("read_pdf", ATTACHED))
+    drawn, words, shaded = downloads(server, score_id)
+    assert shaded == {"image_url": True, "page_url": False, "pdf": False}
+    assert words.endswith("Bar 18 may have been misread; check it against your own copy.")
+    assert f"PNG: {drawn.structured_content['page_url']}\n" in text_of(drawn)
+    _, words, shaded = downloads(server, score_id, "all", ONE_CHORD)
+    assert shaded == {"image_url": True, "pdf": True} and "check it against the original" in words
+
+
+def test_a_long_list_of_doubtful_bars_is_written_out_in_full_at_the_foot(server):
+    score_id = score_id_of(call("read_pdf", ATTACHED))
+    server.put(app.shaded_key(score_id), json.dumps([1, 2, 3, 5, 7, 9, 10, 12, 14, 16, 18, 20, 22, 24]).encode())
+    _, words, shaded = downloads(server, score_id)
+    assert words.endswith("Bars 1 to 3, 5, 7, 9, 10, 12, 14, 16, 18, 20, 22 and 24 may have been misread; check them against your own copy.")
+    assert shaded == {"image_url": True, "page_url": False, "pdf": False}
+    _, words, _ = downloads(server, score_id, bars="4-8")
+    assert words.endswith("Bars 5 and 7 may have been misread; check them against your own copy.")
+
+
+def test_a_clean_copy_without_doubtful_bars_has_no_line_at_the_foot(server):
+    score_id = score_id_of(call("read_pdf", ATTACHED))
+    drawn, words, shaded = downloads(server, score_id, bars="1-8")
+    assert "misread" not in words and shaded == {"image_url": False, "pdf": False}
+    assert f"PNG: {drawn.structured_content['image_url']}\n" in text_of(drawn)
+
+
+def test_a_clean_copy_of_a_reading_says_what_may_be_missing_and_one_of_a_music_file_does_not(server):
+    missing = 'Note for the user: "The title, words, slurs and some signs of your score may be missing."'
+    score_id = score_id_of(call("read_pdf", ATTACHED))
+    server.put("scores/TYPED", READING)
+    assert missing in text_of(call("render_analysis", {"score_id": score_id, **CLEAN}))
+    assert "missing" not in text_of(call("render_analysis", {"score_id": "TYPED", **CLEAN}))
+    assert "may be missing" not in text_of(call("render_analysis", {"score_id": score_id, "annotations": ONE_CHORD}))
+
+
+FILES_ARE_THE_ORIGINAL = 'Note for the user: "The MusicXML and MIDI files hold your original score, not the piano version."'
+
+
+def test_a_piano_version_says_its_music_files_are_the_original_score(server):
+    server.put("scores/QUARTET", (DATA / "mozart-quartet-k155-reading.musicxml").read_bytes())
+    bars = {"score_id": "QUARTET", "measure_range": "1-4"}
+    piano = call("render_analysis", {**bars, "piano": True, **CLEAN})
+    assert FILES_ARE_THE_ORIGINAL in text_of(piano)
+    assert len(ET.fromstring(kept_file(server, piano.structured_content["musicxml_url"])).findall("part")) == 4
+    assert FILES_ARE_THE_ORIGINAL in text_of(call("render_analysis", {**bars, "piano": True, "annotations": ONE_CHORD}))
+    for other in (CLEAN, {"annotations": ONE_CHORD}):
+        assert "original score" not in text_of(call("render_analysis", {**bars, **other}))
+
+
+def test_the_sentence_on_the_music_files_comes_with_the_midi_link_when_the_musicxml_cannot_be_made(server, monkeypatch):
+    def fails(*_):
+        raise ValueError
+
+    monkeypatch.setattr(app.jobs, "export_musicxml", fails)
+    server.put("scores/TYPED", READING)
+    drawn = call("render_analysis", {"score_id": "TYPED", "measure_range": "1-4", "piano": True, **CLEAN})
+    assert not drawn.is_error and "midi_url" in drawn.structured_content and FILES_ARE_THE_ORIGINAL in text_of(drawn)
+
+
+def test_a_clean_piano_version_says_what_it_leaves_out_whatever_the_score_came_from(server):
+    leaves_out = 'Note for the user: "This piano version leaves out the title, slurs, pedal marks and some other signs of your score. It may also leave out some inner notes where two hands cannot reach them all. The words of a song stay only when the voice has most of the melody."'
+    server.put("scores/TYPED", (DATA / "triplet_mayer.musicxml").read_bytes())
+    for score_id in ("TYPED", score_id_of(call("read_pdf", ATTACHED))):
+        drawn = text_of(call("render_analysis", {"score_id": score_id, "piano": True, "measure_range": "1-4", **CLEAN}))
+        assert leaves_out in drawn and "may be missing" not in drawn
+        assert "leaves out" not in text_of(call("render_analysis", {"score_id": score_id, "measure_range": "1-4", **CLEAN}))
+        analysed = text_of(call("render_analysis", {"score_id": score_id, "piano": True, "measure_range": "1-4", "annotations": ONE_CHORD}))
+        assert "leaves out" not in analysed and "This piano version may leave out some inner notes" in analysed
+
+
+FILES_HOLD_MORE = "The downloaded files hold more bars than the card shows. Of those, "
+FILE_HOLDS_ALL = "The MusicXML file holds the whole score. "
+
+
+@pytest.mark.parametrize("marks, view, bars, why", [
+    ([{**ONE_CHORD["annotations"][0], "views": ["harmony"]}], "form", "1-8", "marks not shown in view \"form\": 1"),
+    (ONE_CHORD["annotations"], "all", "5-8", "marks outside bars 5-8: 1"),
+    ([{**ONE_CHORD["annotations"][0], "at": {"measure": 99, "beat": 1}}], "all", "all", "marks that do not fit the score: 1"),
+    ([ONE_CHORD["annotations"][0], {**ONE_CHORD["annotations"][0], "at": {"measure": 99, "beat": 1}},
+      {"type": "cadence", "at": {"measure": 12, "beat": 1}, "label": "HC"}], "form", "1-8",
+     "marks not shown in view \"form\": 1; marks outside bars 1-8: 1; marks that do not fit the score: 1"),
+    ([{"type": "phrase", "start": {"measure": 1, "beat": 1}, "end": {"measure": 1, "beat": 1}, "label": "A"}], "form", "1-4",
+     "marks that draw nothing, such as a phrase that ends where it begins: 1"),
+    ([{"type": "phrase", "start": {"measure": 2, "beat": 1}, "end": {"measure": 2, "beat": 1}, "label": "first theme"},
+      {"type": "phrase", "start": {"measure": 9, "beat": 1}, "end": {"measure": 12}, "label": "B"}], "all", "1-4",
+     "marks outside bars 1-4: 1; marks that draw nothing, such as a phrase that ends where it begins: 1"),
+])
+def test_an_analysis_none_of_whose_marks_would_be_on_the_page_is_not_drawn(server, capsys, marks, view, bars, why):
+    score_id = score_id_of(call("read_pdf", ATTACHED))
+    result = call("render_analysis", {"score_id": score_id, "annotations": {"annotations": marks}, "view": view, "measure_range": bars})
+    assert result.is_error and [part.type for part in result.content] == ["text"]
+    text = text_of(result)
+    assert text.startswith(f"Nothing is drawn: no mark on the list would be on the page ({why}).")
+    assert ("Measure 99 does not exist" in text) == ("do not fit" in why)
+    assert f'render_analysis with score_id {score_id}, view "clean" and an empty annotation list' in text
+    assert 'Question for the user: "Would you like a clean copy' in text
+    assert logged(capsys, "render_analysis")[-1]["error"] == "NoMarkOnThePage"
+
+
+def test_a_callout_alone_is_drawn(server):
+    score_id = score_id_of(call("read_pdf", ATTACHED))
+    marks = [{"type": "callout", "at": {"measure": 1, "beat": 1}, "number": 1}]
+    assert not call("render_analysis", {"score_id": score_id, "annotations": {"annotations": marks}, "measure_range": "1-4"}).is_error
+
+
+def with_doubtful_bars(server, bars):
+    server.put("scores/LONG", NOCTURNE)
+    server.put(app.shaded_key("LONG"), json.dumps(bars).encode())
+    return "LONG"
+
+
+def test_the_card_speaks_only_of_the_shaded_bars_it_shows_and_the_reply_and_the_pdf_of_all(server):
+    drawn, words, shaded = downloads(server, with_doubtful_bars(server, [2, 30, 31]))
+    assert drawn.structured_content["shaded_bars"] == [2] and shaded == {"image_url": True, "page_url": False, "pdf": False}
+    assert "Bars 2, 30 and 31 may have been misread; check them against your own copy." in words
+    assert 'Note for the user: "The shaded bars (2) may have been misread' in text_of(drawn)
+    assert f'Note for the user: "{FILES_HOLD_MORE}bars 30 and 31 may have been misread; check them against your own copy."' in text_of(drawn)
+    drawn, words, _ = downloads(server, with_doubtful_bars(server, [30]))
+    assert drawn.structured_content["shaded_bars"] == [] and "The shaded bars" not in text_of(drawn)
+    assert FILES_HOLD_MORE + "bar 30 may have been misread; check it against your own copy." in text_of(drawn)
+    assert "Bar 30 may have been misread; check it against your own copy." in words
+
+
+def test_an_analysis_calls_shaded_only_the_bars_shaded_on_the_pages_it_shows(server):
+    beyond = call("render_analysis", {"score_id": with_doubtful_bars(server, [30]), "annotations": ONE_CHORD})
+    assert beyond.structured_content["shaded_bars"] == [] and "The shaded bars" not in text_of(beyond)
+    assert FILES_HOLD_MORE + "bar 30 may have been misread; check it against your own copy." in text_of(beyond)
+    both = call("render_analysis", {"score_id": with_doubtful_bars(server, [2, 30]), "annotations": ONE_CHORD})
+    assert both.structured_content["shaded_bars"] == [2] and "The shaded bars (2) may have been misread, so their analysis" in text_of(both)
+    assert FILES_HOLD_MORE + "bar 30 may have been misread; check it against your own copy." in text_of(both)
+
+
+def test_an_excerpt_names_the_doubtful_bars_the_whole_score_file_holds_besides(server):
+    score_id = score_id_of(call("read_pdf", ATTACHED))
+    for arguments in (CLEAN, {"annotations": ONE_CHORD}):
+        drawn = call("render_analysis", {"score_id": score_id, "measure_range": "1-8", **arguments})
+        assert FILE_HOLDS_ALL + "Bar 18 may have been misread; check it against your own copy." in text_of(drawn)
+        assert drawn.structured_content["shaded_bars"] == [] and "The shaded bars" not in text_of(drawn)
+        assert bars_and_notes(kept_file(server, drawn.structured_content["musicxml_url"]))[18][0] == "18"
+    shows_them = text_of(call("render_analysis", {"score_id": score_id, **CLEAN, "measure_range": "17-20"}))
+    assert FILES_HOLD_MORE not in shows_them and FILE_HOLDS_ALL not in shows_them
+    server.put(app.partial_key(score_id), json.dumps({"caption": "", "warning": "Pages are missing."}).encode())
+    lacks_pages = text_of(call("render_analysis", {"score_id": score_id, "measure_range": "1-8", **CLEAN}))
+    assert FILES_HOLD_MORE + "bar 18" in lacks_pages and FILE_HOLDS_ALL not in lacks_pages
+
+
+def test_the_reading_card_speaks_only_of_the_shaded_bars_it_shows(server, monkeypatch):
+    mozart = gzip.decompress((DATA / "pdf_warnings/mozart_k545_scan_reading.musicxml.gz").read_bytes())
+    monkeypatch.setattr(app.pdf_reader, "read_pdf", lambda data: pdf_reader.PdfReading(mozart, 4, True, [], [{"setting": 0, "outcome": "done"}]))
+    for _ in range(2):
+        shown = call("read_pdf", ATTACHED).structured_content["shaded_bars"]
+        assert shown and shown == [bar for bar in asyncio.run(app.shaded_bars(score_id_of(call("read_pdf", ATTACHED)))) if bar <= shown[-1]]
+        assert shown[-1] < 60
+
+
+def test_a_pdf_made_without_the_pdf_tools_follows_the_normal_one(server, monkeypatch):
+    score_id = score_id_of(call("read_pdf", ATTACHED))
+    normal = call("render_analysis", {"score_id": score_id, **CLEAN}).structured_content["pdf_url"]
+    monkeypatch.setitem(sys.modules, "cairosvg", None)
+    plain = call("render_analysis", {"score_id": score_id, **CLEAN}).structured_content["pdf_url"]
+    normal, plain = (pypdfium2.PdfDocument(kept_file(server, url)) for url in (normal, plain))
+    assert len(normal) == len(plain) and [page.get_size() for page in plain] == [pytest.approx((612, 792), abs=1)] * len(plain)
+    assert "misread" in normal[len(normal) - 1].get_textpage().get_text_range() and not plain[0].get_textpage().get_text_range()
+    for pages in zip(normal, plain):
+        one, other = (ImageOps.invert(page.render(scale=1).to_pil().convert("L")).point(lambda ink: 255 * (ink > 60)).getbbox() for page in pages)
+        assert other == pytest.approx(one, abs=3)
+    assert not any(is_shaded(page.render(scale=1).to_pil()) for page in plain)
+
+
+@pytest.mark.parametrize("arguments, name", [(CLEAN, "clean-copy"), ({"annotations": ONE_CHORD}, "analysis")])
+def test_the_files_of_a_clean_copy_are_named_after_it(server, arguments, name):
+    from starlette.requests import Request
+
+    score_id = score_id_of(call("read_pdf", ATTACHED))
+    links = call("render_analysis", {"score_id": score_id, **arguments}).structured_content
+    for key, ending in (("image_url", "png"), ("page_url", "png"), ("pdf_url", "pdf"), ("musicxml_url", "musicxml"), ("midi_url", "mid")):
+        if key in links:
+            request = Request({"type": "http", "method": "GET", "path_params": {"name": links[key].rsplit("/", 1)[1]}, "headers": []})
+            assert anyio.run(app.files, request).headers["content-disposition"].endswith(f'filename="{name}.{ending}"')
+
+
+def test_a_stored_reading_of_unknown_kind_gets_the_sentence_of_a_quick_reading(server):
+    server.put("scores/OLD", READING)
+    server.put(app.shaded_key("OLD"), b"[18]")
+    assert app.MAY_BE_MISSING in text_of(call("render_analysis", {"score_id": "OLD", **CLEAN}))
 
 
 def test_marks_that_fit_are_drawn_and_the_rest_are_listed(server):
@@ -149,7 +407,7 @@ def test_a_failed_correction_shows_the_bars_as_they_are_now(server):
     score_id = score_id_of(call("read_pdf", ATTACHED))
     result = call("correct_bars", {"score_id": score_id, "replacement_bars": "N1 div=24 ts=2/2 ks=1\nm3 len=96\n1.1: 24 C4\n"})
     assert result.is_error
-    assert "The score's current notes for measures 3-3" in text_of(result)
+    assert "The score's current notes for measures 3, in" in text_of(result)
     assert "\nm3 len=" in text_of(result)
 
 
@@ -293,7 +551,7 @@ def test_a_long_pdf_reads_its_first_pages_and_says_which(server, monkeypatch):
     monkeypatch.setattr(app.pdf_reader, "read_pdf", read)
     result = call("read_pdf", ATTACHED)
     assert pages_read == [pdf_reader.READ_PAGES]
-    assert f"Only pages 1-{pdf_reader.READ_PAGES} of the 27 were read" in text_of(result)
+    assert f"Pages {pdf_reader.READ_PAGES + 1}-27 were not read, to keep the wait short" in text_of(result)
     assert charged(server, "pdf_page") == pdf_reader.READ_PAGES
 
 
@@ -311,7 +569,7 @@ def test_title_pages_are_left_out_of_the_reading_and_the_count(server, monkeypat
     monkeypatch.setattr(app.pdf_reader, "read_pdf", read)
     result = call("read_pdf", ATTACHED)
     assert pages_read == [2]
-    assert "Only pages 3-4 of the 4 were read: pages 1-2 have no music." in text_of(result)
+    assert "Pages 1-2 have no music." in text_of(result) and "were read" not in text_of(result)
     assert charged(server, "pdf_page") == 2
 
 
@@ -336,6 +594,14 @@ def test_an_unknown_view_is_refused_before_it_is_charged(server):
     assert charged(server, "render") == 0
 
 
+def test_the_log_tells_an_unknown_view_from_an_empty_list(server, capsys):
+    score_id = score_id_of(call("read_pdf", ATTACHED))
+    mark = {"type": "harmony", "at": {"measure": 1, "beat": 1}, "label": "i", "key": "e"}
+    call("render_analysis", {"score_id": score_id, "annotations": {"annotations": [mark]}, "view": "full"})
+    call("render_analysis", {"score_id": score_id, "annotations": {"annotations": []}})
+    assert [line["error"] for line in logged(capsys, "render_analysis")] == ["UnknownView", "NothingToDraw"]
+
+
 def test_a_view_in_other_case_and_a_range_with_a_long_dash_are_drawn(server):
     score_id = score_id_of(call("read_pdf", ATTACHED))
     marks = [{"type": "harmony", "at": {"measure": 1, "beat": 1}, "label": "i", "key": "e"}]
@@ -357,7 +623,7 @@ def test_a_whole_score_draft_gives_its_instructions_before_the_method_and_the_no
     assert "do not stop to ask which bars" in text
 
 
-def test_the_worksheet_is_made_when_first_opened_and_the_other_downloads_with_the_drawing(server):
+def test_the_worksheet_and_the_midi_are_made_when_first_opened_and_the_analysis_as_text_with_the_drawing(server):
     from starlette.requests import Request
 
     score_id = score_id_of(call("read_pdf", ATTACHED))
@@ -365,8 +631,7 @@ def test_the_worksheet_is_made_when_first_opened_and_the_other_downloads_with_th
     result = call("render_analysis", {"score_id": score_id, "annotations": {"annotations": marks}, "measure_range": "1-4"})
     links = result.structured_content
     names = {key: links[key].rsplit("/", 1)[1] for key in ("worksheet_url", "midi_url", "romantext_url")}
-    assert server.get(f"files/{names['worksheet_url']}") is None
-    assert server.get(f"files/{names['midi_url']}").startswith(b"MThd")
+    assert server.get(f"files/{names['worksheet_url']}") is None and server.get(f"files/{names['midi_url']}") is None
     assert server.get(f"files/{names['romantext_url']}").startswith(b"Time Signature")
     server.delete(f"scores/{score_id}")
 
@@ -377,6 +642,9 @@ def test_the_worksheet_is_made_when_first_opened_and_the_other_downloads_with_th
     response = opened(names["worksheet_url"])
     assert response.status_code == 200 and response.body.startswith(b"%PDF")
     assert server.get(f"files/{names['worksheet_url']}") == response.body
+    played = opened(names["midi_url"])
+    assert played.status_code == 200 and played.body.startswith(b"MThd") and server.get(f"files/{names['midi_url']}") == played.body
+    assert opened("never-drawn.mid").status_code == 404
 
 
 def drawn_with_keys(first: str, second: str, style: str):
@@ -406,19 +674,15 @@ def test_a_key_that_cannot_be_read_is_drawn_and_said_and_gets_no_text_download(s
     assert "output check failed: every key in the analysis can be read (pages 1)" in caplog.messages
 
 
-@pytest.mark.parametrize("name, plan", [
-    ("chopin_nocturne_op9_no2.mxl", 'the whole piece included (measure_range "all"), as one PDF'),
-    ("piano/dvorak-9-2.mxl", "render_analysis draws at most 80 bars of it at a time"),
-])
-def test_the_draft_says_whether_the_whole_score_can_be_drawn_in_one_call(server, name, plan):
-    text = app.make_draft((DATA / name).read_bytes(), "PLAN", None)
-    assert plan in text[:1000]
+@pytest.mark.parametrize("name, bars", [("chopin_nocturne_op9_no2.mxl", None), ("piano/dvorak-9-2.mxl", ("1", "127"))])
+def test_the_draft_says_that_the_whole_score_is_drawn_in_one_call(server, name, bars):
+    text = app.draft_text(app.jobs.draft((DATA / name).read_bytes(), "PLAN", bars))
+    assert 'the whole piece included (measure_range "all"), as one PDF' in text[:1000]
 
 
 def test_the_draft_ends_with_the_call_that_draws_the_page(server):
-    text = app.make_draft((DATA / "chopin_nocturne_op9_no2.mxl").read_bytes(), "ENDS1", None)
-    assert text.endswith("The analysis of the bars the user asked for is drawn with render_analysis and score_id ENDS1, "
-                         "as described above; the drawn page is the result the user sees.")
+    text = app.draft_text(app.jobs.draft((DATA / "chopin_nocturne_op9_no2.mxl").read_bytes(), "ENDS1", None))
+    assert text.endswith(app.QUESTION_OR_ANALYSIS.format(score_id="ENDS1")) and text.count("without asking first") == 1
 
 
 def test_an_ordinary_score_gets_the_notes_table_and_no_mention_of_a_draft(server):
@@ -447,7 +711,7 @@ def test_one_chatgpt_account_gets_its_own_daily_limit_of_new_scores(server, monk
 
     monkeypatch.setattr(app, "download", nocturne)
     refused = call("draft_analysis", {"score_file": ATTACHED["pdf_file"]})
-    assert refused.is_error and app.PERSON_LIMIT_MESSAGE in text_of(refused)
+    assert refused.is_error and app.with_reset(app.PERSON_LIMIT_MESSAGE) in text_of(refused)
     assert charged(server, "score") == 1
     assert charged(server, "draft") == 0
 
@@ -461,12 +725,12 @@ def test_every_draft_and_correction_counts_towards_one_shared_daily_number(serve
     monkeypatch.setitem(app.DAILY_LIMITS, "draft", 3)
     drafts = call("draft_analysis", {"score_id": score_id, "measure_range": "1-2"})
     corrections = call("correct_bars", {"score_id": score_id, "replacement_bars": "N1 div=24 ts=2/2 ks=1\nm3 len=96\n1.1: 24 C4\n"})
-    assert drafts.is_error and app.LIMIT_MESSAGE in text_of(drafts)
-    assert corrections.is_error and app.LIMIT_MESSAGE in text_of(corrections)
+    assert drafts.is_error and app.with_reset(app.LIMIT_MESSAGE) in text_of(drafts)
+    assert corrections.is_error and app.with_reset(app.LIMIT_MESSAGE) in text_of(corrections)
     assert charged(server, "draft") == 3
 
 
-def test_a_crash_while_reading_a_pdf_gives_back_the_score_and_keeps_the_pages_and_an_unreadable_pdf_keeps_both(server, monkeypatch):
+def test_a_pdf_from_which_nothing_was_read_gives_back_the_score_and_keeps_the_pages(server, monkeypatch):
     person = "0123456789abcdef"
     monkeypatch.setattr(app, "caller", lambda: person)
 
@@ -487,7 +751,7 @@ def test_a_crash_while_reading_a_pdf_gives_back_the_score_and_keeps_the_pages_an
     assert "No music was found" in text_of(call("read_pdf", ATTACHED))
     after_unreadable = charged(server, "score"), counted_for(server, person), charged(server, "pdf_page")
     assert after_crash[:2] == (0, 0) and after_crash[2] > 0
-    assert after_unreadable[:2] == (1, 1) and after_unreadable[2] > after_crash[2]
+    assert after_unreadable[:2] == (0, 0) and after_unreadable[2] > after_crash[2]
 
 
 def test_a_pdf_past_a_limit_is_refused_before_its_pages_are_looked_at_and_one_without_music_is_not_charged(server, monkeypatch):
@@ -499,10 +763,10 @@ def test_a_pdf_past_a_limit_is_refused_before_its_pages_are_looked_at_and_one_wi
 
     monkeypatch.setattr(app.pdf_reader, "pages_to_read", looked_at)
     monkeypatch.setitem(app.DAILY_LIMITS, "pdf_page", 0)
-    assert app.LIMIT_MESSAGE in text_of(call("read_pdf", ATTACHED))
+    assert app.new_score_refused("pages") + app.KEPT_UNTIL_THEN == text_of(call("read_pdf", ATTACHED))
     monkeypatch.setitem(app.DAILY_LIMITS, "pdf_page", 75)
     monkeypatch.setattr(app, "PERSON_SCORE_LIMIT", 0)
-    assert app.PERSON_LIMIT_MESSAGE in text_of(call("read_pdf", ATTACHED))
+    assert app.with_reset(app.PERSON_LIMIT_MESSAGE) in text_of(call("read_pdf", ATTACHED))
     monkeypatch.setattr(app, "PERSON_SCORE_LIMIT", 5)
 
     def no_music(data):
@@ -539,6 +803,87 @@ def test_a_score_sent_again_by_the_same_account_even_as_a_rewritten_file_keeps_i
     other = call("draft_analysis", {"score_file": ATTACHED["pdf_file"], "measure_range": "1-2"})
     assert score_id_of(other) != score_id_of(first)
     assert charged(server, "score") == 2
+
+
+def test_unreadable_files_count_again_after_the_free_ones_of_the_day_and_crashes_never_do(server, monkeypatch):
+    person, sent = "0123456789abcdef", []
+    monkeypatch.setattr(app, "caller", lambda: person)
+
+    async def another_pdf(url):
+        sent.append(url)
+        return (DATA / "chopin-28-4-mutopia.pdf").read_bytes() + b"\n%" + str(len(sent)).encode()
+
+    def send():
+        call("read_pdf", {"pdf_file": {"download_url": "https://example.com/score.pdf", "file_id": f"file-{len(sent)}"}})
+
+    def fails_with(error):
+        def read(data):
+            raise error
+
+        monkeypatch.setattr(app.pdf_reader, "read_pdf", read)
+
+    monkeypatch.setattr(app, "download", another_pdf)
+    fails_with(pdf_reader.ReadError("No music was found on the page"))
+    for _ in range(app.FREE_UNREAD_FILES):
+        send()
+    assert (charged(server, "score"), counted_for(server, person)) == (0, 0)
+    send()
+    assert (charged(server, "score"), counted_for(server, person)) == (1, 1)
+    fails_with(RuntimeError("injected"))
+    send()
+    assert len(sent) == app.FREE_UNREAD_FILES + 2 and (charged(server, "score"), counted_for(server, person)) == (1, 1)
+
+
+class ReadByTwoAtOnce(app.LocalStore):
+    def __init__(self, folder, key):
+        super().__init__(folder)
+        self.key, self.first_two, self.both = key, iter(range(2)), threading.Barrier(2)
+
+    def get(self, key):
+        return self.when_both_have_read(key, super().get(key))
+
+    def get_versioned(self, key):
+        return self.when_both_have_read(key, super().get_versioned(key))
+
+    def when_both_have_read(self, key, found):
+        if key == self.key and next(self.first_two, None) is not None:
+            self.both.wait(10)
+        return found
+
+
+def test_two_calls_for_one_file_that_end_together_give_its_score_back_once(server, monkeypatch, tmp_path):
+    person = "0123456789abcdef"
+    monkeypatch.setattr(app, "store", ReadByTwoAtOnce(tmp_path, app.paid_key("PDF1")))
+
+    async def both():
+        for _ in range(2):
+            assert await app.take_score(person, "claude") is None
+        await app.keep_paid("PDF1", person)
+        await asyncio.gather(*(app.give_back_paid("PDF1", "claude", app.give_back_score) for _ in range(2)))
+
+    asyncio.run(both())
+    assert (charged(server, "score"), counted_for(server, person)) == (1, 1)
+
+
+def test_a_pdf_sent_again_after_a_new_reader_version_is_read_again_and_not_charged_again(server, monkeypatch):
+    person = "0123456789abcdef"
+    monkeypatch.setattr(app, "caller", lambda: person)
+    assert not call("read_pdf", ATTACHED).is_error
+    pages = charged(server, "pdf_page")
+    monkeypatch.setattr(app, "reader_version", lambda homr: "the-next-version")
+    assert not call("read_pdf", ATTACHED).is_error
+    assert (charged(server, "score"), counted_for(server, person)) == (1, 1) and charged(server, "pdf_page") == 2 * pages
+
+
+@pytest.mark.parametrize("now, said", [("2026-12-20T03:11", "about 21 hours"), ("2026-12-20T22:30", "about 2 hours"), ("2026-12-20T23:20", "less than an hour")])
+def test_a_limit_says_how_long_until_it_resets(monkeypatch, now, said):
+    class Clock(datetime):
+        @classmethod
+        def now(cls, zone=None):
+            return cls.fromisoformat(f"{now}+00:00")
+
+    monkeypatch.setattr(app, "datetime", Clock)
+    assert f"it resets in {said}" in app.with_reset(app.PERSON_LIMIT_MESSAGE)
 
 
 def test_a_numeral_on_a_beat_the_bar_lacks_is_asked_about_and_the_answer_is_not_charged_again(server, monkeypatch):
@@ -610,7 +955,7 @@ def test_a_crash_while_drawing_offers_a_report_and_is_logged_as_ours(server, mon
     def crash(*args, **kwargs):
         raise RuntimeError("injected")
 
-    monkeypatch.setattr(app, "draw", crash)
+    monkeypatch.setattr(app.jobs, "draw", crash)
     capsys.readouterr()
     result = call("render_analysis", {"score_id": score_id, "annotations": {"annotations": [{"type": "harmony", "at": {"measure": 1, "beat": 1}, "label": "I", "key": "C"}]}})
     assert not result.is_error and f"reference {report_of(result)['reference']}" in text_of(result)
@@ -625,7 +970,7 @@ def test_a_crash_in_a_tool_with_no_card_stays_an_error(server, monkeypatch, caps
     def crash(*args, **kwargs):
         raise RuntimeError("injected")
 
-    monkeypatch.setattr(app, "make_draft", crash)
+    monkeypatch.setattr(app.jobs, "draft", crash)
     capsys.readouterr()
     result = call("draft_analysis", {"score_id": score_id})
     assert result.is_error and report_of(result) is None and "support@sheetmusicanalysis.com" in text_of(result)
@@ -636,7 +981,7 @@ def test_limits_and_mistakes_the_model_can_fix_offer_no_report(server, monkeypat
     assert report_of(call("render_analysis", {"score_id": "NOSUCHSCORE", "annotations": {"annotations": []}})) is None
     monkeypatch.setitem(app.DAILY_LIMITS, "pdf_page", 0)
     limited = call("read_pdf", ATTACHED)
-    assert limited.is_error and app.LIMIT_MESSAGE in text_of(limited) and report_of(limited) is None
+    assert limited.is_error and text_of(limited) == app.new_score_refused("pages") and report_of(limited) is None
 
 
 def test_only_the_tools_that_store_nothing_are_announced_as_read_only():
@@ -705,8 +1050,11 @@ def test_a_tap_on_the_analyse_button_is_logged_without_the_score(server, capsys)
 
 
 def shaded_pixels(result):
-    page = Image.open(io.BytesIO(base64.b64decode(result.content[0].data))).convert("RGB")
-    return sum(count for count, colour in page.getcolors(1 << 24)
+    return shade_count(Image.open(io.BytesIO(base64.b64decode(result.content[0].data))))
+
+
+def shade_count(page):
+    return sum(count for count, colour in page.convert("RGB").getcolors(1 << 24)
                if all(abs(a - b) <= 2 for a, b in zip(colour, SHADE)))
 
 
@@ -737,6 +1085,14 @@ def test_bars_shaded_in_the_reading_stay_shaded_on_the_analysis(server):
     assert elsewhere.structured_content["shaded_bars"] == [] and elsewhere.structured_content["caption"] == "Analysis of bars 1–4"
 
 
+def test_the_readings_pdf_shades_the_bars_the_card_shades_and_says_why(server):
+    reading = call("read_pdf", ATTACHED)
+    printed = pypdfium2.PdfDocument(server.get("files/" + reading.structured_content["pdf_url"].rsplit("/", 1)[1]))
+    assert reading.structured_content["shaded_bars"]
+    assert sum(shade_count(page.render(scale=2).to_pil()) for page in printed) > 1000
+    assert "may be misread from the PDF" in printed[len(printed) - 1].get_textpage().get_text_range()
+
+
 def test_a_musicxml_score_is_never_shaded(server):
     server.put("scores/NOCTURNE", NOCTURNE)
     marks = [{"type": "harmony", "at": {"measure": 1, "beat": 1}, "label": "I", "key": "Eb"}]
@@ -760,4 +1116,19 @@ def test_a_page_the_reader_skipped_after_title_pages_is_named_by_its_page_in_the
 
     monkeypatch.setattr(app, "download", download)
     monkeypatch.setattr(app.pdf_reader, "read_pdf", lambda data: pdf_reader.PdfReading(READING, 2, True, [2], []))
-    assert "Page 4 could not be read, so that music is missing." in text_of(call("read_pdf", ATTACHED))
+    said = text_of(call("read_pdf", ATTACHED))
+    assert "Page 4 could not be read, so that music is missing." in said
+    assert "Pages 1-2 have no music." in said and "keep the wait short" not in said
+
+
+def test_a_page_there_was_no_time_for_is_not_called_unreadable_and_can_be_sent_alone(server, monkeypatch):
+    async def download(url):
+        return (DATA / "mozart-sonatas-peters-title-pages-scan.pdf").read_bytes()
+
+    passes = [{"reader": "homr", "page": 1, "outcome": "done"}, {"reader": "homr", "page": 2, "outcome": "timeout"}]
+    monkeypatch.setattr(app, "download", download)
+    monkeypatch.setattr(app.pdf_reader, "read_pdf", lambda data: pdf_reader.PdfReading(READING, 2, True, [2], passes))
+    said = text_of(call("read_pdf", ATTACHED))
+    assert ("I had no time left for page 4, so that music is missing; send that page as a separate PDF and I will read it; "
+            "it becomes a score of its own, not joined to this one.") in said
+    assert "could not be read" not in said

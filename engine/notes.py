@@ -5,8 +5,8 @@ from dataclasses import dataclass, field
 from fractions import Fraction
 
 from engine.errors import UserError
-from engine.score import (PITCH, POSITION_DENOMINATOR, TEMPO_RANGE, Event, Mark, Measure, ScoreIndex, beat_length, parse_meter,
-                          playable_tempo)
+from engine.score import PITCH, POSITION_DENOMINATOR, Event, Mark, Measure, ScoreIndex, beat_length, parse_meter
+from kit.note_rules import NOT_TEXT, long_entry, not_a_tempo, playable_tempo
 
 VERSION = "N1"
 MARK = re.compile(
@@ -23,7 +23,7 @@ CLEFS = {name + mark: (sign, line, octave) for name, (sign, line) in {"G": ("G",
 CLEF = re.compile(r"clef=(" + "|".join(re.escape(name) for name in CLEFS) + ")")
 WORDS_LABEL = re.compile(r"\d+\.\d+w")
 CHORD_ENTRY = re.compile(r"(?P<symbol>[^@\s]+)@(?P<at>\d+)")
-MARKED = re.compile(r"(?P<opened>\(*)(?P<sounding>.+?)(?P<signs>[.>]*)(?P<closed>\)*)")
+MARKED = re.compile(r"(?P<opened>\(*)(?P<sounding>.+?)(?P<signs>(?:[.>]|tr|fm)*)(?P<closed>\)*)")
 METER = re.compile(r"(?:[1-9]\d*/[1-9]\d*)?")
 KEY = re.compile(r"0|[1-7][sf]")
 BAR_NAME = re.compile(r"\d+[a-zA-Z]*")
@@ -31,7 +31,9 @@ VOICE_LABEL = re.compile(r"\d+\.\d+")
 
 
 class NotesError(UserError):
-    pass
+    def __init__(self, message: str, kind: str = "notation"):
+        super().__init__(message)
+        self.kind = kind
 
 
 def not_a_pitch(bar: str, written: str) -> str:
@@ -53,9 +55,9 @@ def voice_label(label: str) -> tuple[int, int] | None:
 
 def _check_signatures(meter: str, key: str) -> None:
     if not METER.fullmatch(meter):
-        raise NotesError(f"A time signature looks like ts=3/4, not ts={meter}")
+        raise NotesError(f"A time signature looks like ts=3/4, not ts={meter}", "meter")
     if not KEY.fullmatch(key):
-        raise NotesError(f"A key signature looks like ks=0, ks=2s or ks=3f, not ks={key}")
+        raise NotesError(f"A key signature looks like ks=0, ks=2s or ks=3f, not ks={key}", "key")
 
 
 @dataclass
@@ -72,15 +74,18 @@ class Token:
     slurs_closed: int = 0
     staccato: bool = False
     accent: bool = False
+    trill: bool = False
+    pause: bool = False
 
 
 def token(text: str) -> Token:
     parts = MARKED.fullmatch(text)
-    return Token(parts["sounding"], len(parts["opened"]), len(parts["closed"]), "." in parts["signs"], ">" in parts["signs"])
+    return Token(parts["sounding"], len(parts["opened"]), len(parts["closed"]), "." in parts["signs"], ">" in parts["signs"],
+                 "tr" in parts["signs"], "fm" in parts["signs"])
 
 
-def encode(index: ScoreIndex, first: int | None = None, last: int | None = None, *, include_pickup: bool = True) -> str:
-    measures = index.select(first, last, include_pickup=include_pickup)
+def encode(index: ScoreIndex, first: int | None = None, last: int | None = None, *, include_pickup: bool = True, only: set[int] | None = None) -> str:
+    measures = [bar for bar in index.select(first, last, include_pickup=include_pickup) if only is None or bar.number in only]
     div = index.ppq
     meter, key = index.meter, index.key_signature or "0"
     lines = [f"{VERSION} div={div} ts={meter} ks={key}" + (" orn=upper" if index.ornaments_from_above else "")]
@@ -94,7 +99,7 @@ def encode(index: ScoreIndex, first: int | None = None, last: int | None = None,
             header += f" ks={key}"
         lines.append(header)
         if measure.marks:
-            lines.append("x: " + " ".join(_mark(mark) for mark in measure.marks))
+            lines.append("x: " + " ".join(written_mark(mark) for mark in measure.marks))
         voices: dict[tuple[int, int], list[Event]] = {}
         for event in measure.events:
             if event.pitch:
@@ -108,7 +113,7 @@ def _quarters(value: Fraction) -> str:
     return f"{float(value):.3f}".rstrip("0").rstrip(".")
 
 
-def _mark(mark: Mark) -> str:
+def written_mark(mark: Mark) -> str:
     at = _quarters(mark.offset)
     if mark.kind == "pedal":
         return f"P{mark.value[0]}@{at}"
@@ -132,8 +137,7 @@ def _read_marks(tokens: list[str], measure: Measure) -> None:
             measure.marks.append(Mark("pedal", at, "down" if found["pedal"] == "Pd" else "up"))
         elif found["tempo"]:
             if not found["tempo"].isalpha() and not playable_tempo(found["tempo"]):
-                raise NotesError(f"Bar {measure.name}: {token!r} is not a speed that can be played. A tempo is written in "
-                                 f"quarter notes per minute, {TEMPO_RANGE}, such as q=96@0.")
+                raise NotesError(not_a_tempo(measure.name, token))
             measure.marks.append(Mark("tempo", at, found["tempo"]))
         elif found["hairpin"]:
             measure.marks.append(Mark("hairpin", at, found["hairpin"], Fraction(found["length"]).limit_denominator(POSITION_DENOMINATOR)))
@@ -186,18 +190,26 @@ def _voice(events: list[Event], div: int) -> str:
     return " ".join(tokens)
 
 
+def require_plain_text(text: str) -> None:
+    if NOT_TEXT.search(text):
+        raise NotesError("The note list holds a control character; write only plain text")
+
+
 def decode(text: str) -> ScoreIndex:
     if len(text) > MAX_CHARS:
         raise NotesError("The note list is too long")
+    require_plain_text(text)
+    if found := long_entry(text):
+        raise NotesError(found)
     numbered = [(number, line.strip()) for number, line in enumerate(text.splitlines(), 1) if line.strip()]
     lines = [line for _, line in numbered]
-    if not lines or not lines[0].startswith(VERSION + " "):
+    settings = dict(part.partition("=")[::2] for part in lines[0].split()[1:]) if lines else {}
+    if not lines or not lines[0].startswith(VERSION + " ") or not {"div", "ts"} <= settings.keys():
         raise NotesError(f'The note list must start with a "{VERSION} div=… ts=… ks=…" line')
     try:
-        settings = dict(part.split("=", 1) for part in lines[0].split()[1:])
+        if not re.fullmatch("0*[1-9][0-9]*", settings["div"]):
+            raise NotesError(f"div= is the number of units in a quarter note, so it must be at least 1, not {settings['div']}")
         div, meter, key = int(settings["div"]), settings["ts"], settings.get("ks", "0")
-        if div < 1:
-            raise NotesError(f"div= is the number of units in a quarter note, so it must be at least 1, not {div}")
         _check_signatures(meter, key)
         measures: list[Measure] = []
         current_meter, current_key = meter, key
@@ -209,6 +221,8 @@ def decode(text: str) -> ScoreIndex:
                 fields = dict(part.split("=", 1) for part in parts[1:])
                 if "len" not in fields:
                     raise NotesError(f"Line {number}: bar line '{parts[0]}' needs len=…, e.g. '{parts[0]} len=96'")
+                if not re.fullmatch("[0-9]+", fields["len"]):
+                    raise NotesError(f"Line {number}: a bar line looks like 'm3 len=96', not {line!r}")
                 current_meter = fields.get("ts", current_meter)
                 current_key = fields.get("ks", current_key)
                 _check_signatures(current_meter, current_key)
@@ -282,7 +296,7 @@ def _read_voice(tokens: list[str], measure: Measure, staff: int, layer: int, div
             tied = name.endswith("~")
             pitch = name.rstrip("~")
             if not PITCH.fullmatch(pitch):
-                raise NotesError(not_a_pitch(measure.name, written))
+                raise NotesError(not_a_pitch(measure.name, written), "pitch")
             identity = f"{measure.id}-{staff}.{layer}-{len(measure.events)}"
             measure.events.append(
                 Event(identity, measure.number, staff, cursor, Fraction(0) if grace else duration, pitch, grace, layer, tied,

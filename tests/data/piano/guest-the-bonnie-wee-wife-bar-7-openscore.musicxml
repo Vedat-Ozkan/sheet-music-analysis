@@ -1,0 +1,402 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">
+<score-partwise version="4.0">
+<work>
+<work-title>The Bonnie Wee Wife</work-title>
+</work>
+<identification>
+<creator type="arranger">Transcribed from IMSLP #661154. Source: https://imslp.org/wiki/Special:ReverseLookup/661154</creator>
+<creator type="composer">Jane Mary Guest [aka Jenny Guest; Jane Mary Miles; Mrs Miles]</creator>
+<creator type="lyricist">Robert Burns</creator>
+<rights>OpenScore (CC0)</rights>
+<encoding>
+<software>MuseScore 4.5.2</software>
+<encoding-date>2025-09-03</encoding-date>
+<supports element="accidental" type="yes" />
+<supports element="beam" type="yes" />
+<supports element="print" attribute="new-page" type="no" />
+<supports element="print" attribute="new-system" type="no" />
+<supports element="stem" type="yes" />
+</encoding>
+<source>http://musescore.com/user/27638568/scores/6621051</source>
+</identification>
+<part-list>
+<score-part id="P1">
+<part-name>Voice (cutaway)</part-name>
+<score-instrument id="P1-I1">
+<instrument-name>Voice</instrument-name>
+<instrument-sound>voice.vocals</instrument-sound>
+</score-instrument>
+<midi-device id="P1-I1" port="1" />
+<midi-instrument id="P1-I1">
+<midi-channel>3</midi-channel>
+<midi-program>53</midi-program>
+<volume>78.7402</volume>
+<pan>0</pan>
+</midi-instrument>
+</score-part>
+<score-part id="P2">
+<part-name>Voice</part-name>
+<score-instrument id="P2-I1">
+<instrument-name>Voice</instrument-name>
+<instrument-sound>voice.vocals</instrument-sound>
+</score-instrument>
+<midi-device id="P2-I1" port="1" />
+<midi-instrument id="P2-I1">
+<midi-channel>1</midi-channel>
+<midi-program>69</midi-program>
+<volume>78.7402</volume>
+<pan>-30</pan>
+</midi-instrument>
+</score-part>
+<score-part id="P3">
+<part-name>Piano</part-name>
+<score-instrument id="P3-I1">
+<instrument-name>Piano</instrument-name>
+<instrument-sound>keyboard.piano</instrument-sound>
+</score-instrument>
+<midi-device id="P3-I1" port="1" />
+<midi-instrument id="P3-I1">
+<midi-channel>2</midi-channel>
+<midi-program>1</midi-program>
+<volume>78.7402</volume>
+<pan>23</pan>
+</midi-instrument>
+</score-part>
+</part-list>
+<part id="P1">
+<measure number="7">
+<attributes><divisions>8</divisions>
+<key>
+<fifths>-2</fifths>
+</key>
+<time symbol="common">
+<beats>4</beats>
+<beat-type>4</beat-type>
+</time>
+<clef>
+<sign>G</sign>
+<line>2</line>
+</clef>
+<staff-details>
+<staff-lines>5</staff-lines>
+<staff-size>70</staff-size>
+</staff-details>
+</attributes><note>
+<rest measure="yes" />
+<duration>32</duration>
+<voice>1</voice>
+</note>
+</measure>
+</part>
+<part id="P2">
+<measure number="7">
+<attributes><divisions>8</divisions>
+<key>
+<fifths>-2</fifths>
+</key>
+<time symbol="common">
+<beats>4</beats>
+<beat-type>4</beat-type>
+</time>
+<clef>
+<sign>G</sign>
+<line>2</line>
+</clef>
+</attributes><note>
+<rest measure="yes" />
+<duration>32</duration>
+<voice>1</voice>
+</note>
+</measure>
+</part>
+<part id="P3">
+<measure number="7">
+<attributes><divisions>8</divisions>
+<key>
+<fifths>-2</fifths>
+</key>
+<time symbol="common">
+<beats>4</beats>
+<beat-type>4</beat-type>
+</time>
+<staves>2</staves>
+<clef number="1">
+<sign>G</sign>
+<line>2</line>
+</clef>
+<clef number="2">
+<sign>F</sign>
+<line>4</line>
+</clef>
+</attributes><note>
+<pitch>
+<step>E</step>
+<alter>-1</alter>
+<octave>4</octave>
+</pitch>
+<duration>2</duration>
+<voice>1</voice>
+<type>16th</type>
+<stem>up</stem>
+<staff>1</staff>
+<beam number="1">begin</beam>
+<beam number="2">forward hook</beam>
+</note>
+<note>
+<chord />
+<pitch>
+<step>C</step>
+<octave>5</octave>
+</pitch>
+<duration>2</duration>
+<voice>1</voice>
+<type>16th</type>
+<stem>up</stem>
+<staff>1</staff>
+</note>
+<note>
+<pitch>
+<step>G</step>
+<octave>4</octave>
+</pitch>
+<duration>6</duration>
+<voice>1</voice>
+<type>eighth</type>
+<dot />
+<stem>up</stem>
+<staff>1</staff>
+<beam number="1">end</beam>
+</note>
+<note>
+<pitch>
+<step>E</step>
+<alter>-1</alter>
+<octave>4</octave>
+</pitch>
+<duration>2</duration>
+<voice>1</voice>
+<type>16th</type>
+<stem>up</stem>
+<staff>1</staff>
+<beam number="1">begin</beam>
+<beam number="2">forward hook</beam>
+</note>
+<note>
+<chord />
+<pitch>
+<step>A</step>
+<octave>4</octave>
+</pitch>
+<duration>2</duration>
+<voice>1</voice>
+<type>16th</type>
+<stem>up</stem>
+<staff>1</staff>
+</note>
+<note>
+<pitch>
+<step>F</step>
+<octave>4</octave>
+</pitch>
+<duration>6</duration>
+<voice>1</voice>
+<type>eighth</type>
+<dot />
+<stem>up</stem>
+<staff>1</staff>
+<beam number="1">end</beam>
+</note>
+<direction placement="below">
+<direction-type>
+<dynamics>
+<other-dynamics>s</other-dynamics>
+<other-dynamics>morz.</other-dynamics>
+</dynamics>
+</direction-type>
+<staff>1</staff>
+<sound dynamics="44.44" />
+</direction>
+<note>
+<pitch>
+<step>D</step>
+<octave>4</octave>
+</pitch>
+<duration>12</duration>
+<voice>1</voice>
+<type>quarter</type>
+<dot />
+<stem>up</stem>
+<staff>1</staff>
+</note>
+<note>
+<chord />
+<pitch>
+<step>B</step>
+<alter>-1</alter>
+<octave>4</octave>
+</pitch>
+<duration>12</duration>
+<voice>1</voice>
+<type>quarter</type>
+<dot />
+<stem>up</stem>
+<staff>1</staff>
+</note>
+<note>
+<pitch>
+<step>B</step>
+<octave>4</octave>
+</pitch>
+<duration>4</duration>
+<voice>1</voice>
+<type>eighth</type>
+<accidental>natural</accidental>
+<stem>down</stem>
+<staff>1</staff>
+</note>
+<backup>
+<duration>32</duration>
+</backup>
+<note>
+<pitch>
+<step>B</step>
+<alter>-1</alter>
+<octave>2</octave>
+</pitch>
+<duration>4</duration>
+<voice>5</voice>
+<type>eighth</type>
+<stem>up</stem>
+<staff>2</staff>
+<beam number="1">begin</beam>
+</note>
+<note>
+<pitch>
+<step>B</step>
+<alter>-1</alter>
+<octave>2</octave>
+</pitch>
+<duration>4</duration>
+<voice>5</voice>
+<type>eighth</type>
+<stem>up</stem>
+<staff>2</staff>
+<beam number="1">continue</beam>
+</note>
+<note>
+<pitch>
+<step>B</step>
+<alter>-1</alter>
+<octave>2</octave>
+</pitch>
+<duration>4</duration>
+<voice>5</voice>
+<type>eighth</type>
+<stem>up</stem>
+<staff>2</staff>
+<beam number="1">continue</beam>
+</note>
+<note>
+<pitch>
+<step>B</step>
+<alter>-1</alter>
+<octave>2</octave>
+</pitch>
+<duration>4</duration>
+<voice>5</voice>
+<type>eighth</type>
+<stem>up</stem>
+<staff>2</staff>
+<beam number="1">end</beam>
+</note>
+<note>
+<pitch>
+<step>B</step>
+<alter>-1</alter>
+<octave>2</octave>
+</pitch>
+<duration>4</duration>
+<voice>5</voice>
+<type>eighth</type>
+<stem>up</stem>
+<staff>2</staff>
+<beam number="1">begin</beam>
+</note>
+<note>
+<pitch>
+<step>B</step>
+<alter>-1</alter>
+<octave>2</octave>
+</pitch>
+<duration>4</duration>
+<voice>5</voice>
+<type>eighth</type>
+<stem>up</stem>
+<staff>2</staff>
+<beam number="1">continue</beam>
+</note>
+<note>
+<pitch>
+<step>B</step>
+<alter>-1</alter>
+<octave>2</octave>
+</pitch>
+<duration>4</duration>
+<voice>5</voice>
+<type>eighth</type>
+<stem>up</stem>
+<staff>2</staff>
+<beam number="1">continue</beam>
+</note>
+<note>
+<pitch>
+<step>B</step>
+<alter>-1</alter>
+<octave>2</octave>
+</pitch>
+<duration>4</duration>
+<voice>5</voice>
+<type>eighth</type>
+<stem>up</stem>
+<staff>2</staff>
+<beam number="1">end</beam>
+</note>
+<backup>
+<duration>32</duration>
+</backup>
+<note>
+<pitch>
+<step>B</step>
+<alter>-1</alter>
+<octave>1</octave>
+</pitch>
+<duration>16</duration>
+<tie type="stop" />
+<voice>6</voice>
+<type>half</type>
+<stem>down</stem>
+<staff>2</staff>
+<notations>
+<tied type="stop" />
+</notations>
+</note>
+<note>
+<pitch>
+<step>B</step>
+<alter>-1</alter>
+<octave>1</octave>
+</pitch>
+<duration>16</duration>
+<tie type="start" />
+<voice>6</voice>
+<type>half</type>
+<stem>down</stem>
+<staff>2</staff>
+<notations>
+<tied type="start" />
+</notations>
+</note>
+</measure>
+</part>
+</score-partwise>
