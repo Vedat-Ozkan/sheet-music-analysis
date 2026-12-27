@@ -2,7 +2,7 @@
 
 What changed for users, newest first. Numbers in brackets are entries in `docs/engineering-log.md`; #n are pull requests.
 
-## Unreleased
+## 2026-12-27: server 00082-rfp, website and plugin 1.14.0
 
 ### Clean copy and analysis
 

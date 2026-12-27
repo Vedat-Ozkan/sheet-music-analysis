@@ -13074,6 +13074,20 @@ Five private test files had names that said which piece somebody sent; they are 
 
 **NOT RUN:** the tests that read those five files: they are not in this worktree and have to be renamed where they are kept.
 
+### 504. Both prepared releases go live together (27 December 2026, pull request #133)
+
+**Live:** main 37c47528 at 00:17 Toronto time, plugin 1.14.0 with it, the website at 00:18, server 00082-rfp for everybody at 00:22. The version before was 00081-w6x (4c60fec7).
+
+**GitHub's tests needed three runs.** The first was stopped at the 60 minutes a group may take, with 99% done and no failure. The second had one error: `tests/test_clefs.py` used a MIDI library that was on our computers but not in the project's list, so its 85 tests had never run on GitHub. The test now uses the project's own helper, all 10,254 tests were loaded in an environment built from the list alone, and the files are spread over the groups anew: the longest group takes 22 minutes instead of more than 60. The third run passed.
+
+**The deploy script stopped at its last step.** Visitors were held on the old version while the new one was put up. Google then leaves the new version without a start and goes on naming the old one as the latest ready one, and the script took that name for its tag. The new version was started at a private test address first, its start was clean, and the tags were set by hand.
+
+**Checked on the live server with public scores:** a MusicXML analysis with all its downloads; a typeset PDF of one page (Chopin, op. 28 no. 4), where the two bars that differ from the print are exactly the two shaded ones; a scan of two pages; Chopin's first Ballade in 4 parts and notes of the second part; one corrected bar; a file sent the way Claude's card sends it. In ChatGPT's public app a clean copy took 28 seconds and an analysis 26. ChatGPT does not know the choice of a clean copy yet: its first call was refused with the way to do it, and the second was right.
+
+**The first hour:** no server error, no line about memory, no request refused for want of a machine. Reading 8 typeset pages took 380 seconds in all, about as long as before, and drawings were not slower.
+
+**NOT RUN:** a whole chat in Claude, the player heard, a phone, a careful reading.
+
 ## Reproducing
 
 ```bash
